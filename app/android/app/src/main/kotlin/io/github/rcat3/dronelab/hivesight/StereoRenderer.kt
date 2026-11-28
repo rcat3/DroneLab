@@ -23,6 +23,8 @@ import javax.microedition.khronos.opengles.GL10
  */
 class StereoRenderer(
     private val pxPerMm: Float,
+    /** No picture at all (a recording played on its own): black, with the spiral, words and light pulse drawn on it. */
+    private val blank: Boolean = false,
     /** Current (glided) binaural beat frequency from the audio engine, for photic sync. */
     private val beatHz: () -> Float,
     private val onSurfaceReady: (Surface) -> Unit,
@@ -103,7 +105,7 @@ class StereoRenderer(
         val now = System.nanoTime()
         val dt = if (lastNs == 0L) 0f else (now - lastNs) / 1e9f
         lastNs = now
-        val target = if (videoW == 0) 0f else Params.f("fx.fade").coerceIn(0f, 1f)
+        val target = if (videoW == 0 && !blank) 0f else Params.f("fx.fade").coerceIn(0f, 1f)
         val rate = 1f / Params.f("fx.fade_s").coerceAtLeast(0.01f)
         if (exiting) { fade = 0f; words.clearNow() }
         else fade = if (fade < target) minOf(target, fade + rate * dt) else maxOf(target, fade - rate * dt)
@@ -122,7 +124,7 @@ class StereoRenderer(
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if (videoW == 0 || videoH == 0) return
+        if (!blank && (videoW == 0 || videoH == 0)) return
 
         GLES20.glUseProgram(program)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -138,7 +140,9 @@ class StereoRenderer(
         //   mono  one image for both eyes          sbs  side-by-side, full width per eye
         //   hsbs  side-by-side, squeezed (half)    tb   top-bottom (left eye on top)
         //   htb   top-bottom, squeezed (half)
-        val layout = Params.s("stream.layout")
+        val layout = if (blank) "mono" else Params.s("stream.layout")
+        val vw = if (blank) 1280 else videoW
+        val vh = if (blank) 720 else videoH
         val sideBySide = layout == "sbs" || layout == "hsbs"
         val topBottom = layout == "tb" || layout == "htb"
         val leftOnly = Params.b("fx.mono")
@@ -150,9 +154,9 @@ class StereoRenderer(
         val subW = if (sideBySide) 0.5f else 1f
         val subH = if (topBottom) 0.5f else 1f
         val aspect = when (layout) {
-            "sbs" -> videoW * 0.5f / videoH
-            "tb" -> videoW / (videoH * 0.5f)
-            else -> videoW.toFloat() / videoH // mono, and half-* formats stretch back to full
+            "sbs" -> vw * 0.5f / vh
+            "tb" -> vw / (vh * 0.5f)
+            else -> vw.toFloat() / vh // mono, and half-* formats stretch back to full
         }
         val halfH = 0.7f * Params.f("view.zoom").coerceAtLeast(0.05f)
         val conv = Params.f("view.convergence")
@@ -161,6 +165,7 @@ class StereoRenderer(
         val kNow = floatArrayOf(Params.f("view.k1"), Params.f("view.k2"))
         GLES20.glUniform2f(u["uK"]!!, kNow[0], kNow[1])
         GLES20.glUniform2f(u["uImgHalf"]!!, halfH * aspect, halfH)
+        GLES20.glUniform1f(u["uBlank"]!!, if (blank) 1f else 0f)
         GLES20.glUniform1f(u["uMirror"]!!, if (Params.b("fx.mirror")) 1f else 0f)
         GLES20.glUniform1f(u["uRot"]!!, if (Params.b("fx.rotate180")) 1f else 0f)
         GLES20.glUniform1f(u["uFade"]!!, fade)
@@ -298,7 +303,7 @@ class StereoRenderer(
 
         private val UNIFORMS = listOf(
             "uTex", "uTexMat", "uOrigin", "uLens", "uR", "uK", "uImgHalf", "uEyeRect", "uShift",
-            "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
+            "uBlank", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
             "uVignette", "uGrid", "uEdge", "uSpiral", "uSpiral2", "uSpiralColor",
             "uPhotic", "uPhoticColor",
         )
@@ -335,7 +340,7 @@ class StereoRenderer(
             uniform vec2 uImgHalf;  // half extent of the image, tan-angle units
             uniform vec4 uEyeRect;  // u0, width, v0, height of this eye in the texture
             uniform vec2 uShift;    // convergence / vertical alignment (image units)
-            uniform float uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
+            uniform float uBlank, uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
             uniform vec3 uTint;
             uniform vec4 uSpiral;       // amount, spin angle, arms, twist
             uniform vec2 uSpiral2;      // edge softness, zoom phase (0..1)
@@ -352,7 +357,7 @@ class StereoRenderer(
                 if (uMirror > 0.5) uv.x = 1.0 - uv.x;
                 bool inside = uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0;
                 vec3 c = vec3(0.0);
-                if (inside) {
+                if (inside && uBlank < 0.5) {
                     vec2 tc = vec2(uEyeRect.x + uv.x * uEyeRect.y, uEyeRect.z + uv.y * uEyeRect.w);
                     c = texture2D(uTex, (uTexMat * vec4(tc, 0.0, 1.0)).xy).rgb;
                     c = (c - 0.5) * uContrast + 0.5 + uBright;

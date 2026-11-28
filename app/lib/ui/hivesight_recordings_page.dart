@@ -1,0 +1,221 @@
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../comm/comm_controller.dart';
+import '../comm/hivesight_recording.dart';
+import '../comm/permissions.dart';
+import '../comm/rules.dart' show RuleClass;
+import 'hivesight_button.dart' show hiveSightSupported, offerHiveSightQuiet;
+import 'theme.dart';
+
+const _channel = MethodChannel('dronelab/hivesight');
+
+/// The recordings imported on this phone, to play in the Vessel's view
+/// with no Guide and no network. Experimental.
+class HiveSightRecordingsPage extends StatefulWidget {
+  final CommController comm;
+  const HiveSightRecordingsPage({super.key, required this.comm});
+
+  @override
+  State<HiveSightRecordingsPage> createState() => _HiveSightRecordingsPageState();
+}
+
+class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
+  List<Recording>? _all;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final r = await Recording.imported();
+    if (mounted) setState(() => _all = r);
+  }
+
+  Future<void> _import() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final file = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Any file')]);
+    if (file == null) return;
+    setState(() => _busy = true);
+    try {
+      final r = await Recording.import(file.path);
+      messenger.showSnackBar(SnackBar(content: Text('Imported "${r.title}"')));
+    } on RecordingException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Can't import that: $e")));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    await _load();
+  }
+
+  Future<void> _remove(Recording r) async {
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text('Remove "${r.title}"?'),
+        content: const Text('It is taken off this phone. Import it again to have it back.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (go != true) return;
+    await r.remove();
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = _all;
+    return Scaffold(
+      appBar: AppBar(title: const Text('HiveSight recordings')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _busy ? null : _import,
+        icon: _busy
+            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.file_open_outlined),
+        label: Text(_busy ? 'Checking…' : 'Import…'),
+      ),
+      body: all == null
+          ? const Center(child: CircularProgressIndicator())
+          : all.isEmpty
+          ? const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Experimental. A recording is a HiveSight experience that plays on this phone by itself: '
+                'no Guide, no network. Import a .hivesight file to have it here.',
+                style: TextStyle(color: Kc.muted),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 88),
+              children: [for (final r in all) _card(r)],
+            ),
+    );
+  }
+
+  Widget _card(Recording r) {
+    final who = widget.comm.people[r.authorId]?.name ?? '';
+    return ListTile(
+      title: Text(r.title.isEmpty ? 'Untitled' : r.title),
+      subtitle: Text(
+        '${who.isNotEmpty ? who : r.authorName.isNotEmpty ? r.authorName : 'Unknown'}'
+        '${who.isEmpty ? ' (${r.authorShort}, someone you don\'t know)' : ''}\n'
+        '${_clock(r.length)} · ${_size(r.bytes)} · ${_uses(r)}',
+      ),
+      isThreeLine: true,
+      onTap: () => _play(r),
+      trailing: PopupMenuButton<String>(
+        onSelected: (v) => v == 'remove' ? _remove(r) : _play(r),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'play', child: Text('Play')),
+          PopupMenuItem(value: 'remove', child: Text('Remove')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _play(Recording r) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final why = await playRecording(context, widget.comm, r);
+    if (why != null) messenger.showSnackBar(SnackBar(content: Text(why)));
+  }
+}
+
+String _clock(double s) {
+  final n = s.round();
+  return '${n ~/ 60}:${(n % 60).toString().padLeft(2, '0')}';
+}
+
+String _size(int b) => b < 1 << 20 ? '${(b / 1024).ceil()} KB' : '${(b / (1 << 20)).toStringAsFixed(1)} MB';
+
+String _uses(Recording r) {
+  final u = [if (r.features.contains('words')) 'words', if (r.usesLightPulse) 'light pulse'];
+  return u.isEmpty ? 'settings only' : u.join(', ');
+}
+
+/// Play [r] in the Vessel's view, after the person has agreed to what it
+/// uses. Returns why not, or null once it's open or was left.
+Future<String?> playRecording(BuildContext context, CommController comm, Recording r) async {
+  if (!await hiveSightSupported()) return 'HiveSight needs an Android phone with Android 11 or newer';
+  final rules = comm.permissions.rules;
+  if (rules.policy(RuleClass.hiveSight) == Policy.off) {
+    return 'HiveSight is set to Nobody in Setup → Permissions';
+  }
+  final known = comm.people[r.authorId]?.name ?? '';
+  final author = known.isNotEmpty ? known : r.authorName.isNotEmpty ? r.authorName : r.authorShort;
+  final stranger = known.isEmpty;
+  final allowed = rules.allows(r.authorHex, RuleClass.hiveSight);
+  final pulseOk = r.usesLightPulse && rules.rule(RuleClass.hiveSight).ignore & ignoreLightPulse == 0;
+  if (!context.mounted) return null;
+  // null: cancel; otherwise whether the light pulse is shown
+  final choice = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(r.title.isEmpty ? 'Play this recording?' : 'Play "${r.title}"?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              stranger
+                  ? 'From $author (${r.authorShort}), someone you don\'t know.'
+                  : 'From $author.',
+            ),
+            const SizedBox(height: 8),
+            Text('${_clock(r.length)} long. It uses: ${_uses(r)}.'),
+            if (!allowed) ...[
+              const SizedBox(height: 8),
+              Text('Playing it allows $author on HiveSight in Setup → Permissions.'),
+            ],
+            if (r.usesLightPulse) ...[
+              const SizedBox(height: 8),
+              Text(
+                pulseOk
+                    ? 'It has a flashing light pulse. Flashing lights can trigger seizures in people with '
+                          'photosensitive epilepsy. Don\'t play it with the light pulse if that might be you.'
+                    : 'It has a flashing light pulse, but "Ignore light pulses" is on in Setup → Permissions → '
+                          'HiveSight, so it won\'t be shown.',
+                style: TextStyle(color: pulseOk ? Kc.warn : Kc.muted),
+              ),
+            ],
+            const SizedBox(height: 8),
+            const Text('Holding volume-down leaves it.', style: TextStyle(color: Kc.muted)),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+        if (pulseOk) TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Play without the pulse')),
+        FilledButton(
+          onPressed: () => Navigator.pop(d, pulseOk),
+          child: Text(pulseOk ? 'Play with the pulse' : 'Play'),
+        ),
+      ],
+    ),
+  );
+  if (choice == null || !context.mounted) return null;
+  if (!await offerHiveSightQuiet(context)) return null;
+  if (!allowed) await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.hiveSight});
+  _channel.setMethodCallHandler((call) async {
+    if (call.method == 'closed') comm.setVesselView(false);
+  });
+  try {
+    await _channel.invokeMethod<void>('play', {
+      'timeline': await r.stageTimeline(),
+      'title': r.title,
+      'author': author,
+      'lightPulse': choice,
+    });
+    comm.setVesselView(true);
+  } on PlatformException catch (e) {
+    return e.message ?? "Couldn't open HiveSight";
+  }
+  return null;
+}

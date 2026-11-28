@@ -15,6 +15,7 @@ import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'hivesight_code.dart';
 import 'hivesight_guide_page.dart';
+import 'hivesight_recordings_page.dart';
 import 'hivesight_scan_page.dart';
 import 'permissions_page.dart' show PermissionsPage;
 import 'theme.dart';
@@ -103,7 +104,7 @@ Future<String?> joinHiveSight(
   await prefs.setString('hiveSightLast', '${fromCode ? '' : who}\n$from\n${i.link}');
   if (!context.mounted) return null;
   // Off to Android's settings to give it: back here, join again
-  if (!await _offerQuiet(context)) return null;
+  if (!await offerHiveSightQuiet(context)) return null;
   // Toys the Guide drives go to our unit under these rules, and stop with the view
   final toys = VesselToys(comm, keyHex, _channel);
   _channel.setMethodCallHandler((call) async {
@@ -146,7 +147,7 @@ Future<String?> joinHiveSight(
 /// Other apps' notifications are held back while the view's in front, if
 /// Android's Do Not Disturb access is given. Offered once, to give it.
 /// False if they went to the settings for it, so the view isn't opened over them.
-Future<bool> _offerQuiet(BuildContext context) async {
+Future<bool> offerHiveSightQuiet(BuildContext context) async {
   try {
     if (await _channel.invokeMethod<bool>('quietAccess') ?? true) return true;
     final prefs = await SharedPreferences.getInstance();
@@ -250,6 +251,7 @@ class _HiveSightButtonState extends State<HiveSightButton> {
               : 'Join the last session again (until ${HiveSightInvite.clock(again.expires)}), or scan a Guide\'s code.',
         ),
         actions: [
+          TextButton(onPressed: () => Navigator.pop(c, 'recordings'), child: const Text('Recordings')),
           TextButton(onPressed: () => Navigator.pop(c, 'scan'), child: const Text("Scan a Guide's code")),
           if (again != null) FilledButton(onPressed: () => Navigator.pop(c, 'last'), child: const Text('Join again')),
           if (again == null) TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
@@ -259,6 +261,10 @@ class _HiveSightButtonState extends State<HiveSightButton> {
     if (choice == null || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    if (choice == 'recordings') {
+      navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightRecordingsPage(comm: widget.comm)));
+      return;
+    }
     if (choice == 'scan') {
       final scanned = await navigator.push<HiveSightInvite>(MaterialPageRoute(builder: (_) => const HiveSightScanPage()));
       if (scanned == null || !mounted) return;

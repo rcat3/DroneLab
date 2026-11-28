@@ -138,9 +138,10 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
     /** Beat frequency currently being produced (after glide), for photic sync. */
     @Volatile var currentBeatHz = 0f; private set
 
-    fun start() {
+    /** [network] false plays only what's made here (a recording: no streams from a Guide). */
+    fun start(network: Boolean = true) {
         running = true
-        voiceIn.start(); mediaIn.start()
+        if (network) { voiceIn.start(); mediaIn.start() }
         outThread = Thread(::play, "audio-out").apply { priority = Thread.MAX_PRIORITY; start() }
     }
 
