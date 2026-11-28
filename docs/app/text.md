@@ -55,7 +55,7 @@ You need a link to send: someone who can't be reached just now says so in place 
 
 To bring someone onto the server you use, open a conversation with them (one person, a direct channel or Broadcast), tap **⋮** and pick **Invite to your server**.  It goes as a text, over direct mode or the server, the same way any text there does.  It carries the server's address, port and password from your *Setup → Server*.
 
-The text shows as an invitation with a **Join server** button.  One tap sets up their app for that server in *Setup → Server*, keeping their own name, and connects.  If they had a different server set up, the app checks with them first, since the new one replaces it.  Once they're on it, the button shows *Joined*.  An app too old to know invitations shows the text as it is, with everything needed to join by hand.  The list of conversations and notifications show *Invitation to the server …* and never the password.
+The text shows as an invitation with a **Join server** button.  One tap sets up their app for that server in *Setup → Server*, keeping their own name, and connects.  If they were on a different server, the app checks with them first, since it leaves that one for the new one.  The old one stays in their saved servers, to switch back to.  Once they're on it, the button shows *Joined*.  An app too old to know invitations shows the text as it is, with everything needed to join by hand.  The list of conversations and notifications show *Invitation to the server …* and never the password.
 
 To share one of your [Vibe patterns](patterns.md#sharing-one), tap **⋮** and pick **Share a pattern**.  It shows as the pattern's shape with a **Save** button.
 
