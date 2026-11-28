@@ -181,7 +181,7 @@ class BleTransport implements BoardTransport {
         // which can't enter the code. So BlueZ is asked to pair first, which
         // connects as it goes, with the app's agent. A board it hasn't seen
         // yet isn't paired here: it's paired after the connect, as before.
-        final early = pairFirst;
+        final early = this.pairFirst;
         if (defaultTargetPlatform == TargetPlatform.linux && early != null) {
           if (await early(id) == null) throw PairingDeclined();
         }
