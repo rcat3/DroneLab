@@ -60,6 +60,14 @@ object Params {
         }
     }
 
+    /** What a recording may set (anything else in one is ignored): the Guide's view, stream and preview settings stay ours. */
+    val RECORDED_SECTIONS = setOf("mix", "beats", "fx", "spiral", "photic")
+
+    /** Back to the defaults for what a recording sets, so it starts from the same place each time. */
+    fun resetForPlayback() {
+        for ((k, v) in DEFAULTS) if (k.substringBefore('.') in RECORDED_SECTIONS) map[k] = allowed(k, v)
+    }
+
     fun f(key: String): Float = (map[key] as? Number)?.toFloat() ?: 0f
     fun i(key: String): Int = (map[key] as? Number)?.toInt() ?: 0
     fun b(key: String): Boolean = map[key] as? Boolean ?: false

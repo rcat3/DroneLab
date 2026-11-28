@@ -554,6 +554,47 @@ def test_preset_values():
           "gain stays where it was")
 
 
+def test_recordings():
+    import tempfile
+    import zipfile
+
+    import make_test_recordings as mk
+    import recording
+    d = Path(tempfile.mkdtemp())
+    f = d / "a.hivesight"
+    m = recording.build(f, title="T", author=mk.TEST_AUTHOR, author_name="Me", timeline=mk.words_glow(True))
+    manifest, tl = recording.verify(f)
+    check("a recording verifies", manifest == m and tl["events"][-1]["type"] == "end", f.name)
+    check("the light pulse is flagged", "light_pulse" in m["features"] and "words" in m["features"], str(m["features"]))
+    check("a settings-only one isn't", recording.features_of(mk.breathing()) == [], "no features")
+    check("its length is the last event", abs(m["length_s"] - 30.0) < 1e-6, str(m["length_s"]))
+    check("nothing in the zip is compressed", all(i.compress_type == zipfile.ZIP_STORED
+                                                  for i in zipfile.ZipFile(f).infolist()), "stored")
+
+    def tampered(name, edit):
+        out = d / "t.hivesight"
+        with zipfile.ZipFile(f) as zi, zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as zo:
+            for i in zi.infolist():
+                data = zi.read(i.filename)
+                zo.writestr(i.filename, edit(data) if i.filename == name else data)
+        try:
+            recording.verify(out)
+        except recording.RecordingError as e:
+            return str(e)
+        return None
+
+    check("an edited timeline is refused", tampered("timeline.json", lambda b: b.replace(b"Let go", b"Obey!!")) is not None, "hash/signature")
+    check("an edited manifest is refused", tampered("manifest.json", lambda b: b.replace(b'"T"', b'"U"')) is not None, "signature")
+    check("another author's signature is refused",
+          tampered("manifest.sig", lambda b: b"00" * 64) is not None, "signature")
+    try:
+        recording.check_timeline({"format": 1, "events": [{"t": 0, "type": "set", "path": "view.k1", "value": 9}]})
+        bad = False
+    except recording.RecordingError:
+        bad = True
+    check("a recording can't set the lens calibration", bad, "view.* refused")
+
+
 def main():
     x = speech()
     x16 = speech(rate=16000, seconds=3.0)
@@ -569,6 +610,7 @@ def main():
     test_switching(x)
     test_set_many()
     test_preset_values()
+    test_recordings()
     if "--no-switcher" not in sys.argv:
         import switcher_test
         switcher_test.run(check)

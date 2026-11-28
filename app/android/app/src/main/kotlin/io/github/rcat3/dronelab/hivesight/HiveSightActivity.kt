@@ -43,15 +43,32 @@ class HiveSightActivity : Activity() {
     @Volatile private var status = "Starting…"
     @Volatile private var ended: String? = null
     private lateinit var session: Session
+    /** Set once the view has what it needs (a session, or a recording): onCreate may finish before. */
+    private var ready = false
+    /** A recording, played here with no Guide and no network. */
+    private var player: Player? = null
+    private var playTitle = ""
+    private val playing get() = player != null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Only ever opened by the app, with a session it has checked
-        val s = sessionOf(intent)
-        if (s == null) { finish(); return }
-        session = s
+        val timeline = intent.getStringExtra("timeline")
+        val s = if (timeline == null) sessionOf(intent) else null
+        if (s == null && timeline == null) { finish(); return }
         Params.init(this)
-        Params.lightPulse = s.lightPulse
+        if (s != null) {
+            session = s
+            Params.lightPulse = s.lightPulse
+        } else {
+            val text = runCatching { java.io.File(timeline!!).readText() }.getOrNull()
+            if (text == null) { finish(); return }
+            playTitle = intent.getStringExtra("title") ?: ""
+            Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
+            Params.resetForPlayback()
+            player = Player(text, wordsOf = { renderer.words }, onEnd = { ui.post { endPlayback() } })
+        }
+        ready = true
         applyOrientation()
         // The brightness it has now, held (the phone's automatic brightness would
         // otherwise keep adjusting it as the light sensor changes), until the Guide sets one
@@ -71,10 +88,10 @@ class HiveSightActivity : Activity() {
         val pxPerMm = maxOf(dm.xdpi, dm.ydpi) / 25.4f
 
         decoder = VideoDecoder(
-            onNeedKeyframe = { control.requestKeyframe() },
+            onNeedKeyframe = { if (::control.isInitialized) control.requestKeyframe() },
             onVideoSize = { w, h -> renderer.videoW = w; renderer.videoH = h },
         )
-        renderer = StereoRenderer(pxPerMm,
+        renderer = StereoRenderer(pxPerMm, blank = playing,
             beatHz = { if (::audio.isInitialized) audio.currentBeatHz else 0f },
             onSurfaceReady = { decoder.surface = it },
             requestRender = { glView.requestRender() })
@@ -107,14 +124,15 @@ class HiveSightActivity : Activity() {
         glView.setOnTouchListener { _, e -> gestures.onTouchEvent(e); true }
 
         current = this
-        control = newControl()
-        video = RtpVideoReceiver(VIDEO_PORT, onAccessUnit = decoder::submit, onNeedKeyframe = { control.requestKeyframe() })
+        video = RtpVideoReceiver(VIDEO_PORT, onAccessUnit = decoder::submit, onNeedKeyframe = { if (::control.isInitialized) control.requestKeyframe() })
         audio = AudioEngine(AUDIO_PORT, MEDIA_PORT)
-        // Guide preview: both taps send through whichever control client is current.
-        renderer.preview = PreviewVideo { t, b -> control.sendBinary(t, b) }
-        audio.monitor = PreviewAudio { t, b -> control.sendBinary(t, b) }
-
-        requestLocalNetworkIfNeeded()
+        if (!playing) {
+            control = newControl()
+            // Guide preview: both taps send through whichever control client is current.
+            renderer.preview = PreviewVideo { t, b -> control.sendBinary(t, b) }
+            audio.monitor = PreviewAudio { t, b -> control.sendBinary(t, b) }
+            requestLocalNetworkIfNeeded()
+        }
     }
 
     private fun newControl() = ControlClient(session, VIDEO_PORT, AUDIO_PORT, onStatus = { status = it },
@@ -128,7 +146,7 @@ class HiveSightActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!::session.isInitialized) return
+        if (!ready) return
         hideSystemUi()
         glView.onResume()
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
@@ -136,19 +154,31 @@ class HiveSightActivity : Activity() {
         wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "hivesight").apply {
             setReferenceCounted(false); acquire()
         }
-        decoder.start(); video.start(); audio.start()
+        if (playing) audio.start(network = false) else { decoder.start(); video.start(); audio.start() }
         inFront = true
         Quiet.start(this)
-        if (ended == null) control.start()
-        ui.post(statsTick)
+        if (playing) player?.start()
+        else {
+            if (ended == null) control.start()
+            ui.post(statsTick)
+        }
     }
 
     override fun onPause() {
-        if (!::session.isInitialized) { super.onPause(); return }
+        if (!ready) { super.onPause(); return }
         ui.removeCallbacks(statsTick)
         inFront = false
         Quiet.restore(this)
-        control.stop(); video.stop(); audio.stop(); decoder.stop()
+        if (playing) {
+            // Leaving the view stops a recording for good: there is no one to carry on for
+            player?.stop()
+            renderer.exiting = true
+            stopToys("left")
+            audio.stop()
+            if (!isFinishing) finish()
+        } else {
+            control.stop(); video.stop(); audio.stop(); decoder.stop()
+        }
         wifiLock?.release()
         glView.onPause()
         super.onPause()
@@ -178,6 +208,7 @@ class HiveSightActivity : Activity() {
         if (!::renderer.isInitialized || isFinishing) return
         renderer.exiting = true
         stopToys("left")
+        player?.stop()
         Params.set("fx.fade", 0.0)
         Params.set("photic.on", false)
         if (::control.isInitialized) control.sendLeft() // control.stop() closes after it's sent
@@ -239,7 +270,7 @@ class HiveSightActivity : Activity() {
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0)
-            addView(TextView(context).apply { text = "Guided by ${session.guide}" })
+            addView(TextView(context).apply { text = if (playing) "Playing $playTitle" else "Guided by ${session.guide}" })
             addView(reverse)
             addView(TextView(context).apply {
                 text = "\nLens calibration is adjusted from the Guide page and saved on this phone."
@@ -259,6 +290,15 @@ class HiveSightActivity : Activity() {
     private fun applyOrientation() {
         requestedOrientation = if (Params.prefs()?.getBoolean("reverse", false) == true)
             ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    }
+
+    /** The recording is over: fade to black, stop the toys, and close the view. */
+    private fun endPlayback() {
+        if (isFinishing) return
+        stopToys("ended")
+        Params.set("photic.on", false)
+        Params.set("fx.fade", 0.0)
+        ui.postDelayed({ finish() }, (Params.f("fx.fade_s") * 1000).toLong() + 400)
     }
 
     private fun hideSystemUi() {
@@ -305,7 +345,7 @@ class HiveSightActivity : Activity() {
         Quiet.restore(this)
         current = null
         super.onDestroy()
-        if (::session.isInitialized) onClosed?.invoke()
+        if (ready) onClosed?.invoke()
     }
 
     companion object {

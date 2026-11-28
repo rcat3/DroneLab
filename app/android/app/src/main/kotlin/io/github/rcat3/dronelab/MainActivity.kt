@@ -137,6 +137,17 @@ class MainActivity : FlutterActivity() {
                     io.github.rcat3.dronelab.hivesight.HiveSightActivity.sendToysState(call.arguments as? String ?: "{}")
                     result.success(null)
                 }
+                // A recording, played in the view by itself (the timeline's file, staged by the app)
+                "play" -> if (Build.VERSION.SDK_INT >= 30) {
+                    val i = Intent(this, io.github.rcat3.dronelab.hivesight.HiveSightActivity::class.java)
+                    i.putExtra("timeline", call.argument<String>("timeline"))
+                    i.putExtra("title", call.argument<String>("title") ?: "")
+                    i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
+                    startActivity(i)
+                    result.success(null)
+                } else {
+                    result.error("unsupported", "HiveSight needs Android 11 or newer", null)
+                }
                 "supported" -> result.success(Build.VERSION.SDK_INT >= 30)
                 "open" -> if (Build.VERSION.SDK_INT >= 30) {
                     val i = Intent(this, io.github.rcat3.dronelab.hivesight.HiveSightActivity::class.java)
