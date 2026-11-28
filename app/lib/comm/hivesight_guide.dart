@@ -596,6 +596,16 @@ print(" ".join(missing))
   /// Something the sender said for the Guide to see.
   final notices = StreamController<String>.broadcast();
 
+  /// The sender is recording what's done (Record in the top bar), and for how long.
+  bool recording = false;
+  double recordElapsed = 0;
+
+  /// A timeline just recorded, waiting to be named and kept (null once it is).
+  ({String timeline, bool scripted})? recorded;
+
+  void startRecording() => command('record_start');
+  void stopRecording() => command('record_stop');
+
   final Map<String, bool> _verified = {};
 
   void _onMessage(dynamic data) {
@@ -639,6 +649,10 @@ print(" ".join(missing))
         });
       case 'notice':
         notices.add(m['text'] as String? ?? '');
+      case 'recorded':
+        // The sender has stopped recording: the page names it and keeps it
+        recorded = (timeline: jsonEncode(m['timeline']), scripted: m['scripted'] == true);
+        notifyListeners();
       case 'vessel_left':
         // They used the exit gesture in the headset
         final who = vessels.where((v) => v.id == m['id']);
@@ -693,6 +707,9 @@ print(" ".join(missing))
     musicQueue = [for (final f in mu['queue'] as List<dynamic>? ?? const []) f as String];
     musicNow = mu['current'] is Map ? Map<String, dynamic>.from(mu['current'] as Map) : null;
     musicLevelDb = (mu['level_db'] as num?)?.toDouble() ?? -100;
+    final rec = m['recording'] as Map<String, dynamic>? ?? const {};
+    recording = rec['on'] == true;
+    recordElapsed = (rec['elapsed'] as num?)?.toDouble() ?? 0;
     // The sender's ended it (its time's up)
     final on = (m['session'] as Map<String, dynamic>?)?['on'] == true;
     if (!on && s != null && s.expires.isBefore(DateTime.now())) _session = null;

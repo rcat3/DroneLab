@@ -56,7 +56,7 @@ object Params {
         val saved = prefs()?.getString("view", null) ?: return
         runCatching {
             val j = JSONObject(saved)
-            for (k in j.keys()) set("view.$k", j.get(k), persist = false)
+            for (k in j.keys()) if (k != "stats") set("view.$k", j.get(k), persist = false)
         }
     }
 
@@ -102,7 +102,8 @@ object Params {
 
     fun viewJson(): JSONObject {
         val j = JSONObject()
-        for ((k, v) in map) if (k.startsWith("view.")) j.put(k.removePrefix("view."), v)
+        // The stats overlay (volume-up) is for this session only: never kept, so a view never opens showing it
+        for ((k, v) in map) if (k.startsWith("view.") && k != "view.stats") j.put(k.removePrefix("view."), v)
         return j
     }
 
