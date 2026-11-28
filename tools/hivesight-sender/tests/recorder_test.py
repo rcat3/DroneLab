@@ -26,6 +26,7 @@ async def _run(check):
     d.register("words", nop, {"layer": P("int", required=True)}, cue=True, extra=True)
     d.register("words_clear", nop, {"layers": P("array")}, cue=True)
     d.register("take", nop, {"spec": P("object")})
+    d.register("toys", nop, {"to": P("string"), "v": P("string", required=True)}, cue=True)
 
     async def at(t, cue, origin=GUI):
         now[0] = t
@@ -144,3 +145,18 @@ async def _run(check):
     data = out.read_bytes()
     check("the voice is kept as an Ogg Opus file", ok and data[:4] == b"OggS" and b"OpusHead" in data[:200]
           and 3000 < len(data) < 30000, f"{len(data)} bytes for a second")
+
+    # Toys: the commands to the first Vessel driven, as sent
+    now[0] = 70.0
+    r = Recorder(d, state, {})
+    r.start()
+    await at(71.0, {"type": "toys", "to": "v1", "v": "QQEKZAAAAA=="})
+    await at(72.0, {"type": "toys", "to": "v2", "v": "QQIKZAAAAA=="})      # another Vessel: not this recording's
+    await at(73.5, {"type": "toys", "to": "v1", "v": "QA=="})
+    now[0] = 75.0
+    tl = r.stop()
+    toys = [e for e in tl["events"] if e["type"] == "toys"]
+    check("the first Vessel's toy commands are recorded as sent, without who",
+          [(e["t"], e["v"]) for e in toys] == [(1.0, "QQEKZAAAAA=="), (3.5, "QA==")] and all("to" not in e for e in toys), str(toys))
+    recording.check_timeline(tl)
+    check("toys are in what a recording uses", "toys" in recording.features_of(tl), "")

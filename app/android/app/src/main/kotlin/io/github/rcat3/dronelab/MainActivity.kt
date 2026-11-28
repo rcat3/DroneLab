@@ -144,6 +144,7 @@ class MainActivity : FlutterActivity() {
                     i.putExtra("title", call.argument<String>("title") ?: "")
                     i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
                     i.putExtra("author", call.argument<String>("author") ?: "")
+                    i.putExtra("toys", call.argument<Boolean>("toys") ?: false)
                     i.putExtra("file", call.argument<String>("file"))
                     i.putExtra("media", call.argument<String>("media") ?: "{}")
                     i.putExtra("description", call.argument<String>("description") ?: "")

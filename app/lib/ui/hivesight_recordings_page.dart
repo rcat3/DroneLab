@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../comm/comm_controller.dart';
 import '../comm/hivesight_recording.dart';
+import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'hivesight_button.dart' show hiveSightSupported, offerHiveSightQuiet;
@@ -144,6 +145,7 @@ String _uses(Recording r) {
     if (r.features.contains('images')) 'pictures',
     if (r.features.contains('voice')) 'voice',
     if (r.features.contains('music')) 'music',
+    if (r.features.contains('toys')) 'toys',
     if (r.usesLightPulse) 'light pulse',
   ];
   return u.isEmpty ? 'settings only' : u.join(', ');
@@ -163,10 +165,15 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   final allowed = rules.allows(r.authorHex, RuleClass.hiveSight);
   final pulseOk = r.usesLightPulse && rules.rule(RuleClass.hiveSight).ignore & ignoreLightPulse == 0;
   if (!context.mounted) return null;
+  final usesToys = r.features.contains('toys');
+  final toysIgnored = rules.rule(RuleClass.hiveSight).ignore & ignoreToys != 0;
+  final vibeOff = rules.policy(RuleClass.vibe) == Policy.off;
+  final toysPossible = usesToys && !toysIgnored && !vibeOff;
+  var withToys = false;
   // null: cancel; otherwise whether the light pulse is shown
   final choice = await showDialog<bool>(
     context: context,
-    builder: (d) => AlertDialog(
+    builder: (d) => StatefulBuilder(builder: (d, setState) => AlertDialog(
       title: Text(r.title.isEmpty ? 'Play this recording?' : 'Play "${r.title}"?'),
       content: SingleChildScrollView(
         child: Column(
@@ -204,6 +211,27 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
                 style: TextStyle(color: pulseOk ? Kc.warn : Kc.muted),
               ),
             ],
+            if (usesToys) ...[
+              const SizedBox(height: 8),
+              if (toysPossible)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: withToys,
+                  onChanged: (v) => setState(() => withToys = v ?? false),
+                  title: const Text('Use my toys'),
+                  subtitle: Text(
+                    'It drives toys on your unit. Ticking this allows $author on Vibe in Setup → Permissions. '
+                    'Whatever it has playing stops when it ends or you leave.',
+                  ),
+                )
+              else
+                Text(
+                  toysIgnored
+                      ? 'It uses toys, but "Ignore toys" is on in Setup → Permissions → HiveSight, so they won\'t play.'
+                      : 'It uses toys, but Vibe is set to Nobody in Setup → Permissions, so they won\'t play.',
+                  style: const TextStyle(color: Kc.muted),
+                ),
+            ],
             const SizedBox(height: 8),
             const Text('Holding volume-down leaves it.', style: TextStyle(color: Kc.muted)),
           ],
@@ -217,13 +245,27 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
           child: Text(pulseOk ? 'Play with the pulse' : 'Play'),
         ),
       ],
-    ),
+    )),
   );
   if (choice == null || !context.mounted) return null;
   if (!await offerHiveSightQuiet(context)) return null;
   if (!allowed) await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.hiveSight});
+  withToys = withToys && toysPossible;
+  if (withToys && !rules.allows(r.authorHex, RuleClass.vibe)) {
+    await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.vibe});
+  }
+  // Toys go to our unit as this author's, under the Vibe permissions, with the unit's lease
+  final toys = withToys ? VesselToys(comm, r.authorHex, _channel) : null;
   _channel.setMethodCallHandler((call) async {
-    if (call.method == 'closed') comm.setVesselView(false);
+    switch (call.method) {
+      case 'closed':
+        toys?.dispose();
+        comm.setVesselView(false);
+      case 'toys':
+        toys?.onCommand(call.arguments as String);
+      case 'toysStop':
+        toys?.stop();
+    }
   });
   try {
     await _channel.invokeMethod<void>('play', {
@@ -233,6 +275,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
       'title': r.title,
       'author': author,
       'lightPulse': choice,
+      'toys': withToys,
       'description': r.description.trim(),
       'length': r.length.round(),
       // The wait before it starts, with a countdown
@@ -240,6 +283,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
     });
     comm.setVesselView(true);
   } on PlatformException catch (e) {
+    toys?.dispose();
     return e.message ?? "Couldn't open HiveSight";
   }
   return null;
