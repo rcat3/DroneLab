@@ -192,11 +192,6 @@ class HiveSightActivity : Activity() {
     private val exitNow = Runnable { leaveSession() }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (e.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && recordingOver) {
-            // The recording's over and says so: one press leaves
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && !isFinishing) finish()
-            return true
-        }
         if (e.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) ui.postDelayed(exitNow, EXIT_HOLD_MS)
             if (e.action == KeyEvent.ACTION_UP) ui.removeCallbacks(exitNow)
@@ -340,11 +335,8 @@ class HiveSightActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    /** Set once the recording is over and its message is up: one press of volume-down leaves. */
-    @Volatile private var recordingOver = false
-
     /** The recording is over: fade to black, stop the toys and the light pulse and beats, and
-     *  stay in the view with a message until volume-down is pressed. */
+     *  stay in the view with a message until the usual exit (volume-down held) is used. */
     private fun endPlayback() {
         if (isFinishing) return
         stopToys("ended")
@@ -354,7 +346,6 @@ class HiveSightActivity : Activity() {
         Params.set("fx.fade", 0.0)
         ui.postDelayed({
             if (isFinishing) return@postDelayed
-            recordingOver = true
             for (l in labels) {
                 l.textSize = 18f
                 l.text = "End of Recording\n\nPress volume down to exit viewer."
