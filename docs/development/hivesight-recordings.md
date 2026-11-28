@@ -62,7 +62,18 @@ limits as in a live session.
   Leaving (volume-down held, or the app going to the background) ends the
   recording for good.
 
+## Recording from a live session
+
+The Record button in the Guide's top bar starts the sender's recorder
+(`tools/hivesight-sender/recorder.py`), a tap on the cue dispatcher: it keeps
+the settings and words that were set, with their times, thinned to about ten
+values a second per setting (the last always kept), and starts with what was
+set and showing at that moment. On Stop the sender hands the timeline to the
+Guide page, which asks for a title and description, signs with the Guide's
+key (`hivesight_recording_writer.dart`) and writes the file, by default in
+`~/Documents/HiveSight`. Ending the session stops a recording too. If a
+script or API client did any of it, the manifest's `origin` is `script`.
+
 ## Not built yet
 
-Media (`picture` and `audio` cues), toys, recording from a live session, the
-editor, pause and carry on, and QR download. See the plan in the notes.
+Media (`picture` and `audio` cues), toys, the editor, pause and carry on, and QR download. See the plan in the notes.

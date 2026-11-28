@@ -61,6 +61,7 @@ from aiohttp import WSMsgType, web  # noqa: E402
 
 import audiomix  # noqa: E402
 import media  # noqa: E402
+import recorder  # noqa: E402
 import music  # noqa: E402
 import switcher  # noqa: E402
 import studio  # noqa: E402
@@ -401,6 +402,7 @@ class Sender:
         self.switcher.on_preview = self._preview_jpeg
         self.dispatcher = Dispatcher()
         self._register_commands()
+        self.recorder = recorder.Recorder(self.dispatcher, self.state, self.word_cues)
         self.source_makers = self._source_makers()
         self.music = music.MusicPlayer(self.mixer, self.music_dir, lambda: self.state["music"], self._notify_sync)
         self._set_stream_state(None)
@@ -682,6 +684,8 @@ class Sender:
             d(name, getattr(self, "_cmd_" + name), {"name": P("string", required=True, max_len=64)},
               {"scene_save": "Keep the current settings as a scene.", "scene_load": "Apply a scene.",
                "scene_delete": "Forget a scene."}[name])
+        d("record_start", self._cmd_record_start, doc="Start recording what the Guide does.")
+        d("record_stop", self._cmd_record_stop, doc="Stop recording: the timeline goes to the Guide page.")
         d("take", self._cmd_take, {"spec": spec}, "Put a source on air.")
         d("cue", self._cmd_cue, {"spec": spec}, "Choose the next source (the preview).")
         d("next", self._cmd_next, doc="Put the next queued source on air.")
@@ -699,6 +703,22 @@ class Sender:
         d("music_stop", self._cmd_music("stop"), doc="Stop the music.")
         d("music_pause", self._cmd_music_pause, {"paused": P("bool")}, "Pause or resume the music.")
         d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.")
+
+    async def _cmd_record_start(self, msg):
+        self.recorder.start()
+        await self.broadcast(self.summary(), roles={"guide"})
+
+    async def _cmd_record_stop(self, msg):
+        await self._finish_recording()
+
+    async def _finish_recording(self):
+        """Stops recording, if it is, and gives the timeline to the Guide page to name and keep."""
+        if not self.recorder.on:
+            return
+        timeline = self.recorder.stop()
+        await self.broadcast({"type": "recorded", "timeline": timeline, "scripted": self.recorder.scripted},
+                             roles={"guide"})
+        await self.broadcast(self.summary(), roles={"guide"})
 
     async def _cmd_take(self, msg):
         await self.take_spec(self._clean_spec(msg.get("spec")))
@@ -1063,6 +1083,7 @@ class Sender:
                 for i in self.clients.values() if i.get("role")
             ],
             "session": {"on": self.session_token is not None, "expires": self.session_expires},
+            "recording": self.recorder.status(),
             "scenes": sorted(self.scenes),
             "presets": list(self.presets),
             **self._voice_meters(),
@@ -1264,6 +1285,7 @@ class Sender:
             await self.notify("bad session")
             return
         if token != self.session_token:
+            await self._finish_recording()      # the session clock starts again
             await self.end_session()
             self.dispatcher.reset_clock()
         self.session_token, self.session_expires = token, expires
@@ -1272,6 +1294,7 @@ class Sender:
         await self.broadcast(self.summary(), roles={"guide"})
 
     async def _cmd_session_end(self, msg):
+        await self._finish_recording()
         await self.end_session()
         self.dispatcher.reset_clock()
         await self.broadcast(self.summary(), roles={"guide"})

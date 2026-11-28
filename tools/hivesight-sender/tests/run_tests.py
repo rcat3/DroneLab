@@ -613,6 +613,8 @@ def main():
     test_recordings()
     import dispatcher_test
     dispatcher_test.run(check)
+    import recorder_test
+    recorder_test.run(check)
     if "--no-switcher" not in sys.argv:
         import switcher_test
         switcher_test.run(check)

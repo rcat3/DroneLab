@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:dronelab/comm/hivesight_recording.dart';
+import 'package:dronelab/comm/hivesight_recording_writer.dart';
 import 'package:dronelab/comm/identity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -113,6 +114,31 @@ void main() {
   test('something that is not a recording is refused', () async {
     final f = File('${dir.path}/d.hivesight')..writeAsStringSync('not a zip at all, just text that goes on a bit');
     expect(Recording.open(f.path), throwsA(isA<RecordingException>()));
+  });
+
+  test('a recording the Guide writes opens, and says what it uses', () async {
+    final me = await Identity.fromSeed(List.filled(32, 9));
+    final out = Platform.environment['WRITE_DIR'] ?? dir.path; // set to check it from Python
+    final path = '$out/written.hivesight';
+    final len = await writeRecording(
+      path,
+      me: me,
+      authorName: 'Guide',
+      title: 'Kept',
+      description: 'Some words\nand a pulse',
+      timelineText:
+          '{"start":{"photic":{"on":false}},"events":[{"t":1,"type":"words","layer":0,"text":"hi"},'
+          '{"t":2.5,"type":"set","path":"photic.on","value":true},{"t":4,"type":"end"}]}',
+    );
+    expect(len, 4);
+    final r = await Recording.open(path);
+    await r.verifyFiles();
+    expect(r.title, 'Kept');
+    expect(r.description, 'Some words\nand a pulse');
+    expect(r.authorName, 'Guide');
+    expect(r.features, {'words', 'light_pulse'});
+    expect(r.length, 4);
+    expect(r.origin, 'live');
   });
 
   // The sender's recording.py writes the same format: set REC_DIR to a folder of its .hivesight files

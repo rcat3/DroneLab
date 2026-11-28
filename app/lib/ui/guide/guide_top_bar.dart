@@ -107,6 +107,27 @@ class GuideTopBar extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
+        Tooltip(
+          message: g.recording
+              ? 'Stop recording: you then name it and keep it'
+              : 'Record what you do (settings and words) as a recording others can play',
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: Size(compact ? 48 : 110, 48),
+              padding: pad,
+              foregroundColor: g.recording ? Kc.softRed : Kc.text,
+              side: BorderSide(color: g.recording ? Kc.red : Kc.line),
+            ),
+            onPressed: live ? (g.recording ? g.stopRecording : g.startRecording) : null,
+            icon: Icon(g.recording ? Icons.stop : Icons.fiber_manual_record, size: 18, color: Kc.red),
+            label: Text(
+              g.recording
+                  ? (compact ? _mmss(g.recordElapsed) : 'STOP  ${_mmss(g.recordElapsed)}')
+                  : (compact ? '' : 'RECORD'),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
         IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
         IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
         const SizedBox(width: 4),
@@ -115,6 +136,8 @@ class GuideTopBar extends StatelessWidget {
     );
   }
 }
+
+String _mmss(double s) => '${s ~/ 60}:${(s.round() % 60).toString().padLeft(2, '0')}';
 
 /// The session in a line: when it ends and how many Vessels are in it, or
 /// what the sender's doing.

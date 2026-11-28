@@ -9,6 +9,7 @@ import 'guide/guide_column.dart';
 import 'guide/guide_layout.dart';
 import 'guide/guide_quick.dart';
 import 'guide/guide_top_bar.dart';
+import 'guide/save_recording.dart';
 import 'theme.dart';
 
 /// HiveSight's Guide page, on a computer: a top bar that's always there
@@ -41,6 +42,7 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     _notices = g.notices.stream.listen((t) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
     });
+    g.addListener(_offerSave);
     g.words.load();
     g.presetStore.load();
     GuideUi.instance.load();
@@ -50,9 +52,20 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
 
   @override
   void dispose() {
+    g.removeListener(_offerSave);
     _notices?.cancel();
     _focus.dispose();
     super.dispose();
+  }
+
+  bool _saving = false;
+
+  /// A recording's just been stopped: name it and keep it.
+  void _offerSave() {
+    if (_saving || g.recorded == null || !mounted) return;
+    _saving = true;
+    final messenger = ScaffoldMessenger.of(context);
+    saveRecorded(context, g, messenger).whenComplete(() => _saving = false);
   }
 
   void _talk(bool on) {
