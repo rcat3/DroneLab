@@ -31,7 +31,7 @@ RECORDING_DOMAIN = b"dronelab-hivesight-recording-v1\0"
 
 # Settings a recording may set: the Vessel ignores everything else
 SETTING_SECTIONS = ("mix", "beats", "fx", "spiral", "photic")
-EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "audio", "audio_stop", "end")
+EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "audio", "audio_stop", "toys", "end")
 AUDIO_TRACKS = ("voice", "music")
 PICTURE_KINDS = ("file", "image", "color", "black")
 LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb")
@@ -75,6 +75,8 @@ def features_of(timeline: dict) -> list[str]:
                 used.add("images")
         if e.get("type") == "audio":
             used.add(e.get("track", ""))
+        if e.get("type") == "toys":
+            used.add("toys")
     return sorted(used)
 
 
@@ -103,6 +105,8 @@ def check_timeline(timeline: dict) -> None:
             check_picture(n, e)
         if e["type"] in ("audio", "audio_stop"):
             check_audio(n, e)
+        if e["type"] == "toys" and not (isinstance(e.get("v"), str) and 0 < len(e["v"]) <= 400):
+            raise RecordingError(f"event {n}: a toys cue carries a command (v, base64)")
         if e["type"] in ("set", "ramp") and str(e.get("path", "")).split(".")[0] not in SETTING_SECTIONS:
             raise RecordingError(f"event {n}: {e.get('path')!r} can't be set by a recording")
 

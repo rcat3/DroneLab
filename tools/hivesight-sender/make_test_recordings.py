@@ -10,6 +10,7 @@ person every time you make them). Three recordings:
   words        words typed on and cleared over a slow glow
   light pulse  the same with the light pulse in it, to try the consent step
   pictures     colours, a still and a short film (test pattern), through cuts and fades
+  toys         vibration on V1 in steps, with words (a unit with a toy on V1 needed)
   sound        a film with its own beeps, two music tones crossfading, and a voice (tone) track
 """
 from __future__ import annotations
@@ -124,6 +125,28 @@ def sound(work: Path):
                                          "media/voice.ogg": v}
 
 
+def vibe(level: int, mask: int = 1, speed: int = 100) -> str:
+    """An others.h Vibe set command (0x41), base64: [mask, a level for each channel in it, speed, react, no pattern]."""
+    import base64
+    levels = [level for c in range(6) if mask & (1 << c)]
+    return base64.b64encode(bytes([0x41, mask, *levels, speed & 255, speed >> 8, 0, 0])).decode()
+
+
+STOP_TOYS = "QA=="      # 0x40
+
+
+def toys():
+    ev = [{"t": 0.0, "type": "set", "path": "fx.fade", "value": 1.0},
+          word(1.0, 0, "Gently", size=0.14),
+          {"t": 3.0, "type": "toys", "v": vibe(4)},
+          {"t": 8.0, "type": "toys", "v": vibe(10)},
+          word(9.0, 0, "More", size=0.14),
+          {"t": 13.0, "type": "toys", "v": STOP_TOYS},
+          word(14.0, 0, "And rest", size=0.14),
+          {"t": 18.0, "type": "end"}]
+    return {"start": {}, "events": ev}
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
@@ -139,6 +162,11 @@ def main():
         m = recording.build(p, title=title, author=TEST_AUTHOR, author_name="Test Author", timeline=tl,
                             description=about, origin="script")
         print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features']) or 'settings only'}")
+    p = out / "toys.hivesight"
+    m = recording.build(p, title="Toys", author=TEST_AUTHOR, author_name="Test Author", timeline=toys(),
+                        description="Vibration on V1 at a low level, then higher, then stopped, with words. Needs a unit with a "
+                                    "toy mapped to V1, and your OK to use your toys.", origin="script")
+    print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features'])}")
     with tempfile.TemporaryDirectory() as work:
         tl, media = sound(Path(work))
         p = out / "sound.hivesight"

@@ -701,7 +701,7 @@ class Sender:
         d("toys", self._cmd_toys, {
             "to": P("string", "the Vessel's id"),
             "v": P("string", "an others.h Vibe command, base64", required=True, max_len=400),
-        }, "Send a toy command to one Vessel.", scope="toys")
+        }, "Send a toy command to one Vessel.", cue=True, scope="toys")
         d("session", self._cmd_session, {
             "token": P("string", required=True), "expires": P("number", required=True)}, "Open a session.")
         d("session_end", self._cmd_session_end, doc="End the session.")

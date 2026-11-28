@@ -33,6 +33,7 @@ class Recorder:
         self._last: dict[str, float] = {}
         self._held: dict[str, tuple[float, object]] = {}
         self._timers: dict[str, asyncio.TimerHandle] = {}
+        self.toys_for: str | None = None    # the one Vessel whose toys are recorded
         self.media: dict[str, str] = {}     # name in the recording -> the file's path here
 
     # ----------------------------------------------------------------- state
@@ -45,6 +46,7 @@ class Recorder:
         self.scripted = False
         self.events = []
         self.media = {}
+        self.toys_for = None
         self._last, self._held = {}, {}
         self._t0 = self.d.clock()
         self.start_state = {s: copy.deepcopy(self.state[s]) for s in recording.SETTING_SECTIONS if s in self.state}
@@ -135,6 +137,12 @@ class Recorder:
         elif kind == "set_many":
             for path, value in (cue.get("values") or {}).items():
                 self._set(path, value, t)
+        elif kind == "toys":
+            # A recording has one Vessel: the first whose toys were driven
+            if self.toys_for is None:
+                self.toys_for = cue.get("to")
+            if cue.get("to") == self.toys_for and isinstance(cue.get("v"), str):
+                self.events.append({"t": round(t, 3), "type": "toys", "v": cue["v"]})
         elif kind in ("words", "words_append", "words_clear"):
             self.events.append({**cue, "t": round(t, 3)})
 

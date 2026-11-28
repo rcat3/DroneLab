@@ -15,6 +15,8 @@ import org.json.JSONObject
  *   words / words_append / words_clear   the Guide's wire messages, as sent
  *   picture {source, transition}   what's on the picture (see Pictures)
  *   audio / audio_stop   the voice and music (see Sounds)
+ *   toys {v}   an others.h Vibe command, base64, as the Guide sent it: given to the app, which
+ *              checks the Vessel's permissions and holds the unit's lease (VesselToys)
  *   end                      the recording is over
  * "start" is a {"section": {"key": value}} state applied before the first.
  * The format is described in docs/development/hivesight-recordings.md.
@@ -26,6 +28,8 @@ class Player(
     private val picturesOf: () -> Pictures? = { null },
     /** The recording's voice and music (null for one with none). */
     private val soundsOf: () -> Sounds? = { null },
+    /** The Vessel has agreed to the recording's toys (the app still checks its permissions). */
+    private val toysOn: Boolean = false,
     /** The recording ended (the last event, or its `end`); the view fades out. */
     private val onEnd: () -> Unit,
 ) {
@@ -98,6 +102,7 @@ class Player(
                             e.optDouble("fade", 1.0).toFloat(),
                         )
                         "picture" -> e.optJSONObject("source")?.let { picturesOf()?.take(it, e.optJSONObject("transition")) }
+                        "toys" -> if (toysOn) HiveSightActivity.onToys?.invoke(e.optString("v"))
                         "audio" -> soundsOf()?.play(e)
                         "audio_stop" -> soundsOf()?.stop(e)
                         "end" -> ended = true

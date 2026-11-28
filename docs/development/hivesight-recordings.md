@@ -51,6 +51,13 @@ event. `events` are sorted by `t` (seconds):
   time: a new one fades in over `fade_s` as the last fades out; `gain` is its own level, and it
   follows `mix.media_vol`). `audio_stop {track: music, fade_s}` fades the music out.
   A film's own sound plays with the film, from its file.
+- `toys {v}`: an others.h Vibe command (set, pattern part or stop), base64, exactly as
+  the Guide sent it. The Vessel gives it to its app, which plays it on the unit as its own
+  under its Vibe permissions, with the unit's lease (the same as in a live session). A
+  recording is for one Vessel: the toys of the first Vessel driven while recording are kept.
+  The player asks first ("Use my toys", off to begin with), needs Vibe not off and "Ignore
+  toys" off, and ticking it allows the author on Vibe. Whatever's playing stops at the end
+  and when the viewer is left.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
 A recording can only set the sections `mix`, `beats`, `fx`, `spiral` and
@@ -91,7 +98,7 @@ switcher's effect and time as they were then, and the file it came from
 recording is kept: the sender writes the zip, streaming the files, once the
 Guide page has signed a manifest that lists their hashes. A colour or black
 is just a cue. The camera is recorded as black for now (clips come later), and
-a film's pauses and seeks and toys aren't recorded yet. Stills are shown fitted, without the zoom and position
+a film's pauses and seeks aren't recorded yet. Stills are shown fitted, without the zoom and position
 set in the Guide.
 
 Sound is recorded too: the music player's tracks (with the crossfade and
@@ -104,4 +111,4 @@ script or API client did any of it, the manifest's `origin` is `script`.
 
 ## Not built yet
 
-Toys, camera clips, a film's pauses and seeks, the editor, pause and carry on, and QR download. See the plan in the notes.
+Camera clips, a film's pauses and seeks, the editor, pause and carry on, and QR download. See the plan in the notes.
