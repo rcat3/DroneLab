@@ -46,10 +46,11 @@ class Pictures(
         h.post {
             h.removeCallbacksAndMessages(null)
             if (effect == "cut" || secs <= 0.05) {
-                swap(source); renderer.pictureMix = 1f
+                swap(source) {}; renderer.pictureMix = 1f
             } else {
-                // Out through black, the new one in. (A dissolve is the same, for now.)
-                ramp(renderer.pictureMix, 0f, secs / 2) { swap(source); ramp(0f, 1f, secs / 2) {} }
+                // Out through black, the new one in (once it has a picture: the old one's last frame mustn't
+                // come back). A dissolve is the same, for now.
+                ramp(renderer.pictureMix, 0f, secs / 2) { swap(source) { ramp(0f, 1f, secs / 2) {} } }
             }
         }
     }
@@ -81,8 +82,9 @@ class Pictures(
         step.run()
     }
 
-    private fun swap(src: JSONObject) {
+    private fun swap(src: JSONObject, ready: () -> Unit) {
         film?.stop(); film = null
+        if (src.optString("kind") == "file") { playFilm(src, ready); return }
         when (src.optString("kind")) {
             "color" -> {
                 // The colour is a setting too (color.rgb): a recording can change it while it's showing
@@ -91,9 +93,9 @@ class Pictures(
                 renderer.pictureMode = 3
             }
             "image" -> still(src)
-            "file" -> playFilm(src)
             else -> renderer.pictureMode = 0
         }
+        ready()
     }
 
     private fun range(name: String): LongArray? = ranges[name]
@@ -124,11 +126,17 @@ class Pictures(
         }
     }
 
-    private fun playFilm(src: JSONObject) {
+    private fun playFilm(src: JSONObject, ready: () -> Unit, waited: Int = 0) {
         val r = range(src.optString("file")); val surf = surface()
-        if (r == null || surf == null) { renderer.pictureMode = 0; return }
+        if (r == null) { renderer.pictureMode = 0; ready(); return }
+        if (surf == null) {
+            // The view's surface isn't made yet (a film at the very start): wait for it a moment
+            renderer.pictureMode = 0
+            if (waited < 80) h.postDelayed({ playFilm(src, ready, waited + 1) }, 50) else ready()
+            return
+        }
         film = FilmPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
-            src.optBoolean("loop"), renderer, audio()).also { it.start() }
+            src.optBoolean("loop"), renderer, audio()) { h.post(ready) }.also { it.start() }
     }
 
     /** Decodes a film inside the zip to the renderer's surface, paced by its own timestamps. */
@@ -136,7 +144,10 @@ class Pictures(
         private val zip: File, private val offset: Long, private val size: Long, private val surf: Surface,
         private val layout: String, private val from: Double, private val loop: Boolean,
         private val renderer: StereoRenderer, private val audio: AudioEngine?,
+        /** Called once, when the first frame is on the picture. */
+        private val onShown: () -> Unit = {},
     ) {
+        private var told = false
         @Volatile private var running = false
         private var thread: Thread? = null
         @Volatile var paused = false
@@ -163,6 +174,9 @@ class Pictures(
             } catch (_: InterruptedException) {
             } catch (e: Exception) {
                 Log.w(TAG, "film failed: ${e.message}")
+            }            finally {
+                // A film that never got a picture still lets the fade go on
+                if (!told && running) { told = true; onShown() }
             }
         }
 
@@ -232,6 +246,7 @@ class Pictures(
                         codec.releaseOutputBuffer(o, true)
                         if (!shown) {
                             shown = true; renderer.pictureMode = 1
+                            if (!told) { told = true; onShown() }
                             // The film's own sound starts with its picture
                             if (audio != null) {
                                 val t = TrackPcm()
