@@ -157,7 +157,7 @@ class HiveSightActivity : Activity() {
         if (playing) audio.start(network = false) else { decoder.start(); video.start(); audio.start() }
         inFront = true
         Quiet.start(this)
-        if (playing) player?.start()
+        if (playing) beginPlayback()
         else {
             if (ended == null) control.start()
             ui.post(statsTick)
@@ -170,6 +170,7 @@ class HiveSightActivity : Activity() {
         inFront = false
         Quiet.restore(this)
         if (playing) {
+            ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer)
             // Leaving the view stops a recording for good: there is no one to carry on for
             player?.stop()
             renderer.exiting = true
@@ -292,6 +293,48 @@ class HiveSightActivity : Activity() {
             ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
     }
 
+    // ------------------------------------------------------- recording start
+    // A recording waits before it starts, with what it is and a countdown on both
+    // eyes' halves (time to get the headset on); then the text fades and the
+    // recording begins a few seconds later.
+    private var countdownEnd = 0L
+    private var counting = false
+    private val startPlayer = Runnable { player?.start() }
+
+    private val countdownTick = object : Runnable {
+        override fun run() {
+            val left = ((countdownEnd - android.os.SystemClock.elapsedRealtime() + 999) / 1000).toInt()
+            if (left > 0) {
+                for (l in labels) l.text = infoText(left)
+                ui.postDelayed(this, 250)
+                return
+            }
+            for (l in labels) l.animate().alpha(0f).setDuration(INFO_FADE_MS).start()
+            ui.postDelayed(startPlayer, INFO_FADE_MS + START_AFTER_FADE_MS)
+        }
+    }
+
+    private fun infoText(left: Int): String {
+        val title = playTitle.ifEmpty { "A recording" }
+        val by = intent.getStringExtra("author")?.takeIf { it.isNotEmpty() }?.let { "\nby $it" } ?: ""
+        val about = intent.getStringExtra("description")?.takeIf { it.isNotEmpty() }
+            ?.let { "\n\n" + if (it.length > 260) it.take(257) + "…" else it } ?: ""
+        val len = intent.getIntExtra("length", 0).let { if (it > 0) "  ·  ${it / 60}:${"%02d".format(it % 60)}" else "" }
+        return "$title$by$len$about\n\nStarts in ${left / 60}:${"%02d".format(left % 60)}\nHold volume-down to leave"
+    }
+
+    private fun beginPlayback() {
+        if (counting) return
+        counting = true
+        val delay = intent.getIntExtra("delay", 0)
+        if (delay <= 0) { player?.start(); return }
+        for (l in labels) { l.textSize = 15f; l.setPadding(dp(28), dp(16), dp(28), dp(16)); l.alpha = 1f }
+        countdownEnd = android.os.SystemClock.elapsedRealtime() + delay * 1000L
+        ui.post(countdownTick)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
     /** The recording is over: fade to black, stop the toys, and close the view. */
     private fun endPlayback() {
         if (isFinishing) return
@@ -372,6 +415,10 @@ class HiveSightActivity : Activity() {
 
         /** How long volume-down is held to leave the session. */
         const val EXIT_HOLD_MS = 1500L
+
+        /** A recording's info text fades over this, and it begins this long after. */
+        private const val INFO_FADE_MS = 1500L
+        private const val START_AFTER_FADE_MS = 3000L
 
         /** The session, from the intent MainActivity starts this with; null if it isn't one. */
         fun sessionOf(i: android.content.Intent): Session? {

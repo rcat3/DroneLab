@@ -62,14 +62,17 @@ def words_glow(pulse: bool):
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
-    for name, title, tl in (
-        ("breathing", "Breathing", breathing()),
-        ("words", "Words on a glow", words_glow(False)),
-        ("light-pulse", "Words with a light pulse", words_glow(True)),
+    for name, title, tl, about in (
+        ("breathing", "Breathing", breathing(),
+         "A minute of slow breathing: a spiral that swells and fades, and soft beats underneath. Nothing flashes."),
+        ("words", "Words on a glow", words_glow(False),
+         "Three short phrases to breathe to, over a slow glow. Settle in before it starts."),
+        ("light-pulse", "Words with a light pulse", words_glow(True),
+         "The same words with a flashing light pulse. Not for anyone sensitive to flashing lights."),
     ):
         p = out / f"{name}.hivesight"
         m = recording.build(p, title=title, author=TEST_AUTHOR, author_name="Test Author", timeline=tl,
-                            description="A test recording made by make_test_recordings.py", origin="script")
+                            description=about, origin="script")
         print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features']) or 'settings only'}")
 
 

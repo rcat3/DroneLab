@@ -24,6 +24,12 @@ file's hash once, at import.
 (and later `toys`, `voice`, `video`). A recording that sets `photic.on` has
 `light_pulse`.
 
+`description` is the creator's note (up to 2000 characters). The Vessel shows
+it in the consent dialog and, in the headset, with a countdown before it
+plays. How long that wait is, is a setting on the phone (HiveSight →
+Settings, 1 minute to begin with): the info shows on both eyes' halves, then
+fades, and the recording starts a few seconds later.
+
 ## The timeline
 
 `start` is a `{"section": {"key": value}}` state applied before the first

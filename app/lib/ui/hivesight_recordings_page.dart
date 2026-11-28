@@ -7,6 +7,7 @@ import '../comm/hivesight_recording.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'hivesight_button.dart' show hiveSightSupported, offerHiveSightQuiet;
+import 'hivesight_settings_page.dart';
 import 'theme.dart';
 
 const _channel = MethodChannel('dronelab/hivesight');
@@ -169,6 +170,15 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
                   : 'From $author.',
             ),
             const SizedBox(height: 8),
+            if (r.description.trim().isNotEmpty) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: Kc.raised, borderRadius: BorderRadius.circular(8)),
+                child: Text(r.description.trim()),
+              ),
+              const SizedBox(height: 8),
+            ],
             Text('${_clock(r.length)} long. It uses: ${_uses(r)}.'),
             if (!allowed) ...[
               const SizedBox(height: 8),
@@ -212,6 +222,10 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
       'title': r.title,
       'author': author,
       'lightPulse': choice,
+      'description': r.description.trim(),
+      'length': r.length.round(),
+      // The wait before it starts, with a countdown
+      'delay': await HiveSightSettings.startDelay(),
     });
     comm.setVesselView(true);
   } on PlatformException catch (e) {
