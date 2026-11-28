@@ -122,6 +122,27 @@ brings the state up to date first: the settings (a ramp part way through carries
 the words showing, the picture (a film from the right place in it), the music and the voice
 (from the right place in their files) and the toys' last command, then runs on from there.
 
+## Sharing by a QR code
+
+A code is just a link to the `.hivesight` file (`comm/hivesight_share.dart`): https to anywhere, or
+plain http to an address on the local network. Two ways to make one:
+
+- **From this phone**: Recordings → Share with a code. `RecordingShare` serves that one file over the
+  Wi-Fi (a random port and a random 128-bit token in the path, GET and HEAD, single `Range` requests)
+  for as long as the dialog is open. Nothing else is reachable.
+- **From a link**: Recordings → Make a code from a link. The file is hosted anywhere that sends a
+  link straight to it and answers range requests.
+
+The scanning side (HiveSight → Get a recording from a code) looks before it downloads: a zip keeps its
+list of files at the end, so `Recording.fromSource` reads the end of the file, the manifest, its
+signature and the timeline over range requests (`HttpBytes`, about six small requests, none of the
+media) and checks the signature and the timeline's hash. The person sees who made it, how long, how big
+and what it uses, and says Download or not. A server that can't answer ranges can still be downloaded
+from after a warning. The download streams into a `.part` file in the recordings folder, then
+`Recording.importDownloaded` checks every hash and moves it in (or deletes it). So a link can't make
+anything play: playing is still the usual consent. `test/hivesight_share_test.dart` runs a share and a
+download in-process, including ranges, altered files and servers with no ranges.
+
 ## Not built yet
 
-A real dissolve (two pictures at once; it fades through black for now), the editor, and QR download. See the plan in the notes.
+A real dissolve (two pictures at once; it fades through black for now) and the editor. See the plan in the notes.

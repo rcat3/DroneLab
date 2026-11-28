@@ -6,6 +6,7 @@ import '../comm/hivesight_invite.dart';
 import '../comm/hivesight_recording.dart';
 import 'hivesight_button.dart' show joinHiveSight;
 import 'hivesight_recordings_page.dart';
+import 'hivesight_get_recording.dart';
 import 'hivesight_scan_page.dart';
 import 'hivesight_settings_page.dart';
 import 'theme.dart';
@@ -101,6 +102,15 @@ class _HiveSightPageState extends State<HiveSightPage> {
               final n => '$n recordings on this phone',
             },
             onTap: () => _open(HiveSightRecordingsPage(comm: widget.comm)),
+          ),
+          _Entry(
+            icon: Icons.qr_code_scanner,
+            title: 'Get a recording from a code',
+            subtitle: "Scan someone's code to download their recording",
+            onTap: () async {
+              await scanForRecording(context, widget.comm);
+              _load();
+            },
           ),
           const _Heading('This phone'),
           _Entry(

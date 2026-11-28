@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../comm/hivesight_invite.dart';
 import '../comm/hivesight_join.dart';
+import '../comm/hivesight_share.dart';
 import 'theme.dart';
 
 const _channel = MethodChannel('dronelab/hivesight');
@@ -13,8 +14,12 @@ const _channel = MethodChannel('dronelab/hivesight');
 /// internet). Pops with the invitation once it sees a good one; anything
 /// else is said and the scanning goes on. The camera's permission is asked
 /// when this opens, which is when the person has tapped Scan.
+///
+/// With [forRecording] it looks for a recording's code instead (a link to the file) and pops with
+/// the [RecordingLink].
 class HiveSightScanPage extends StatefulWidget {
-  const HiveSightScanPage({super.key});
+  final bool forRecording;
+  const HiveSightScanPage({super.key, this.forRecording = false});
 
   @override
   State<HiveSightScanPage> createState() => _HiveSightScanPageState();
@@ -36,6 +41,21 @@ class _HiveSightScanPageState extends State<HiveSightScanPage> {
     for (final b in capture.barcodes) {
       final text = b.rawValue;
       if (text == null) continue;
+      if (widget.forRecording) {
+        final link = RecordingLink.parse(text);
+        if (link != null) {
+          _done = true;
+          Navigator.pop<RecordingLink>(context, link);
+          return;
+        }
+        if (_said != text) {
+          _said = text;
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(SnackBar(content: Text(RecordingLink.problem(text))));
+        }
+        continue;
+      }
       final code = await readCode(text);
       if (!mounted || _done) return;
       if (code.result == CodeResult.ok) {
@@ -84,19 +104,19 @@ class _HiveSightScanPageState extends State<HiveSightScanPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("Scan a Guide's code")),
+      appBar: AppBar(title: Text(widget.forRecording ? "Scan a recording's code" : "Scan a Guide's code")),
       body: Stack(
         fit: StackFit.expand,
         children: [
           MobileScanner(controller: _controller, onDetect: _onDetect, errorBuilder: (context, e) => _refused(e)),
-          const Positioned(
+          Positioned(
             left: 0,
             right: 0,
             bottom: 24,
             child: Text(
-              "Point the camera at the code on the Guide's screen.",
+              widget.forRecording ? "Point the camera at the recording's code." : "Point the camera at the code on the Guide's screen.",
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]),
+              style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]),
             ),
           ),
         ],

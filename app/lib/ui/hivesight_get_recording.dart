@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+
+import '../comm/comm_controller.dart';
+import '../comm/hivesight_recording.dart';
+import '../comm/hivesight_share.dart';
+import 'hivesight_recordings_page.dart' show recordingClock, recordingUses;
+import 'hivesight_scan_page.dart';
+import 'theme.dart';
+
+/// Scans a recording's code and gets what it points at, telling the person how it went. True if one was added.
+Future<bool> scanForRecording(BuildContext context, CommController comm) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final link = await Navigator.of(context).push<RecordingLink>(
+    MaterialPageRoute(builder: (_) => const HiveSightScanPage(forRecording: true)),
+  );
+  if (link == null || !context.mounted) return false;
+  final said = await getRecordingFromLink(context, comm, link);
+  if (said != null) messenger.showSnackBar(SnackBar(content: Text(said)));
+  return said != null && said.startsWith('Added');
+}
+
+/// Gets the recording a code points at: looks at it first (who made it, how long, what it uses and
+/// how big it is) and downloads it only when the person says to. It's checked in full as it's kept,
+/// like any import. Returns what to tell the person, or null if they backed out.
+Future<String?> getRecordingFromLink(BuildContext context, CommController comm, RecordingLink link) async {
+  final nav = Navigator.of(context, rootNavigator: true);
+  // Looking at it
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const AlertDialog(
+      content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Expanded(child: Text('Looking at the recording…'))]),
+    ),
+  );
+  Recording? looked;
+  String? why;
+  try {
+    looked = await previewRecording(link);
+  } on RecordingException catch (e) {
+    why = e.message;
+  }
+  if (!context.mounted) return null;
+  nav.pop(); // the looking dialog
+  // A server that can't be looked at can still be downloaded from, if the person says so
+  final blind = why != null && why.contains('part of a file');
+  if (why != null && !blind) return why;
+  final have = looked != null && (await Recording.imported()).any((r) => r.id == looked!.id);
+  if (!context.mounted) return null;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(looked == null ? 'Download a recording?' : 'Download "${looked.title.isEmpty ? 'Untitled' : looked.title}"?'),
+      content: SingleChildScrollView(child: looked == null ? _blind(link) : _about(comm, looked, have)),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(have ? 'Download again' : 'Download')),
+      ],
+    ),
+  );
+  if (go != true || !context.mounted) return null;
+  final dl = Download(link);
+  final progress = ValueNotifier<int>(0);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (d) => AlertDialog(
+      title: const Text('Downloading'),
+      content: ValueListenableBuilder<int>(
+        valueListenable: progress,
+        builder: (_, n, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LinearProgressIndicator(value: dl.total > 0 ? (dl.received / dl.total).clamp(0.0, 1.0) : null),
+            const SizedBox(height: 8),
+            Text(dl.total > 0 ? '${_size(dl.received)} of ${_size(dl.total)}' : _size(dl.received)),
+          ],
+        ),
+      ),
+      actions: [TextButton(onPressed: dl.cancel, child: const Text('Cancel'))],
+    ),
+  );
+  Recording? got;
+  String? failed;
+  try {
+    got = await dl.run(() => progress.value++);
+  } on RecordingException catch (e) {
+    failed = e.message;
+  }
+  progress.dispose();
+  if (context.mounted) nav.pop(); // the downloading dialog
+  if (failed != null) return failed == 'Cancelled' ? null : "Couldn't get it: $failed";
+  return 'Added "${got!.title}". Play it from HiveSight → Recordings.';
+}
+
+Widget _blind(RecordingLink link) => Column(
+  mainAxisSize: MainAxisSize.min,
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    Text('From ${link.url.host}.'),
+    const SizedBox(height: 8),
+    const Text(
+      "That link can't be looked at first, so you'd be downloading it without knowing what it is. "
+      "It's checked when it arrives, and nothing plays until you agree to what it uses.",
+    ),
+  ],
+);
+
+Widget _about(CommController comm, Recording r, bool have) {
+  final known = comm.people[r.authorId]?.name ?? '';
+  final author = known.isNotEmpty ? known : r.authorName.isNotEmpty ? r.authorName : r.authorShort;
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(known.isEmpty ? 'From $author (${r.authorShort}), someone you don\'t know.' : 'From $author.'),
+      const SizedBox(height: 8),
+      if (r.description.trim().isNotEmpty) ...[
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: Kc.raised, borderRadius: BorderRadius.circular(8)),
+          child: Text(r.description.trim()),
+        ),
+        const SizedBox(height: 8),
+      ],
+      Text('${recordingClock(r.length)} long, ${_size(r.bytes)}. It uses: ${recordingUses(r)}.'),
+      const SizedBox(height: 8),
+      Text(
+        have
+            ? 'You already have this one.'
+            : 'The signature is right. Nothing plays until you agree to what it uses.',
+        style: const TextStyle(color: Kc.muted),
+      ),
+      if (r.usesLightPulse) ...[
+        const SizedBox(height: 8),
+        const Text('It has a flashing light pulse.', style: TextStyle(color: Kc.warn)),
+      ],
+    ],
+  );
+}
+
+String _size(int b) => b < 1 << 20 ? '${(b / 1024).ceil()} KB' : b < 1 << 30 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
