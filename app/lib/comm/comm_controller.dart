@@ -86,7 +86,18 @@ class ServerSettings {
   int port;
   String username;
   String password;
-  ServerSettings({this.host = '', this.port = 64738, this.username = '', this.password = ''});
+  String name;                // what it's called in the saved list; empty for the address
+  ServerSettings({this.host = '', this.port = 64738, this.username = '', this.password = '', this.name = ''});
+
+  String get label => name.isNotEmpty ? name : host;
+  bool sameServer(ServerSettings o) => host == o.host && port == o.port;
+
+  Map<String, Object> toJson() => {'name': name, 'host': host, 'port': port, 'password': password};
+  static ServerSettings fromJson(Map<String, dynamic> j) => ServerSettings(
+      host: j['host'] as String? ?? '',
+      port: (j['port'] as num?)?.toInt() ?? 64738,
+      password: j['password'] as String? ?? '',
+      name: j['name'] as String? ?? '');
 
   bool get complete => host.isNotEmpty && username.isNotEmpty;
 }
@@ -192,6 +203,8 @@ class CommController extends ChangeNotifier {
     return calls.isNotEmpty || (st != null && (st.sending || st.hearsVoice || st.recording));
   });
   ServerSettings server = ServerSettings();
+  /// The servers kept for switching between, the current one among them.
+  List<ServerSettings> savedServers = [];
   int bufferMs = 60;
 
   MumbleClient? mumble;
@@ -300,7 +313,16 @@ class CommController extends ChangeNotifier {
       port: p.getInt('port') ?? 64738,
       username: p.getString('username') ?? '',
       password: p.getString('password') ?? '',
+      name: p.getString('serverName') ?? '',
     );
+    try {
+      savedServers = [
+        for (final j in jsonDecode(p.getString('savedServers') ?? '[]') as List) ServerSettings.fromJson(j as Map<String, dynamic>)
+      ];
+    } catch (e) {
+      debugPrint('savedServers: $e');
+    }
+    if (server.host.isNotEmpty && !savedServers.any(server.sameServer)) savedServers.add(server);
     bufferMs = p.getInt('bufferMs') ?? 60;
     final a = p.getString('avatar');
     avatar = a == null ? null : base64Decode(a);
@@ -473,8 +495,38 @@ class CommController extends ChangeNotifier {
     await p.setInt('port', s.port);
     await p.setString('username', s.username);
     await p.setString('password', s.password);
+    await p.setString('serverName', s.name);
     await p.setInt('bufferMs', buffer);
+    if (s.host.isNotEmpty) {
+      final i = savedServers.indexWhere(s.sameServer);
+      if (i < 0) {
+        savedServers.add(s);
+      } else {
+        savedServers[i] = s;
+      }
+      await _storeSavedServers();
+    }
     notifyListeners();
+  }
+
+  Future<void> _storeSavedServers() =>
+      _prefs!.setString('savedServers', jsonEncode([for (final s in savedServers) s.toJson()]));
+
+  /// Take [s] out of the saved list. The one in use stays in use.
+  Future<void> forgetSavedServer(ServerSettings s) async {
+    savedServers.removeWhere(s.sameServer);
+    await _storeSavedServers();
+    notifyListeners();
+  }
+
+  /// Switch to the saved server [s]: leave the one before, join this.
+  Future<String?> switchServer(ServerSettings s) async {
+    if (server.username.isEmpty) return 'Give yourself a name first, in Setup → Identity';
+    final changed = !s.sameServer(server) || s.password != server.password;
+    await saveServer(ServerSettings(host: s.host, port: s.port, username: server.username, password: s.password, name: s.name), bufferMs);
+    if (changed && _serverWanted) await disconnectServer(forGood: false);
+    await connectServer();
+    return null;
   }
 
   // ----- The board -----
@@ -1614,7 +1666,11 @@ class CommController extends ChangeNotifier {
     if (server.username.isEmpty) return 'Give yourself a name first, in Setup → Identity';
     if (joinedServer(i)) return null;
     final changed = server.host != i.host || server.port != i.port || server.password != i.password;
-    await saveServer(ServerSettings(host: i.host, port: i.port, username: server.username, password: i.password), bufferMs);
+    final known = savedServers.where((k) => k.host == i.host && k.port == i.port);
+    await saveServer(
+        ServerSettings(
+            host: i.host, port: i.port, username: server.username, password: i.password, name: known.isEmpty ? '' : known.first.name),
+        bufferMs);
     if (changed && _serverWanted) await disconnectServer(forGood: false);
     await connectServer();
     return null;

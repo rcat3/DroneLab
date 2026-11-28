@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../comm/comm_controller.dart';
@@ -12,6 +14,7 @@ class ServerPage extends StatefulWidget {
 }
 
 class _ServerPageState extends State<ServerPage> {
+  late final _name = TextEditingController(text: widget.comm.server.name);
   late final _host = TextEditingController(text: widget.comm.server.host);
   late final _port = TextEditingController(text: '${widget.comm.server.port}');
   late final _password = TextEditingController(text: widget.comm.server.password);
@@ -20,18 +23,37 @@ class _ServerPageState extends State<ServerPage> {
 
   @override
   void dispose() {
-    for (final c in [_host, _port, _password]) {
+    for (final c in [_name, _host, _port, _password]) {
       c.dispose();
     }
     super.dispose();
   }
 
+  String? _hostError, _portError;
+
+  /// An IPv4 or IPv6 address, or a host name; nothing with spaces or stray characters.
+  static bool validHost(String h) {
+    if (h.isEmpty || h.length > 253) return false;
+    if (InternetAddress.tryParse(h) != null) return true;
+    if (RegExp(r'^[\d.]+$').hasMatch(h)) return false;     // looks like an IPv4 address, but isn't one
+    return RegExp(r'^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$').hasMatch(h);
+  }
+
   Future<void> _save() async {
+    final host = _host.text.trim();
+    final portText = _port.text.trim();
+    final port = portText.isEmpty ? 64738 : int.tryParse(portText);
+    setState(() {
+      _hostError = host.isEmpty || validHost(host) ? null : 'Not a valid IP address or host name';
+      _portError = port != null && port >= 1 && port <= 65535 ? null : 'A port is 1 to 65535';
+    });
+    if (_hostError != null || _portError != null) return;
     final s = ServerSettings(
-      host: _host.text.trim(),
-      port: int.tryParse(_port.text.trim()) ?? 64738,
+      host: host,
+      port: port!,
       username: widget.comm.server.username,     // set under Identity
       password: _password.text,
+      name: _name.text.trim(),
     );
     final changed = s.host != widget.comm.server.host ||
         s.port != widget.comm.server.port ||
@@ -42,6 +64,16 @@ class _ServerPageState extends State<ServerPage> {
       await widget.comm.connectServer();
     }
     if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _switch(ServerSettings s) async {
+    final why = await widget.comm.switchServer(s);
+    if (!mounted) return;
+    if (why != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
+    } else {
+      Navigator.pop(context);
+    }
   }
 
   @override
@@ -56,16 +88,23 @@ class _ServerPageState extends State<ServerPage> {
         children: [
           const Text('The Mumble server everyone joins. Anyone can join it from the Mumble app too.'),
           const SizedBox(height: 16),
+          ..._saved(context),
+          TextField(
+            controller: _name,
+            decoration: const InputDecoration(labelText: 'Name', hintText: 'e.g. Friends, Event (optional)'),
+            textCapitalization: TextCapitalization.sentences,
+          ),
+          const SizedBox(height: 12),
           TextField(
             controller: _host,
-            decoration: const InputDecoration(labelText: 'Address', hintText: 'e.g. 192.168.1.10'),
+            decoration: InputDecoration(labelText: 'Address', hintText: 'e.g. 192.168.1.10', errorText: _hostError),
             keyboardType: TextInputType.url,
             autocorrect: false,
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _port,
-            decoration: const InputDecoration(labelText: 'Port'),
+            decoration: InputDecoration(labelText: 'Port', errorText: _portError),
             keyboardType: TextInputType.number,
           ),
           const SizedBox(height: 12),
@@ -97,5 +136,47 @@ class _ServerPageState extends State<ServerPage> {
         ],
       ),
     );
+  }
+
+  /// The servers kept, to switch between.
+  List<Widget> _saved(BuildContext context) {
+    final c = widget.comm;
+    return [
+      Text('Saved servers', style: Theme.of(context).textTheme.titleSmall),
+      for (final s in c.savedServers)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(s.sameServer(c.server) ? Icons.check_circle : Icons.circle_outlined),
+          title: Text(s.label),
+          subtitle: s.name.isEmpty ? null : Text(s.host),
+          onTap: s.sameServer(c.server) ? null : () => _switch(s),
+          trailing: s.sameServer(c.server)
+              ? null
+              : IconButton(
+                  tooltip: 'Forget',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    await c.forgetSavedServer(s);
+                    if (mounted) setState(() {});
+                  },
+                ),
+        ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          icon: const Icon(Icons.add),
+          label: const Text('Add another server'),
+          onPressed: () => setState(() {
+            for (final t in [_name, _host, _password]) {
+              t.clear();
+            }
+            _port.text = '64738';
+          }),
+        ),
+      ),
+      const Text('Tap a saved server to switch to it. To add one, fill in the details below and tap Save: '
+          'that joins it and keeps the others in this list.'),
+      const SizedBox(height: 16),
+    ];
   }
 }

@@ -288,9 +288,16 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                     ),
                     PanelRow(
                       leading: _LinkIcon(l.server, serverIcon),
-                      title: s.host.isEmpty ? 'Server' : s.host,
+                      title: s.host.isEmpty ? 'Server' : s.label,
                       subtitle: serverStatusText(comm),
                       trailing: [
+                        if (s.complete)
+                          IconButton(
+                            tooltip: 'Edit server',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => Navigator.of(context)
+                                .push(MaterialPageRoute(builder: (_) => ServerPage(comm: comm))),
+                          ),
                         !s.complete
                             ? FilledButton(
                                 onPressed: () => Navigator.of(context)
