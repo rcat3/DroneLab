@@ -45,13 +45,10 @@ class Pictures(
         val secs = (transition?.optDouble("s", 0.0) ?: 0.0).coerceIn(0.0, 60.0)
         h.post {
             h.removeCallbacksAndMessages(null)
-            if (effect == "cut" || secs <= 0.05) {
-                swap(source) {}; renderer.pictureMix = 1f
-            } else {
-                // Out through black, the new one in (once it has a picture: the old one's last frame mustn't
-                // come back). A dissolve is the same, for now.
-                ramp(renderer.pictureMix, 0f, secs / 2) { swap(source) { ramp(0f, 1f, secs / 2) {} } }
-            }
+            // A fade goes out through black and in once the new one has a picture (a dissolve is the
+            // same, for now)
+            PictureFlow.take(effect == "cut" || secs <= 0.05, secs, { renderer.pictureMix }, { renderer.pictureMix = it },
+                ::ramp) { ready -> swap(source, ready) }
         }
     }
 
@@ -126,15 +123,16 @@ class Pictures(
         }
     }
 
-    private fun playFilm(src: JSONObject, ready: () -> Unit, waited: Int = 0) {
-        val r = range(src.optString("file")); val surf = surface()
+    private fun playFilm(src: JSONObject, ready: () -> Unit) {
+        val r = range(src.optString("file"))
         if (r == null) { renderer.pictureMode = 0; ready(); return }
-        if (surf == null) {
-            // The view's surface isn't made yet (a film at the very start): wait for it a moment
-            renderer.pictureMode = 0
-            if (waited < 80) h.postDelayed({ playFilm(src, ready, waited + 1) }, 50) else ready()
-            return
-        }
+        // The view's surface isn't made yet for a film at the very start: wait for it a moment
+        renderer.pictureMode = 0
+        PictureFlow.await({ surface() }, { again -> h.postDelayed(again, PictureFlow.EVERY_MS) }, { surf -> startFilm(src, r, surf, ready) },
+            { ready() })
+    }
+
+    private fun startFilm(src: JSONObject, r: LongArray, surf: Surface, ready: () -> Unit) {
         film = FilmPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
             src.optBoolean("loop"), renderer, audio()) { h.post(ready) }.also { it.start() }
     }
