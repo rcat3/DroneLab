@@ -15,8 +15,7 @@ import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'hivesight_code.dart';
 import 'hivesight_guide_page.dart';
-import 'hivesight_recordings_page.dart';
-import 'hivesight_scan_page.dart';
+import 'hivesight_page.dart';
 import 'permissions_page.dart' show PermissionsPage;
 import 'theme.dart';
 
@@ -234,48 +233,6 @@ class HiveSightButton extends StatefulWidget {
 class _HiveSightButtonState extends State<HiveSightButton> {
   late final Future<bool> _supported = hiveSightSupported();
 
-  Future<void> _open() async {
-    final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getString('hiveSightLast')?.split('\n');
-    final i = last == null || last.length < 3 ? null : HiveSightInvite.parse(last.sublist(2).join('\n'));
-    if (!mounted) return;
-    final again = i == null || i.expired ? null : i;
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('HiveSight'),
-        content: Text(
-          again == null
-              ? "To be a Vessel, join a Guide's invitation: it comes as a text, with a Join button. "
-                    "Or scan the code on a Guide's screen."
-              : 'Join the last session again (until ${HiveSightInvite.clock(again.expires)}), or scan a Guide\'s code.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, 'recordings'), child: const Text('Recordings')),
-          TextButton(onPressed: () => Navigator.pop(c, 'scan'), child: const Text("Scan a Guide's code")),
-          if (again != null) FilledButton(onPressed: () => Navigator.pop(c, 'last'), child: const Text('Join again')),
-          if (again == null) TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK')),
-        ],
-      ),
-    );
-    if (choice == null || !mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final navigator = Navigator.of(context);
-    if (choice == 'recordings') {
-      navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightRecordingsPage(comm: widget.comm)));
-      return;
-    }
-    if (choice == 'scan') {
-      final scanned = await navigator.push<HiveSightInvite>(MaterialPageRoute(builder: (_) => const HiveSightScanPage()));
-      if (scanned == null || !mounted) return;
-      final why = await joinHiveSight(context, widget.comm, scanned, fromCode: true, beforeOpen: widget.before);
-      if (why != null) messenger.showSnackBar(SnackBar(content: Text(why)));
-      return;
-    }
-    final why = await joinHiveSight(context, widget.comm, again!, who: last![0], from: last[1], fromCode: last[0].isEmpty, beforeOpen: widget.before);
-    if (why != null) messenger.showSnackBar(SnackBar(content: Text(why)));
-  }
-
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -301,7 +258,14 @@ class _HiveSightButtonState extends State<HiveSightButton> {
             if (snap.data != true) return const SizedBox.shrink();
             return Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton(onPressed: _open, child: const Text('HiveSight')),
+              child: OutlinedButton(
+                onPressed: () {
+                  final navigator = Navigator.of(context);
+                  widget.before?.call();
+                  navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightPage(comm: widget.comm)));
+                },
+                child: const Text('HiveSight'),
+              ),
             );
           },
         );

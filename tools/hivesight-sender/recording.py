@@ -33,6 +33,7 @@ RECORDING_DOMAIN = b"dronelab-hivesight-recording-v1\0"
 SETTING_SECTIONS = ("mix", "beats", "fx", "spiral", "photic")
 EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "end")
 MAX_PHOTIC_HZ = 30.0
+MAX_DESCRIPTION = 2000     # shown before it plays
 
 
 class RecordingError(Exception):
@@ -94,6 +95,8 @@ def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, time
           created: float | None = None, origin: str = "hand") -> dict:
     """Writes the recording to [path] and returns its manifest. [media] maps
     names inside the zip (media/...) to bytes or a file."""
+    if len(description) > MAX_DESCRIPTION:
+        raise RecordingError(f"the description is over {MAX_DESCRIPTION} characters")
     timeline = dict(timeline, format=FORMAT)
     check_timeline(timeline)
     timeline_bytes = json.dumps(timeline, separators=(",", ":"), ensure_ascii=False).encode()

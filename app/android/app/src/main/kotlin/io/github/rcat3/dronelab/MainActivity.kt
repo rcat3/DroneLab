@@ -143,6 +143,10 @@ class MainActivity : FlutterActivity() {
                     i.putExtra("timeline", call.argument<String>("timeline"))
                     i.putExtra("title", call.argument<String>("title") ?: "")
                     i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
+                    i.putExtra("author", call.argument<String>("author") ?: "")
+                    i.putExtra("description", call.argument<String>("description") ?: "")
+                    i.putExtra("length", call.argument<Int>("length") ?: 0)
+                    i.putExtra("delay", call.argument<Int>("delay") ?: 0)
                     startActivity(i)
                     result.success(null)
                 } else {
