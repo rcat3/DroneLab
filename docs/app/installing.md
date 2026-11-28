@@ -42,7 +42,7 @@ The same app, for a computer in place of a phone: a desktop or laptop on Ubuntu 
    DroneLab/dronelab
    ```
    It needs these, which a desktop usually has already: `sudo apt install libgtk-3-0 libopus0 libsecret-1-0 libx11-6 bluez`.
-3. Tap the status strip at the top, then *Find*.  Pick your unit, and type in the code it shows, as on a phone; or tap *Start a virtual unit*.
+3. Tap the status strip at the top, then *Find*.  Pick your unit, and type in the code it shows, as on a phone; or tap *Start a virtual unit*.  A unit only shows its code while pairing is open: on the unit, tap *Pair a phone* on its *Paired Phones* page first (see [Pair the unit](connecting.md#1-pair-the-unit)).  Pair from the app, not from the computer's own Bluetooth settings, which can't enter the code.
 
 The virtual unit hears through the computer's microphone and plays through its speakers: use headphones, or a voice effect played out loud feeds back.  Closing its window switches it off; the app starts it again next time.  Virtual units reach each other over the local network, but not real units over the radio: for real direct comms, connect a real unit.
 
