@@ -10,7 +10,9 @@ import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'hivesight_button.dart' show hiveSightSupported, offerHiveSightQuiet;
+import 'hivesight_get_recording.dart' show scanForRecording;
 import 'hivesight_settings_page.dart';
+import 'hivesight_share_dialog.dart';
 import 'theme.dart';
 
 const _channel = MethodChannel('dronelab/hivesight');
@@ -77,7 +79,24 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
   Widget build(BuildContext context) {
     final all = _all;
     return Scaffold(
-      appBar: AppBar(title: const Text('HiveSight recordings')),
+      appBar: AppBar(
+        title: const Text('HiveSight recordings'),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'scan') {
+                if (await scanForRecording(context, widget.comm)) await _load();
+              } else {
+                await showLinkCodeDialog(context);
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'scan', child: Text('Get one from a code…')),
+              PopupMenuItem(value: 'link', child: Text('Make a code from a link…')),
+            ],
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _busy ? null : _import,
         icon: _busy
@@ -115,9 +134,14 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
       isThreeLine: true,
       onTap: () => _play(r),
       trailing: PopupMenuButton<String>(
-        onSelected: (v) => v == 'remove' ? _remove(r) : _play(r),
+        onSelected: (v) => switch (v) {
+          'remove' => _remove(r),
+          'share' => showShareDialog(context, r),
+          _ => _play(r),
+        },
         itemBuilder: (_) => const [
           PopupMenuItem(value: 'play', child: Text('Play')),
+          PopupMenuItem(value: 'share', child: Text('Share with a code…')),
           PopupMenuItem(value: 'remove', child: Text('Remove')),
         ],
       ),
@@ -130,6 +154,10 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
     if (why != null) messenger.showSnackBar(SnackBar(content: Text(why)));
   }
 }
+
+String recordingClock(double s) => _clock(s);
+
+String recordingUses(Recording r) => _uses(r);
 
 String _clock(double s) {
   final n = s.round();

@@ -26,9 +26,31 @@ class RecordingException implements Exception {
 }
 
 class _Entry {
-  final int offset; // of the file's bytes in the zip
+  final int offset; // of the file's bytes in the zip (-1: not looked up, a preview only needs three)
   final int size;
   const _Entry(this.offset, this.size);
+}
+
+/// Somewhere a recording's bytes can be read from, a piece at a time: a file, or a link.
+abstract class ByteSource {
+  Future<int> length();
+  Future<Uint8List> read(int position, int count);
+  Future<void> close();
+}
+
+class _FileBytes implements ByteSource {
+  final RandomAccessFile f;
+  _FileBytes(this.f);
+  @override
+  Future<int> length() => f.length();
+  @override
+  Future<Uint8List> read(int position, int count) async {
+    await f.setPosition(position);
+    return f.read(count);
+  }
+
+  @override
+  Future<void> close() => f.close();
 }
 
 /// A recording's manifest, checked.
@@ -85,17 +107,24 @@ class Recording {
   /// hash. Throws [RecordingException] for anything wrong. The other
   /// files' hashes are [verifyFiles]'s (they can be a lot to read).
   static Future<Recording> open(String path) async {
-    final f = await File(path).open();
+    final src = _FileBytes(await File(path).open());
     try {
-      final entries = await _readDirectory(f);
+      return await fromSource(src, path, bytes: await File(path).length());
+    } finally {
+      await src.close();
+    }
+  }
+
+  /// A recording's manifest read from [f] (a link's, say) and checked as [open] does, without the
+  /// files' contents: for showing what it is before it is downloaded. [label] says where it is.
+  static Future<Recording> fromSource(ByteSource f, String label, {int? bytes, bool lookUpAll = true}) async {
+    final path = label;
+    try {
+      final entries = await _readDirectory(f, only: lookUpAll ? null : const {'manifest.json', 'manifest.sig', 'timeline.json'});
       for (final need in ['manifest.json', 'manifest.sig', 'timeline.json']) {
         if (!entries.containsKey(need)) throw RecordingException('$need is missing');
       }
-      Future<Uint8List> read(String name) async {
-        final e = entries[name]!;
-        await f.setPosition(e.offset);
-        return f.read(e.size);
-      }
+      Future<Uint8List> read(String name) async => f.read(entries[name]!.offset, entries[name]!.size);
 
       final manifestBytes = await read('manifest.json');
       final Map<String, dynamic> m;
@@ -132,14 +161,12 @@ class Recording {
         '${m['origin'] ?? 'hand'}',
         ((m['length_s'] as num?) ?? 0).toDouble(),
         {for (final x in (m['features'] as List? ?? const [])) '$x'},
-        await File(path).length(),
+        bytes ?? await f.length(),
         files,
         entries,
       );
     } on FormatException {
       throw const RecordingException("This isn't a HiveSight recording");
-    } finally {
-      await f.close();
     }
   }
 
@@ -202,6 +229,22 @@ class Recording {
     return Recording.open(dest);
   }
 
+  /// A recording that has been downloaded to [part] (a file inside [folder], so it can be moved in
+  /// without copying): checked in full, then kept as the recording it is. The file is gone if it
+  /// isn't one.
+  static Future<Recording> importDownloaded(String part) async {
+    try {
+      final r = await Recording.open(part);
+      await r.verifyFiles();
+      final dest = '${(await folder()).path}/${_safe(r.id)}.hivesight';
+      await File(part).rename(dest);
+      return await Recording.open(dest);
+    } on RecordingException {
+      await File(part).delete();
+      rethrow;
+    }
+  }
+
   /// What's been imported, newest first. Anything that no longer checks out is left out.
   static Future<List<Recording>> imported() async {
     final out = <Recording>[];
@@ -250,13 +293,12 @@ class _DigestSink implements Sink<crypto.Digest> {
 
 /// The names in a zip and where their bytes are (only stored files: a
 /// recording's are never compressed). Handles zip64.
-Future<Map<String, _Entry>> _readDirectory(RandomAccessFile f) async {
+Future<Map<String, _Entry>> _readDirectory(ByteSource f, {Set<String>? only}) async {
   const bad = RecordingException("This isn't a HiveSight recording");
   final len = await f.length();
   if (len < 22) throw bad;
   final tailLen = len < 65557 ? len : 65557;
-  await f.setPosition(len - tailLen);
-  final tail = await f.read(tailLen);
+  final tail = await f.read(len - tailLen, tailLen);
   final t = ByteData.sublistView(tail);
   var eocd = -1;
   for (var i = tail.length - 22; i >= 0; i--) {
@@ -273,16 +315,14 @@ Future<Map<String, _Entry>> _readDirectory(RandomAccessFile f) async {
     // zip64: the locator just before the end record points at the record with the real numbers
     if (eocd < 20 || t.getUint32(eocd - 20, Endian.little) != 0x07064b50) throw bad;
     final at = t.getUint64(eocd - 20 + 8, Endian.little);
-    await f.setPosition(at);
-    final z = ByteData.sublistView(await f.read(56));
+    final z = ByteData.sublistView(await f.read(at, 56));
     if (z.getUint32(0, Endian.little) != 0x06064b50) throw bad;
     count = z.getUint64(32, Endian.little);
     cdSize = z.getUint64(40, Endian.little);
     cdOffset = z.getUint64(48, Endian.little);
   }
   if (cdOffset + cdSize > len) throw bad;
-  await f.setPosition(cdOffset);
-  final cd = await f.read(cdSize);
+  final cd = await f.read(cdOffset, cdSize);
   final c = ByteData.sublistView(cd);
   final found = <String, _Entry>{};
   var p = 0;
@@ -315,10 +355,13 @@ Future<Map<String, _Entry>> _readDirectory(RandomAccessFile f) async {
     }
     if (method != 0) throw const RecordingException("This recording's files are compressed: it can't be played");
     // The file's bytes start after its local header
-    await f.setPosition(offset);
-    final lh = ByteData.sublistView(await f.read(30));
-    if (lh.getUint32(0, Endian.little) != 0x04034b50) throw bad;
-    found[name] = _Entry(offset + 30 + lh.getUint16(26, Endian.little) + lh.getUint16(28, Endian.little), size);
+    if (only != null && !only.contains(name)) {
+      found[name] = _Entry(-1, size);
+    } else {
+      final lh = ByteData.sublistView(await f.read(offset, 30));
+      if (lh.getUint32(0, Endian.little) != 0x04034b50) throw bad;
+      found[name] = _Entry(offset + 30 + lh.getUint16(26, Endian.little) + lh.getUint16(28, Endian.little), size);
+    }
     p += 46 + nameLen + extraLen + commentLen;
   }
   return found;
