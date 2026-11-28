@@ -37,7 +37,7 @@ class Recorder:
         self.media: dict[str, str] = {}     # name in the recording -> the file's path here
 
     # ----------------------------------------------------------------- state
-    def start(self, on_air: dict | None = None, music: dict | None = None) -> None:
+    def start(self, on_air: dict | None = None, music: dict | None = None, film_paused: bool = False) -> None:
         """[on_air]: what's on the picture now (see picture()), so it starts with it; [music]: what's
         playing now (see music())."""
         if self.on:
@@ -57,6 +57,8 @@ class Recorder:
             self.picture(on_air, cut=True)
         if music:
             self.music({"event": "play", **music})
+        if film_paused:
+            self.events.append({"t": 0.0, "type": "film", "paused": True})
         self.d.taps.append(self._tap)
 
     def picture(self, desc: dict, cut: bool = False) -> None:
@@ -137,6 +139,12 @@ class Recorder:
         elif kind == "set_many":
             for path, value in (cue.get("values") or {}).items():
                 self._set(path, value, t)
+        elif kind == "media_seek" and isinstance(cue.get("pos"), (int, float)):
+            self.events.append({"t": round(t, 3), "type": "film", "seek": float(cue["pos"])})
+        elif kind == "music_pause":
+            self.events.append({"t": round(t, 3), "type": "audio_ctl", "track": "music", "paused": bool(cue.get("paused"))})
+        elif kind == "music_seek" and isinstance(cue.get("pos"), (int, float)):
+            self.events.append({"t": round(t, 3), "type": "audio_ctl", "track": "music", "seek": float(cue["pos"])})
         elif kind == "toys":
             # A recording has one Vessel: the first whose toys were driven
             if self.toys_for is None:
@@ -147,6 +155,9 @@ class Recorder:
             self.events.append({**cue, "t": round(t, 3)})
 
     def _set(self, path, value, t: float) -> None:
+        if path == "media.paused" and isinstance(value, bool):
+            self.events.append({"t": round(t, 3), "type": "film", "paused": value})
+            return
         if not isinstance(path, str) or path.split(".")[0] not in recording.SETTING_SECTIONS:
             return
         if isinstance(value, (dict, list)) or value is None:

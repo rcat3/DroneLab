@@ -18,7 +18,7 @@ class Sounds(
     /** name -> [offset, size] of each media file inside [zip]. */
     private val ranges: Map<String, LongArray>,
 ) {
-    private class Playing(val track: TrackPcm, val decoder: AudioFileDecoder)
+    private class Playing(val track: TrackPcm, val decoder: AudioFileDecoder, val file: LongArray, val gain: Float)
 
     private var voice: Playing? = null
     private var music: Playing? = null
@@ -32,7 +32,7 @@ class Sounds(
         val track = TrackPcm()
         if (fade > 0f) { track.setGain(0f); track.fadeTo(gain, fade) } else track.setGain(gain)
         val d = AudioFileDecoder(zip, r[0], r[1], e.optDouble("from_s", 0.0), false, track)
-        val now = Playing(track, d)
+        val now = Playing(track, d, r, gain)
         if (isVoice) {
             voice?.let { it.track.stop(); it.decoder.stop() }
             voice = now
@@ -43,6 +43,25 @@ class Sounds(
             audioOf()?.localMedia?.add(track)
         }
         d.start()
+    }
+
+    /** `audio_ctl {track: music, paused | seek}`: the music is held or let go, or moved to a place. */
+    @Synchronized
+    fun control(e: JSONObject) {
+        if (e.optString("track") != "music") return
+        val p = music ?: return
+        if (e.has("paused")) p.track.paused = e.optBoolean("paused")
+        if (e.has("seek")) {
+            val held = p.track.paused
+            p.track.stop(); p.decoder.stop()
+            val track = TrackPcm()
+            track.setGain(p.gain)
+            track.paused = held
+            val d = AudioFileDecoder(zip, p.file[0], p.file[1], e.optDouble("seek", 0.0).coerceAtLeast(0.0), false, track)
+            music = Playing(track, d, p.file, p.gain)
+            audioOf()?.localMedia?.add(track)
+            d.start()
+        }
     }
 
     @Synchronized

@@ -61,7 +61,8 @@ class StereoRenderer(
     // What a recording's picture is (blank mode): 0 black, 1 the film decoded to the surface,
     // 2 a still, 3 a colour. [pictureMix] fades it (a transition) under the spiral, words and pulse.
     @Volatile var pictureMode = 0
-    @Volatile var pictureColor = floatArrayOf(0f, 0f, 0f)
+    @Volatile var stillW = 1
+    @Volatile var stillH = 1
     @Volatile var pictureMix = 1f
     @Volatile var layoutOverride: String? = null
     @Volatile var picW = 1280
@@ -202,7 +203,14 @@ class StereoRenderer(
         GLES20.glUniform2f(u["uK"]!!, kNow[0], kNow[1])
         GLES20.glUniform2f(u["uImgHalf"]!!, halfH * aspect, halfH)
         GLES20.glUniform1f(u["uMode"]!!, if (blank) pictureMode.toFloat() else 1f)
-        pictureColor.let { GLES20.glUniform3f(u["uColor"]!!, it[0], it[1], it[2]) }
+        val rgb = Params.i("color.rgb")
+        GLES20.glUniform3f(u["uColor"]!!, (rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f)
+        // A still: placed in the eye's frame (zoom, fit, place) the way the Guide's sender does
+        GLES20.glUniform2f(u["uStillSize"]!!, stillW.toFloat(), stillH.toFloat())
+        GLES20.glUniform4f(u["uStillA"]!!, Params.f("image.zoom").coerceIn(0.05f, 40f),
+            when (Params.s("image.fit")) { "fill" -> 1f; "stretch" -> 2f; else -> 0f },
+            if (layout == "hsbs" || layout == "htb") 1f else 0f, 0f)
+        GLES20.glUniform2f(u["uStillPos"]!!, Params.f("image.x").coerceIn(-1f, 1f), Params.f("image.y").coerceIn(-1f, 1f))
         GLES20.glUniform1f(u["uPic"]!!, if (blank) pictureMix.coerceIn(0f, 1f) else 1f)
         GLES20.glUniform1f(u["uMirror"]!!, if (Params.b("fx.mirror")) 1f else 0f)
         GLES20.glUniform1f(u["uRot"]!!, if (Params.b("fx.rotate180")) 1f else 0f)
@@ -341,7 +349,7 @@ class StereoRenderer(
 
         private val UNIFORMS = listOf(
             "uTex", "uTexMat", "uOrigin", "uLens", "uR", "uK", "uImgHalf", "uEyeRect", "uShift",
-            "uMode", "uColor", "uPic", "uStill", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
+            "uMode", "uColor", "uPic", "uStill", "uStillSize", "uStillA", "uStillPos", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
             "uVignette", "uGrid", "uEdge", "uSpiral", "uSpiral2", "uSpiralColor",
             "uPhotic", "uPhoticColor",
         )
@@ -372,6 +380,8 @@ class StereoRenderer(
             uniform samplerExternalOES uTex;
             uniform sampler2D uStill;
             uniform vec3 uColor;
+            uniform vec2 uStillSize, uStillPos;
+            uniform vec4 uStillA;   // zoom, fit (0 fit, 1 fill, 2 stretch), squeezed layout, -
             uniform mat4 uTexMat;
             uniform vec2 uOrigin;   // viewport origin (px)
             uniform vec2 uLens;     // lens centre within viewport (px)
@@ -400,7 +410,22 @@ class StereoRenderer(
                 if (inside && uMode > 0.5) {
                     vec2 tc = vec2(uEyeRect.x + uv.x * uEyeRect.y, uEyeRect.z + uv.y * uEyeRect.w);
                     if (uMode > 2.5) c = uColor;
-                    else if (uMode > 1.5) c = texture2D(uStill, vec2(tc.x, 1.0 - tc.y)).rgb;
+                    else if (uMode > 1.5) {
+                        // The part of the picture this eye shows, in pixels, placed in the 1280 x 720 frame
+                        vec2 region0 = vec2(uEyeRect.x, 1.0 - (uEyeRect.z + uEyeRect.w));
+                        vec2 rpx = uEyeRect.yw * uStillSize;
+                        vec2 eyepx = vec2(1280.0, 720.0);
+                        vec2 s = vec2(min(eyepx.x / rpx.x, eyepx.y / rpx.y));
+                        if (uStillA.y > 1.5 || uStillA.z > 0.5) s = eyepx / rpx;
+                        else if (uStillA.y > 0.5) s = vec2(max(eyepx.x / rpx.x, eyepx.y / rpx.y));
+                        s *= uStillA.x;
+                        vec2 d = rpx * s;
+                        vec2 t = (eyepx - d) / 2.0 + uStillPos * abs(d - eyepx) / 2.0;
+                        vec2 src = (vec2(uv.x, 1.0 - uv.y) * eyepx - t) / s;
+                        if (src.x >= 0.0 && src.y >= 0.0 && src.x <= rpx.x && src.y <= rpx.y)
+                            c = texture2D(uStill, region0 + src / uStillSize).rgb;
+                        else c = vec3(0.0);
+                    }
                     else c = texture2D(uTex, (uTexMat * vec4(tc, 0.0, 1.0)).xy).rgb;
                     c = (c - 0.5) * uContrast + 0.5 + uBright;
                     float l = dot(c, vec3(0.299, 0.587, 0.114));

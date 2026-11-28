@@ -68,7 +68,8 @@ class HiveSightActivity : Activity() {
             playTitle = intent.getStringExtra("title") ?: ""
             Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
             Params.resetForPlayback()
-            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds }, toysOn = intent.getBooleanExtra("toys", false), onEnd = { ui.post { endPlayback() } })
+            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds }, toysOn = intent.getBooleanExtra("toys", false),
+                startAt = intent.getDoubleExtra("from", 0.0), onEnd = { ui.post { endPlayback() } })
         }
         ready = true
         applyOrientation()
@@ -186,6 +187,7 @@ class HiveSightActivity : Activity() {
         if (playing) {
             ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer)
             // Leaving the view stops a recording for good: there is no one to carry on for
+            saveResume()
             player?.stop()
             pictures?.release(); pictures = null
             sounds?.release(); sounds = null
@@ -353,6 +355,15 @@ class HiveSightActivity : Activity() {
 
     /** The recording is over: fade to black, stop the toys and the light pulse and beats, and
      *  stay in the view with a message until the usual exit (volume-down held) is used. */
+    /** Where a recording was left, for "Carry on from": kept until it's played to its end. */
+    private fun saveResume() {
+        val id = intent.getStringExtra("id") ?: return
+        val p = player ?: return
+        val edit = Params.prefs()?.edit() ?: return
+        if (p.ended) edit.remove("resume.$id") else edit.putFloat("resume.$id", p.position().toFloat())
+        edit.apply()
+    }
+
     private fun endPlayback() {
         if (isFinishing) return
         stopToys("ended")

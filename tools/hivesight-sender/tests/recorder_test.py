@@ -160,3 +160,48 @@ async def _run(check):
           [(e["t"], e["v"]) for e in toys] == [(1.0, "QQEKZAAAAA=="), (3.5, "QA==")] and all("to" not in e for e in toys), str(toys))
     recording.check_timeline(tl)
     check("toys are in what a recording uses", "toys" in recording.features_of(tl), "")
+
+    # Pauses and seeks of the film and the music, and settings of a still and a colour
+    d.register("media_seek", nop, {"pos": P("number")}, cue=True)
+    d.register("music_pause", nop, {"paused": P("bool")}, cue=True)
+    d.register("music_seek", nop, {"pos": P("number")}, cue=True)
+    now[0] = 80.0
+    r = Recorder(d, state, {})
+    r.start(None, None, True)
+    await at(81.0, {"type": "set", "path": "media.paused", "value": False})
+    await at(82.0, {"type": "media_seek", "pos": 42.5})
+    await at(83.0, {"type": "music_pause", "paused": True})
+    await at(84.0, {"type": "music_seek", "pos": 10})
+    await at(85.0, {"type": "set", "path": "image.zoom", "value": 2.0})
+    await at(86.0, {"type": "set", "path": "color.rgb", "value": 255})
+    now[0] = 90.0
+    tl = r.stop()
+    ev = [(e["t"], e["type"], e.get("paused", e.get("seek", e.get("path")))) for e in tl["events"] if e["type"] != "end"]
+    check("the film's pauses and seeks are recorded, starting paused if it was",
+          ev[:3] == [(0.0, "film", True), (1.0, "film", False), (2.0, "film", 42.5)], str(ev))
+    check("the music's pause and seek are recorded", ev[3:5] == [(3.0, "audio_ctl", True), (4.0, "audio_ctl", 10.0)], str(ev))
+    check("a still's zoom and a colour are settings a recording keeps", ev[5:] == [(5.0, "set", "image.zoom"), (6.0, "set", "color.rgb")], str(ev))
+    recording.check_timeline(tl)
+    try:
+        recording.check_timeline({"format": 1, "events": [{"t": 0, "type": "film"}]})
+        bad = False
+    except recording.RecordingError:
+        bad = True
+    check("a film cue needs paused or seek", bad, "")
+
+    # The camera kept as a clip
+    import time as _time
+
+    import clipwriter
+    import gi
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    out = Path(tempfile.mkdtemp()) / "cam.mp4"
+    cw = clipwriter.ClipWriter(str(out))
+    size = 2560 * 720 * 3 // 2
+    for i in range(24):
+        cw.push(Gst.Buffer.new_wrapped(bytes([i * 10 % 256]) * size))
+        _time.sleep(0.03)
+    cw.wait()
+    data = out.read_bytes()
+    check("the camera's clip is an MP4", data[4:8] == b"ftyp" and len(data) > 2000, f"{len(data)} bytes, {cw.frames} frames")

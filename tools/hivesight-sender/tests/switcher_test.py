@@ -27,6 +27,7 @@ class Guide:
         self.state = {}
         self.notices = []
         self.next_jpeg = b""
+        self.recorded = None
 
     async def connect(self):
         import aiohttp
@@ -50,6 +51,8 @@ class Guide:
             elif j.get("type") == "set":
                 sec, k = j["path"].split(".")
                 self.state.setdefault(sec, {})[k] = j["value"]
+            elif j.get("type") == "recorded":
+                self.recorded = j
             elif j.get("type") == "notice":
                 self.notices.append(j["text"])
 
@@ -209,6 +212,24 @@ async def scenario(check, d: Path):
         await asyncio.sleep(1.5)
         check("a cue with `in` waits, then applies", early != 0.33 and g.state["mix"]["master"] == 0.33,
               f"{early} then {g.state['mix']['master']}")
+        # Recording: the picture, with the camera kept as a clip, through the whole sender
+        await g.set("switch.effect", "cut")
+        await g.send(type="record_start")
+        await asyncio.sleep(0.5)
+        await g.send(type="take", spec={"kind": "color", "rgb": 0xFF0000})
+        await asyncio.sleep(1.5)
+        await g.send(type="media_camera")
+        await asyncio.sleep(3)
+        await g.send(type="record_stop")
+        for _ in range(60):
+            if g.recorded:
+                break
+            await asyncio.sleep(0.25)
+        rec = g.recorded or {"timeline": {"events": []}, "media": {}}
+        pics = [e["source"]["kind"] for e in rec["timeline"]["events"] if e["type"] == "picture"]
+        clip = [m for n, m in rec["media"].items() if "camera" in n]
+        check("a recording of the sender keeps the picture, with the camera as a clip",
+              pics[-2:] == ["color", "file"] and clip and clip[0]["size"] > 5000, f"{pics} {rec['media']}")
         await g.send(type="set", path=12, value=0.9)
         await g.send(type="words", layer="x", text="no")
         await asyncio.sleep(0.3)

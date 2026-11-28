@@ -30,8 +30,8 @@ FORMAT = 1
 RECORDING_DOMAIN = b"dronelab-hivesight-recording-v1\0"
 
 # Settings a recording may set: the Vessel ignores everything else
-SETTING_SECTIONS = ("mix", "beats", "fx", "spiral", "photic")
-EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "audio", "audio_stop", "toys", "end")
+SETTING_SECTIONS = ("mix", "beats", "fx", "spiral", "photic", "image", "color")
+EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "audio", "audio_stop", "audio_ctl", "film", "toys", "end")
 AUDIO_TRACKS = ("voice", "music")
 PICTURE_KINDS = ("file", "image", "color", "black")
 LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb")
@@ -103,8 +103,10 @@ def check_timeline(timeline: dict) -> None:
         last = float(t)
         if e["type"] == "picture":
             check_picture(n, e)
-        if e["type"] in ("audio", "audio_stop"):
+        if e["type"] in ("audio", "audio_stop", "audio_ctl"):
             check_audio(n, e)
+        if e["type"] in ("film", "audio_ctl"):
+            check_control(n, e)
         if e["type"] == "toys" and not (isinstance(e.get("v"), str) and 0 < len(e["v"]) <= 400):
             raise RecordingError(f"event {n}: a toys cue carries a command (v, base64)")
         if e["type"] in ("set", "ramp") and str(e.get("path", "")).split(".")[0] not in SETTING_SECTIONS:
@@ -133,6 +135,11 @@ def check_audio(n: int, e: dict) -> None:
         name = e.get("file")
         if not isinstance(name, str) or not name.startswith("media/") or ".." in name:
             raise RecordingError(f"event {n}: sound lives under media/")
+
+
+def check_control(n: int, e: dict) -> None:
+    if not (isinstance(e.get("paused"), bool) or (isinstance(e.get("seek"), (int, float)) and e["seek"] >= 0)):
+        raise RecordingError(f"event {n}: {e['type']} needs paused (true/false) or seek (seconds)")
 
 
 def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, timeline: dict,
