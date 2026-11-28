@@ -202,6 +202,18 @@ async def scenario(check, d: Path):
         await asyncio.sleep(1)
         check("nothing cued, nothing to look at", g.next_jpeg == b"" or len(g.next_jpeg) == 0, f"{len(g.next_jpeg)} bytes")
 
+        # The dispatcher: a cue can wait for its time, and a malformed one changes nothing
+        await g.send(type="set", path="mix.master", value=0.33, **{"in": 1.0})
+        await asyncio.sleep(0.4)
+        early = g.state["mix"]["master"]
+        await asyncio.sleep(1.5)
+        check("a cue with `in` waits, then applies", early != 0.33 and g.state["mix"]["master"] == 0.33,
+              f"{early} then {g.state['mix']['master']}")
+        await g.send(type="set", path=12, value=0.9)
+        await g.send(type="words", layer="x", text="no")
+        await asyncio.sleep(0.3)
+        check("a cue that breaks its schema is refused", g.state["mix"]["master"] == 0.33, "nothing changed")
+
         check("the Guide is told the effects and kinds of source there are",
               [e["id"] for e in g.sum["switch"]["effects"]] == ["cut", "fade", "dissolve"] and
               set(g.sum["switch"]["kinds"]) == {"camera", "black", "color", "file", "image", "builtin"} and

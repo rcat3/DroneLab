@@ -65,6 +65,7 @@ import music  # noqa: E402
 import switcher  # noqa: E402
 import studio  # noqa: E402
 import voice_input  # noqa: E402
+from dispatcher import GUI, Dispatcher, param as P  # noqa: E402
 from settings import preset_values, resolved_presets, set_many, set_path  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -398,7 +399,8 @@ class Sender:
         self.mixer = audiomix.MediaMixer()
         self.switcher = switcher.Switcher(self.mixer, self._switch_changed, self._notify_sync)
         self.switcher.on_preview = self._preview_jpeg
-        self.guide_commands = self._guide_commands()
+        self.dispatcher = Dispatcher()
+        self._register_commands()
         self.source_makers = self._source_makers()
         self.music = music.MusicPlayer(self.mixer, self.music_dir, lambda: self.state["music"], self._notify_sync)
         self._set_stream_state(None)
@@ -631,21 +633,72 @@ class Sender:
         await self.broadcast(self.summary(), roles={"guide"})
 
     # ---------------- commands from the Guide ----------------
-    # One coroutine per message type, registered here: to add a command, write
-    # `async def _cmd_x(self, msg)` and add it to the table. (The older ones, in
-    # handle_message's chain, take the same shape if they're moved.)
-    def _guide_commands(self):
-        return {
-            "take": self._cmd_take, "cue": self._cmd_cue, "next": self._cmd_next,
-            "queue_add": self._cmd_queue_add, "queue_remove": self._cmd_queue_remove,
-            "queue_move": self._cmd_queue_move, "queue_clear": self._cmd_queue_clear,
-            "resume_clear": self._cmd_resume_clear,
-            "music_play": self._cmd_music("play", "file", str), "music_add": self._cmd_music("enqueue", "file", str),
-            "music_remove": self._cmd_music("remove", "index", int),
-            "music_move": self._cmd_music_move, "music_clear": self._cmd_music("clear"),
-            "music_next": self._cmd_music("next"), "music_stop": self._cmd_music("stop"),
-            "music_pause": self._cmd_music_pause, "music_seek": self._cmd_music_seek,
-        }
+    # One coroutine per message type, registered in _register_commands with its
+    # fields: to add a command, write `async def _cmd_x(self, msg)` and add it there.
+    def _register_commands(self):
+        """Everything the Guide can do, with its fields: the dispatcher checks
+        a command against this before its handler runs, and `describe` hands it
+        to clients. Those marked `cue` are what a recording can hold."""
+        d = self.dispatcher.register
+        spec = P("object", "what to put on air: {kind: file|image|color|camera|black|builtin, file, rgb, start...}; null clears the cue", nullable=True)
+        d("set", self._cmd_set, {
+            "path": P("string", "the setting, as section.key (see the state tree)", required=True, max_len=64),
+            "value": P("any", "its new value", required=True),
+        }, "Change one setting.", cue=True,
+            scope=lambda c: "light_pulse" if str(c.get("path", "")).startswith("photic.") else None)
+        d("set_many", self._cmd_set_many, {
+            "values": P("object", "{section.key: value, ...}", required=True),
+        }, "Change several settings at once.", cue=True,
+            scope=lambda c: "light_pulse" if any(str(k).startswith("photic.") for k in (c.get("values") or {})) else None)
+        d("words", self._cmd_words, {
+            "layer": P("int", "which of the layers to show on", required=True, min=0, max=WORD_LAYERS - 1),
+            "text": P("string", "what to say"),
+        }, "Show words in the Vessels' view. More fields (font, size, color, mode, fade...) are passed on.",
+            cue=True, extra=True)
+        d("words_append", self._cmd_words_append, {
+            "layer": P("int", "the layer to type more on", required=True, min=0, max=WORD_LAYERS - 1),
+            "text": P("string", "the text to add", required=True, max_len=600),
+            "pause": P("number", "seconds to wait before it goes on", min=0, max=600),
+            "newline": P("bool", "start a new line (default) or carry on the same one"),
+        }, "Type more onto a layer's phrase.", cue=True)
+        d("words_clear", self._cmd_words_clear, {
+            "layers": P("array", "layers to clear (default all)"),
+            "fade": P("number", "seconds to fade out", min=0, max=120),
+        }, "Clear words.", cue=True)
+        d("toys", self._cmd_toys, {
+            "to": P("string", "the Vessel's id"),
+            "v": P("string", "an others.h Vibe command, base64", required=True, max_len=400),
+        }, "Send a toy command to one Vessel.", scope="toys")
+        d("session", self._cmd_session, {
+            "token": P("string", required=True), "expires": P("number", required=True)}, "Open a session.")
+        d("session_end", self._cmd_session_end, doc="End the session.")
+        d("kick", self._cmd_kick, {"id": P("string", "the Vessel's id", required=True)}, "Remove a Vessel.")
+        d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a film.")
+        d("media_camera", self._cmd_media_camera, doc="Put the camera on air.")
+        d("capture", self._cmd_capture, extra=True, doc="Choose the camera or capture device.")
+        d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the film on air.")
+        d("keyframe", self._cmd_keyframe, doc="Ask the encoder for a keyframe.")
+        for name in ("scene_save", "scene_load", "scene_delete"):
+            d(name, getattr(self, "_cmd_" + name), {"name": P("string", required=True, max_len=64)},
+              {"scene_save": "Keep the current settings as a scene.", "scene_load": "Apply a scene.",
+               "scene_delete": "Forget a scene."}[name])
+        d("take", self._cmd_take, {"spec": spec}, "Put a source on air.")
+        d("cue", self._cmd_cue, {"spec": spec}, "Choose the next source (the preview).")
+        d("next", self._cmd_next, doc="Put the next queued source on air.")
+        d("queue_add", self._cmd_queue_add, {"spec": spec}, "Add a source to the queue.")
+        d("queue_remove", self._cmd_queue_remove, {"index": P("int", min=0)}, "Remove a queued source.")
+        d("queue_move", self._cmd_queue_move, {"from": P("int", min=0), "to": P("int", min=0)}, "Reorder the queue.")
+        d("queue_clear", self._cmd_queue_clear, doc="Empty the queue.")
+        d("resume_clear", self._cmd_resume_clear, {"file": P("string")}, "A film starts from the beginning next time.")
+        d("music_play", self._cmd_music("play", "file", str), {"file": P("string")}, "Play a music file.")
+        d("music_add", self._cmd_music("enqueue", "file", str), {"file": P("string")}, "Queue a music file.")
+        d("music_remove", self._cmd_music("remove", "index", int), {"index": P("int", min=0)}, "Unqueue a track.")
+        d("music_move", self._cmd_music_move, {"from": P("int", min=0), "to": P("int", min=0)}, "Reorder the music.")
+        d("music_clear", self._cmd_music("clear"), doc="Clear the music queue.")
+        d("music_next", self._cmd_music("next"), doc="Next track.")
+        d("music_stop", self._cmd_music("stop"), doc="Stop the music.")
+        d("music_pause", self._cmd_music_pause, {"paused": P("bool")}, "Pause or resume the music.")
+        d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.")
 
     async def _cmd_take(self, msg):
         await self.take_spec(self._clean_spec(msg.get("spec")))
@@ -1083,8 +1136,8 @@ class Sender:
         if role == "vessel" and t not in self.VESSEL_MESSAGES:
             log.warning("vessel %s sent %r; ignored", info["id"], t)
             return
-        if role == "guide" and t in self.guide_commands:
-            await self.guide_commands[t](msg)
+        if role == "guide" and t in self.dispatcher.commands:
+            await self.dispatcher.apply(msg, GUI)
             return
         if t == "hello":
             if role is not None:
@@ -1130,50 +1183,16 @@ class Sender:
                     await ws.send_str(json.dumps(cue))
             await self.broadcast({"type": "state", "state": self.state}, exclude=ws)
             await self.broadcast(self.summary(), roles={"guide"})
-        elif t == "set":
-            await self.handle_set(msg["path"], msg["value"])
-        elif t == "set_many":
-            await self.handle_set_many(msg.get("values"))
-        elif t == "words":
-            # Words for a Vessel's view, one of WORD_LAYERS layers: relayed as
-            # they are (the Vessel checks them) and kept for Vessels who join later
-            layer = msg.get("layer")
-            if isinstance(layer, int) and 0 <= layer < WORD_LAYERS and len(json.dumps(msg)) <= 4096:
-                self.word_cues[layer] = msg
-                await self.broadcast(msg, roles={"vessel"})
-        elif t == "words_append":
-            # More text for the end of a layer's phrase, typed on after a pause (the Vessel
-            # does the timing). A Vessel who joins later is given the whole text at once.
-            layer, text = msg.get("layer"), msg.get("text")
-            if isinstance(layer, int) and 0 <= layer < WORD_LAYERS and isinstance(text, str) and 0 < len(text) <= 600:
-                pause = msg.get("pause")
-                more = {"type": "words_append", "layer": layer, "text": text,
-                        "pause": min(600.0, max(0.0, float(pause))) if isinstance(pause, (int, float)) else 2.0,
-                        "newline": msg.get("newline") is not False}
-                kept = self.word_cues.get(layer)
-                if kept is not None:
-                    kept = dict(kept)
-                    kept["text"] = (str(kept.get("text", "")) + ("\n" if more["newline"] else "") + text)[:600]
-                    self.word_cues[layer] = kept
-                await self.broadcast(more, roles={"vessel"})
-        elif t == "words_clear":
-            layers = msg.get("layers")
-            if not isinstance(layers, list):
-                layers = list(range(WORD_LAYERS))
-            layers = [n for n in layers if isinstance(n, int) and 0 <= n < WORD_LAYERS]
-            for n in layers:
-                self.word_cues.pop(n, None)
-            await self.broadcast({"type": "words_clear", "layers": layers, "fade": msg.get("fade", 1.0)},
-                                 roles={"vessel"})
-        elif t == "toys":
-            # Toy commands (the bytes of an others.h Vibe command, base64) for
-            # one Vessel: relayed to it alone, which checks them against its own
-            # permissions before its unit gets them. Nothing is kept for late joiners.
-            data = msg.get("v")
-            if isinstance(data, str) and len(data) <= 400:
-                for w, i in list(self.clients.items()):
-                    if i.get("role") == "vessel" and i["id"] == msg.get("to"):
-                        await w.send_str(json.dumps({"type": "toys", "v": data}))
+        elif t == "keyframe":
+            self._request_keyframe()
+        elif t == "left":
+            # The Vessel used the exit gesture; its socket closes next.
+            info["left"] = True
+            await self.broadcast({"type": "vessel_left", "id": info["id"]}, roles={"guide"})
+        elif t == "ping":
+            await ws.send_str(json.dumps({"type": "pong", "t": msg.get("t")}))
+        elif t == "stats":
+            info["stats"] = msg.get("stats")
         elif t == "toys_state":
             # What a Vessel's unit and permissions allow the Guide, as it says
             info["toys"] = {
@@ -1183,54 +1202,121 @@ class Sender:
                 "why": str(msg.get("why", ""))[:40],
             }
             await self.broadcast(self.summary(), roles={"guide"})
-        elif t == "session":
-            token, expires = msg.get("token"), float(msg.get("expires", 0))
-            if not isinstance(token, str) or len(token) < 16 or expires <= time.time():
-                await self.notify("bad session")
-                return
-            if token != self.session_token:
-                await self.end_session()
-            self.session_token, self.session_expires = token, expires
-            log.info("session open until %s", time.strftime("%H:%M", time.localtime(expires)))
-            self._set_live(True)
-            await self.broadcast(self.summary(), roles={"guide"})
-        elif t == "session_end":
-            await self.end_session()
-            await self.broadcast(self.summary(), roles={"guide"})
-        elif t == "kick":
+
+    # ------------------------------------------------------------ commands
+    # What the Guide page (and an API client, or a recording) can do. Each is
+    # registered with the dispatcher in _register_commands; handle_message
+    # sends the Guide's messages there.
+
+    async def _cmd_set(self, msg):
+        await self.handle_set(msg["path"], msg["value"])
+
+    async def _cmd_set_many(self, msg):
+        await self.handle_set_many(msg.get("values"))
+
+    async def _cmd_words(self, msg):
+        # Words for a Vessel's view, one of WORD_LAYERS layers: relayed as
+        # they are (the Vessel checks them) and kept for Vessels who join later
+        layer = msg.get("layer")
+        if isinstance(layer, int) and 0 <= layer < WORD_LAYERS and len(json.dumps(msg)) <= 4096:
+            self.word_cues[layer] = msg
+            await self.broadcast(msg, roles={"vessel"})
+
+    async def _cmd_words_append(self, msg):
+        # More text for the end of a layer's phrase, typed on after a pause (the Vessel
+        # does the timing). A Vessel who joins later is given the whole text at once.
+        layer, text = msg.get("layer"), msg.get("text")
+        if isinstance(layer, int) and 0 <= layer < WORD_LAYERS and isinstance(text, str) and 0 < len(text) <= 600:
+            pause = msg.get("pause")
+            more = {"type": "words_append", "layer": layer, "text": text,
+                    "pause": min(600.0, max(0.0, float(pause))) if isinstance(pause, (int, float)) else 2.0,
+                    "newline": msg.get("newline") is not False}
+            kept = self.word_cues.get(layer)
+            if kept is not None:
+                kept = dict(kept)
+                kept["text"] = (str(kept.get("text", "")) + ("\n" if more["newline"] else "") + text)[:600]
+                self.word_cues[layer] = kept
+            await self.broadcast(more, roles={"vessel"})
+
+    async def _cmd_words_clear(self, msg):
+        layers = msg.get("layers")
+        if not isinstance(layers, list):
+            layers = list(range(WORD_LAYERS))
+        layers = [n for n in layers if isinstance(n, int) and 0 <= n < WORD_LAYERS]
+        for n in layers:
+            self.word_cues.pop(n, None)
+        await self.broadcast({"type": "words_clear", "layers": layers, "fade": msg.get("fade", 1.0)},
+                             roles={"vessel"})
+
+    async def _cmd_toys(self, msg):
+        # Toy commands (the bytes of an others.h Vibe command, base64) for
+        # one Vessel: relayed to it alone, which checks them against its own
+        # permissions before its unit gets them. Nothing is kept for late joiners.
+        data = msg.get("v")
+        if isinstance(data, str) and len(data) <= 400:
             for w, i in list(self.clients.items()):
-                if i.get("role") == "vessel" and i["id"] == msg.get("id"):
-                    await w.close(code=4002, message=b"removed by the Guide")
-        elif t == "media_play" and msg.get("file"):
+                if i.get("role") == "vessel" and i["id"] == msg.get("to"):
+                    await w.send_str(json.dumps({"type": "toys", "v": data}))
+
+    async def _cmd_session(self, msg):
+        token, expires = msg.get("token"), float(msg.get("expires", 0))
+        if not isinstance(token, str) or len(token) < 16 or expires <= time.time():
+            await self.notify("bad session")
+            return
+        if token != self.session_token:
+            await self.end_session()
+            self.dispatcher.reset_clock()
+        self.session_token, self.session_expires = token, expires
+        log.info("session open until %s", time.strftime("%H:%M", time.localtime(expires)))
+        self._set_live(True)
+        await self.broadcast(self.summary(), roles={"guide"})
+
+    async def _cmd_session_end(self, msg):
+        await self.end_session()
+        self.dispatcher.reset_clock()
+        await self.broadcast(self.summary(), roles={"guide"})
+
+    async def _cmd_kick(self, msg):
+        for w, i in list(self.clients.items()):
+            if i.get("role") == "vessel" and i["id"] == msg.get("id"):
+                await w.close(code=4002, message=b"removed by the Guide")
+
+    async def _cmd_media_play(self, msg):
+        if msg.get("file"):
             await self.take_file(str(msg["file"]))
-        elif t == "media_camera":
-            await self.take_camera()
-        elif t == "capture":
-            await self.set_capture(msg)
-        elif t == "media_seek":
-            pos = float(msg.get("pos", 0))
-            GLib.idle_add(lambda: (self.seek(pos), False)[1])
-        elif t == "keyframe":
-            GLib.idle_add(lambda: (self.force_keyframe(), False)[1])
-        elif t == "left":
-            # The Vessel used the exit gesture; its socket closes next.
-            info["left"] = True
-            await self.broadcast({"type": "vessel_left", "id": info["id"]}, roles={"guide"})
-        elif t == "ping":
-            await ws.send_str(json.dumps({"type": "pong", "t": msg.get("t")}))
-        elif t == "stats":
-            info["stats"] = msg.get("stats")
-        elif t == "scene_save" and msg.get("name"):
+
+    async def _cmd_media_camera(self, msg):
+        await self.take_camera()
+
+    async def _cmd_capture(self, msg):
+        await self.set_capture(msg)
+
+    async def _cmd_media_seek(self, msg):
+        pos = float(msg.get("pos", 0))
+        GLib.idle_add(lambda: (self.seek(pos), False)[1])
+
+    def _request_keyframe(self):
+        GLib.idle_add(lambda: (self.force_keyframe(), False)[1])
+
+    async def _cmd_keyframe(self, msg):
+        self._request_keyframe()
+
+    async def _cmd_scene_save(self, msg):
+        if msg.get("name"):
             self.scenes[msg["name"]] = {s: copy.deepcopy(self.state[s]) for s in SCENE_SECTIONS}
             self.scenes_path.write_text(json.dumps(self.scenes, indent=2))
             await self.broadcast(self.summary(), roles={"guide"})
-        elif t == "scene_load" and msg.get("name") in self.scenes:
+
+    async def _cmd_scene_load(self, msg):
+        if msg.get("name") in self.scenes:
             for section, values in self.scenes[msg["name"]].items():
                 if section in self.state:
                     self.state[section].update(values)
             self.apply_voice()
             await self.broadcast({"type": "state", "state": self.state})
-        elif t == "scene_delete" and msg.get("name") in self.scenes:
+
+    async def _cmd_scene_delete(self, msg):
+        if msg.get("name") in self.scenes:
             del self.scenes[msg["name"]]
             self.scenes_path.write_text(json.dumps(self.scenes, indent=2))
             await self.broadcast(self.summary(), roles={"guide"})

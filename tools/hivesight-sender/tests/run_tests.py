@@ -611,6 +611,8 @@ def main():
     test_set_many()
     test_preset_values()
     test_recordings()
+    import dispatcher_test
+    dispatcher_test.run(check)
     if "--no-switcher" not in sys.argv:
         import switcher_test
         switcher_test.run(check)
