@@ -8,16 +8,23 @@ abstract final class HiveSightSettings {
   static const _delayKey = 'hiveSightStartDelay';
 
   /// How long a recording waits, with a countdown, before it starts playing (seconds).
-  static const defaultStartDelay = 60;
+  static const defaultStartDelay = 30;
   static const startDelays = [0, 15, 30, 60, 120, 300];
 
   static Future<int> startDelay() async =>
-      (await SharedPreferences.getInstance()).getInt(_delayKey) ?? defaultStartDelay;
+      (await SharedPreferences.getInstance()).getInt(_delayKey) ??
+      defaultStartDelay;
 
   static Future<void> setStartDelay(int seconds) async =>
       (await SharedPreferences.getInstance()).setInt(_delayKey, seconds);
 
-  static String delayLabel(int s) => s == 0 ? 'No wait' : s < 60 ? '$s seconds' : s == 60 ? '1 minute' : '${s ~/ 60} minutes';
+  static String delayLabel(int s) => s == 0
+      ? 'No wait'
+      : s < 60
+      ? '$s seconds'
+      : s == 60
+      ? '1 minute'
+      : '${s ~/ 60} minutes';
 }
 
 class HiveSightSettingsPage extends StatefulWidget {
@@ -33,12 +40,22 @@ class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
   @override
   void initState() {
     super.initState();
-    HiveSightSettings.startDelay().then((v) => mounted ? setState(() => _delay = v) : null);
+    HiveSightSettings.startDelay().then(
+      (v) => mounted ? setState(() => _delay = v) : null,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final delay = _delay;
+    // The stop nearest what's kept
+    final at = delay == null
+        ? 0
+        : HiveSightSettings.startDelays.indexOf(
+            HiveSightSettings.startDelays.reduce(
+              (a, b) => (a - delay).abs() <= (b - delay).abs() ? a : b,
+            ),
+          );
     return Scaffold(
       appBar: AppBar(title: const Text('HiveSight settings')),
       body: delay == null
@@ -46,7 +63,10 @@ class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                const Text('Wait before a recording starts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                const Text(
+                  'Wait before a recording starts',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
                 const SizedBox(height: 4),
                 const Text(
                   'Time to put the phone in the headset, put the headset on and settle. The view shows what is about to '
@@ -54,20 +74,50 @@ class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
                   style: TextStyle(color: Kc.muted),
                 ),
                 const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final s in HiveSightSettings.startDelays)
-                      ChoiceChip(
-                        label: Text(HiveSightSettings.delayLabel(s)),
-                        selected: s == delay,
-                        onSelected: (_) {
-                          setState(() => _delay = s);
-                          HiveSightSettings.setStartDelay(s);
-                        },
+                const SizedBox(height: 16),
+                Center(
+                  child: Text(
+                    HiveSightSettings.delayLabel(
+                      HiveSightSettings.startDelays[at],
+                    ),
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: Kc.pink,
+                    ),
+                  ),
+                ),
+                // A bar with a stop for each choice
+                Slider(
+                  value: at.toDouble(),
+                  min: 0,
+                  max: (HiveSightSettings.startDelays.length - 1).toDouble(),
+                  divisions: HiveSightSettings.startDelays.length - 1,
+                  label: HiveSightSettings.delayLabel(
+                    HiveSightSettings.startDelays[at],
+                  ),
+                  onChanged: (v) => setState(
+                    () => _delay = HiveSightSettings.startDelays[v.round()],
+                  ),
+                  onChangeEnd: (v) => HiveSightSettings.setStartDelay(
+                    HiveSightSettings.startDelays[v.round()],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: const [
+                      Text(
+                        'No wait',
+                        style: TextStyle(color: Kc.muted, fontSize: 12),
                       ),
-                  ],
+                      Text(
+                        '5 minutes',
+                        style: TextStyle(color: Kc.muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
