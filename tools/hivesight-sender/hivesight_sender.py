@@ -61,6 +61,7 @@ from aiohttp import WSMsgType, web  # noqa: E402
 
 import audiomix  # noqa: E402
 import media  # noqa: E402
+import clipwriter  # noqa: E402
 import recorder  # noqa: E402
 import voicerec  # noqa: E402
 import music  # noqa: E402
@@ -408,6 +409,7 @@ class Sender:
         self.voice_rec: voicerec.VoiceRecorder | None = None   # the processed voice, while recording
         self._voice_noted = False
         self._rec_dir: str | None = None
+        self.clips: list[clipwriter.ClipWriter] = []   # the camera's, as the recording being made has them
         self.kept: dict | None = None       # the recording just stopped, till it's saved: timeline, media paths
         self.source_makers = self._source_makers()
         self.music = music.MusicPlayer(self.mixer, self.music_dir, lambda: self.state["music"], self._notify_sync,
@@ -613,6 +615,10 @@ class Sender:
                         "fit": src.fit, "zoom": src.zoom, "x": src.x, "y": src.y}
             if kind == "color":
                 return {"kind": "color", "rgb": src.rgb}
+            if kind == "camera" or (kind == "builtin" and not switcher.BUILTINS.get(src.ident, {}).get("file")):
+                clip = self._clip_for(src)
+                if clip:
+                    return {"kind": "file", "path": clip.path, "layout": "sbs", "from_s": 0.0}
             if kind == "builtin" and switcher.BUILTINS.get(src.ident, {}).get("file"):
                 return {"kind": "file", "path": str(switcher.BUILTIN_DIR / switcher.BUILTINS[src.ident]["file"]),
                         "layout": "sbs", "from_s": 0.0, "loop": True}
@@ -620,10 +626,24 @@ class Sender:
             log.exception("can't describe %r for a recording", kind)
         return {"kind": "black"}
 
+    def _clip_for(self, src):
+        """While recording, the camera (or the test pattern) is kept as a clip: its own file each time it's taken."""
+        if self.voice_rec is None or not self._rec_dir or not hasattr(src, "clip"):
+            return None
+        try:
+            clip = clipwriter.ClipWriter(f"{self._rec_dir}/camera-{len(self.clips) + 1}.mp4")
+        except Exception:
+            log.exception("can't make a clip of the camera")
+            return None
+        self.clips.append(clip)
+        src.clip = clip
+        return clip
+
     async def take_camera(self, effect=None):
         eff, secs = self._fx()
-        self._glib(self.switcher.take, self._camera_source(), effect or eff, secs)
-        self.on_air = {"kind": "black"}
+        cam = self._camera_source()
+        self._glib(self.switcher.take, cam, effect or eff, secs)
+        self.on_air = self._picture_of({"kind": "camera"}, cam)
         self.recorder.picture(self.on_air)
 
     async def take_file(self, name: str, trusted: bool = False):
@@ -709,7 +729,7 @@ class Sender:
         d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a film.")
         d("media_camera", self._cmd_media_camera, doc="Put the camera on air.")
         d("capture", self._cmd_capture, extra=True, doc="Choose the camera or capture device.")
-        d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the film on air.")
+        d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the film on air.", cue=True)
         d("keyframe", self._cmd_keyframe, doc="Ask the encoder for a keyframe.")
         for name in ("scene_save", "scene_load", "scene_delete"):
             d(name, getattr(self, "_cmd_" + name), {"name": P("string", required=True, max_len=64)},
@@ -736,8 +756,8 @@ class Sender:
         d("music_clear", self._cmd_music("clear"), doc="Clear the music queue.")
         d("music_next", self._cmd_music("next"), doc="Next track.")
         d("music_stop", self._cmd_music("stop"), doc="Stop the music.")
-        d("music_pause", self._cmd_music_pause, {"paused": P("bool")}, "Pause or resume the music.")
-        d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.")
+        d("music_pause", self._cmd_music_pause, {"paused": P("bool")}, "Pause or resume the music.", cue=True)
+        d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.", cue=True)
 
     def _music_now(self):
         cur = self.music.current
@@ -755,7 +775,18 @@ class Sender:
         self._rec_dir = tempfile.mkdtemp(prefix="hivesight-rec-")
         self.voice_rec = voicerec.VoiceRecorder(f"{self._rec_dir}/voice.opus")
         self._voice_noted = False
-        self.recorder.start(self.on_air, self._music_now())
+        on_air = self.on_air
+        if on_air and on_air.get("kind") == "file" and not on_air.get("loop"):
+            # A film that's been playing starts the recording where it's got to
+            on_air = {**on_air, "from_s": round(self.media_position(), 2)}
+        self.clips = []
+        cur = self.switcher.on_air
+        if on_air and on_air.get("kind") == "black" and cur is not None and hasattr(cur, "clip"):
+            # The camera's on the picture: kept from now
+            clip = self._clip_for(cur)
+            if clip:
+                on_air = {"kind": "file", "path": clip.path, "layout": "sbs", "from_s": 0.0}
+        self.recorder.start(on_air, self._music_now(), bool(self.state["media"]["paused"]))
         await self.broadcast(self.summary(), roles={"guide"})
 
     async def _cmd_record_stop(self, msg):
@@ -769,6 +800,10 @@ class Sender:
         vr, self.voice_rec = self.voice_rec, None
         if vr is not None:
             await asyncio.get_running_loop().run_in_executor(None, vr.finish)
+        # The camera's clips are finished, so they can be kept
+        clips, self.clips = self.clips, []
+        if clips:
+            await asyncio.get_running_loop().run_in_executor(None, lambda: [c.wait() for c in clips])
         media = dict(self.recorder.media)
         # The files it points at: their sizes and hashes go in the manifest, which the Guide page signs
         info = await asyncio.get_running_loop().run_in_executor(None, recording_files, media)

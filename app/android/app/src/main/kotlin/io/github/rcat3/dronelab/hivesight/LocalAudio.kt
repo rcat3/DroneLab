@@ -28,6 +28,8 @@ class TrackPcm : Pcm {
     @Volatile private var stopped = false
     @Volatile private var drained = false // the decoder has nothing more
     @Volatile var finished = false; private set
+    /** Held: nothing is heard and nothing is used up, until it goes on. */
+    @Volatile var paused = false
     private var gain = 1f
     @Volatile private var target = 1f
     @Volatile private var step = 0f
@@ -68,6 +70,7 @@ class TrackPcm : Pcm {
 
     override fun pull(out: FloatArray) {
         val n = out.size
+        if (paused) { java.util.Arrays.fill(out, 0f); return }
         synchronized(lock) {
             val k = minOf(fill, n)
             for (i in 0 until k) out[i] = ring[(head + i) % cap]
@@ -114,7 +117,7 @@ class PcmSum : Pcm {
  */
 class AudioFileDecoder(
     private val zip: File, private val offset: Long, private val size: Long,
-    private val from: Double, private val loop: Boolean, private val track: TrackPcm,
+    private val from: Double, private val loop: Boolean, val track: TrackPcm,
 ) {
     @Volatile private var running = false
     private var thread: Thread? = null

@@ -51,6 +51,10 @@ event. `events` are sorted by `t` (seconds):
   time: a new one fades in over `fade_s` as the last fades out; `gain` is its own level, and it
   follows `mix.media_vol`). `audio_stop {track: music, fade_s}` fades the music out.
   A film's own sound plays with the film, from its file.
+- `film {paused | seek}`: the film on the picture is held or let go (`paused`), or moved to
+  a place in it (`seek`, seconds). `audio_ctl {track: music, paused | seek}` does the same
+  for the music. A recording that starts with the film already playing has its `from_s` set
+  to where it had got to.
 - `toys {v}`: an others.h Vibe command (set, pattern part or stop), base64, exactly as
   the Guide sent it. The Vessel gives it to its app, which plays it on the unit as its own
   under its Vibe permissions, with the unit's lease (the same as in a live session). A
@@ -60,8 +64,9 @@ event. `events` are sorted by `t` (seconds):
   and when the viewer is left.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
-A recording can only set the sections `mix`, `beats`, `fx`, `spiral` and
-`photic`. The lens calibration (`view.*`), the stream and the preview are
+A recording can only set the sections `mix`, `beats`, `fx`, `spiral`, `photic`,
+`image` (the still's `zoom`, `x`, `y` and `fit`: placed in the eye's frame the way the
+Guide's sender does) and `color` (`rgb`, for a colour on the picture). The lens calibration (`view.*`), the stream and the preview are
 the Vessel's own, and are ignored. Playback starts from the defaults for
 those sections. The light pulse needs the Vessel's consent (a dialog before
 playing, and "Ignore light pulses" off in Permissions) and keeps the same
@@ -97,9 +102,9 @@ switcher's effect and time as they were then, and the file it came from
 (a film, a still, a built-in logo film) is copied into `media/` when the
 recording is kept: the sender writes the zip, streaming the files, once the
 Guide page has signed a manifest that lists their hashes. A colour or black
-is just a cue. The camera is recorded as black for now (clips come later), and
-a film's pauses and seeks aren't recorded yet. Stills are shown fitted, without the zoom and position
-set in the Guide.
+is just a cue. The camera (and the test pattern) is kept while it's on the
+picture, as an MP4 of what the Vessels see (`clipwriter.py`, both eyes side by side,
+x264 at 6 Mbit/s), a new clip each time it's taken, and the picture cue points at it.
 
 Sound is recorded too: the music player's tracks (with the crossfade and
 level they had) are copied in as files, and the Guide's processed voice is
@@ -109,6 +114,14 @@ The Guide's voice is recorded as it goes to the Vessels, so mute and the
 effects are in it. If a
 script or API client did any of it, the manifest's `origin` is `script`.
 
+## Carrying on
+
+Leaving a recording part way keeps where it was (in the app, until it's played to its end).
+The next time it's played the app offers "Start again" or "Carry on from m:ss". Carrying on
+brings the state up to date first: the settings (a ramp part way through carries on),
+the words showing, the picture (a film from the right place in it), the music and the voice
+(from the right place in their files) and the toys' last command, then runs on from there.
+
 ## Not built yet
 
-Camera clips, a film's pauses and seeks, the editor, pause and carry on, and QR download. See the plan in the notes.
+A real dissolve (two pictures at once; it fades through black for now), the editor, and QR download. See the plan in the notes.

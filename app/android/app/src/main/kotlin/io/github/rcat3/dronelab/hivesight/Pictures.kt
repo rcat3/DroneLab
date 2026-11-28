@@ -54,6 +54,15 @@ class Pictures(
         }
     }
 
+    /** `film {paused | seek}`: the film on the picture is held or let go, or moved to a place. */
+    fun film(e: JSONObject) {
+        h.post {
+            val f = film ?: return@post
+            if (e.has("paused")) f.paused = e.optBoolean("paused")
+            if (e.has("seek")) f.seekReq = e.optDouble("seek", 0.0).coerceAtLeast(0.0)
+        }
+    }
+
     fun release() {
         h.removeCallbacksAndMessages(null)
         h.post { film?.stop(); film = null }
@@ -76,8 +85,8 @@ class Pictures(
         film?.stop(); film = null
         when (src.optString("kind")) {
             "color" -> {
-                val rgb = src.optInt("rgb", 0)
-                renderer.pictureColor = floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f)
+                // The colour is a setting too (color.rgb): a recording can change it while it's showing
+                Params.set("color.rgb", src.optInt("rgb", 0).toDouble(), persist = false)
                 renderer.picW = 1280; renderer.picH = 720; renderer.layoutOverride = "mono"
                 renderer.pictureMode = 3
             }
@@ -101,7 +110,11 @@ class Pictures(
             while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             if (bmp == null) { renderer.pictureMode = 0; return }
-            renderer.picW = bmp.width; renderer.picH = bmp.height
+            // Placed in the eye's frame as the Guide had it: zoom, place and fit are settings (image.*)
+            for (k in listOf("zoom", "x", "y")) if (src.has(k)) Params.set("image.$k", src.optDouble(k), persist = false)
+            if (src.has("fit")) Params.set("image.fit", src.optString("fit"), persist = false)
+            renderer.stillW = bmp.width; renderer.stillH = bmp.height
+            renderer.picW = 1280; renderer.picH = 720
             renderer.layoutOverride = src.optString("layout", "mono")
             renderer.pendingStill = bmp
             renderer.pictureMode = 2
@@ -126,6 +139,9 @@ class Pictures(
     ) {
         @Volatile private var running = false
         private var thread: Thread? = null
+        @Volatile var paused = false
+        @Volatile var seekReq = -1.0
+        @Volatile private var sound: AudioFileDecoder? = null
 
         fun start() {
             running = true
@@ -134,6 +150,7 @@ class Pictures(
 
         fun stop() {
             running = false
+            sound?.stop()
             thread?.interrupt()
             thread?.join(1500)
         }
@@ -152,7 +169,6 @@ class Pictures(
         private fun playOnce(fis: FileInputStream) {
             val ex = MediaExtractor()
             var codec: MediaCodec? = null
-            var sound: AudioFileDecoder? = null
             try {
                 ex.setDataSource(fis.fd, offset, size)
                 val track = (0 until ex.trackCount).firstOrNull {
@@ -170,9 +186,30 @@ class Pictures(
                 val info = MediaCodec.BufferInfo()
                 var inputDone = false
                 var firstPts = -1L
-                val baseNs = System.nanoTime()
+                var baseNs = System.nanoTime()
                 var shown = false
+                var pausedAt = 0L
                 while (running) {
+                    // Held: nothing moves, and the time it was held for isn't counted
+                    if (paused) {
+                        if (pausedAt == 0L) { pausedAt = System.nanoTime(); sound?.track?.paused = true }
+                        Thread.sleep(20)
+                        continue
+                    }
+                    if (pausedAt != 0L) { baseNs += System.nanoTime() - pausedAt; pausedAt = 0L; sound?.track?.paused = false }
+                    val seek = seekReq
+                    if (seek >= 0.0) {
+                        seekReq = -1.0
+                        ex.seekTo((seek * 1e6).toLong(), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                        codec.flush()
+                        inputDone = false; firstPts = -1L; baseNs = System.nanoTime()
+                        if (sound != null) {
+                            sound?.stop()
+                            val t = TrackPcm()
+                            audio?.localMedia?.add(t)
+                            sound = AudioFileDecoder(zip, offset, size, seek, false, t).also { it.start() }
+                        }
+                    }
                     if (!inputDone) {
                         val i = codec.dequeueInputBuffer(5_000)
                         if (i >= 0) {
@@ -206,7 +243,8 @@ class Pictures(
                     }
                 }
             } finally {
-                sound?.stop()
+                // A film that has played to its end lets its sound finish (it's buffered a little ahead)
+                if (!running || loop) sound?.stop()
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
                 ex.release()

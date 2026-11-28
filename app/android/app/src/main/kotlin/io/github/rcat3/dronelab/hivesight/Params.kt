@@ -42,6 +42,9 @@ object Params {
         "photic.on" to false, "photic.sync" to true, "photic.hz" to 10.0, "photic.depth" to 0.5,
         "photic.amount" to 0.3, "photic.hue" to 0.6, "photic.sat" to 0.8, "photic.hue_cycle_s" to 0.0,
         "photic.alternate" to false,
+        // A recording's still picture (zoom, place, fit) and colour, which it can change as it plays
+        "image.layout" to "mono", "image.fit" to "fit", "image.zoom" to 1.0, "image.x" to 0.0, "image.y" to 0.0,
+        "color.rgb" to 0x202020,
         "preview.video" to false, "preview.audio" to false, "preview.fps" to 10,
                 "stream.layout" to "sbs", "stream.width" to 2560, "stream.height" to 720,
         "stream.fps" to 30,
@@ -61,7 +64,7 @@ object Params {
     }
 
     /** What a recording may set (anything else in one is ignored): the Guide's view, stream and preview settings stay ours. */
-    val RECORDED_SECTIONS = setOf("mix", "beats", "fx", "spiral", "photic")
+    val RECORDED_SECTIONS = setOf("mix", "beats", "fx", "spiral", "photic", "image", "color")
 
     /** Back to the defaults for what a recording sets, so it starts from the same place each time. */
     fun resetForPlayback() {

@@ -137,6 +137,13 @@ class MainActivity : FlutterActivity() {
                     io.github.rcat3.dronelab.hivesight.HiveSightActivity.sendToysState(call.arguments as? String ?: "{}")
                     result.success(null)
                 }
+                // Where a recording was left, in seconds (0: not part way), and forgetting it
+                "resumePosition" -> result.success(
+                    getSharedPreferences("hivesight", MODE_PRIVATE).getFloat("resume.${call.argument<String>("id")}", 0f).toDouble())
+                "clearResume" -> {
+                    getSharedPreferences("hivesight", MODE_PRIVATE).edit().remove("resume.${call.argument<String>("id")}").apply()
+                    result.success(null)
+                }
                 // A recording, played in the view by itself (the timeline's file, staged by the app)
                 "play" -> if (Build.VERSION.SDK_INT >= 30) {
                     val i = Intent(this, io.github.rcat3.dronelab.hivesight.HiveSightActivity::class.java)
@@ -145,6 +152,8 @@ class MainActivity : FlutterActivity() {
                     i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
                     i.putExtra("author", call.argument<String>("author") ?: "")
                     i.putExtra("toys", call.argument<Boolean>("toys") ?: false)
+                    i.putExtra("id", call.argument<String>("id") ?: "")
+                    i.putExtra("from", call.argument<Double>("from") ?: 0.0)
                     i.putExtra("file", call.argument<String>("file"))
                     i.putExtra("media", call.argument<String>("media") ?: "{}")
                     i.putExtra("description", call.argument<String>("description") ?: "")

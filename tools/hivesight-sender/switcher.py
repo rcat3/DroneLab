@@ -292,6 +292,25 @@ class CameraSource(_PipelineSource):
                     f"{arrange(args.layout, w, h)}appsink name=vsink")
         self._build(desc, sync=False, on_error=on_error)
 
+    clip = None     # a ClipWriter while a recording is being made: what the camera shows is kept
+
+    def _video(self, sink):
+        s = sink.emit("pull-sample")
+        if s is None:
+            return Gst.FlowReturn.EOS
+        buf = s.get_buffer()
+        self.slot.push(buf)
+        c = self.clip
+        if c is not None:
+            c.push(buf)
+        return Gst.FlowReturn.OK
+
+    def stop(self):
+        c, self.clip = self.clip, None
+        if c is not None:
+            c.finish_async()
+        super().stop()
+
     def spec(self):
         return {"kind": "camera"}
 

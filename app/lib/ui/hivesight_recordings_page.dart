@@ -169,7 +169,8 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   final toysIgnored = rules.rule(RuleClass.hiveSight).ignore & ignoreToys != 0;
   final vibeOff = rules.policy(RuleClass.vibe) == Policy.off;
   final toysPossible = usesToys && !toysIgnored && !vibeOff;
-  var withToys = false;
+  // Ticked to begin with for an author already allowed on Vibe (anyone who's been given it before)
+  var withToys = toysPossible && rules.allows(r.authorHex, RuleClass.vibe);
   // null: cancel; otherwise whether the light pulse is shown
   final choice = await showDialog<bool>(
     context: context,
@@ -248,6 +249,30 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
     )),
   );
   if (choice == null || !context.mounted) return null;
+  // Left part way before: carry on from there, or begin again
+  var from = 0.0;
+  try {
+    final saved = await _channel.invokeMethod<double>('resumePosition', {'id': r.id}) ?? 0.0;
+    if (saved > 5 && saved < r.length - 5 && context.mounted) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Carry on?'),
+          content: Text('You left this at ${_clock(saved)} of ${_clock(r.length)}.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Start again')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: Text('Carry on from ${_clock(saved)}')),
+          ],
+        ),
+      );
+      if (go == null) return null;
+      if (go) from = saved;
+    }
+  } on PlatformException {
+    // no saved place
+  }
+  if (!context.mounted) return null;
   if (!await offerHiveSightQuiet(context)) return null;
   if (!allowed) await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.hiveSight});
   withToys = withToys && toysPossible;
@@ -270,6 +295,8 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   try {
     await _channel.invokeMethod<void>('play', {
       'timeline': await r.stageTimeline(),
+      'id': r.id,
+      'from': from,
       'file': r.path,
       'media': jsonEncode(r.mediaRanges),
       'title': r.title,
