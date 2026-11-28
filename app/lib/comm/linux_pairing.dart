@@ -30,9 +30,6 @@ class LinuxPairing extends BlueZAgent {
         final client = BlueZClient(bus: DBusClient.system());
         try {
           await client.connect();
-          await client.registerAgent(this,
-              path: DBusObjectPath('/io/github/rcat3/dronelab/agent'),
-              capability: BlueZAgentCapability.keyboardOnly);
           return client;
         } catch (e) {
           debugPrint('Pairing agent not started: $e');
@@ -41,6 +38,34 @@ class LinuxPairing extends BlueZAgent {
           return null;
         }
       }();
+
+  bool _agentUp = false;
+
+  /// Make the app's agent the one BlueZ asks, for a pairing. A desktop may have
+  /// an agent of its own (a Raspberry Pi's panel has one that can't enter a
+  /// code), and the board starts the pairing as it connects, which BlueZ
+  /// answers with the default agent: that one must be ours, or the board
+  /// turns the pairing down and shows no code.
+  Future<void> _agentOn(BlueZClient client) async {
+    if (_agentUp) return;
+    await client.registerAgent(this,
+        path: DBusObjectPath('/io/github/rcat3/dronelab/agent'), capability: BlueZAgentCapability.keyboardOnly);
+    _agentUp = true;
+    try {
+      await client.requestDefaultAgent();
+    } catch (e) {
+      debugPrint('Not the default pairing agent: $e');
+    }
+  }
+
+  /// Give the default back to the desktop's agent, for pairings not the app's.
+  Future<void> _agentOff(BlueZClient client) async {
+    if (!_agentUp) return;
+    _agentUp = false;
+    try {
+      await client.unregisterAgent();
+    } catch (_) {}
+  }
 
   /// Whether the last code asked for was turned down.
   bool cancelled = false;
@@ -57,6 +82,8 @@ class LinuxPairing extends BlueZAgent {
       return await _pairOnce(address);
     } finally {
       _withdraw();   // a code still being asked for is no use now
+      final client = await _start();
+      if (client != null) await _agentOff(client);
     }
   }
 
@@ -64,6 +91,12 @@ class LinuxPairing extends BlueZAgent {
     cancelled = false;
     final client = await _start();
     if (client == null) return false;
+    try {
+      await _agentOn(client);
+    } catch (e) {
+      debugPrint('Pairing agent not started: $e');
+      return false;
+    }
     for (var i = 0; i < 3; i++) {
       final device = client.devices.where((d) => d.address.toUpperCase() == address.toUpperCase()).firstOrNull;
       if (device == null) return false;
