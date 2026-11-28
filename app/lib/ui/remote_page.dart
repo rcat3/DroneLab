@@ -67,6 +67,9 @@ class _RemotePageState extends State<RemotePage> with SingleTickerProviderStateM
     final connected = _board.state == BoardState.connected && _board.status != null;
     final tooOld = connected && _board.status!.version < commVersionRemoteApp;
     return Scaffold(
+      // The Home scaffold around this page already makes room for the keyboard;
+      // doing it twice left the tab with no height
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: const Row(children: [
           Icon(Icons.phone_android, color: Kc.green, size: 22),
