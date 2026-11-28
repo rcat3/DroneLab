@@ -403,6 +403,8 @@ class Sender:
         self.dispatcher = Dispatcher()
         self._register_commands()
         self.recorder = recorder.Recorder(self.dispatcher, self.state, self.word_cues)
+        self.on_air: dict | None = None     # what the picture is, as a recording would say it
+        self.kept: dict | None = None       # the recording just stopped, till it's saved: timeline, media paths
         self.source_makers = self._source_makers()
         self.music = music.MusicPlayer(self.mixer, self.music_dir, lambda: self.state["music"], self._notify_sync)
         self._set_stream_state(None)
@@ -587,13 +589,37 @@ class Sender:
         if src is not None:
             eff, secs = self._fx()
             self._glib(self.switcher.take, src, eff, secs)
+            self.on_air = self._picture_of(spec, src)
+            self.recorder.picture(self.on_air)
             if spec == self.cue_spec:
                 self.cue_spec = None
             await self.update_preview()
 
+    def _picture_of(self, spec, src) -> dict:
+        """What [src] is as a recording says it: a file or still (with where it is, copied in when
+        kept), a colour, or black. The camera isn't recorded yet, so it's black there."""
+        kind = getattr(src, "kind", "")
+        try:
+            if kind == "file":
+                return {"kind": "file", "path": str(self._media_path(spec)[1]), "layout": src.layout,
+                        "from_s": round(float(src.start_pos), 2)}
+            if kind == "image":
+                return {"kind": "image", "path": str(self._media_path(spec)[1]), "layout": src.layout,
+                        "fit": src.fit, "zoom": src.zoom, "x": src.x, "y": src.y}
+            if kind == "color":
+                return {"kind": "color", "rgb": src.rgb}
+            if kind == "builtin" and switcher.BUILTINS.get(src.ident, {}).get("file"):
+                return {"kind": "file", "path": str(switcher.BUILTIN_DIR / switcher.BUILTINS[src.ident]["file"]),
+                        "layout": "sbs", "from_s": 0.0, "loop": True}
+        except (AttributeError, TypeError):
+            log.exception("can't describe %r for a recording", kind)
+        return {"kind": "black"}
+
     async def take_camera(self, effect=None):
         eff, secs = self._fx()
         self._glib(self.switcher.take, self._camera_source(), effect or eff, secs)
+        self.on_air = {"kind": "black"}
+        self.recorder.picture(self.on_air)
 
     async def take_file(self, name: str, trusted: bool = False):
         await self.take_spec({"kind": "file", "file": name, "trusted": trusted})
@@ -686,6 +712,10 @@ class Sender:
                "scene_delete": "Forget a scene."}[name])
         d("record_start", self._cmd_record_start, doc="Start recording what the Guide does.")
         d("record_stop", self._cmd_record_stop, doc="Stop recording: the timeline goes to the Guide page.")
+        d("record_save", self._cmd_record_save, {
+            "path": P("string", required=True), "manifest": P("string", "base64", required=True),
+            "sig": P("string", required=True), "timeline": P("string", required=True)},
+          "Write the recording just stopped to a file, with the manifest the Guide page signed.")
         d("take", self._cmd_take, {"spec": spec}, "Put a source on air.")
         d("cue", self._cmd_cue, {"spec": spec}, "Choose the next source (the preview).")
         d("next", self._cmd_next, doc="Put the next queued source on air.")
@@ -705,7 +735,7 @@ class Sender:
         d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.")
 
     async def _cmd_record_start(self, msg):
-        self.recorder.start()
+        self.recorder.start(self.on_air)
         await self.broadcast(self.summary(), roles={"guide"})
 
     async def _cmd_record_stop(self, msg):
@@ -716,9 +746,27 @@ class Sender:
         if not self.recorder.on:
             return
         timeline = self.recorder.stop()
-        await self.broadcast({"type": "recorded", "timeline": timeline, "scripted": self.recorder.scripted},
-                             roles={"guide"})
+        media = dict(self.recorder.media)
+        # The files it points at: their sizes and hashes go in the manifest, which the Guide page signs
+        info = await asyncio.get_running_loop().run_in_executor(None, recording_files, media)
+        self.kept = {"timeline": timeline, "media": media}
+        await self.broadcast({"type": "recorded", "timeline": timeline, "scripted": self.recorder.scripted,
+                              "media": info}, roles={"guide"})
         await self.broadcast(self.summary(), roles={"guide"})
+
+    async def _cmd_record_save(self, msg):
+        """Writes the recording just stopped: the Guide page has made and signed its manifest. Media is
+        copied in from where it is, so a big film is never held in memory."""
+        kept, error = self.kept, ""
+        try:
+            if kept is None:
+                raise ValueError("there's no recording to save")
+            await asyncio.get_running_loop().run_in_executor(
+                None, write_recording_file, msg["path"], msg["manifest"], msg["sig"], msg["timeline"], kept["media"])
+        except (OSError, ValueError, KeyError) as e:
+            error = str(e) or type(e).__name__
+            log.warning("saving the recording failed: %s", error)
+        await self.broadcast({"type": "record_saved", "path": msg.get("path"), "error": error}, roles={"guide"})
 
     async def _cmd_take(self, msg):
         await self.take_spec(self._clean_spec(msg.get("spec")))
@@ -1517,6 +1565,44 @@ class Sender:
         await self.end_session()
         await guide_runner.cleanup()
         await vessel_runner.cleanup()
+
+
+def recording_files(media: dict) -> dict:
+    """{name: {size, sha256}} for the files a recording points at."""
+    import hashlib
+    out = {}
+    for name, path in media.items():
+        h, size = hashlib.sha256(), 0
+        with open(path, "rb") as f:
+            while chunk := f.read(1 << 20):
+                h.update(chunk)
+                size += len(chunk)
+        out[name] = {"size": size, "sha256": h.hexdigest()}
+    return out
+
+
+def write_recording_file(path: str, manifest_b64: str, sig: str, timeline: str, media: dict) -> None:
+    """The recording as a stored zip: the manifest the Guide page signed, then the timeline and
+    the media, each streamed in. Written to a temporary name and moved when it's whole."""
+    import base64
+    import zipfile
+    manifest = base64.b64decode(manifest_b64)
+    declared = json.loads(manifest).get("files", {})
+    if set(declared) != {"timeline.json", *media}:
+        raise ValueError("the manifest doesn't match the recording's files")
+    for name, p in media.items():
+        if Path(p).stat().st_size != declared[name]["size"]:
+            raise ValueError(f"{Path(p).name} has changed since it was recorded")
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+        z.writestr("manifest.json", manifest)
+        z.writestr("manifest.sig", sig)
+        z.writestr("timeline.json", timeline.encode())
+        for name, p in media.items():
+            z.write(p, name)
+    part.replace(dest)
 
 
 def local_ips():

@@ -168,6 +168,13 @@ class Recording {
     }
   }
 
+  /// Where each media file's bytes lie in the recording: name -> [offset, size]. The view plays
+  /// them from there, so a long film is never unpacked.
+  Map<String, List<int>> get mediaRanges => {
+    for (final e in _entries.entries)
+      if (e.key.startsWith('media/')) e.key: [e.value.offset, e.value.size],
+  };
+
   /// The timeline's JSON text.
   Future<String> timelineText() async {
     final f = await File(path).open();

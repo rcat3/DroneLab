@@ -40,6 +40,7 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
   final about = TextEditingController();
   if (!context.mounted) return;
   String? error;
+  var busy = false;
   final save = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
@@ -68,6 +69,16 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
                   maxLines: 6,
                   maxLength: maxRecordingDescription,
                 ),
+                if (rec.media.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '${rec.media.length} ${rec.media.length == 1 ? 'file' : 'files'} (pictures and films you showed, '
+                      '${_size(rec.media.values.fold<int>(0, (a, m) => a + (m['size'] as num).toInt()))}) '
+                      'will be copied into it.',
+                      style: const TextStyle(color: Kc.muted),
+                    ),
+                  ),
                 if (rec.scripted)
                   const Padding(
                     padding: EdgeInsets.only(bottom: 8),
@@ -99,7 +110,7 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
         ),
         actions: [
           TextButton(
-            onPressed: () async {
+            onPressed: busy ? null : () async {
               final sure = await showDialog<bool>(
                 context: d,
                 builder: (c) => AlertDialog(
@@ -116,27 +127,42 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
             child: const Text('Discard'),
           ),
           FilledButton(
-            onPressed: me == null || title.text.trim().isEmpty
+            onPressed: me == null || busy || title.text.trim().isEmpty
                 ? null
                 : () async {
+                    setState(() {
+                      error = null;
+                      busy = true;
+                    });
                     try {
                       final path = '$folder${Platform.pathSeparator}${await _free(folder, _fileName(title.text))}.hivesight';
-                      final length = await writeRecording(
-                        path,
+                      final signed = await signRecording(
                         me: me,
                         authorName: g.comm.server.username,
                         title: title.text.trim(),
                         description: about.text.trim(),
                         timelineText: rec.timeline,
+                        media: rec.media,
                         origin: rec.scripted ? 'script' : 'live',
                       );
-                      messenger.showSnackBar(SnackBar(content: Text('Kept ${_clock(length)} as $path')));
+                      final why = await g.saveRecorded(path, signed);
+                      if (why != null) {
+                        setState(() {
+                          error = "Couldn't save it: $why";
+                          busy = false;
+                        });
+                        return;
+                      }
+                      messenger.showSnackBar(SnackBar(content: Text('Kept ${_clock(signed.length)} as $path')));
                       if (d.mounted) Navigator.pop(d, true);
                     } on FileSystemException catch (e) {
-                      setState(() => error = "Couldn't save it there: ${e.osError?.message ?? e.message}");
+                      setState(() {
+                        error = "Couldn't save it there: ${e.osError?.message ?? e.message}";
+                        busy = false;
+                      });
                     }
                   },
-            child: const Text('Save'),
+            child: Text(busy ? 'Saving…' : 'Save'),
           ),
         ],
       ),
@@ -146,6 +172,8 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
   about.dispose();
   if (save != null) g.recorded = null;
 }
+
+String _size(int b) => b < 1 << 20 ? '${(b / 1024).ceil()} KB' : b < 1 << 30 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
 
 String _stamp() {
   final n = DateTime.now();

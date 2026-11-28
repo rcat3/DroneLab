@@ -587,6 +587,33 @@ def test_recordings():
     check("an edited manifest is refused", tampered("manifest.json", lambda b: b.replace(b'"T"', b'"U"')) is not None, "signature")
     check("another author's signature is refused",
           tampered("manifest.sig", lambda b: b"00" * 64) is not None, "signature")
+    # The sender's save: the Guide page's signed manifest, with media streamed in
+    import base64
+    import hivesight_sender as hs
+    film = d / "film.bin"
+    film.write_bytes(bytes(range(256)) * 4096)
+    info = hs.recording_files({"media/01-film.bin": str(film)})
+    tl_bytes = json.dumps({"format": 1, "start": {}, "events": [
+        {"t": 0, "type": "picture", "source": {"kind": "file", "file": "media/01-film.bin", "layout": "sbs"},
+         "transition": {"effect": "cut", "s": 0}}, {"t": 2, "type": "end"}]}).encode()
+    man = json.dumps({"format": 1, "id": "x", "title": "S", "description": "", "created": 1, "origin": "live",
+                      "length_s": 2, "features": ["video"], "author": {"key": recording.key_hex(mk.TEST_AUTHOR), "name": "G"},
+                      "files": {"timeline.json": {"kind": "timeline", "size": len(tl_bytes),
+                                                  "sha256": recording._hash(tl_bytes)},
+                                "media/01-film.bin": {"kind": "media", **info["media/01-film.bin"]}}}).encode()
+    sig = mk.TEST_AUTHOR.sign(recording.RECORDING_DOMAIN + man).hex()
+    out = d / "saved" / "s.hivesight"
+    hs.write_recording_file(str(out), base64.b64encode(man).decode(), sig, tl_bytes.decode(),
+                            {"media/01-film.bin": str(film)})
+    m2, _ = recording.verify(out)
+    check("a recording the sender saves with media verifies", m2["files"]["media/01-film.bin"]["size"] == 1048576
+          and not list(out.parent.glob("*.part")), "")
+    try:
+        hs.write_recording_file(str(d / "bad.hivesight"), base64.b64encode(man).decode(), sig, tl_bytes.decode(), {})
+        refused = False
+    except ValueError:
+        refused = True
+    check("a manifest that doesn't match the files is refused", refused, "")
     try:
         recording.check_timeline({"format": 1, "events": [{"t": 0, "type": "set", "path": "view.k1", "value": 9}]})
         bad = False

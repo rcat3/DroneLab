@@ -31,7 +31,10 @@ RECORDING_DOMAIN = b"dronelab-hivesight-recording-v1\0"
 
 # Settings a recording may set: the Vessel ignores everything else
 SETTING_SECTIONS = ("mix", "beats", "fx", "spiral", "photic")
-EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "end")
+EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "end")
+PICTURE_KINDS = ("file", "image", "color", "black")
+LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb")
+TRANSITIONS = ("cut", "fade", "dissolve")
 MAX_PHOTIC_HZ = 30.0
 MAX_DESCRIPTION = 2000     # shown before it plays
 
@@ -62,6 +65,13 @@ def features_of(timeline: dict) -> list[str]:
             used.add("light_pulse")
     if any(e.get("type", "").startswith("words") for e in timeline.get("events", [])):
         used.add("words")
+    for e in timeline.get("events", []):
+        if e.get("type") == "picture":
+            kind = (e.get("source") or {}).get("kind")
+            if kind == "file":
+                used.add("video")
+            elif kind == "image":
+                used.add("images")
     return sorted(used)
 
 
@@ -86,8 +96,25 @@ def check_timeline(timeline: dict) -> None:
         if not isinstance(t, (int, float)) or t < last:
             raise RecordingError(f"event {n}: times must not go backwards")
         last = float(t)
+        if e["type"] == "picture":
+            check_picture(n, e)
         if e["type"] in ("set", "ramp") and str(e.get("path", "")).split(".")[0] not in SETTING_SECTIONS:
             raise RecordingError(f"event {n}: {e.get('path')!r} can't be set by a recording")
+
+
+def check_picture(n: int, e: dict) -> None:
+    src = e.get("source")
+    if not isinstance(src, dict) or src.get("kind") not in PICTURE_KINDS:
+        raise RecordingError(f"event {n}: a picture needs a source of {', '.join(PICTURE_KINDS)}")
+    if src["kind"] in ("file", "image"):
+        name = src.get("file")
+        if not isinstance(name, str) or not name.startswith("media/") or ".." in name:
+            raise RecordingError(f"event {n}: a picture's file lives under media/")
+        if src.get("layout", "mono") not in LAYOUTS:
+            raise RecordingError(f"event {n}: unknown layout {src.get('layout')!r}")
+    tr = e.get("transition") or {}
+    if tr.get("effect", "cut") not in TRANSITIONS or not 0 <= float(tr.get("s", 0)) <= 60:
+        raise RecordingError(f"event {n}: unknown transition")
 
 
 def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, timeline: dict,

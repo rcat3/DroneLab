@@ -1,0 +1,208 @@
+package io.github.rcat3.dronelab.hivesight
+
+import android.graphics.BitmapFactory
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Log
+import android.view.Surface
+import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.RandomAccessFile
+
+/**
+ * What a recording shows as its picture: black, a colour, a still, or a film
+ * played from where it lies inside the recording's zip (so a long film is
+ * never unpacked). A `picture` cue's source is put on the [StereoRenderer],
+ * through a cut or a fade (a dissolve fades too, for now).
+ *
+ *   source {kind: black}
+ *          {kind: color, rgb}
+ *          {kind: image, file, layout}
+ *          {kind: file, file, layout, from_s, loop}
+ *   transition {effect: cut|fade|dissolve, s}
+ *
+ * A film's own sound isn't played yet.
+ */
+class Pictures(
+    private val renderer: StereoRenderer,
+    private val surface: () -> Surface?,
+    private val zip: File,
+    /** name -> [offset, size] of each media file inside [zip]. */
+    private val ranges: Map<String, LongArray>,
+) {
+    private val thread = HandlerThread("pictures").apply { start() }
+    private val h = Handler(thread.looper)
+    private var film: FilmPlayer? = null
+
+    fun take(source: JSONObject, transition: JSONObject?) {
+        val effect = transition?.optString("effect", "cut") ?: "cut"
+        val secs = (transition?.optDouble("s", 0.0) ?: 0.0).coerceIn(0.0, 60.0)
+        h.post {
+            h.removeCallbacksAndMessages(null)
+            if (effect == "cut" || secs <= 0.05) {
+                swap(source); renderer.pictureMix = 1f
+            } else {
+                // Out through black, the new one in. (A dissolve is the same, for now.)
+                ramp(renderer.pictureMix, 0f, secs / 2) { swap(source); ramp(0f, 1f, secs / 2) {} }
+            }
+        }
+    }
+
+    fun release() {
+        h.removeCallbacksAndMessages(null)
+        h.post { film?.stop(); film = null }
+        thread.quitSafely()
+    }
+
+    private fun ramp(from: Float, to: Float, secs: Double, done: () -> Unit) {
+        val t0 = System.nanoTime()
+        val step = object : Runnable {
+            override fun run() {
+                val p = ((System.nanoTime() - t0) / 1e9 / secs).toFloat().coerceIn(0f, 1f)
+                renderer.pictureMix = from + (to - from) * p
+                if (p < 1f) h.postDelayed(this, 25) else done()
+            }
+        }
+        step.run()
+    }
+
+    private fun swap(src: JSONObject) {
+        film?.stop(); film = null
+        when (src.optString("kind")) {
+            "color" -> {
+                val rgb = src.optInt("rgb", 0)
+                renderer.pictureColor = floatArrayOf((rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f)
+                renderer.picW = 1280; renderer.picH = 720; renderer.layoutOverride = "mono"
+                renderer.pictureMode = 3
+            }
+            "image" -> still(src)
+            "file" -> playFilm(src)
+            else -> renderer.pictureMode = 0
+        }
+    }
+
+    private fun range(name: String): LongArray? = ranges[name]
+
+    private fun still(src: JSONObject) {
+        val r = range(src.optString("file"))
+        if (r == null || r[1] > 64L shl 20) { renderer.pictureMode = 0; return }
+        try {
+            val bytes = ByteArray(r[1].toInt())
+            RandomAccessFile(zip, "r").use { it.seek(r[0]); it.readFully(bytes) }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            if (bmp == null) { renderer.pictureMode = 0; return }
+            renderer.picW = bmp.width; renderer.picH = bmp.height
+            renderer.layoutOverride = src.optString("layout", "mono")
+            renderer.pendingStill = bmp
+            renderer.pictureMode = 2
+        } catch (e: Exception) {
+            Log.w(TAG, "still failed: ${e.message}")
+            renderer.pictureMode = 0
+        }
+    }
+
+    private fun playFilm(src: JSONObject) {
+        val r = range(src.optString("file")); val surf = surface()
+        if (r == null || surf == null) { renderer.pictureMode = 0; return }
+        film = FilmPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
+            src.optBoolean("loop"), renderer).also { it.start() }
+    }
+
+    /** Decodes a film inside the zip to the renderer's surface, paced by its own timestamps. */
+    private class FilmPlayer(
+        private val zip: File, private val offset: Long, private val size: Long, private val surf: Surface,
+        private val layout: String, private val from: Double, private val loop: Boolean,
+        private val renderer: StereoRenderer,
+    ) {
+        @Volatile private var running = false
+        private var thread: Thread? = null
+
+        fun start() {
+            running = true
+            thread = Thread(::run, "film").also { it.start() }
+        }
+
+        fun stop() {
+            running = false
+            thread?.interrupt()
+            thread?.join(1500)
+        }
+
+        private fun run() {
+            try {
+                FileInputStream(zip).use { fis ->
+                    do { playOnce(fis) } while (running && loop)
+                }
+            } catch (_: InterruptedException) {
+            } catch (e: Exception) {
+                Log.w(TAG, "film failed: ${e.message}")
+            }
+        }
+
+        private fun playOnce(fis: FileInputStream) {
+            val ex = MediaExtractor()
+            var codec: MediaCodec? = null
+            try {
+                ex.setDataSource(fis.fd, offset, size)
+                val track = (0 until ex.trackCount).firstOrNull {
+                    ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+                } ?: return
+                ex.selectTrack(track)
+                val fmt = ex.getTrackFormat(track)
+                renderer.picW = fmt.getInteger(MediaFormat.KEY_WIDTH)
+                renderer.picH = fmt.getInteger(MediaFormat.KEY_HEIGHT)
+                renderer.layoutOverride = layout
+                if (from > 0.0) ex.seekTo((from * 1e6).toLong(), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                codec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+                codec.configure(fmt, surf, null, 0)
+                codec.start()
+                val info = MediaCodec.BufferInfo()
+                var inputDone = false
+                var firstPts = -1L
+                val baseNs = System.nanoTime()
+                var shown = false
+                while (running) {
+                    if (!inputDone) {
+                        val i = codec.dequeueInputBuffer(5_000)
+                        if (i >= 0) {
+                            val n = ex.readSampleData(codec.getInputBuffer(i)!!, 0)
+                            if (n < 0) {
+                                codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                codec.queueInputBuffer(i, 0, n, ex.sampleTime, 0)
+                                ex.advance()
+                            }
+                        }
+                    }
+                    val o = codec.dequeueOutputBuffer(info, 5_000)
+                    if (o >= 0) {
+                        if (firstPts < 0) firstPts = info.presentationTimeUs
+                        val due = baseNs + (info.presentationTimeUs - firstPts) * 1000
+                        val wait = (due - System.nanoTime()) / 1_000_000
+                        if (wait > 0) Thread.sleep(wait)
+                        codec.releaseOutputBuffer(o, true)
+                        if (!shown) { shown = true; renderer.pictureMode = 1 }
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+                    }
+                }
+            } finally {
+                runCatching { codec?.stop() }
+                runCatching { codec?.release() }
+                ex.release()
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "HiveSightPictures"
+    }
+}

@@ -71,3 +71,39 @@ async def _run(check):
     await at(20.0, {"type": "set", "path": "fx.fade", "value": 0.1}, Origin("api", "bot"))
     r.stop()
     check("a recording with an API client's cues is marked scripted", r.scripted, "")
+
+    # Pictures: what's on air at the start, each take after, files named for the recording
+    state["switch"] = {"effect": "fade", "secs": 1.5}
+    now[0] = 30.0
+    r = Recorder(d, state, {})
+    r.start({"kind": "file", "path": "/films/a b.mp4", "layout": "sbs", "from_s": 12.0})
+    now[0] = 33.0
+    r.picture({"kind": "image", "path": "/pics/p.png", "layout": "mono", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0})
+    now[0] = 34.0
+    r.picture({"kind": "file", "path": "/films/a b.mp4", "layout": "sbs", "from_s": 0.0})
+    now[0] = 35.0
+    r.picture({"kind": "color", "rgb": 0xFF0000})
+    state["switch"] = {"effect": "cut", "secs": 1.5}
+    now[0] = 36.0
+    r.picture({"kind": "black"})
+    now[0] = 37.0
+    tl = r.stop()
+    pics = [e for e in tl["events"] if e["type"] == "picture"]
+    check("the picture on air at the start is the first cue, a cut at 0",
+          pics[0]["t"] == 0 and pics[0]["transition"] == {"effect": "cut", "s": 0}
+          and pics[0]["source"]["file"].startswith("media/01-a_b.mp4"), str(pics[0]))
+    check("later takes use the switcher's effect and time then",
+          pics[1]["transition"] == {"effect": "fade", "s": 1.5} and pics[1]["t"] == 3.0, str(pics[1]))
+    check("a cut stays a cut", pics[4]["transition"]["effect"] == "cut" and pics[4]["source"] == {"kind": "black"}, "")
+    check("one file used twice is copied in once", list(r.media) == ["media/01-a_b.mp4", "media/02-p.png"]
+          and pics[2]["source"]["file"] == pics[0]["source"]["file"], str(r.media))
+    recording.check_timeline(tl)
+    check("pictures are in what a recording uses",
+          {"video", "images"} <= set(recording.features_of(tl)), str(recording.features_of(tl)))
+    bad = {"format": 1, "events": [{"t": 0, "type": "picture", "source": {"kind": "file", "file": "../x"}}]}
+    try:
+        recording.check_timeline(bad)
+        refused = False
+    except recording.RecordingError:
+        refused = True
+    check("a picture can't point outside the recording", refused, "")

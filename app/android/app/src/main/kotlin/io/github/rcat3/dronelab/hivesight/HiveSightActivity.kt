@@ -48,6 +48,7 @@ class HiveSightActivity : Activity() {
     /** A recording, played here with no Guide and no network. */
     private var player: Player? = null
     private var playTitle = ""
+    private var pictures: Pictures? = null
     private val playing get() = player != null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,7 +67,7 @@ class HiveSightActivity : Activity() {
             playTitle = intent.getStringExtra("title") ?: ""
             Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
             Params.resetForPlayback()
-            player = Player(text, wordsOf = { renderer.words }, onEnd = { ui.post { endPlayback() } })
+            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, onEnd = { ui.post { endPlayback() } })
         }
         ready = true
         applyOrientation()
@@ -95,6 +96,14 @@ class HiveSightActivity : Activity() {
             beatHz = { if (::audio.isInitialized) audio.currentBeatHz else 0f },
             onSurfaceReady = { decoder.surface = it },
             requestRender = { glView.requestRender() })
+        if (playing) {
+            val zip = intent.getStringExtra("file")
+            val ranges = runCatching {
+                val j = JSONObject(intent.getStringExtra("media") ?: "{}")
+                j.keys().asSequence().associateWith { k -> j.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } }
+            }.getOrDefault(emptyMap())
+            if (zip != null && ranges.isNotEmpty()) pictures = Pictures(renderer, { decoder.surface }, java.io.File(zip), ranges)
+        }
         glView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
             setRenderer(renderer)
@@ -173,6 +182,7 @@ class HiveSightActivity : Activity() {
             ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer)
             // Leaving the view stops a recording for good: there is no one to carry on for
             player?.stop()
+            pictures?.release(); pictures = null
             renderer.exiting = true
             stopToys("left")
             audio.stop()
