@@ -26,6 +26,7 @@ import 'guide_presets.dart';
 import 'guide_settings.dart';
 import 'conversations.dart';
 import 'hivesight_invite.dart';
+import 'hivesight_recording_writer.dart';
 import 'hivesight_toys.dart';
 import 'hivesight_words.dart';
 import 'identity.dart';
@@ -601,10 +602,25 @@ print(" ".join(missing))
   double recordElapsed = 0;
 
   /// A timeline just recorded, waiting to be named and kept (null once it is).
-  ({String timeline, bool scripted})? recorded;
+  ({String timeline, bool scripted, Map<String, Map<String, dynamic>> media})? recorded;
 
   void startRecording() => command('record_start');
   void stopRecording() => command('record_stop');
+
+  Completer<String?>? _saving;
+
+  /// Has the sender write [path] from what was just recorded and the signed manifest, which
+  /// it can take a while for a long film. Null when it's done, or why not.
+  Future<String?> saveRecorded(String path, SignedRecording r) {
+    _saving = Completer<String?>();
+    command('record_save', {
+      'path': path,
+      'manifest': base64Encode(r.manifest),
+      'sig': r.sig,
+      'timeline': r.timeline,
+    });
+    return _saving!.future.timeout(const Duration(minutes: 30), onTimeout: () => 'The sender never said it was saved');
+  }
 
   final Map<String, bool> _verified = {};
 
@@ -651,8 +667,19 @@ print(" ".join(missing))
         notices.add(m['text'] as String? ?? '');
       case 'recorded':
         // The sender has stopped recording: the page names it and keeps it
-        recorded = (timeline: jsonEncode(m['timeline']), scripted: m['scripted'] == true);
+        recorded = (
+          timeline: jsonEncode(m['timeline']),
+          scripted: m['scripted'] == true,
+          media: {
+            for (final e in (m['media'] as Map<String, dynamic>? ?? const {}).entries)
+              e.key: Map<String, dynamic>.from(e.value as Map),
+          },
+        );
         notifyListeners();
+      case 'record_saved':
+        final why = (m['error'] as String?) ?? '';
+        _saving?.complete(why.isEmpty ? null : why);
+        _saving = null;
       case 'vessel_left':
         // They used the exit gesture in the headset
         final who = vessels.where((v) => v.id == m['id']);

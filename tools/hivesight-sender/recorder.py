@@ -33,21 +33,50 @@ class Recorder:
         self._last: dict[str, float] = {}
         self._held: dict[str, tuple[float, object]] = {}
         self._timers: dict[str, asyncio.TimerHandle] = {}
+        self.media: dict[str, str] = {}     # name in the recording -> the file's path here
 
     # ----------------------------------------------------------------- state
-    def start(self) -> None:
+    def start(self, on_air: dict | None = None) -> None:
+        """[on_air]: what's on the picture now (see picture()), so it starts with it."""
         if self.on:
             return
         self.on = True
         self.scripted = False
         self.events = []
+        self.media = {}
         self._last, self._held = {}, {}
         self._t0 = self.d.clock()
         self.start_state = {s: copy.deepcopy(self.state[s]) for s in recording.SETTING_SECTIONS if s in self.state}
         # What's showing now starts the recording with it
         for layer in sorted(self.word_cues):
             self.events.append({**self.word_cues[layer], "t": 0.0})
+        if on_air:
+            self.picture(on_air, cut=True)
         self.d.taps.append(self._tap)
+
+    def picture(self, desc: dict, cut: bool = False) -> None:
+        """What's now on the picture: {kind: file|image|color|black, path?, layout?, ...}. The
+        transition is the switcher's, as it is now; files are named for the recording."""
+        if not self.on:
+            return
+        src = {k: v for k, v in desc.items() if k != "path"}
+        if desc.get("path"):
+            src["file"] = self._media_name(desc["path"])
+        effect, secs = self.state.get("switch", {}).get("effect", "cut"), self.state.get("switch", {}).get("secs", 0)
+        effect = effect if effect in ("cut", "fade", "dissolve") else "fade"
+        t = 0.0 if cut else self.elapsed()
+        self.events.append({"t": round(t, 3), "type": "picture", "source": src,
+                            "transition": {"effect": "cut" if cut or effect == "cut" else effect,
+                                           "s": 0 if cut or effect == "cut" else round(float(secs), 2)}})
+
+    def _media_name(self, path: str) -> str:
+        for name, p in self.media.items():
+            if p == path:
+                return name
+        base = "".join(c if c.isalnum() or c in "._-" else "_" for c in path.rsplit("/", 1)[-1])[:60]
+        name = f"media/{len(self.media) + 1:02d}-{base}"
+        self.media[name] = path
+        return name
 
     def stop(self) -> dict:
         """Ends it and returns the timeline (with an `end` after the last cue)."""

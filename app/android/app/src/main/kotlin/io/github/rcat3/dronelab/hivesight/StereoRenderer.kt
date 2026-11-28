@@ -57,6 +57,18 @@ class StereoRenderer(
     private var fboW = 0
     private var fboH = 0
     val words = Words()
+
+    // What a recording's picture is (blank mode): 0 black, 1 the film decoded to the surface,
+    // 2 a still, 3 a colour. [pictureMix] fades it (a transition) under the spiral, words and pulse.
+    @Volatile var pictureMode = 0
+    @Volatile var pictureColor = floatArrayOf(0f, 0f, 0f)
+    @Volatile var pictureMix = 1f
+    @Volatile var layoutOverride: String? = null
+    @Volatile var picW = 1280
+    @Volatile var picH = 720
+    /** A still to put on the GPU on the next frame. */
+    @Volatile var pendingStill: android.graphics.Bitmap? = null
+    private var stillTex = 0
     /** The exit gesture: black at once, whatever the Guide says. */
     @Volatile var exiting = false
     private lateinit var quad: FloatBuffer
@@ -76,6 +88,18 @@ class StereoRenderer(
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+
+        // The still's texture, on unit 1 (an empty one till there's a picture)
+        GLES20.glGenTextures(1, t, 0)
+        stillTex = t[0]
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
+        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
         words.onSurfaceCreated(::buildProgram)
         fbo = 0; fboTex = 0; fboW = 0; fboH = 0 // new EGL context: old objects are gone
@@ -130,6 +154,18 @@ class StereoRenderer(
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
         GLES20.glUniform1i(u["uTex"]!!, 0)
+        pendingStill?.let { bmp ->
+            pendingStill = null
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
+            android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            bmp.recycle()
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glUniform1i(u["uStill"]!!, 1)
 
         GLES20.glUniformMatrix4fv(u["uTexMat"]!!, 1, false, texMatrix, 0)
         val pos = GLES20.glGetAttribLocation(program, "aPos")
@@ -140,9 +176,9 @@ class StereoRenderer(
         //   mono  one image for both eyes          sbs  side-by-side, full width per eye
         //   hsbs  side-by-side, squeezed (half)    tb   top-bottom (left eye on top)
         //   htb   top-bottom, squeezed (half)
-        val layout = if (blank) "mono" else Params.s("stream.layout")
-        val vw = if (blank) 1280 else videoW
-        val vh = if (blank) 720 else videoH
+        val layout = if (blank) (layoutOverride ?: "mono") else Params.s("stream.layout")
+        val vw = if (blank) picW else videoW
+        val vh = if (blank) picH else videoH
         val sideBySide = layout == "sbs" || layout == "hsbs"
         val topBottom = layout == "tb" || layout == "htb"
         val leftOnly = Params.b("fx.mono")
@@ -165,7 +201,9 @@ class StereoRenderer(
         val kNow = floatArrayOf(Params.f("view.k1"), Params.f("view.k2"))
         GLES20.glUniform2f(u["uK"]!!, kNow[0], kNow[1])
         GLES20.glUniform2f(u["uImgHalf"]!!, halfH * aspect, halfH)
-        GLES20.glUniform1f(u["uBlank"]!!, if (blank) 1f else 0f)
+        GLES20.glUniform1f(u["uMode"]!!, if (blank) pictureMode.toFloat() else 1f)
+        pictureColor.let { GLES20.glUniform3f(u["uColor"]!!, it[0], it[1], it[2]) }
+        GLES20.glUniform1f(u["uPic"]!!, if (blank) pictureMix.coerceIn(0f, 1f) else 1f)
         GLES20.glUniform1f(u["uMirror"]!!, if (Params.b("fx.mirror")) 1f else 0f)
         GLES20.glUniform1f(u["uRot"]!!, if (Params.b("fx.rotate180")) 1f else 0f)
         GLES20.glUniform1f(u["uFade"]!!, fade)
@@ -303,7 +341,7 @@ class StereoRenderer(
 
         private val UNIFORMS = listOf(
             "uTex", "uTexMat", "uOrigin", "uLens", "uR", "uK", "uImgHalf", "uEyeRect", "uShift",
-            "uBlank", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
+            "uMode", "uColor", "uPic", "uStill", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
             "uVignette", "uGrid", "uEdge", "uSpiral", "uSpiral2", "uSpiralColor",
             "uPhotic", "uPhoticColor",
         )
@@ -332,6 +370,8 @@ class StereoRenderer(
             #extension GL_OES_EGL_image_external : require
             precision highp float;
             uniform samplerExternalOES uTex;
+            uniform sampler2D uStill;
+            uniform vec3 uColor;
             uniform mat4 uTexMat;
             uniform vec2 uOrigin;   // viewport origin (px)
             uniform vec2 uLens;     // lens centre within viewport (px)
@@ -340,7 +380,7 @@ class StereoRenderer(
             uniform vec2 uImgHalf;  // half extent of the image, tan-angle units
             uniform vec4 uEyeRect;  // u0, width, v0, height of this eye in the texture
             uniform vec2 uShift;    // convergence / vertical alignment (image units)
-            uniform float uBlank, uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
+            uniform float uMode, uPic, uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
             uniform vec3 uTint;
             uniform vec4 uSpiral;       // amount, spin angle, arms, twist
             uniform vec2 uSpiral2;      // edge softness, zoom phase (0..1)
@@ -357,13 +397,15 @@ class StereoRenderer(
                 if (uMirror > 0.5) uv.x = 1.0 - uv.x;
                 bool inside = uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0;
                 vec3 c = vec3(0.0);
-                if (inside && uBlank < 0.5) {
+                if (inside && uMode > 0.5) {
                     vec2 tc = vec2(uEyeRect.x + uv.x * uEyeRect.y, uEyeRect.z + uv.y * uEyeRect.w);
-                    c = texture2D(uTex, (uTexMat * vec4(tc, 0.0, 1.0)).xy).rgb;
+                    if (uMode > 2.5) c = uColor;
+                    else if (uMode > 1.5) c = texture2D(uStill, vec2(tc.x, 1.0 - tc.y)).rgb;
+                    else c = texture2D(uTex, (uTexMat * vec4(tc, 0.0, 1.0)).xy).rgb;
                     c = (c - 0.5) * uContrast + 0.5 + uBright;
                     float l = dot(c, vec3(0.299, 0.587, 0.114));
                     c = mix(vec3(l), c, uSat) * uTint;
-                    c = mix(c, 1.0 - c, uInvert);
+                    c = mix(c, 1.0 - c, uInvert) * uPic;
                 }
 
                 // Logarithmic spiral centred on the lens (drawn in undistorted lens space,

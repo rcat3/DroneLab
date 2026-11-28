@@ -13,7 +13,7 @@ file can be played where it lies; zip64 for big ones):
 | `manifest.json` | format, id, title, description, author (`key` hex, `name`), created, `origin` (hand, live, script), `length_s`, `features`, and `files`: size, SHA-256 and kind of every other entry |
 | `manifest.sig` | the author's Ed25519 signature, hex, over `"dronelab-hivesight-recording-v1\0"` + the exact bytes of `manifest.json` |
 | `timeline.json` | `{"format": 1, "start": {...}, "events": [...]}` |
-| `media/...` | pictures and sound the timeline points at (not yet used) |
+| `media/...` | the films and pictures the timeline points at, stored as they were (a film plays from where it lies in the zip) |
 
 The signature covers the manifest's bytes as stored, so nothing is
 canonicalised; the hashes in it tie every other file to it. The Vessel checks
@@ -39,7 +39,13 @@ event. `events` are sorted by `t` (seconds):
 - `ramp {path, to, s}`: a number glides to `to` over `s` seconds.
 - `words`, `words_append`, `words_clear`: the Guide's wire messages, as the
   Guide page sends them (`layer`, `text`, `fade`...), plus `t`.
-- `end`: the recording is over: the view fades to black and closes.
+- `picture {source, transition}`: what's on the picture, the way the sender's switcher
+  has it. `source` is `{kind: black}`, `{kind: color, rgb}`, `{kind: image, file, layout}`
+  or `{kind: file, file, layout, from_s, loop}`, where `file` is a `media/...` entry and
+  `layout` is mono, sbs, hsbs, tb or htb. `transition` is `{effect: cut|fade|dissolve, s}`:
+  a fade goes out through black and in again, in `s` seconds in all; a dissolve does the
+  same for now. A recording starts on black until its first `picture`.
+- `end`: the recording is over: the view fades to black and shows "End of Recording".
 
 A recording can only set the sections `mix`, `beats`, `fx`, `spiral` and
 `photic`. The lens calibration (`view.*`), the stream and the preview are
@@ -71,9 +77,19 @@ values a second per setting (the last always kept), and starts with what was
 set and showing at that moment. On Stop the sender hands the timeline to the
 Guide page, which asks for a title and description, signs with the Guide's
 key (`hivesight_recording_writer.dart`) and writes the file, by default in
-`~/Documents/HiveSight`. Ending the session stops a recording too. If a
+`~/Documents/HiveSight`. Ending the session stops a recording too.
+
+Whatever is put on the picture is recorded as a `picture` cue, taking the
+switcher's effect and time as they were then, and the file it came from
+(a film, a still, a built-in logo film) is copied into `media/` when the
+recording is kept: the sender writes the zip, streaming the files, once the
+Guide page has signed a manifest that lists their hashes. A colour or black
+is just a cue. The camera is recorded as black for now (clips come later), and
+a film's pauses, seeks and its own sound, music, the Guide's voice and toys
+aren't recorded yet. Stills are shown fitted, without the zoom and position
+set in the Guide. If a
 script or API client did any of it, the manifest's `origin` is `script`.
 
 ## Not built yet
 
-Media (`picture` and `audio` cues), toys, the editor, pause and carry on, and QR download. See the plan in the notes.
+Sound (`audio` cues: films' own sound, music, the Guide's voice), toys, camera clips, a film's pauses and seeks, the editor, pause and carry on, and QR download. See the plan in the notes.

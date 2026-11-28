@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -136,7 +138,12 @@ String _clock(double s) {
 String _size(int b) => b < 1 << 20 ? '${(b / 1024).ceil()} KB' : '${(b / (1 << 20)).toStringAsFixed(1)} MB';
 
 String _uses(Recording r) {
-  final u = [if (r.features.contains('words')) 'words', if (r.usesLightPulse) 'light pulse'];
+  final u = [
+    if (r.features.contains('words')) 'words',
+    if (r.features.contains('video')) 'film',
+    if (r.features.contains('images')) 'pictures',
+    if (r.usesLightPulse) 'light pulse',
+  ];
   return u.isEmpty ? 'settings only' : u.join(', ');
 }
 
@@ -219,6 +226,8 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   try {
     await _channel.invokeMethod<void>('play', {
       'timeline': await r.stageTimeline(),
+      'file': r.path,
+      'media': jsonEncode(r.mediaRanges),
       'title': r.title,
       'author': author,
       'lightPulse': choice,

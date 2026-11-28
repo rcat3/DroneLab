@@ -28,6 +28,11 @@ Set<String> recordingFeatures(Map<String, dynamic> timeline) {
     if (type == 'set' && m['path'] == 'photic.on' && m['value'] == true) used.add('light_pulse');
     if (type == 'ramp' && m['path'] == 'photic.on' && m['to'] == true) used.add('light_pulse');
     if (type.startsWith('words')) used.add('words');
+    if (type == 'picture') {
+      final kind = (m['source'] as Map?)?['kind'];
+      if (kind == 'file') used.add('video');
+      if (kind == 'image') used.add('images');
+    }
   }
   return used;
 }
@@ -42,22 +47,33 @@ double recordingLength(Map<String, dynamic> timeline) {
   return end;
 }
 
-/// Writes [path] as a recording of [timelineText] (the sender's timeline JSON),
-/// signed by [me]. [origin] is "hand", "live" or "script". Returns its length in seconds.
-Future<double> writeRecording(
-  String path, {
+/// A recording's manifest made and signed: what the sender writes into the file.
+class SignedRecording {
+  final Uint8List manifest;
+  final String sig; // hex
+  final String timeline; // the timeline's exact text
+  final double length;
+  const SignedRecording(this.manifest, this.sig, this.timeline, this.length);
+}
+
+/// Makes and signs the manifest for [timelineText] (the sender's timeline JSON) and
+/// [media] (name -> {size, sha256}, the files it points at), by [me]. [origin] is
+/// "hand", "live" or "script".
+Future<SignedRecording> signRecording({
   required Identity me,
   required String authorName,
   required String title,
   required String description,
   required String timelineText,
+  Map<String, Map<String, dynamic>> media = const {},
   String origin = 'live',
   DateTime? created,
 }) async {
   if (description.length > maxRecordingDescription) throw ArgumentError('The description is too long');
   final timeline = Map<String, dynamic>.from(jsonDecode(timelineText) as Map);
   timeline['format'] = 1;
-  final tl = Uint8List.fromList(utf8.encode(jsonEncode(timeline)));
+  final text = jsonEncode(timeline);
+  final tl = Uint8List.fromList(utf8.encode(text));
   final length = recordingLength(timeline);
   final manifest = Uint8List.fromList(
     utf8.encode(
@@ -73,19 +89,44 @@ Future<double> writeRecording(
         'features': (recordingFeatures(timeline).toList()..sort()),
         'files': {
           'timeline.json': {'kind': 'timeline', 'size': tl.length, 'sha256': crypto.sha256.convert(tl).toString()},
+          for (final e in media.entries) e.key: {'kind': 'media', 'size': e.value['size'], 'sha256': e.value['sha256']},
         },
       }),
     ),
   );
-  final sig = await me.sign([..._domain, ...manifest]);
+  final sig = _hex(await me.sign([..._domain, ...manifest]));
+  return SignedRecording(manifest, sig, text, length);
+}
+
+/// Writes [path] as a recording with no media, here (the sender writes ones with media: it
+/// has the files). Returns its length in seconds.
+Future<double> writeRecording(
+  String path, {
+  required Identity me,
+  required String authorName,
+  required String title,
+  required String description,
+  required String timelineText,
+  String origin = 'live',
+  DateTime? created,
+}) async {
+  final r = await signRecording(
+    me: me,
+    authorName: authorName,
+    title: title,
+    description: description,
+    timelineText: timelineText,
+    origin: origin,
+    created: created,
+  );
   final zip = storedZip({
-    'manifest.json': manifest,
-    'manifest.sig': Uint8List.fromList(utf8.encode(_hex(sig))),
-    'timeline.json': tl,
+    'manifest.json': r.manifest,
+    'manifest.sig': Uint8List.fromList(utf8.encode(r.sig)),
+    'timeline.json': Uint8List.fromList(utf8.encode(r.timeline)),
   });
   await File(path).parent.create(recursive: true);
   await File(path).writeAsBytes(zip, flush: true);
-  return length;
+  return r.length;
 }
 
 String _hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
