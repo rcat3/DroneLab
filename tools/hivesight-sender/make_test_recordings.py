@@ -10,6 +10,7 @@ person every time you make them). Three recordings:
   words        words typed on and cleared over a slow glow
   light pulse  the same with the light pulse in it, to try the consent step
   pictures     colours, a still and a short film (test pattern), through cuts and fades
+  sound        a film with its own beeps, two music tones crossfading, and a voice (tone) track
 """
 from __future__ import annotations
 
@@ -91,6 +92,38 @@ def pictures(work: Path):
     return {"start": {}, "events": ev}, {"media/grid.png": png, "media/balls.mp4": mp4}
 
 
+def tone(path: Path, freq: int, seconds: int, volume: float = 0.3, wave: str = "sine"):
+    subprocess.run(["gst-launch-1.0", "-q", "audiotestsrc", f"num-buffers={seconds * 100}", "samplesperbuffer=480",
+                    f"freq={freq}", f"volume={volume}", f"wave={wave}", "!", "audio/x-raw,rate=48000,channels=2", "!",
+                    "audioconvert", "!", "opusenc", "!", "oggmux", "!", "filesink", f"location={path}"], check=True)
+
+
+def sound(work: Path):
+    """A film that beeps (AAC), two music tones that crossfade, and a voice track."""
+    film = work / "beeps.mp4"
+    subprocess.run(["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=300", "pattern=ball", "!",
+                    "video/x-raw,width=1280,height=720,framerate=30/1", "!", "x264enc", "tune=zerolatency", "!", "queue", "!", "mux.",
+                    "audiotestsrc", "num-buffers=500", "samplesperbuffer=960", "freq=660", "volume=0.2", "wave=square", "!",
+                    "audio/x-raw,rate=48000,channels=2", "!", "avenc_aac", "!", "queue", "!", "mux.",
+                    "mp4mux", "name=mux", "!", "filesink", f"location={film}"], check=True)
+    a, b, v = work / "music-a.ogg", work / "music-b.ogg", work / "voice.ogg"
+    tone(a, 220, 20)
+    tone(b, 330, 20)
+    tone(v, 880, 6, 0.25, "sine")
+    ev = [{"t": 0.0, "type": "picture", "source": {"kind": "color", "rgb": 0x101030}, "transition": {"effect": "cut", "s": 0}},
+          {"t": 1.0, "type": "audio", "track": "music", "file": "media/music-a.ogg", "from_s": 0, "gain": 0.5, "fade_s": 2.0},
+          {"t": 8.0, "type": "audio", "track": "voice", "file": "media/voice.ogg", "from_s": 0},
+          {"t": 12.0, "type": "audio", "track": "music", "file": "media/music-b.ogg", "from_s": 0, "gain": 0.5, "fade_s": 4.0},
+          {"t": 18.0, "type": "picture", "source": {"kind": "file", "file": "media/beeps.mp4", "layout": "mono", "from_s": 0.0},
+           "transition": {"effect": "fade", "s": 2.0}},
+          {"t": 26.0, "type": "audio_stop", "track": "music", "fade_s": 3.0},
+          {"t": 32.0, "type": "picture", "source": {"kind": "black"}, "transition": {"effect": "fade", "s": 2.0}},
+          word(33.0, 0, "Silence", size=0.14),
+          {"t": 37.0, "type": "end"}]
+    return {"start": {}, "events": ev}, {"media/beeps.mp4": film, "media/music-a.ogg": a, "media/music-b.ogg": b,
+                                         "media/voice.ogg": v}
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
@@ -106,6 +139,13 @@ def main():
         m = recording.build(p, title=title, author=TEST_AUTHOR, author_name="Test Author", timeline=tl,
                             description=about, origin="script")
         print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features']) or 'settings only'}")
+    with tempfile.TemporaryDirectory() as work:
+        tl, media = sound(Path(work))
+        p = out / "sound.hivesight"
+        m = recording.build(p, title="Sound", author=TEST_AUTHOR, author_name="Test Author", timeline=tl, media=media,
+                            description="Music (a low tone, then a higher one crossfading in), a voice track of a high tone, "
+                                        "and a film whose own sound is a buzzing beep. Quiet at the end.", origin="script")
+        print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features'])}, {p.stat().st_size // 1024} KB")
     with tempfile.TemporaryDirectory() as work:
         tl, media = pictures(Path(work))
         p = out / "pictures.hivesight"

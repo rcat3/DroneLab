@@ -46,6 +46,7 @@ class Playing:
 
     def __init__(self, mixer: audiomix.MediaMixer, name: str, path: Path, on_eos, on_error):
         Playing._n += 1
+        self.path = path
         self.id = f"music{Playing._n}"
         self.name = name
         self.mixer = mixer
@@ -105,11 +106,12 @@ class Playing:
 
 
 class MusicPlayer:
-    def __init__(self, mixer: audiomix.MediaMixer, folder: Path, settings, notify):
+    def __init__(self, mixer: audiomix.MediaMixer, folder: Path, settings, notify, on_event=None):
         self.mixer = mixer
         self.folder = folder
         self.settings = settings        # () -> the music section of the state
         self.notify = notify            # (text) -> None, to the Guide
+        self.on_event = on_event or (lambda ev: None)     # {event: play|stop, ...}: for a recording
         self.queue: list[str] = []
         self.current: Playing | None = None
         self._ticker = None
@@ -155,6 +157,7 @@ class MusicPlayer:
         old = self.current
         self.current = new
         new.track.master = self._vol()
+        self.on_event({"event": "play", "path": str(p), "from_s": 0.0, "gain": self._vol(), "fade_s": xf})
         if old is not None and xf > 0:
             new.track.gain = 0.0
             new.track.fade_to(1.0, xf)
@@ -188,6 +191,7 @@ class MusicPlayer:
         old, self.current = self.current, None
         if old:
             self._leave(old, min(self._xfade(), 1.5))
+            self.on_event({"event": "stop", "fade_s": min(self._xfade(), 1.5)})
 
     def shutdown(self):
         if self._ticker:

@@ -107,3 +107,40 @@ async def _run(check):
     except recording.RecordingError:
         refused = True
     check("a picture can't point outside the recording", refused, "")
+
+    # Sound: music as the player does it, and the voice when it begins
+    now[0] = 40.0
+    r = Recorder(d, state, {})
+    r.start(None, {"path": "/m/a.mp3", "from_s": 31.5, "gain": 0.8})
+    now[0] = 50.0
+    r.music({"event": "play", "path": "/m/b.flac", "from_s": 0.0, "gain": 0.8, "fade_s": 4.0})
+    now[0] = 52.0
+    r.voice("/tmp/x/voice.opus")
+    now[0] = 60.0
+    r.music({"event": "stop", "fade_s": 1.5})
+    now[0] = 61.0
+    tl = r.stop()
+    au = [e for e in tl["events"] if e["type"].startswith("audio")]
+    check("music playing at the start begins it where it was",
+          au[0]["t"] == 0 and au[0]["track"] == "music" and au[0]["from_s"] == 31.5 and au[0]["file"] == "media/01-a.mp3", str(au[0]))
+    check("a new track records its crossfade", au[1]["fade_s"] == 4.0 and au[1]["t"] == 10.0, str(au[1]))
+    check("the voice starts when its first block came", au[2]["track"] == "voice" and au[2]["t"] == 12.0
+          and au[2]["file"] == "media/03-voice.opus", str(au[2]))
+    check("stopping the music is recorded", au[3] == {"t": 20.0, "type": "audio_stop", "track": "music", "fade_s": 1.5}, str(au[3]))
+    recording.check_timeline(tl)
+    check("sound is in what a recording uses", {"music", "voice"} <= set(recording.features_of(tl)), str(recording.features_of(tl)))
+
+    import tempfile
+    from pathlib import Path
+
+    import numpy as np
+    import voicerec
+    out = Path(tempfile.mkdtemp()) / "v.opus"
+    vr = voicerec.VoiceRecorder(str(out))
+    tone = (0.3 * np.sin(2 * np.pi * 440 * np.arange(48000) / 48000)).astype(np.float32)
+    for i in range(0, 48000, 240):
+        vr.push(np.repeat(tone[i:i + 240], 2).tobytes())
+    ok = vr.finish()
+    data = out.read_bytes()
+    check("the voice is kept as an Ogg Opus file", ok and data[:4] == b"OggS" and b"OpusHead" in data[:200]
+          and 3000 < len(data) < 30000, f"{len(data)} bytes for a second")

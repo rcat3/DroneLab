@@ -28,6 +28,7 @@ Set<String> recordingFeatures(Map<String, dynamic> timeline) {
     if (type == 'set' && m['path'] == 'photic.on' && m['value'] == true) used.add('light_pulse');
     if (type == 'ramp' && m['path'] == 'photic.on' && m['to'] == true) used.add('light_pulse');
     if (type.startsWith('words')) used.add('words');
+    if (type == 'audio') used.add('${m['track']}');
     if (type == 'picture') {
       final kind = (m['source'] as Map?)?['kind'];
       if (kind == 'file') used.add('video');

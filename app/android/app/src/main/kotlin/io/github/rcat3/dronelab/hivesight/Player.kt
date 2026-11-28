@@ -14,6 +14,7 @@ import org.json.JSONObject
  *   ramp {path, to, s}       a number glides to a value over s seconds
  *   words / words_append / words_clear   the Guide's wire messages, as sent
  *   picture {source, transition}   what's on the picture (see Pictures)
+ *   audio / audio_stop   the voice and music (see Sounds)
  *   end                      the recording is over
  * "start" is a {"section": {"key": value}} state applied before the first.
  * The format is described in docs/development/hivesight-recordings.md.
@@ -23,6 +24,8 @@ class Player(
     private val wordsOf: () -> Words,
     /** The pictures of this recording (null for one with none). */
     private val picturesOf: () -> Pictures? = { null },
+    /** The recording's voice and music (null for one with none). */
+    private val soundsOf: () -> Sounds? = { null },
     /** The recording ended (the last event, or its `end`); the view fades out. */
     private val onEnd: () -> Unit,
 ) {
@@ -95,6 +98,8 @@ class Player(
                             e.optDouble("fade", 1.0).toFloat(),
                         )
                         "picture" -> e.optJSONObject("source")?.let { picturesOf()?.take(it, e.optJSONObject("transition")) }
+                        "audio" -> soundsOf()?.play(e)
+                        "audio_stop" -> soundsOf()?.stop(e)
                         "end" -> ended = true
                     }
                 }

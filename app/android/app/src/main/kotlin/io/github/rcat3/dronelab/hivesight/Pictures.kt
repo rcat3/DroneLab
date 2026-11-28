@@ -33,6 +33,8 @@ class Pictures(
     private val zip: File,
     /** name -> [offset, size] of each media file inside [zip]. */
     private val ranges: Map<String, LongArray>,
+    /** Where a film's own sound goes. */
+    private val audio: () -> AudioEngine? = { null },
 ) {
     private val thread = HandlerThread("pictures").apply { start() }
     private val h = Handler(thread.looper)
@@ -113,14 +115,14 @@ class Pictures(
         val r = range(src.optString("file")); val surf = surface()
         if (r == null || surf == null) { renderer.pictureMode = 0; return }
         film = FilmPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
-            src.optBoolean("loop"), renderer).also { it.start() }
+            src.optBoolean("loop"), renderer, audio()).also { it.start() }
     }
 
     /** Decodes a film inside the zip to the renderer's surface, paced by its own timestamps. */
     private class FilmPlayer(
         private val zip: File, private val offset: Long, private val size: Long, private val surf: Surface,
         private val layout: String, private val from: Double, private val loop: Boolean,
-        private val renderer: StereoRenderer,
+        private val renderer: StereoRenderer, private val audio: AudioEngine?,
     ) {
         @Volatile private var running = false
         private var thread: Thread? = null
@@ -150,6 +152,7 @@ class Pictures(
         private fun playOnce(fis: FileInputStream) {
             val ex = MediaExtractor()
             var codec: MediaCodec? = null
+            var sound: AudioFileDecoder? = null
             try {
                 ex.setDataSource(fis.fd, offset, size)
                 val track = (0 until ex.trackCount).firstOrNull {
@@ -190,11 +193,20 @@ class Pictures(
                         val wait = (due - System.nanoTime()) / 1_000_000
                         if (wait > 0) Thread.sleep(wait)
                         codec.releaseOutputBuffer(o, true)
-                        if (!shown) { shown = true; renderer.pictureMode = 1 }
+                        if (!shown) {
+                            shown = true; renderer.pictureMode = 1
+                            // The film's own sound starts with its picture
+                            if (audio != null) {
+                                val t = TrackPcm()
+                                audio.localMedia.add(t)
+                                sound = AudioFileDecoder(zip, offset, size, from, false, t).also { it.start() }
+                            }
+                        }
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                     }
                 }
             } finally {
+                sound?.stop()
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
                 ex.release()

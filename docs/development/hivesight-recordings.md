@@ -45,6 +45,12 @@ event. `events` are sorted by `t` (seconds):
   `layout` is mono, sbs, hsbs, tb or htb. `transition` is `{effect: cut|fade|dissolve, s}`:
   a fade goes out through black and in again, in `s` seconds in all; a dissolve does the
   same for now. A recording starts on black until its first `picture`.
+- `audio {track, file, from_s, gain, fade_s}`: starts a sound file from `media/` (Ogg Opus, or
+  anything Android decodes). `track` is `voice` (the Guide's processed voice, kept as one file
+  from when the first of it came; it follows `mix.voice_vol` and the pan) or `music` (one at a
+  time: a new one fades in over `fade_s` as the last fades out; `gain` is its own level, and it
+  follows `mix.media_vol`). `audio_stop {track: music, fade_s}` fades the music out.
+  A film's own sound plays with the film, from its file.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
 A recording can only set the sections `mix`, `beats`, `fx`, `spiral` and
@@ -85,11 +91,17 @@ switcher's effect and time as they were then, and the file it came from
 recording is kept: the sender writes the zip, streaming the files, once the
 Guide page has signed a manifest that lists their hashes. A colour or black
 is just a cue. The camera is recorded as black for now (clips come later), and
-a film's pauses, seeks and its own sound, music, the Guide's voice and toys
-aren't recorded yet. Stills are shown fitted, without the zoom and position
-set in the Guide. If a
+a film's pauses and seeks and toys aren't recorded yet. Stills are shown fitted, without the zoom and position
+set in the Guide.
+
+Sound is recorded too: the music player's tracks (with the crossfade and
+level they had) are copied in as files, and the Guide's processed voice is
+encoded to Ogg Opus (about 20 MB an hour, `voicerec.py`) from the first of it
+heard after Record. A film's own sound is in its file and plays with it.
+The Guide's voice is recorded as it goes to the Vessels, so mute and the
+effects are in it. If a
 script or API client did any of it, the manifest's `origin` is `script`.
 
 ## Not built yet
 
-Sound (`audio` cues: films' own sound, music, the Guide's voice), toys, camera clips, a film's pauses and seeks, the editor, pause and carry on, and QR download. See the plan in the notes.
+Toys, camera clips, a film's pauses and seeks, the editor, pause and carry on, and QR download. See the plan in the notes.
