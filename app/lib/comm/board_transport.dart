@@ -176,6 +176,15 @@ class BleTransport implements BoardTransport {
     try {
       final scanned = await _scanOnLinux();
       try {
+        // Linux: a board that isn't paired asks for security the moment it's
+        // connected, and BlueZ answers that with the desktop's own agent,
+        // which can't enter the code. So BlueZ is asked to pair first, which
+        // connects as it goes, with the app's agent. A board it hasn't seen
+        // yet isn't paired here: it's paired after the connect, as before.
+        final early = pairFirst;
+        if (defaultTargetPlatform == TargetPlatform.linux && early != null) {
+          if (await early(id) == null) throw PairingDeclined();
+        }
         // Linux waits longer: a try given up on starts again from nothing,
         // and one waiting catches a board that's restarting (after an
         // update) as soon as it's back, as Android does
