@@ -62,6 +62,7 @@ from aiohttp import WSMsgType, web  # noqa: E402
 import audiomix  # noqa: E402
 import media  # noqa: E402
 import recorder  # noqa: E402
+import voicerec  # noqa: E402
 import music  # noqa: E402
 import switcher  # noqa: E402
 import studio  # noqa: E402
@@ -404,9 +405,13 @@ class Sender:
         self._register_commands()
         self.recorder = recorder.Recorder(self.dispatcher, self.state, self.word_cues)
         self.on_air: dict | None = None     # what the picture is, as a recording would say it
+        self.voice_rec: voicerec.VoiceRecorder | None = None   # the processed voice, while recording
+        self._voice_noted = False
+        self._rec_dir: str | None = None
         self.kept: dict | None = None       # the recording just stopped, till it's saved: timeline, media paths
         self.source_makers = self._source_makers()
-        self.music = music.MusicPlayer(self.mixer, self.music_dir, lambda: self.state["music"], self._notify_sync)
+        self.music = music.MusicPlayer(self.mixer, self.music_dir, lambda: self.state["music"], self._notify_sync,
+                                       on_event=self.recorder.music)
         self._set_stream_state(None)
         self.video = GstPipeline("video", self.video_desc, on_built=self._attach_video_clients,
                                  on_error=self._on_video_error)
@@ -734,8 +739,23 @@ class Sender:
         d("music_pause", self._cmd_music_pause, {"paused": P("bool")}, "Pause or resume the music.")
         d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.")
 
+    def _music_now(self):
+        cur = self.music.current
+        if cur is None or cur.leaving:
+            return None
+        return {"path": str(cur.path), "from_s": round(cur.position(), 2), "gain": float(self.state["music"].get("vol", 0.8))}
+
     async def _cmd_record_start(self, msg):
-        self.recorder.start(self.on_air)
+        import shutil
+        import tempfile
+        if self.recorder.on:
+            return
+        if self._rec_dir:
+            shutil.rmtree(self._rec_dir, ignore_errors=True)
+        self._rec_dir = tempfile.mkdtemp(prefix="hivesight-rec-")
+        self.voice_rec = voicerec.VoiceRecorder(f"{self._rec_dir}/voice.opus")
+        self._voice_noted = False
+        self.recorder.start(self.on_air, self._music_now())
         await self.broadcast(self.summary(), roles={"guide"})
 
     async def _cmd_record_stop(self, msg):
@@ -746,6 +766,9 @@ class Sender:
         if not self.recorder.on:
             return
         timeline = self.recorder.stop()
+        vr, self.voice_rec = self.voice_rec, None
+        if vr is not None:
+            await asyncio.get_running_loop().run_in_executor(None, vr.finish)
         media = dict(self.recorder.media)
         # The files it points at: their sizes and hashes go in the manifest, which the Guide page signs
         info = await asyncio.get_running_loop().run_in_executor(None, recording_files, media)
@@ -1023,7 +1046,14 @@ class Sender:
             x = self.unit_voice.take(len(x))
         y = self.studio.process(x)
         buf.unmap(info)
-        out = Gst.Buffer.new_wrapped(y.tobytes())
+        data = y.tobytes()
+        vr = self.voice_rec
+        if vr is not None:
+            vr.push(data)
+            if not self._voice_noted:
+                self._voice_noted = True
+                self.recorder.voice(vr.path)
+        out = Gst.Buffer.new_wrapped(data)
         out.pts, out.dts, out.duration = buf.pts, buf.dts, buf.duration
         appsrc.emit("push-buffer", out)
         return Gst.FlowReturn.OK

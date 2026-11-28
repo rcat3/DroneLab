@@ -49,6 +49,7 @@ class HiveSightActivity : Activity() {
     private var player: Player? = null
     private var playTitle = ""
     private var pictures: Pictures? = null
+    private var sounds: Sounds? = null
     private val playing get() = player != null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,7 +68,7 @@ class HiveSightActivity : Activity() {
             playTitle = intent.getStringExtra("title") ?: ""
             Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
             Params.resetForPlayback()
-            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, onEnd = { ui.post { endPlayback() } })
+            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds }, onEnd = { ui.post { endPlayback() } })
         }
         ready = true
         applyOrientation()
@@ -102,7 +103,11 @@ class HiveSightActivity : Activity() {
                 val j = JSONObject(intent.getStringExtra("media") ?: "{}")
                 j.keys().asSequence().associateWith { k -> j.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } }
             }.getOrDefault(emptyMap())
-            if (zip != null && ranges.isNotEmpty()) pictures = Pictures(renderer, { decoder.surface }, java.io.File(zip), ranges)
+            if (zip != null && ranges.isNotEmpty()) {
+                pictures = Pictures(renderer, { decoder.surface }, java.io.File(zip), ranges,
+                    audio = { if (::audio.isInitialized) audio else null })
+                sounds = Sounds({ if (::audio.isInitialized) audio else null }, java.io.File(zip), ranges)
+            }
         }
         glView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
@@ -183,6 +188,7 @@ class HiveSightActivity : Activity() {
             // Leaving the view stops a recording for good: there is no one to carry on for
             player?.stop()
             pictures?.release(); pictures = null
+            sounds?.release(); sounds = null
             renderer.exiting = true
             stopToys("left")
             audio.stop()
@@ -358,7 +364,7 @@ class HiveSightActivity : Activity() {
             if (isFinishing) return@postDelayed
             for (l in labels) {
                 l.textSize = 18f
-                l.text = "End of Recording\n\nPress volume down to exit viewer."
+                l.text = "End of Recording\n\nLong press volume down or press back to exit HiveSight"
                 l.alpha = 0f
                 l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
             }

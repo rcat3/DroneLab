@@ -26,7 +26,7 @@ import kotlin.math.tanh
  * One incoming RTP L16 stereo stream (S16BE, 48 kHz) with its own jitter
  * buffer. Used twice: the Guide's voice and a media file's soundtrack.
  */
-class PcmStream(private val port: Int, private val payloadType: Int, private val name: String) {
+class PcmStream(private val port: Int, private val payloadType: Int, private val name: String) : Pcm {
     private val rate = 48000
 
     @Volatile private var running = false
@@ -102,7 +102,7 @@ class PcmStream(private val port: Int, private val payloadType: Int, private val
     private fun targetSamples() = (Params.i("mix.jitter_ms").coerceIn(5, 500) * rate / 1000) * 2
 
     /** Pull one block of stereo into `out` (zeros on underrun). */
-    fun pull(out: FloatArray) {
+    override fun pull(out: FloatArray) {
         synchronized(lock) {
             val need = out.size
             if (buffering && rFill >= targetSamples()) buffering = false
@@ -131,6 +131,11 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
     private val voiceIn = PcmStream(voicePort, 97, "rtp-voice")
     private val mediaIn = PcmStream(mediaPort, 98, "rtp-media")
 
+    /** A recording's sound (the Guide's voice; films' own sound and music) comes from here, not the network. */
+    val localVoice = PcmSum()
+    val localMedia = PcmSum()
+    @Volatile private var local = false
+
     val bufferedMs get() = voiceIn.bufferedMs
     val underruns get() = voiceIn.underruns
     val mediaBufferedMs get() = mediaIn.bufferedMs
@@ -141,6 +146,7 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
     /** [network] false plays only what's made here (a recording: no streams from a Guide). */
     fun start(network: Boolean = true) {
         running = true
+        local = !network
         if (network) { voiceIn.start(); mediaIn.start() }
         outThread = Thread(::play, "audio-out").apply { priority = Thread.MAX_PRIORITY; start() }
     }
@@ -148,6 +154,7 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
     fun stop() {
         running = false
         voiceIn.stop(); mediaIn.stop()
+        localVoice.clear(); localMedia.clear()
         outThread?.join(1000)
     }
 
@@ -193,8 +200,8 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
         val dt = block.toDouble() / rate
 
         while (running) {
-            voiceIn.pull(voice)
-            mediaIn.pull(mediaBuf)
+            if (local) { localVoice.pull(voice); localMedia.pull(mediaBuf) }
+            else { voiceIn.pull(voice); mediaIn.pull(mediaBuf) }
 
             // Parameter smoothing once per block.
             val glide = Params.f("beats.glide_s").toDouble().coerceAtLeast(0.0)

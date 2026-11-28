@@ -31,7 +31,8 @@ RECORDING_DOMAIN = b"dronelab-hivesight-recording-v1\0"
 
 # Settings a recording may set: the Vessel ignores everything else
 SETTING_SECTIONS = ("mix", "beats", "fx", "spiral", "photic")
-EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "end")
+EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "audio", "audio_stop", "end")
+AUDIO_TRACKS = ("voice", "music")
 PICTURE_KINDS = ("file", "image", "color", "black")
 LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb")
 TRANSITIONS = ("cut", "fade", "dissolve")
@@ -72,6 +73,8 @@ def features_of(timeline: dict) -> list[str]:
                 used.add("video")
             elif kind == "image":
                 used.add("images")
+        if e.get("type") == "audio":
+            used.add(e.get("track", ""))
     return sorted(used)
 
 
@@ -98,6 +101,8 @@ def check_timeline(timeline: dict) -> None:
         last = float(t)
         if e["type"] == "picture":
             check_picture(n, e)
+        if e["type"] in ("audio", "audio_stop"):
+            check_audio(n, e)
         if e["type"] in ("set", "ramp") and str(e.get("path", "")).split(".")[0] not in SETTING_SECTIONS:
             raise RecordingError(f"event {n}: {e.get('path')!r} can't be set by a recording")
 
@@ -115,6 +120,15 @@ def check_picture(n: int, e: dict) -> None:
     tr = e.get("transition") or {}
     if tr.get("effect", "cut") not in TRANSITIONS or not 0 <= float(tr.get("s", 0)) <= 60:
         raise RecordingError(f"event {n}: unknown transition")
+
+
+def check_audio(n: int, e: dict) -> None:
+    if e.get("track") not in AUDIO_TRACKS:
+        raise RecordingError(f"event {n}: unknown sound track {e.get('track')!r}")
+    if e["type"] == "audio":
+        name = e.get("file")
+        if not isinstance(name, str) or not name.startswith("media/") or ".." in name:
+            raise RecordingError(f"event {n}: sound lives under media/")
 
 
 def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, timeline: dict,

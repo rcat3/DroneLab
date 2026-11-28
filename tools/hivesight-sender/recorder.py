@@ -36,8 +36,9 @@ class Recorder:
         self.media: dict[str, str] = {}     # name in the recording -> the file's path here
 
     # ----------------------------------------------------------------- state
-    def start(self, on_air: dict | None = None) -> None:
-        """[on_air]: what's on the picture now (see picture()), so it starts with it."""
+    def start(self, on_air: dict | None = None, music: dict | None = None) -> None:
+        """[on_air]: what's on the picture now (see picture()), so it starts with it; [music]: what's
+        playing now (see music())."""
         if self.on:
             return
         self.on = True
@@ -52,6 +53,8 @@ class Recorder:
             self.events.append({**self.word_cues[layer], "t": 0.0})
         if on_air:
             self.picture(on_air, cut=True)
+        if music:
+            self.music({"event": "play", **music})
         self.d.taps.append(self._tap)
 
     def picture(self, desc: dict, cut: bool = False) -> None:
@@ -68,6 +71,25 @@ class Recorder:
         self.events.append({"t": round(t, 3), "type": "picture", "source": src,
                             "transition": {"effect": "cut" if cut or effect == "cut" else effect,
                                            "s": 0 if cut or effect == "cut" else round(float(secs), 2)}})
+
+    def music(self, ev: dict) -> None:
+        """The music player's doing: {event: play, path, from_s, gain, fade_s} or {event: stop, fade_s}."""
+        if not self.on:
+            return
+        t = round(self.elapsed(), 3)
+        fade = round(float(ev.get("fade_s", 0)), 2)
+        if ev["event"] == "play":
+            self.events.append({"t": t, "type": "audio", "track": "music", "file": self._media_name(ev["path"]),
+                                "from_s": round(float(ev.get("from_s", 0)), 2),
+                                "gain": round(float(ev.get("gain", 1)), 3), "fade_s": fade})
+        elif ev["event"] == "stop":
+            self.events.append({"t": t, "type": "audio_stop", "track": "music", "fade_s": fade})
+
+    def voice(self, path: str) -> None:
+        """The Guide's voice, recorded in [path], has begun (now, on the recording's clock)."""
+        if self.on:
+            self.events.append({"t": round(self.elapsed(), 3), "type": "audio", "track": "voice",
+                                "file": self._media_name(path), "from_s": 0})
 
     def _media_name(self, path: str) -> str:
         for name, p in self.media.items():

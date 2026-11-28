@@ -142,6 +142,8 @@ String _uses(Recording r) {
     if (r.features.contains('words')) 'words',
     if (r.features.contains('video')) 'film',
     if (r.features.contains('images')) 'pictures',
+    if (r.features.contains('voice')) 'voice',
+    if (r.features.contains('music')) 'music',
     if (r.usesLightPulse) 'light pulse',
   ];
   return u.isEmpty ? 'settings only' : u.join(', ');
