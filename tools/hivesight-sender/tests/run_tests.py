@@ -642,6 +642,8 @@ def main():
     dispatcher_test.run(check)
     import recorder_test
     recorder_test.run(check)
+    import trim_test
+    trim_test.run(check)
     import api_test
     api_test.run(check)
     import mcp_test

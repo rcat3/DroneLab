@@ -44,6 +44,7 @@ import logging
 import random
 import re
 import secrets
+import shutil
 import ssl
 import subprocess
 import sys
@@ -752,7 +753,8 @@ class Sender:
         d("record_stop", self._cmd_record_stop, doc="Stop recording: the timeline goes to the Guide page.")
         d("record_save", self._cmd_record_save, {
             "path": P("string", required=True), "manifest": P("string", "base64", required=True),
-            "sig": P("string", required=True), "timeline": P("string", required=True)},
+            "sig": P("string", required=True), "timeline": P("string", required=True),
+            "trim": P("bool")},
           "Write the recording just stopped to a file, with the manifest the Guide page signed.")
         d("take", self._cmd_take, {"spec": spec}, "Put a source on air.", scope="picture")
         d("cue", self._cmd_cue, {"spec": spec}, "Choose the next source (the preview).", scope="picture")
@@ -883,20 +885,62 @@ class Sender:
         if not self.recorder.on:
             return
         timeline = self.recorder.stop()
+        loop = asyncio.get_running_loop()
+        last = [0.0]
+
+        def prep(text, done=0, of=0):
+            """Tells the Guide page what's going on (from any thread): it can take a while with a big video."""
+            now = time.monotonic()
+            if of and done < of and now - last[0] < 0.25:
+                return
+            last[0] = now
+            msg = {"type": "recording_prep", "text": text, "done": done, "of": of}
+            loop.call_soon_threadsafe(lambda: asyncio.ensure_future(self.broadcast(msg, roles={"guide"})))
+
+        prep("Finishing the recording")
         vr, self.voice_rec = self.voice_rec, None
         if vr is not None:
-            await asyncio.get_running_loop().run_in_executor(None, vr.finish)
+            await loop.run_in_executor(None, vr.finish)
         # The camera's clips are finished, so they can be kept
         clips, self.clips = self.clips, []
         if clips:
-            await asyncio.get_running_loop().run_in_executor(None, lambda: [c.wait() for c in clips])
+            await loop.run_in_executor(None, lambda: [c.wait() for c in clips])
         media = dict(self.recorder.media)
         # The files it points at: their sizes and hashes go in the manifest, which the Guide page signs
-        info = await asyncio.get_running_loop().run_in_executor(None, recording_files, media)
+        info = await loop.run_in_executor(None, recording_files, media, prep)
+        self._drop_trimmed()
         self.kept = {"timeline": timeline, "media": media}
+        # The same with each video cut down to the part used, if that saves anything: the Guide page offers both
+        trimmed = await loop.run_in_executor(None, self._make_trimmed, timeline, media, prep)
+        extra = {}
+        if trimmed:
+            extra["trimmed"] = {"timeline": trimmed["timeline"], "media": trimmed["info"]}
+            self.kept["trimmed"] = trimmed
         await self.broadcast({"type": "recorded", "timeline": timeline, "scripted": self.recorder.scripted,
-                              "media": info}, roles={"guide"})
+                              "media": info, **extra}, roles={"guide"})
         await self.broadcast(self.summary(), roles={"guide"})
+
+    def _make_trimmed(self, timeline: dict, media: dict, prep=None):
+        import tempfile
+        import trim
+        workdir = tempfile.mkdtemp(prefix="hivesight-trim-")
+        try:
+            got = trim.trim_recording(timeline, media, workdir, prep)
+        except Exception as e:      # a tool that misbehaves mustn't lose the recording
+            log.warning("trimming failed: %s", e)
+            got = None
+        if not got:
+            shutil.rmtree(workdir, ignore_errors=True)
+            return None
+        tl, paths = got
+        return {"timeline": tl, "media": paths, "dir": workdir, "info": recording_files(paths, prep)}
+
+    def _drop_trimmed(self):
+        old = (self.kept or {}).get("trimmed")
+        if old:
+            shutil.rmtree(old["dir"], ignore_errors=True)
+        if self.kept:
+            self.kept.pop("trimmed", None)
 
     async def _cmd_record_save(self, msg):
         """Writes the recording just stopped: the Guide page has made and signed its manifest. Media is
@@ -905,8 +949,9 @@ class Sender:
         try:
             if kept is None:
                 raise ValueError("there's no recording to save")
+            use = kept["trimmed"]["media"] if msg.get("trim") and kept.get("trimmed") else kept["media"]
             await asyncio.get_running_loop().run_in_executor(
-                None, write_recording_file, msg["path"], msg["manifest"], msg["sig"], msg["timeline"], kept["media"])
+                None, write_recording_file, msg["path"], msg["manifest"], msg["sig"], msg["timeline"], use)
         except (OSError, ValueError, KeyError) as e:
             error = str(e) or type(e).__name__
             log.warning("saving the recording failed: %s", error)
@@ -1766,16 +1811,22 @@ class Sender:
         await vessel_runner.cleanup()
 
 
-def recording_files(media: dict) -> dict:
-    """{name: {size, sha256}} for the files a recording points at."""
+def recording_files(media: dict, progress=None) -> dict:
+    """{name: {size, sha256}} for the files a recording points at. [progress](text, done, of) hears how far
+    through the bytes it is."""
     import hashlib
     out = {}
+    total = sum(Path(p).stat().st_size for p in media.values()) or 1
+    done = 0
     for name, path in media.items():
         h, size = hashlib.sha256(), 0
         with open(path, "rb") as f:
-            while chunk := f.read(1 << 20):
+            while chunk := f.read(1 << 22):
                 h.update(chunk)
                 size += len(chunk)
+                done += len(chunk)
+                if progress:
+                    progress("Checking the files", done, total)
         out[name] = {"size": size, "sha256": h.hexdigest()}
     return out
 

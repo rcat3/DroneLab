@@ -45,6 +45,8 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
   var busy = false;
   String? keptAt;
   var shareAfter = false;
+  // Videos can be kept whole or cut down to the part the recording uses (when that saves anything)
+  var trim = rec.trimmedMedia != null;
   final save = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
@@ -62,11 +64,11 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
               authorName: g.comm.server.username,
               title: title.text.trim(),
               description: about.text.trim(),
-              timelineText: rec.timeline,
-              media: rec.media,
+              timelineText: trim ? rec.trimmedTimeline! : rec.timeline,
+              media: trim ? rec.trimmedMedia! : rec.media,
               origin: rec.scripted ? 'script' : 'live',
             );
-            final why = await g.saveRecorded(path, signed);
+            final why = await g.saveRecorded(path, signed, trim: trim);
             if (why != null) {
               setState(() {
                 error = "Couldn't save it: $why";
@@ -117,11 +119,34 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
                         '${rec.media.length} ${rec.media.length == 1 ? 'file' : 'files'} (pictures and videos you showed, '
-                        '${_size(rec.media.values.fold<int>(0, (a, m) => a + (m['size'] as num).toInt()))}) '
-                        'will be copied into it.',
+                        '${_size(_total(rec.media))}) will be copied into it.',
                         style: const TextStyle(color: Kc.muted),
                       ),
                     ),
+                  if (rec.trimmedMedia != null) ...[
+                    RadioGroup<bool>(
+                      groupValue: trim,
+                      onChanged: (v) => setState(() => trim = v ?? trim),
+                      child: Column(
+                        children: [
+                          RadioListTile<bool>(
+                            value: true,
+                            title: Text(
+                              'Keep only the part of each video that is used (${_size(_total(rec.trimmedMedia!))})',
+                            ),
+                            subtitle: const Text(
+                              "Quick, and nothing is re-encoded. The videos can't be made longer in the editor afterwards.",
+                            ),
+                          ),
+                          RadioListTile<bool>(
+                            value: false,
+                            title: Text('Keep the whole videos (${_size(_total(rec.media))})'),
+                            subtitle: const Text('Bigger to keep and to share, and the videos can be extended later.'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   if (rec.scripted)
                     const Padding(
                       padding: EdgeInsets.only(bottom: 8),
@@ -200,6 +225,9 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
     }
   }
 }
+
+int _total(Map<String, Map<String, dynamic>> media) =>
+    media.values.fold<int>(0, (a, m) => a + (m['size'] as num).toInt());
 
 String _size(int b) => b < 1 << 20
     ? '${(b / 1024).ceil()} KB'
