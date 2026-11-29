@@ -9,9 +9,9 @@ person every time you make them). Three recordings:
   breathing    settings only: the spiral swells and fades, beats come in
   words        words typed on and cleared over a slow glow
   light pulse  the same with the light pulse in it, to try the consent step
-  pictures     colours, a still and a short film (test pattern), through cuts and fades
+  pictures     colours, a still and a short video (test pattern), through cuts and fades
   toys         vibration on V1 in steps, with words (a unit with a toy on V1 needed)
-  sound        a film with its own beeps, two music tones crossfading, and a voice (tone) track
+  sound        a video with its own beeps, two music tones crossfading, and a voice (tone) track
 """
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def words_glow(pulse: bool):
 
 
 def pictures(work: Path):
-    """Colours, a still and a film with fades between, and their files."""
+    """Colours, a still and a video with fades between, and their files."""
     from PIL import Image, ImageDraw
     png = work / "grid.png"
     im = Image.new("RGB", (1280, 720), (20, 20, 60))
@@ -87,9 +87,9 @@ def pictures(work: Path):
           {"t": 8.0, "type": "ramp", "path": "image.x", "to": 0.8, "s": 1.5},
           {"t": 10.0, "type": "picture", "source": {"kind": "file", "file": "media/balls.mp4", "layout": "mono", "from_s": 0.0},
            "transition": {"effect": "fade", "s": 2.0}},
-          {"t": 13.0, "type": "film", "paused": True},
-          {"t": 15.0, "type": "film", "paused": False},
-          {"t": 17.0, "type": "film", "seek": 0.5},
+          {"t": 13.0, "type": "video", "paused": True},
+          {"t": 15.0, "type": "video", "paused": False},
+          {"t": 17.0, "type": "video", "seek": 0.5},
           {"t": 20.0, "type": "picture", "source": {"kind": "color", "rgb": 0x204080},
            "transition": {"effect": "fade", "s": 1.0}},
           {"t": 22.0, "type": "set", "path": "color.rgb", "value": 0x40C040},
@@ -106,13 +106,13 @@ def tone(path: Path, freq: int, seconds: int, volume: float = 0.3, wave: str = "
 
 
 def sound(work: Path):
-    """A film that beeps (AAC), two music tones that crossfade, and a voice track."""
-    film = work / "beeps.mp4"
+    """A video that beeps (AAC), two music tones that crossfade, and a voice track."""
+    video = work / "beeps.mp4"
     subprocess.run(["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=300", "pattern=ball", "!",
                     "video/x-raw,width=1280,height=720,framerate=30/1", "!", "x264enc", "tune=zerolatency", "!", "queue", "!", "mux.",
                     "audiotestsrc", "num-buffers=500", "samplesperbuffer=960", "freq=660", "volume=0.2", "wave=square", "!",
                     "audio/x-raw,rate=48000,channels=2", "!", "avenc_aac", "!", "queue", "!", "mux.",
-                    "mp4mux", "name=mux", "!", "filesink", f"location={film}"], check=True)
+                    "mp4mux", "name=mux", "!", "filesink", f"location={video}"], check=True)
     a, b, v = work / "music-a.ogg", work / "music-b.ogg", work / "voice.ogg"
     tone(a, 220, 20)
     tone(b, 330, 20)
@@ -129,7 +129,7 @@ def sound(work: Path):
           {"t": 32.0, "type": "picture", "source": {"kind": "black"}, "transition": {"effect": "fade", "s": 2.0}},
           word(33.0, 0, "Silence", size=0.14),
           {"t": 37.0, "type": "end"}]
-    return {"start": {}, "events": ev}, {"media/beeps.mp4": film, "media/music-a.ogg": a, "media/music-b.ogg": b,
+    return {"start": {}, "events": ev}, {"media/beeps.mp4": video, "media/music-a.ogg": a, "media/music-b.ogg": b,
                                          "media/voice.ogg": v}
 
 
@@ -180,13 +180,13 @@ def main():
         p = out / "sound.hivesight"
         m = recording.build(p, title="Sound", author=TEST_AUTHOR, author_name="Test Author", timeline=tl, media=media,
                             description="Music (a low tone, then a higher one crossfading in), a voice track of a high tone, "
-                                        "and a film whose own sound is a buzzing beep. Quiet at the end.", origin="script")
+                                        "and a video whose own sound is a buzzing beep. Quiet at the end.", origin="script")
         print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features'])}, {p.stat().st_size // 1024} KB")
     with tempfile.TemporaryDirectory() as work:
         tl, media = pictures(Path(work))
         p = out / "pictures.hivesight"
         m = recording.build(p, title="Pictures", author=TEST_AUTHOR, author_name="Test Author", timeline=tl, media=media,
-                            description="A red colour, then a grid picture, a short film of moving balls and a blue colour, "
+                            description="A red colour, then a grid picture, a short video of moving balls and a blue colour, "
                                         "through fades. Then black and a word.", origin="script")
         print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features'])}, {p.stat().st_size // 1024} KB")
 

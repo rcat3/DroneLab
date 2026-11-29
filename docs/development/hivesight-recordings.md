@@ -13,7 +13,7 @@ file can be played where it lies; zip64 for big ones):
 | `manifest.json` | format, id, title, description, author (`key` hex, `name`), created, `origin` (hand, live, script), `length_s`, `features`, and `files`: size, SHA-256 and kind of every other entry |
 | `manifest.sig` | the author's Ed25519 signature, hex, over `"dronelab-hivesight-recording-v1\0"` + the exact bytes of `manifest.json` |
 | `timeline.json` | `{"format": 1, "start": {...}, "events": [...]}` |
-| `media/...` | the films and pictures the timeline points at, stored as they were (a film plays from where it lies in the zip) |
+| `media/...` | the videos and pictures the timeline points at, stored as they were (a video plays from where it lies in the zip) |
 
 The signature covers the manifest's bytes as stored, so nothing is
 canonicalised; the hashes in it tie every other file to it. The Vessel checks
@@ -50,10 +50,10 @@ event. `events` are sorted by `t` (seconds):
   from when the first of it came; it follows `mix.voice_vol` and the pan) or `music` (one at a
   time: a new one fades in over `fade_s` as the last fades out; `gain` is its own level, and it
   follows `mix.media_vol`). `audio_stop {track: music, fade_s}` fades the music out.
-  A film's own sound plays with the film, from its file.
-- `film {paused | seek}`: the film on the picture is held or let go (`paused`), or moved to
+  A video's own sound plays with the video, from its file.
+- `video {paused | seek}`: the video on the picture is held or let go (`paused`), or moved to
   a place in it (`seek`, seconds). `audio_ctl {track: music, paused | seek}` does the same
-  for the music. A recording that starts with the film already playing has its `from_s` set
+  for the music. A recording that starts with the video already playing has its `from_s` set
   to where it had got to.
 - `toys {v}`: an others.h Vibe command (set, pattern part or stop), base64, exactly as
   the Guide sent it. The Vessel gives it to its app, which plays it on the unit as its own
@@ -99,7 +99,7 @@ key (`hivesight_recording_writer.dart`) and writes the file, by default in
 
 Whatever is put on the picture is recorded as a `picture` cue, taking the
 switcher's effect and time as they were then, and the file it came from
-(a film, a still, a built-in logo film) is copied into `media/` when the
+(a video, a still, a built-in logo video) is copied into `media/` when the
 recording is kept: the sender writes the zip, streaming the files, once the
 Guide page has signed a manifest that lists their hashes. A colour or black
 is just a cue. The camera (and the test pattern) is kept while it's on the
@@ -109,7 +109,7 @@ x264 at 6 Mbit/s), a new clip each time it's taken, and the picture cue points a
 Sound is recorded too: the music player's tracks (with the crossfade and
 level they had) are copied in as files, and the Guide's processed voice is
 encoded to Ogg Opus (about 20 MB an hour, `voicerec.py`) from the first of it
-heard after Record. A film's own sound is in its file and plays with it.
+heard after Record. A video's own sound is in its file and plays with it.
 The Guide's voice is recorded as it goes to the Vessels, so mute and the
 effects are in it. If a
 script or API client did any of it, the manifest's `origin` is `script`.
@@ -119,7 +119,7 @@ script or API client did any of it, the manifest's `origin` is `script`.
 Leaving a recording part way keeps where it was (in the app, until it's played to its end).
 The next time it's played the app offers "Start again" or "Carry on from m:ss". Carrying on
 brings the state up to date first: the settings (a ramp part way through carries on),
-the words showing, the picture (a film from the right place in it), the music and the voice
+the words showing, the picture (a video from the right place in it), the music and the voice
 (from the right place in their files) and the toys' last command, then runs on from there.
 
 ## Sharing by a QR code
@@ -160,16 +160,16 @@ Media no cue points at is left out. The edited recording is the editor's, not th
 The preview (right of the editor) plays the cues in real time, or follows the slider and the ruler above the
 time line. `previewAt` (`lib/comm/hivesight_preview_state.dart`, tested) works out the state at any moment from
 the cues the way the Vessel's player does: settings from their defaults and the start state, ramps gliding from
-where they were, words by layer with their fades, a picture change out through black and in, a film's place
-through pauses and jumps. It draws one eye: colours, stills, the spiral and the words; a film is played (muted) by
-`FilmPane` with the `fvp` backend of `video_player` (libmdk, registered on first use on Linux, Windows and macOS; the
-film is copied out of the recording to a temporary file, removed on leaving), and sound and toys are listed, not played. The light pulse is never flashed.
+where they were, words by layer with their fades, a picture change out through black and in, a video's place
+through pauses and jumps. It draws one eye: colours, stills, the spiral and the words; a video is played (muted) by
+`VideoPane` with the `fvp` backend of `video_player` (libmdk, registered on first use on Linux, Windows and macOS; the
+video is copied out of the recording to a temporary file, removed on leaving), and sound and toys are listed, not played. The light pulse is never flashed.
 
 A recording can also be made from nothing (the pencil menu, "Make a new recording"): it starts on black with an
-end at 10 seconds. "Pictures, films and sound…" adds files from disk (a picture, a film or sound the phone plays,
+end at 10 seconds. "Pictures, videos and sound…" adds files from disk (a picture, a video or sound the phone plays,
 found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`) and goes in under
-`media/<name>`. "Add a cue" then has picture, film, music and voice entries that choose one of those files, and
-cues for holding, letting go and jumping a film or the music. The inspector gives a picture's source and
+`media/<name>`. "Add a cue" then has picture, video, music and voice entries that choose one of those files, and
+cues for holding, letting go and jumping a video or the music. The inspector gives a picture's source and
 transition as choices (file, layout, start, loop, colour; cut, fade or dissolve) rather than as text. Files no
 cue uses are left out when it is saved, and the list says which those are.
 

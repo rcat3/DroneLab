@@ -2,13 +2,13 @@
 
 The program is a permanent pipeline: two decks (slots) are mixed over
 black by a compositor, then encoded and sent, so the stream never stops
-or restarts however the sources change, and a paused film simply holds
+or restarts however the sources change, and a paused video simply holds
 its last picture. Every source (the camera or test pattern, a video file,
 a solid colour, a still image) runs on its own and hands finished program
 frames (both eyes side by side, 2560x720) to a deck. A change of source
 puts the new one on the free deck, waits for its first picture, then
 crosses over by a cut, a fade (out to black and in on the new one) or a
-dissolve (straight from one to the other). A film's sound goes with its
+dissolve (straight from one to the other). A video's sound goes with its
 deck, through the media mixer (audiomix.py).
 
 Everything here but the frame callbacks runs on the GLib thread."""
@@ -40,7 +40,7 @@ TICK_MS = 33
 class Transition:
     """How one deck gives way to the other. To add one: subclass, set [id] and
     [label], make [apply] set the decks' picture (alpha 0..1: [new] is above
-    [old] over black) and their film sound for the progress [p] (0..1), and
+    [old] over black) and their video sound for the progress [p] (0..1), and
     add an instance to TRANSITIONS. The Guide is told the list, so its menu has it."""
     id = ""
     label = ""
@@ -52,8 +52,8 @@ class Transition:
     @staticmethod
     def show(slot: "Slot", alpha: float, sound: float | None = None):
         slot.alpha(alpha)
-        if slot.film is not None:
-            slot.film.set(alpha if sound is None else sound)
+        if slot.video is not None:
+            slot.video.set(alpha if sound is None else sound)
 
 
 class Cut(Transition):
@@ -83,10 +83,10 @@ class Dissolve(Transition):
         # The old stays whole below while the new comes up over it; the sound crosses the same way
         old.alpha(1.0)
         new.alpha(p)
-        if old.film is not None:
-            old.film.set(1 - p)
-        if new.film is not None:
-            new.film.set(p)
+        if old.video is not None:
+            old.video.set(1 - p)
+        if new.video is not None:
+            new.video.set(p)
 
 
 TRANSITIONS: dict[str, Transition] = {t.id: t for t in (Cut(), FadeThroughBlack(), Dissolve())}
@@ -131,7 +131,7 @@ class Slot:
         self.last = None            # the last picture, held for a source that has stopped sending
         self.last_t = 0.0
         self.first = threading.Event()
-        self.film: audiomix.Track | None = None
+        self.video: audiomix.Track | None = None
 
     def push(self, buf):
         self.last, self.last_t = buf, time.monotonic()
@@ -151,19 +151,19 @@ class Slot:
         self.source = None
         self.last = None
         self.first.clear()
-        if self.film:
-            self.film.clear()
-            self.film.set(0.0)
+        if self.video:
+            self.video.clear()
+            self.video.set(0.0)
 
 
 class PreviewSlot:
     """Where a source about to go on sends its pictures: not to the program
     but, small and a few times a second, to the Guide (as JPEG), so it can be
-    seen before it's cut to. A film shows its first picture and waits there."""
+    seen before it's cut to. A video shows its first picture and waits there."""
     PERIOD = 0.25
 
     def __init__(self, on_jpeg, on_first):
-        self.film = None
+        self.video = None
         self.on_jpeg = on_jpeg
         self.on_first = on_first
         self._t = 0.0
@@ -316,7 +316,7 @@ class CameraSource(_PipelineSource):
 
 
 class FileSource(_PipelineSource):
-    """A video file, played in real time, its soundtrack to the deck's film track."""
+    """A video file, played in real time, its soundtrack to the deck's video track."""
     kind = "file"
 
     def __init__(self, name: str, info, layout: str, av_offset_ms: int, on_eos, on_error, autoplug=None,
@@ -357,8 +357,8 @@ class FileSource(_PipelineSource):
         buf = s.get_buffer()
         ok, info = buf.map(Gst.MapFlags.READ)
         if ok:
-            if self.slot.film is not None:
-                self.slot.film.push(bytes(info.data))
+            if self.slot.video is not None:
+                self.slot.video.push(bytes(info.data))
             buf.unmap(info)
         return Gst.FlowReturn.OK
 
@@ -394,8 +394,8 @@ class FileSource(_PipelineSource):
         if self.pipeline is not None:
             self.pipeline.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
                                       int(max(0.0, seconds) * Gst.SECOND))
-            if self.slot.film is not None:
-                self.slot.film.clear()
+            if self.slot.video is not None:
+                self.slot.video.clear()
 
     def position(self):
         if self.pipeline is None:
@@ -445,7 +445,7 @@ class BlackSource(ColorSource):
 
 
 # Built in to the sender, for the Guide's "Built-in" sources: id -> label,
-# and for the ones that are films, the file, in builtin/ (made by
+# and for the ones that are videos, the file, in builtin/ (made by
 # make_logo_loops.py). To add one, add it here and teach make_builtin about it.
 BUILTIN_DIR = Path(__file__).resolve().parent / "builtin"
 BUILTINS = {
@@ -473,8 +473,8 @@ class TestPatternSource(CameraSource):
 
 
 class LoopSource(FileSource):
-    """A built-in film (a logo turning), played over and over; the Guide's
-    play controls work on it like any film's."""
+    """A built-in video (a logo turning), played over and over; the Guide's
+    play controls work on it like any video's."""
     kind = "builtin"
     loops = True
 
@@ -540,15 +540,15 @@ class Switcher:
         self.notify = notify            # (text) -> None, to the Guide
         self.slots = [Slot(0), Slot(1)]
         for s in self.slots:
-            s.film = mixer.track(f"film{s.idx}")
-            s.film.set(0.0)
+            s.video = mixer.track(f"video{s.idx}")
+            s.video.set(0.0)
         self.program = 0                # the deck on air
         self.trans = None
         self._ticker = None
         self._keep = None
         self.effect = "fade"
         self.secs = 1.5
-        self.resume: dict[str, float] = {}      # where each film was when it went off air
+        self.resume: dict[str, float] = {}      # where each video was when it went off air
         self.pv: Source | None = None   # the source being looked at before it goes on
         self.on_preview = lambda jpeg: None
 
@@ -573,8 +573,8 @@ class Switcher:
     def _show(self, idx: int, alpha: float):
         for s in self.slots:
             s.alpha(alpha if s.idx == idx else 0.0)
-        if self.slots[idx].film:
-            self.slots[idx].film.set(alpha)
+        if self.slots[idx].video:
+            self.slots[idx].video.set(alpha)
 
     # ---- the preview ----
     def preview(self, src: Source | None):
@@ -674,9 +674,9 @@ class Switcher:
         return True
 
     @staticmethod
-    def _film(slot: Slot, g: float):
-        if slot.film is not None:
-            slot.film.set(g)
+    def _video(slot: Slot, g: float):
+        if slot.video is not None:
+            slot.video.set(g)
 
     def _finish(self):
         t, self.trans = self.trans, None
@@ -685,7 +685,7 @@ class Switcher:
         old = self.slots[self.program]
         free = t["slot"]
         free.alpha(1.0)
-        self._film(free, 1.0)
+        self._video(free, 1.0)
         old.alpha(0.0)
         if old.source is not None:
             self._remember(old.source)
@@ -696,7 +696,7 @@ class Switcher:
         self.on_change()
 
     def _remember(self, src: Source):
-        """A film going off air keeps its place, to carry on from when it's back."""
+        """A video going off air keeps its place, to carry on from when it's back."""
         if src.kind != "file":
             return
         pos = src.position()

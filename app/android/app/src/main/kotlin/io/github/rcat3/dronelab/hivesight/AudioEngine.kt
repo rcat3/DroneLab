@@ -131,7 +131,7 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
     private val voiceIn = PcmStream(voicePort, 97, "rtp-voice")
     private val mediaIn = PcmStream(mediaPort, 98, "rtp-media")
 
-    /** A recording's sound (the Guide's voice; films' own sound and music) comes from here, not the network. */
+    /** A recording's sound (the Guide's voice; videos' own sound and music) comes from here, not the network. */
     val localVoice = PcmSum()
     val localMedia = PcmSum()
     @Volatile private var local = false

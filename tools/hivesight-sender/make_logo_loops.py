@@ -5,7 +5,7 @@ slab, lit from one side with its edges blooming, and turned about its upright
 axis with a slow nod: the ones with letters sway back and forth, never far
 enough to show them backwards; the plain mark turns all the way round. It's
 drawn for both eyes (side by side, 2560x720, a real stereo pair: two cameras
-turned in on the logo) and encoded as H.264. The Guide plays them like any film.
+turned in on the logo) and encoded as H.264. The Guide plays them like any video.
 
 Needs numpy, numba, Pillow, OpenCV and ffmpeg (with libx264), and the two
 fonts tools/gen_logo.py uses, in the folder given with --fonts.

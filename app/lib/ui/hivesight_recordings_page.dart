@@ -169,7 +169,7 @@ String _size(int b) => b < 1 << 20 ? '${(b / 1024).ceil()} KB' : '${(b / (1 << 2
 String _uses(Recording r) {
   final u = [
     if (r.features.contains('words')) 'words',
-    if (r.features.contains('video')) 'film',
+    if (r.features.contains('video')) 'video',
     if (r.features.contains('images')) 'pictures',
     if (r.features.contains('voice')) 'voice',
     if (r.features.contains('music')) 'music',

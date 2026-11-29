@@ -68,14 +68,14 @@ class Guide:
 
 
 def make_media(d: Path):
-    """A 10 s film with sound, a picture, two tones."""
+    """A 10 s video with sound, a picture, two tones."""
     from PIL import Image, ImageDraw
     (d / "media").mkdir()
     (d / "music").mkdir()
     subprocess.run(
         ["gst-launch-1.0", "-q", "-e", "videotestsrc", "num-buffers=300", "pattern=smpte", "!",
          "video/x-raw,width=640,height=360,framerate=30/1", "!", "x264enc", "tune=zerolatency", "!", "h264parse",
-         "!", "matroskamux", "name=m", "!", "filesink", f"location={d}/media/film.mkv",
+         "!", "matroskamux", "name=m", "!", "filesink", f"location={d}/media/video.mkv",
          "audiotestsrc", "num-buffers=470", "wave=sine", "freq=440", "samplesperbuffer=1024", "!",
          "audioconvert", "!", "opusenc", "!", "m."], check=True, capture_output=True)
     im = Image.new("RGB", (1600, 900), (30, 60, 200))
@@ -193,9 +193,9 @@ async def scenario(check, d: Path):
         await asyncio.sleep(1.5)
         c = seen()
         check("a cued image can be looked at", c[2] > 130 and c[1] < 140, f"{c.round()}")
-        await g.send(type="cue", spec={"kind": "file", "file": "film.mkv"})
+        await g.send(type="cue", spec={"kind": "file", "file": "video.mkv"})
         await asyncio.sleep(2.5)
-        check("a cued film shows its first picture, and the program is untouched",
+        check("a cued video shows its first picture, and the program is untouched",
               len(g.next_jpeg) > 1000 and g.sum["media"]["position"] == 0.0 and g.state["media"]["source"] == "color",
               f"{len(g.next_jpeg)} bytes of picture")
         await g.send(type="cue", spec={"kind": "camera"})
@@ -241,16 +241,16 @@ async def scenario(check, d: Path):
               {b["id"] for b in g.sum["switch"]["builtins"]} >= {"test", "katcorp", "dronelab", "katmark"},
               f"{[e['id'] for e in g.sum['switch']['effects']]}, {g.sum['switch']['kinds']}")
 
-        # Where a film starts is the Guide's to set, and files can come from anywhere
-        await g.send(type="cue", spec={"kind": "file", "file": "film.mkv", "start": 6.0})
+        # Where a video starts is the Guide's to set, and files can come from anywhere
+        await g.send(type="cue", spec={"kind": "file", "file": "video.mkv", "start": 6.0})
         await asyncio.sleep(3)
-        check("a cued film's length is known, for the start bar", 8 < g.sum["switch"]["cue_duration"] < 12,
+        check("a cued video's length is known, for the start bar", 8 < g.sum["switch"]["cue_duration"] < 12,
               f"{g.sum['switch']['cue_duration']}")
-        check("a cued film keeps the start set", (g.sum["switch"]["cue"] or {}).get("start") == 6.0,
+        check("a cued video keeps the start set", (g.sum["switch"]["cue"] or {}).get("start") == 6.0,
               f"{g.sum['switch']['cue']}")
-        await g.send(type="take", spec={"kind": "file", "file": str(d / "media" / "film.mkv"), "start": 6.0})
+        await g.send(type="take", spec={"kind": "file", "file": str(d / "media" / "video.mkv"), "start": 6.0})
         await asyncio.sleep(3)
-        check("a film by its full path starts where it was set to", g.state["media"]["source"] == "file" and
+        check("a video by its full path starts where it was set to", g.state["media"]["source"] == "file" and
               g.sum["media"]["position"] > 6.0, f"{g.sum['media']['position']} s")
         await g.send(type="take", spec={"kind": "builtin", "id": "test"})
         await asyncio.sleep(2.5)
@@ -288,12 +288,12 @@ async def scenario(check, d: Path):
         check("fill covers the eye (the middle of the photo, both colours)", fl[0] > 80 and fl[2] > 80, f"{fl.round()}")
         await g.set("image.fit", "fit")
 
-        # A film: its pictures and sound; pause keeps the stream going on its last picture
+        # A video: its pictures and sound; pause keeps the stream going on its last picture
         await g.set("switch.effect", "cut")
-        await g.send(type="media_play", file="film.mkv")
+        await g.send(type="media_play", file="video.mkv")
         await asyncio.sleep(3)
         m = g.sum["media"]
-        check("a film plays", g.state["media"]["source"] == "file" and 1.5 < m["position"] < 4.5
+        check("a video plays", g.state["media"]["source"] == "file" and 1.5 < m["position"] < 4.5
               and abs(m["duration"] - 10) < 0.5 and m["has_audio"], f"{m['position']} of {m['duration']} s")
         check("its sound is in the mix", g.sum["music"]["level_db"] > -40, f"{g.sum['music']['level_db']} dB")
         n = len(frames())
@@ -306,31 +306,31 @@ async def scenario(check, d: Path):
         check("paused, the stream carries on with the last picture",
               len(frames()) - n1 >= 10 and np.allclose(a, left_mean(frames()[-1]), atol=3),
               f"{len(frames()) - n} frames while paused")
-        check("paused, the film's time stands still", abs(g.sum["media"]["position"] - p1) < 0.1,
+        check("paused, the video's time stands still", abs(g.sum["media"]["position"] - p1) < 0.1,
               f"{p1} then {g.sum['media']['position']}")
         await g.set("media.paused", False)
         await g.send(type="media_seek", pos=7.0)
         await asyncio.sleep(1.5)
         check("seeking works", 7.0 <= g.sum["media"]["position"] < 9.5, f"{g.sum['media']['position']} s")
 
-        # A film put aside carries on from where it was, unless it's told to start again
+        # A video put aside carries on from where it was, unless it's told to start again
         await g.send(type="media_seek", pos=3.0)
         await asyncio.sleep(1.0)
         await g.send(type="take", spec={"kind": "color", "rgb": 0x0000FF})
         await asyncio.sleep(1.5)
-        left = g.sum["switch"]["resume"].get("film.mkv", 0)
-        check("a film off air is remembered", 3.0 <= left < 6.0, f"{g.sum['switch']['resume']}")
-        await g.send(type="take", spec={"kind": "file", "file": "film.mkv"})
+        left = g.sum["switch"]["resume"].get("video.mkv", 0)
+        check("a video off air is remembered", 3.0 <= left < 6.0, f"{g.sum['switch']['resume']}")
+        await g.send(type="take", spec={"kind": "file", "file": "video.mkv"})
         await asyncio.sleep(2.5)
-        check("and goes on from there, not from the start", g.state["media"]["file"] == "film.mkv" and
+        check("and goes on from there, not from the start", g.state["media"]["file"] == "video.mkv" and
               left + 1.0 <= g.sum["media"]["position"] < left + 5.0, f"left at {left} s, now {g.sum['media']['position']} s")
         await g.send(type="take", spec={"kind": "color", "rgb": 0x0000FF})
         await asyncio.sleep(1.5)
-        await g.send(type="resume_clear", file="film.mkv")
+        await g.send(type="resume_clear", file="video.mkv")
         await asyncio.sleep(0.5)
-        await g.send(type="take", spec={"kind": "file", "file": "film.mkv"})
+        await g.send(type="take", spec={"kind": "file", "file": "video.mkv"})
         await asyncio.sleep(2.5)
-        check("told to start again, it does", g.sum["media"]["position"] < 4.0 and g.state["media"]["file"] == "film.mkv",
+        check("told to start again, it does", g.sum["media"]["position"] < 4.0 and g.state["media"]["file"] == "video.mkv",
               f"{g.sum['media']['position']} s")
         await g.send(type="media_seek", pos=3.0)
         await asyncio.sleep(1.0)

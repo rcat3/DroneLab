@@ -58,7 +58,7 @@ class StereoRenderer(
     private var fboH = 0
     val words = Words()
 
-    // What a recording's picture is (blank mode): 0 black, 1 the film decoded to the surface,
+    // What a recording's picture is (blank mode): 0 black, 1 the video decoded to the surface,
     // 2 a still, 3 a colour. [pictureMix] fades it (a transition) under the spiral, words and pulse.
     @Volatile var pictureMode = 0
     @Volatile var stillW = 1

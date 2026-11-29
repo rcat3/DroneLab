@@ -111,7 +111,7 @@ class PcmSum : Pcm {
 }
 
 /**
- * Decodes the first sound track of a file inside the recording's zip (a film's
+ * Decodes the first sound track of a file inside the recording's zip (a video's
  * own sound, music, the Guide's voice as Opus) into a [TrackPcm], resampled to
  * 48 kHz stereo.
  */

@@ -15,7 +15,7 @@ void main() {
   late Directory dir;
   late Recording rec;
   late Identity me;
-  final film = Uint8List.fromList(List.generate(200000, (i) => i * 7 % 256));
+  final video = Uint8List.fromList(List.generate(200000, (i) => i * 7 % 256));
   final song = Uint8List.fromList(List.generate(50000, (i) => i * 13 % 256));
 
   Map<String, dynamic> info(Uint8List b) => {'size': b.length, 'sha256': crypto.sha256.convert(b).toString()};
@@ -29,17 +29,17 @@ void main() {
       title: 'Original',
       description: '',
       timelineText:
-          '{"events":[{"t":0,"type":"picture","source":{"kind":"file","file":"media/film.mp4"},'
+          '{"events":[{"t":0,"type":"picture","source":{"kind":"file","file":"media/video.mp4"},'
           '"transition":{"effect":"cut","s":0}},{"t":2,"type":"audio","track":"music","file":"media/song.ogg"},'
           '{"t":8,"type":"end"}]}',
-      media: {'media/film.mp4': info(film), 'media/song.ogg': info(song)},
+      media: {'media/video.mp4': info(video), 'media/song.ogg': info(song)},
     );
     File('${dir.path}/o.hivesight').writeAsBytesSync(
       storedZip({
         'manifest.json': signed.manifest,
         'manifest.sig': Uint8List.fromList(utf8.encode(signed.sig)),
         'timeline.json': Uint8List.fromList(utf8.encode(signed.timeline)),
-        'media/film.mp4': film,
+        'media/video.mp4': video,
         'media/song.ogg': song,
       }),
     );
@@ -69,7 +69,7 @@ void main() {
       await r.verifyFiles();
       expect(r.title, 'Edited');
       expect(r.authorName, 'Editor');
-      expect(r.mediaInfo.keys, ['media/film.mp4']);
+      expect(r.mediaInfo.keys, ['media/video.mp4']);
       expect(r.features, {'video'});
       expect(File('${dir.path}/e.hivesight.part').existsSync(), isFalse);
       // Python's zip reader agrees (it checks every CRC)
@@ -79,7 +79,7 @@ void main() {
         '${dir.path}/e.hivesight',
       ]);
       expect(py.exitCode, 0, reason: '${py.stderr}');
-      expect('${py.stdout}'.trim(), 'manifest.json,manifest.sig,timeline.json,media/film.mp4');
+      expect('${py.stdout}'.trim(), 'manifest.json,manifest.sig,timeline.json,media/video.mp4');
     });
   }
 
@@ -87,12 +87,12 @@ void main() {
     await edited(false, (d) => d.trim(5));
     final r = await Recording.open('${dir.path}/e.hivesight');
     await r.verifyFiles();
-    expect(r.mediaInfo.keys.toSet(), {'media/film.mp4', 'media/song.ogg'});
+    expect(r.mediaInfo.keys.toSet(), {'media/video.mp4', 'media/song.ogg'});
     expect(r.length, 5);
   });
 
   test('a recording made from nothing, with files from disk, is a valid recording', () async {
-    File('${dir.path}/pic.png').writeAsBytesSync(film.sublist(0, 5000));
+    File('${dir.path}/pic.png').writeAsBytesSync(video.sublist(0, 5000));
     File('${dir.path}/tune.ogg').writeAsBytesSync(song);
     final pic = await EditedMedia.fromFile('media/pic.png', '${dir.path}/pic.png');
     final tune = await EditedMedia.fromFile('media/tune.ogg', '${dir.path}/tune.ogg');
@@ -121,7 +121,7 @@ void main() {
     await r.verifyFiles();
     expect(r.mediaInfo.keys.toSet(), {'media/pic.png', 'media/tune.ogg'});
     expect(r.features, {'images', 'music'});
-    expect(mediaKindOf('a.MP4'), 'film');
+    expect(mediaKindOf('a.MP4'), 'video');
     expect(mediaKindOf('a.txt'), isNull);
     final py = await Process.run('python3', [
       '-I',

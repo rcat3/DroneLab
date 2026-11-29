@@ -5,13 +5,13 @@ package io.github.rcat3.dronelab.hivesight
  * [Pictures] gives it the real ramp, swap and scheduler.
  */
 internal object PictureFlow {
-    /** The wait for a film's surface at the start of a recording: [TRIES] tries, [EVERY_MS] apart. */
+    /** The wait for a video's surface at the start of a recording: [TRIES] tries, [EVERY_MS] apart. */
     const val TRIES = 80
     const val EVERY_MS = 50L
 
     /**
      * Changes the picture. A cut swaps and shows at once. A fade goes out through black, swaps, and
-     * comes in only when [swap] says the new picture is ready (a film has its first frame): until
+     * comes in only when [swap] says the new picture is ready (a video has its first frame): until
      * then the old picture's last frame mustn't be what comes back.
      */
     fun take(

@@ -116,7 +116,7 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
-                        '${rec.media.length} ${rec.media.length == 1 ? 'file' : 'files'} (pictures and films you showed, '
+                        '${rec.media.length} ${rec.media.length == 1 ? 'file' : 'files'} (pictures and videos you showed, '
                         '${_size(rec.media.values.fold<int>(0, (a, m) => a + (m['size'] as num).toInt()))}) '
                         'will be copied into it.',
                         style: const TextStyle(color: Kc.muted),

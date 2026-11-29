@@ -48,15 +48,15 @@ void main() {
     expect(previewAt(d, 13).picture!.alpha, closeTo(0.5, 1e-9));
   });
 
-  test('film position follows pause and seek', () {
+  test('video position follows pause and seek', () {
     final d = _d(
       '{"t":0,"type":"picture","source":{"kind":"file","file":"media/a.mp4"},"transition":{"effect":"cut","s":0}},'
-      '{"t":3,"type":"film","paused":true},{"t":6,"type":"film","paused":false},{"t":8,"type":"film","seek":1}',
+      '{"t":3,"type":"video","paused":true},{"t":6,"type":"video","paused":false},{"t":8,"type":"video","seek":1}',
     );
-    expect(previewAt(d, 2).picture!.filmAt, closeTo(2, 1e-9));
-    expect(previewAt(d, 5).picture!.filmAt, closeTo(3, 1e-9));
-    expect(previewAt(d, 7).picture!.filmAt, closeTo(4, 1e-9));
-    expect(previewAt(d, 10).picture!.filmAt, closeTo(3, 1e-9));
+    expect(previewAt(d, 2).picture!.videoAt, closeTo(2, 1e-9));
+    expect(previewAt(d, 5).picture!.videoAt, closeTo(3, 1e-9));
+    expect(previewAt(d, 7).picture!.videoAt, closeTo(4, 1e-9));
+    expect(previewAt(d, 10).picture!.videoAt, closeTo(3, 1e-9));
   });
 
   test('sound, toys and the end', () {

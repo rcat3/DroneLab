@@ -81,7 +81,7 @@ class MixTab extends StatelessWidget {
     GSlide(g, 'mix.voice_vol', 'Voice', 0, 1.5, 0.01, enabled: enabled),
     GSlide(g, 'mix.beats_vol', 'Beats', 0, 1, 0.01, enabled: enabled),
     GSlide(g, 'mix.noise_vol', 'Pink noise', 0, 1, 0.01, enabled: enabled),
-    GSlide(g, 'mix.media_vol', 'Film sound', 0, 1.5, 0.01, enabled: enabled),
+    GSlide(g, 'mix.media_vol', 'Video sound', 0, 1.5, 0.01, enabled: enabled),
     GSlide(g, 'mix.type_vol', 'Typing sound', 0, 1, 0.01, enabled: enabled),
     GSection('sound.mix_more', 'Placement and buffer', [
       GSlide(g, 'mix.voice_pan', 'Voice pan', -1, 1, 0.01, enabled: enabled),

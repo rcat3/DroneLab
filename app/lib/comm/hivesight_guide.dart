@@ -567,7 +567,7 @@ print(" ".join(missing))
   String transitionPhase = '';
 
   /// The ways to change over, as the sender has them (so a new one it learns shows up here), and
-  /// where each film that went off air was left.
+  /// where each video that went off air was left.
   List<({String id, String label, bool instant})> effects = const [
     (id: 'fade', label: 'Fade', instant: false),
     (id: 'dissolve', label: 'Dissolve', instant: false),
@@ -575,7 +575,7 @@ print(" ".join(missing))
   ];
   Map<String, double> resume = const {};
 
-  /// The sender's built-in sources (the test pattern, the logos), how long the cued film is, and the
+  /// The sender's built-in sources (the test pattern, the logos), how long the cued video is, and the
   /// files the Guide picked from outside the folders (shown above the folder's own).
   List<({String id, String label})> builtins = const [];
   double cueDuration = 0;
@@ -610,7 +610,7 @@ print(" ".join(missing))
   Completer<String?>? _saving;
 
   /// Has the sender write [path] from what was just recorded and the signed manifest, which
-  /// it can take a while for a long film. Null when it's done, or why not.
+  /// it can take a while for a long video. Null when it's done, or why not.
   Future<String?> saveRecorded(String path, SignedRecording r) {
     _saving = Completer<String?>();
     command('record_save', {
@@ -949,7 +949,7 @@ print(" ".join(missing))
   /// A file's name for showing: a file picked from anywhere has its whole path.
   static String baseName(String f) => f.split(RegExp(r'[/\\]')).last;
 
-  /// A film is on (one of the folder's, or a built-in one: the test pattern has no length).
+  /// A video is on (one of the folder's, or a built-in one: the test pattern has no length).
   bool get liveIsFile => text('media.source') == 'file' || (text('media.source') == 'builtin' && mediaDuration > 0);
   String get liveKind => text('media.source').isEmpty ? 'black' : text('media.source');
   String get liveFile => const ['file', 'image', 'builtin'].contains(liveKind) ? text('media.file') : '';
@@ -962,14 +962,14 @@ print(" ".join(missing))
       a['rgb'] == b['rgb'] &&
       a['id'] == b['id'];
 
-  /// Where the cued film will start: as set, or where it was left, or the start.
+  /// Where the cued video will start: as set, or where it was left, or the start.
   double get cueStart {
     final c = cueSpec;
     if (c == null || c['kind'] != 'file') return 0;
     return (c['start'] as num?)?.toDouble() ?? resume[c['file']] ?? 0;
   }
 
-  /// The cued film starts at [s] seconds.
+  /// The cued video starts at [s] seconds.
   void setCueStart(double s) {
     final c = cueSpec;
     if (c != null && c['kind'] == 'file') cue({...c, 'start': s < 0 ? 0.0 : s});
@@ -1012,7 +1012,7 @@ print(" ".join(missing))
   void goBlack() => take(blackSpec);
   void nextQueued() => command('next');
 
-  /// A film goes on from the start, not from where it was left.
+  /// A video goes on from the start, not from where it was left.
   void startOver(String file) {
     resume = {...resume}..remove(file);
     notifyListeners();
@@ -1030,7 +1030,7 @@ print(" ".join(missing))
     return c != null && c['kind'] == 'file' && !(liveKind == 'file' && c['file'] == liveFile);
   }
 
-  /// Whether Play can do anything: a film's on, or one's picked.
+  /// Whether Play can do anything: a video's on, or one's picked.
   bool get canPlay => liveIsFile || (cueSpec?['kind'] == 'file');
 
   void playOrPause() {
@@ -1041,7 +1041,7 @@ print(" ".join(missing))
     }
   }
 
-  /// Jump [s] seconds on or back in the film that's on.
+  /// Jump [s] seconds on or back in the video that's on.
   void skip(double s) => seek((mediaPosition + s).clamp(0, mediaDuration).toDouble());
 
   // ----- Music -----

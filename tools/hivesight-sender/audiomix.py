@@ -1,9 +1,9 @@
 """The sound that goes to the Vessels as one stream beside the voice: the
-soundtrack of whatever film is on (each deck's own, so a dissolve fades
+soundtrack of whatever video is on (each deck's own, so a dissolve fades
 one into the other) and the music. Tracks are mixed here, in numpy, in
 10 ms blocks with gains that move smoothly, so crossfades are exact and
 nothing is rebuilt. The mix goes out as RTP L16 stereo on the media port,
-as a film's sound always did, so the Vessel needs nothing new."""
+as a video's sound always did, so the Vessel needs nothing new."""
 from __future__ import annotations
 
 import logging
