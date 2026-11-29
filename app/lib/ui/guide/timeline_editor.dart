@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -19,6 +20,7 @@ import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_media_probe.dart';
 import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_recording.dart';
+import '../../comm/hivesight_synth.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_toy_cue.dart';
@@ -210,9 +212,20 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// Whether the eye layout of the file being looked at was picked by hand (so it is not guessed again).
   bool _layoutChosen = false;
+
+  /// How loud the source plays: a sound as loud as the clip will make it (so what you hear is what the timeline plays).
+  double _srcGain = 1;
   double? _endOrig;
   final _stills = <String, Uint8List>{};
   final _askedArt = <String>{};
+
+  // Sounds the Vessel makes up (binaural beats, typing), made up here too while the timeline plays: the recording
+  // they are made from, what they are called, and which are ready
+  TimelineDoc? _synthFor;
+  String? _beatsKey, _typingKey;
+  final _synthReady = <String>{};
+  final _synthFailed = <String>{};
+  bool _synthBusy = false;
 
   /// Changes when the inspector has to make its fields again (after an undo, say).
   int _version = 0;
@@ -456,6 +469,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _wantArt(name, kind);
     _srcClip = null;
     _layoutChosen = false;
+    _srcGain = kind == 'sound' ? 0.5 : 1.0; // a sound is given 0.5 when it is put on the timeline
     final info = _probe.infoNow(name);
     _src.show(
       name,
@@ -481,6 +495,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _wantArt(f.$1, f.$2);
     _srcClip = _sel;
     _layoutChosen = true;
+    _srcGain = f.$2 == 'sound' ? ((c.cue['gain'] as num?) ?? 1).toDouble() : 1.0; // as loud as the clip plays it
     final from = _fromOf(c);
     final shown = c.cue['source'];
     _src.show(
@@ -1439,6 +1454,76 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (r != null && r[1] != 0) _edit(() => clips.shiftFrom(r[0], r[1]));
   }
 
+  // --------------------------------------------------------------- made-up sounds
+  /// Names what the beats and the typing in the recording are made of, so they are made again only when that changes.
+  void _readSynth() {
+    if (identical(_synthFor, doc)) return;
+    _synthFor = doc;
+    String key(Iterable<Map<String, dynamic>> events) =>
+        '${jsonEncode([for (final e in events) e]).hashCode.toRadixString(16)}-${doc.length.round()}';
+    bool setting(Map<String, dynamic> e) => e['type'] == 'set' || e['type'] == 'ramp';
+    _beatsKey = hasBeats(doc)
+        ? key([
+            for (final e in doc.events)
+              if (setting(e) && ('${e['path']}'.startsWith('beats.') || '${e['path']}'.startsWith('mix.'))) e,
+            {'start': doc.start},
+          ])
+        : null;
+    final typing = [
+      for (final e in doc.events)
+        if (e['type'] == 'words' && e['typing'] == true && '${e['type_sound'] ?? 'off'}' != 'off') e,
+    ];
+    _typingKey = typing.isEmpty
+        ? null
+        : key([
+            ...typing,
+            for (final e in doc.events)
+              if (setting(e) && '${e['path']}'.startsWith('mix.')) e,
+          ]);
+  }
+
+  /// The made-up sounds to play with the timeline at the playhead (once they are ready; they start being made when
+  /// the timeline plays).
+  List<PreviewSound> _synthSounds() {
+    if (!_playing) return const [];
+    _readSynth();
+    final out = <PreviewSound>[];
+    for (final (kind, key) in [('beats', _beatsKey), ('typing', _typingKey)]) {
+      if (key == null) continue;
+      final name = 'synth:$kind:$key';
+      if (!_synthReady.contains(name)) {
+        _makeSynth(kind, name);
+        continue;
+      }
+      out.add(PreviewSound('synth', name, 'synth:$kind', _t, 1.0, false));
+    }
+    return out;
+  }
+
+  /// Makes one of the sounds in the background, as a file the sound players can open.
+  Future<void> _makeSynth(String kind, String name) async {
+    if (_synthBusy || _synthFailed.contains(name) || _videos.containsKey(name)) return;
+    _synthBusy = true;
+    final text = doc.toText();
+    final seconds = doc.length;
+    try {
+      final bytes = await Isolate.run(() {
+        final d = TimelineDoc.parse(text);
+        return kind == 'beats' ? renderBeats(beatPoints(d, seconds), seconds) : renderTyping(typeBursts(d), seconds);
+      });
+      final dir = _videoDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
+      final file = File('${dir.path}${Platform.pathSeparator}${name.replaceAll(':', '-')}.wav');
+      await file.writeAsBytes(bytes);
+      _videos[name] = Future.value(file.path);
+      if (mounted) setState(() => _synthReady.add(name));
+    } catch (_) {
+      // no sound from it, and no more tries for this one
+      _synthFailed.add(name);
+    } finally {
+      _synthBusy = false;
+    }
+  }
+
   // ------------------------------------------------------------- what ffmpeg knows
   /// The file a clip plays and what kind it is ('image', 'video' or 'sound'), if it plays one.
   static (String, String)? _fileOf(Clip c) {
@@ -2143,13 +2228,13 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             bytes: _mediaBytes,
             video: _videoFile,
             wave: _probe.waveformNow(_src.file!),
-            volume: _sound ? 1 : 0,
+            volume: _sound ? _srcGain : 0,
           )
         : null;
     return LayoutBuilder(
       builder: (context, box) {
         // The picture takes what the controls leave: they are always in reach, and it is never bigger than 16:9 across
-        final reserve = inSource ? 312.0 : 210.0;
+        final reserve = inSource ? 312.0 : 228.0;
         final pictureH = (box.maxHeight - 24 - reserve)
             .clamp(110.0, math.max(110.0, (box.maxWidth - 24) * 9 / 16))
             .toDouble();
@@ -2218,6 +2303,15 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                             ),
                     ),
                   ),
+                ),
+              ),
+              // what this is: the final result is made on the Vessel's device, not here
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Text(
+                  "A preview is an approximation. The final result is rendered on the Vessel's device.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Kc.dim, fontSize: 11, fontStyle: FontStyle.italic),
                 ),
               ),
               if (canPlay)
@@ -2313,13 +2407,15 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                 ],
               ),
               if (inSource) ...[
-                if (_src.kind != 'sound')
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: [
+                // how it is laid out for the eyes, and the part marked: one line
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Row(
+                    children: [
+                      if (_src.kind != 'sound') ...[
                         const Text('Eyes: ', style: TextStyle(color: Kc.muted)),
                         Expanded(
+                          flex: 3,
                           child: DropdownButton<String>(
                             value: _src.layout,
                             isExpanded: true,
@@ -2339,18 +2435,22 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                             },
                           ),
                         ),
+                        const SizedBox(width: 12),
                       ],
-                    ),
+                      if (_src.hasClock)
+                        Expanded(
+                          flex: 4,
+                          child: Text(
+                            'Marked: ${clock(part.from)}${part.length == null ? '' : ' for ${clock(part.length!)}'}'
+                            '${_src.markIn == null && _src.markOut == null ? ' (all)' : ''}',
+                            textAlign: TextAlign.right,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Kc.muted),
+                          ),
+                        ),
+                    ],
                   ),
-                if (_src.hasClock)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      'Marked: ${clock(part.from)}${part.length == null ? '' : ' for ${clock(part.length!)}'}'
-                      '${_src.markIn == null && _src.markOut == null ? ' (all of it)' : ''}',
-                      style: const TextStyle(color: Kc.muted),
-                    ),
-                  ),
+                ),
                 Wrap(
                   spacing: 8,
                   runSpacing: 4,
@@ -2384,17 +2484,14 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                     ),
                   ],
                 ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 6),
-                  child: Text(
-                    'Drag the picture onto a track to add the marked part there.',
-                    style: TextStyle(color: Kc.dim, fontSize: 12),
-                  ),
-                ),
               ] else ...[
-                SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
+                SoundBank(
+                  sounds: _sound ? [...st.sounds, ..._synthSounds()] : const [],
+                  playing: _playing,
+                  file: _videoFile,
+                ),
                 const Text(
-                  'Shows the left eye. A picture made for two eyes (side by side, top and bottom) shows its left part. Toys are listed, never sent. The light pulse is never flashed here.',
+                  'Shows the left eye: a picture made for two eyes (side by side, top and bottom) shows its left part. Motion and distortion of words are not drawn. Binaural beats and typing sounds are made up here and play while the timeline plays. Toys are listed, never sent. The light pulse is never flashed here.',
                   style: TextStyle(color: Kc.dim, fontSize: 12),
                 ),
                 if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),

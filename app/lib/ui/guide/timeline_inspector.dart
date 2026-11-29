@@ -755,14 +755,8 @@ class _InspectorState extends State<Inspector> {
         _ => 'A video',
       }, style: const TextStyle(color: Kc.muted)),
       if (kind == 'color')
-        _field(
-          'Colour (#rrggbb)',
-          '#${(((src['rgb'] as num?) ?? 0).toInt() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
-          (x) {
-            final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(x.trim());
-            if (m != null) put({...src, 'rgb': int.parse(m.group(1)!, radix: 16)});
-          },
-        ),
+        // a swatch that opens the Guide's colour picker (palette, spectrum, hex and red, green and blue)
+        _colour('Colour', _rgbOf(src['rgb'], 0), (c) => e['source'] = {...src, 'rgb': c}),
       if (kind == 'image' || kind == 'file') ...[
         _choice('File', '${src['file']}', {...media, '${src['file']}'}.toList(), (x) => put({...src, 'file': x})),
         _choice(

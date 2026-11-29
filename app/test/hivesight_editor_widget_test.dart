@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dronelab/comm/hivesight_recording_writer.dart';
 import 'package:dronelab/ui/guide/timeline_inspector.dart';
@@ -8,6 +9,7 @@ import 'package:dronelab/comm/comm_controller.dart';
 import 'package:dronelab/comm/hivesight_clips.dart';
 import 'package:dronelab/comm/hivesight_guide.dart';
 import 'package:dronelab/comm/hivesight_media_probe.dart';
+import 'package:dronelab/comm/hivesight_synth.dart';
 import 'package:dronelab/comm/identity.dart';
 import 'package:dronelab/comm/hivesight_preview_state.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
@@ -81,7 +83,7 @@ void main() {
     expect(find.text('Breathe'), findsOneWidget);
   });
 
-  testWidgets('typed words appear a letter at a time, with a cursor that blinks', (t) async {
+  testWidgets('typed words appear a letter at a time with a cursor that stays put as it blinks', (t) async {
     final doc = TimelineDoc.parse(
       '{"events":[{"t":0,"type":"words","layer":0,"text":"Hello","fade":0,"typing":true,"type_speed":10,"cursor":true}]}',
     );
@@ -94,12 +96,29 @@ void main() {
         ),
       ),
     );
-    await at(0.35); // three letters, the cursor on
-    expect(find.text('Hel\u2588'), findsOneWidget);
-    await at(0.6); // six letters would be more than it has: all of it, and the cursor is off on this half second
-    expect(find.text('Hello '), findsOneWidget);
+    // what is typed, whether the cursor shows, and how big the whole is
+    (String, bool, Size) look() {
+      final span = t.widget<Text>(find.byType(Text).first).textSpan! as TextSpan;
+      final parts = span.children!.cast<TextSpan>();
+      return (parts.first.text!, parts[1].style == null, t.getSize(find.byType(Text).first));
+    }
+
+    await at(0.35); // three letters, and the cursor is solid while it types
+    final typing = look();
+    expect(typing.$1, 'Hel');
+    expect(typing.$2, isTrue);
+    await at(0.45);
+    expect(look().$1, 'Hell');
+    await at(0.7); // all of it: the cursor blinks from here, on for the first half second of each second
+    final off = look(); // 0.7 s is in the second half: off
+    expect(off.$1, 'Hello');
+    expect(off.$2, isFalse);
     await at(1.2);
-    expect(find.text('Hello\u2588'), findsOneWidget);
+    final on = look();
+    expect(on.$2, isTrue);
+    // the words didn't move or change size as the cursor went on and off, or as they were typed
+    expect(on.$3, off.$3);
+    expect(typing.$3, off.$3);
   });
 
   testWidgets('the timeline shows a bar as long as the clip, selects it on a tap and scrubs on the ruler', (t) async {
@@ -774,6 +793,87 @@ void main() {
       await t.pump();
       expect(find.textContaining('Fades in over'), findsOneWidget);
       expect(find.textContaining('Fades out over'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('the source plays a sound as loud as the timeline will, and says the preview is an approximation', (
+      t,
+    ) async {
+      VideoPane.enabled = false; // there is no player library in a test
+      addTearDown(() => VideoPane.enabled = true);
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final dir = Directory.systemTemp.createTempSync('gain');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final wav = File('${dir.path}/m.wav')..writeAsBytesSync(wavOf(Int16List(24000), synthRate));
+      final media = await t.runAsync(() => EditedMedia.fromFile('media/m.wav', wav.path));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(
+            g: _Guide(),
+            source: null,
+            initialFiles: [media!],
+            doc: TimelineDoc.parse(
+              '{"events":[{"t":0,"type":"audio","track":"music","file":"media/m.wav","from_s":0,"gain":0.3,"fade_s":0},{"t":10,"type":"end"}]}',
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      expect(find.textContaining('approximation'), findsOneWidget);
+      double volume() => t.widget<SourceView>(find.byType(SourceView)).volume;
+      // from the media panel: what a sound is given when it is put on the timeline
+      await t.tap(find.text('m.wav'));
+      await t.pump();
+      expect(volume(), 0.5);
+      expect(find.textContaining('approximation'), findsOneWidget);
+      // from the clip: as loud as the clip plays it
+      await t.tap(find.text('Timeline'));
+      await t.pump();
+      await t.tap(find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith('0:00.0')));
+      await t.pump();
+      await t.tap(find.text('Source'));
+      await t.pump();
+      expect(volume(), closeTo(0.3, 1e-9));
+      await leave(t);
+    });
+
+    testWidgets('a colour picture has a colour picker in the inspector, and its bar is that colour', (t) async {
+      await open(t); // the recording starts on a blue picture
+      Finder bar(int rgb) => find.byWidgetPredicate(
+        (w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            ((w.decoration as BoxDecoration).color?.toARGB32() ?? 0) & 0xFFFFFF ==
+                rgb && // (the bar is a little see-through)
+            (w.decoration as BoxDecoration).borderRadius != null,
+      );
+      expect(bar(0x0000FF), findsWidgets);
+      await t.tap(find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith('0:00.0')));
+      await t.pump();
+      // the swatch opens the Guide's colour picker
+      await t.tap(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Container &&
+              w.decoration is BoxDecoration &&
+              (w.decoration as BoxDecoration).color == const Color(0xFF0000FF) &&
+              w.constraints?.maxWidth == 72,
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await t.enterText(
+        find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)).first,
+        'ff0000',
+      );
+      await t.pump();
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(bar(0xFF0000), findsWidgets);
+      await t.tap(find.byTooltip('Undo'));
+      await t.pump();
+      expect(bar(0x0000FF), findsWidgets);
       await leave(t);
     });
   });

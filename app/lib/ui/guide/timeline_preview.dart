@@ -53,25 +53,32 @@ class PreviewView extends StatelessWidget {
     this.preload = const [],
   });
 
-  /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a
-  /// blinking cursor if it has one, and a glow for terminal text. Motion and distortion aren't drawn.
+  /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a cursor
+  /// if it has one (solid while it types, then blinking), and a glow for terminal text. All of it is laid out from
+  /// the start, with what is not typed yet (and the cursor when it blinks off) clear, so the words stay where they
+  /// are as they appear. Motion and distortion aren't drawn.
   Widget _words(PreviewWords w, double t, double h) {
     final look = WordsLook.fromJson(w.cue);
     final since = math.max(0.0, t - w.at);
-    var text = w.text;
-    if (look.typing) {
-      final shown = (since * look.typeSpeed).floor();
-      if (shown < text.length) text = text.substring(0, shown);
-    }
-    if (look.cursor) text += (since * 2).floor().isEven ? '\u2588' : ' ';
+    final text = w.text;
+    final typed = look.typing ? math.min(text.length, (since * look.typeSpeed).floor()) : text.length;
+    final typingNow = look.typing && typed < text.length;
     final color = _hex(w.cue['color']);
     final glow = look.crt || look.outline;
+    const hidden = TextStyle(color: Colors.transparent, shadows: [], decoration: TextDecoration.none);
+    final cursorOn = typingNow || (since * 2).floor().isEven;
     return Align(
       alignment: Alignment(look.x, -look.y),
       child: Opacity(
         opacity: w.alpha.clamp(0.0, 1.0),
-        child: Text(
-          text,
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: text.substring(0, typed)),
+              if (look.cursor) TextSpan(text: '\u2588', style: cursorOn ? null : hidden),
+              TextSpan(text: text.substring(typed), style: hidden),
+            ],
+          ),
           textAlign: TextAlign.center,
           style: TextStyle(
             color: color,
@@ -402,6 +409,10 @@ class _SoundBankState extends State<SoundBank> {
   }
 
   Future<void> _open(PreviewSound s) async {
+    if (!VideoPane.enabled) {
+      _broken.add(s.id); // (tests have no player library)
+      return;
+    }
     _players[s.id] = null;
     try {
       if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
