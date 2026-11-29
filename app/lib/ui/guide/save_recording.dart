@@ -9,7 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../comm/hivesight_guide.dart';
+import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
+import '../hivesight_share_dialog.dart';
 import '../theme.dart';
 
 const _dirKey = 'hiveSightRecordDir';
@@ -41,139 +43,169 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
   if (!context.mounted) return;
   String? error;
   var busy = false;
+  String? keptAt;
+  var shareAfter = false;
   final save = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (d) => StatefulBuilder(
-      builder: (d, setState) => AlertDialog(
-        title: const Text('Keep this recording?'),
-        content: SizedBox(
-          width: 460,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextField(
-                  controller: title,
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Title'),
-                  maxLength: 80,
-                ),
-                TextField(
-                  controller: about,
-                  decoration: const InputDecoration(
-                    labelText: 'Description (shown to whoever plays it, before it starts)',
+      builder: (d, setState) {
+        Future<void> keep(bool share) async {
+          setState(() {
+            error = null;
+            busy = true;
+          });
+          try {
+            final path = '$folder${Platform.pathSeparator}${await _free(folder, _fileName(title.text))}.hivesight';
+            final signed = await signRecording(
+              me: me!,
+              authorName: g.comm.server.username,
+              title: title.text.trim(),
+              description: about.text.trim(),
+              timelineText: rec.timeline,
+              media: rec.media,
+              origin: rec.scripted ? 'script' : 'live',
+            );
+            final why = await g.saveRecorded(path, signed);
+            if (why != null) {
+              setState(() {
+                error = "Couldn't save it: $why";
+                busy = false;
+              });
+              return;
+            }
+            messenger.showSnackBar(SnackBar(content: Text('Kept ${_clock(signed.length)} as $path')));
+            if (share) {
+              keptAt = path;
+              shareAfter = true;
+            }
+            if (d.mounted) Navigator.pop(d, true);
+          } on FileSystemException catch (e) {
+            setState(() {
+              error = "Couldn't save it there: ${e.osError?.message ?? e.message}";
+              busy = false;
+            });
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Keep this recording?'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: title,
+                    autofocus: true,
+                    decoration: const InputDecoration(labelText: 'Title'),
+                    maxLength: 80,
                   ),
-                  minLines: 3,
-                  maxLines: 6,
-                  maxLength: maxRecordingDescription,
-                ),
-                if (rec.media.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      '${rec.media.length} ${rec.media.length == 1 ? 'file' : 'files'} (pictures and films you showed, '
-                      '${_size(rec.media.values.fold<int>(0, (a, m) => a + (m['size'] as num).toInt()))}) '
-                      'will be copied into it.',
-                      style: const TextStyle(color: Kc.muted),
+                  TextField(
+                    controller: about,
+                    decoration: const InputDecoration(
+                      labelText: 'Description (shown to whoever plays it, before it starts)',
                     ),
+                    minLines: 3,
+                    maxLines: 6,
+                    maxLength: maxRecordingDescription,
                   ),
-                if (rec.scripted)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      'Some of this was done by a script, and the recording says so.',
-                      style: TextStyle(color: Kc.muted),
+                  if (rec.media.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        '${rec.media.length} ${rec.media.length == 1 ? 'file' : 'files'} (pictures and films you showed, '
+                        '${_size(rec.media.values.fold<int>(0, (a, m) => a + (m['size'] as num).toInt()))}) '
+                        'will be copied into it.',
+                        style: const TextStyle(color: Kc.muted),
+                      ),
                     ),
+                  if (rec.scripted)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'Some of this was done by a script, and the recording says so.',
+                        style: TextStyle(color: Kc.muted),
+                      ),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          folder,
+                          style: const TextStyle(color: Kc.muted),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          final dir = await getDirectoryPath(confirmButtonText: 'Keep recordings here');
+                          if (dir == null) return;
+                          (await SharedPreferences.getInstance()).setString(_dirKey, dir);
+                          setState(() => folder = dir);
+                        },
+                        child: const Text('Change folder…'),
+                      ),
+                    ],
                   ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(folder, style: const TextStyle(color: Kc.muted), overflow: TextOverflow.ellipsis),
-                    ),
-                    TextButton(
-                      onPressed: () async {
-                        final dir = await getDirectoryPath(confirmButtonText: 'Keep recordings here');
-                        if (dir == null) return;
-                        (await SharedPreferences.getInstance()).setString(_dirKey, dir);
-                        setState(() => folder = dir);
-                      },
-                      child: const Text('Change folder…'),
-                    ),
-                  ],
-                ),
-                if (error != null) Text(error!, style: const TextStyle(color: Kc.softRed)),
-              ],
+                  if (error != null) Text(error!, style: const TextStyle(color: Kc.softRed)),
+                ],
+              ),
             ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: busy ? null : () async {
-              final sure = await showDialog<bool>(
-                context: d,
-                builder: (c) => AlertDialog(
-                  title: const Text('Throw this recording away?'),
-                  content: const Text("It hasn't been saved anywhere."),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Go back')),
-                    FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Throw away')),
-                  ],
-                ),
-              );
-              if (sure == true && d.mounted) Navigator.pop(d, false);
-            },
-            child: const Text('Discard'),
-          ),
-          FilledButton(
-            onPressed: me == null || busy || title.text.trim().isEmpty
-                ? null
-                : () async {
-                    setState(() {
-                      error = null;
-                      busy = true;
-                    });
-                    try {
-                      final path = '$folder${Platform.pathSeparator}${await _free(folder, _fileName(title.text))}.hivesight';
-                      final signed = await signRecording(
-                        me: me,
-                        authorName: g.comm.server.username,
-                        title: title.text.trim(),
-                        description: about.text.trim(),
-                        timelineText: rec.timeline,
-                        media: rec.media,
-                        origin: rec.scripted ? 'script' : 'live',
+          actions: [
+            TextButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final sure = await showDialog<bool>(
+                        context: d,
+                        builder: (c) => AlertDialog(
+                          title: const Text('Throw this recording away?'),
+                          content: const Text("It hasn't been saved anywhere."),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Go back')),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Throw away')),
+                          ],
+                        ),
                       );
-                      final why = await g.saveRecorded(path, signed);
-                      if (why != null) {
-                        setState(() {
-                          error = "Couldn't save it: $why";
-                          busy = false;
-                        });
-                        return;
-                      }
-                      messenger.showSnackBar(SnackBar(content: Text('Kept ${_clock(signed.length)} as $path')));
-                      if (d.mounted) Navigator.pop(d, true);
-                    } on FileSystemException catch (e) {
-                      setState(() {
-                        error = "Couldn't save it there: ${e.osError?.message ?? e.message}";
-                        busy = false;
-                      });
-                    }
-                  },
-            child: Text(busy ? 'Saving…' : 'Save'),
-          ),
-        ],
-      ),
+                      if (sure == true && d.mounted) Navigator.pop(d, false);
+                    },
+              child: const Text('Discard'),
+            ),
+            OutlinedButton(
+              onPressed: me == null || busy || title.text.trim().isEmpty ? null : () => keep(true),
+              child: const Text('Save and share…'),
+            ),
+            FilledButton(
+              onPressed: me == null || busy || title.text.trim().isEmpty ? null : () => keep(false),
+              child: Text(busy ? 'Saving…' : 'Save'),
+            ),
+          ],
+        );
+      },
     ),
   );
   title.dispose();
   about.dispose();
   if (save != null) g.recorded = null;
+  if (shareAfter && keptAt != null && context.mounted) {
+    try {
+      final kept = await Recording.open(keptAt!);
+      if (context.mounted) await showShareDialog(context, kept);
+    } on RecordingException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Couldn't share it: ${e.message}")));
+    }
+  }
 }
 
-String _size(int b) => b < 1 << 20 ? '${(b / 1024).ceil()} KB' : b < 1 << 30 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
+String _size(int b) => b < 1 << 20
+    ? '${(b / 1024).ceil()} KB'
+    : b < 1 << 30
+    ? '${(b / (1 << 20)).toStringAsFixed(1)} MB'
+    : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
 
 String _stamp() {
   final n = DateTime.now();
