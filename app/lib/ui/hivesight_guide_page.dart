@@ -42,6 +42,7 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     _notices = g.notices.stream.listen((t) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
     });
+    g.addListener(_offerPrep);
     g.addListener(_offerSave);
     g.words.load();
     g.presetStore.load();
@@ -52,10 +53,53 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
 
   @override
   void dispose() {
+    g.removeListener(_offerPrep);
     g.removeListener(_offerSave);
     _notices?.cancel();
     _focus.dispose();
     super.dispose();
+  }
+
+  bool _prepOpen = false;
+
+  /// A recording's been stopped and the sender is getting it ready (checking its files, cutting its
+  /// videos): say so, with how far it has got, until the save box can come up.
+  void _offerPrep() {
+    if (!mounted) return;
+    if (g.preparing != null && !_prepOpen) {
+      _prepOpen = true;
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        useRootNavigator: true,
+        builder: (_) => PopScope(
+          canPop: false,
+          child: ListenableBuilder(
+            listenable: g,
+            builder: (_, _) {
+              final p = g.preparing;
+              return AlertDialog(
+                title: const Text('Getting the recording ready'),
+                content: SizedBox(
+                  width: 360,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      LinearProgressIndicator(value: p?.fraction),
+                      const SizedBox(height: 8),
+                      Text(p?.text ?? '', style: const TextStyle(color: Kc.muted)),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ).whenComplete(() => _prepOpen = false);
+    } else if (g.preparing == null && _prepOpen) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
   }
 
   bool _saving = false;

@@ -611,7 +611,18 @@ print(" ".join(missing))
   double recordElapsed = 0;
 
   /// A timeline just recorded, waiting to be named and kept (null once it is).
-  ({String timeline, bool scripted, Map<String, Map<String, dynamic>> media})? recorded;
+  ({
+    String timeline,
+    bool scripted,
+    Map<String, Map<String, dynamic>> media,
+    String? trimmedTimeline,
+    Map<String, Map<String, dynamic>>? trimmedMedia,
+  })?
+  recorded;
+
+  /// While the sender gets a stopped recording ready (checking and cutting its videos): what it's doing,
+  /// and how far along, 0 to 1 (null: no way to say).
+  ({String text, double? fraction})? preparing;
 
   void startRecording() => command('record_start');
   void stopRecording() => command('record_stop');
@@ -620,9 +631,15 @@ print(" ".join(missing))
 
   /// Has the sender write [path] from what was just recorded and the signed manifest, which
   /// it can take a while for a long video. Null when it's done, or why not.
-  Future<String?> saveRecorded(String path, SignedRecording r) {
+  Future<String?> saveRecorded(String path, SignedRecording r, {bool trim = false}) {
     _saving = Completer<String?>();
-    command('record_save', {'path': path, 'manifest': base64Encode(r.manifest), 'sig': r.sig, 'timeline': r.timeline});
+    command('record_save', {
+      'path': path,
+      'manifest': base64Encode(r.manifest),
+      'sig': r.sig,
+      'timeline': r.timeline,
+      if (trim) 'trim': true,
+    });
     return _saving!.future.timeout(const Duration(minutes: 30), onTimeout: () => 'The sender never said it was saved');
   }
 
@@ -669,8 +686,16 @@ print(" ".join(missing))
         });
       case 'notice':
         notices.add(m['text'] as String? ?? '');
+      case 'recording_prep':
+        final of = (m['of'] as num?)?.toDouble() ?? 0;
+        preparing = (
+          text: '${m['text']}',
+          fraction: of > 0 ? ((m['done'] as num).toDouble() / of).clamp(0.0, 1.0) : null,
+        );
+        notifyListeners();
       case 'recorded':
         // The sender has stopped recording: the page names it and keeps it
+        preparing = null;
         recorded = (
           timeline: jsonEncode(m['timeline']),
           scripted: m['scripted'] == true,
@@ -678,6 +703,14 @@ print(" ".join(missing))
             for (final e in (m['media'] as Map<String, dynamic>? ?? const {}).entries)
               e.key: Map<String, dynamic>.from(e.value as Map),
           },
+          // the same with each video cut down to the part used, when that saves anything
+          trimmedTimeline: m['trimmed'] == null ? null : jsonEncode((m['trimmed'] as Map)['timeline']),
+          trimmedMedia: m['trimmed'] == null
+              ? null
+              : {
+                  for (final e in ((m['trimmed'] as Map)['media'] as Map).entries)
+                    '${e.key}': Map<String, dynamic>.from(e.value as Map),
+                },
         );
         notifyListeners();
       case 'record_saved':

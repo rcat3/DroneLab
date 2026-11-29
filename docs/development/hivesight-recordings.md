@@ -106,6 +106,26 @@ is just a cue. The camera (and the test pattern) is kept while it's on the
 picture, as an MP4 of what the Vessels see (`clipwriter.py`, both eyes side by side,
 x264 at 6 Mbit/s), a new clip each time it's taken, and the picture cue points at it.
 
+A video is copied whole, so a few seconds of a long film would cost all of it. When Record stops,
+the sender also makes a copy of each video cut down to the part the cues use (`trim.py`: `spans` works the
+used part out from the picture cues, pauses, seeks and the time a fade or dissolve keeps the old one on, plus
+a margin; `ffmpeg -c copy` cuts from the keyframe before it, so nothing is re-encoded; `shift` moves
+`from_s` and seeks back by where the copy starts). A looping video, one the sound cues also use, and one
+that's mostly used are left whole. `recorded` then carries `trimmed {timeline, media}` beside the whole
+`media`, and the save dialog offers both ("Keep only the part used" is the default); `record_save` takes
+`trim` to say which, and the Guide page signs whichever it chose. A trimmed video can't be made longer in
+the editor afterwards: that is the choice made when it's saved. The copies are made in a temporary folder
+that goes at the next recording.
+
+While it does that the sender sends `recording_prep {text, done, of}` (checking the files by bytes, cutting
+videos by count) and the Guide page shows "Getting the recording ready" with a bar until `recorded` comes.
+
+A recording already made can be trimmed the same way: `trim.py JOB.json` is also a command (the job is the
+timeline and each video's `[path, offset, size]`; a video inside another recording's zip is read in place
+through ffmpeg's `subfile` protocol), run by `comm/hivesight_trim.dart`, which hashes the cut copies. The
+editor's save and the manager's Trim both use it, and both ask whether to save as a new file or over the
+original (over only for the Guide's own recordings: saving signs with its key).
+
 Sound is recorded too: the music player's tracks (with the crossfade and
 level they had) are copied in as files, and the Guide's processed voice is
 encoded to Ogg Opus (about 20 MB an hour, `voicerec.py`) from the first of it
