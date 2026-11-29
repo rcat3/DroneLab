@@ -1448,7 +1448,7 @@ class VideoPane extends StatefulWidget {
 }
 
 class _VideoPaneState extends State<VideoPane> {
-  VideoPlayerController? _c;
+  _SafePlayer? _p;
   bool _failed = false;
   bool _running = false;
 
@@ -1470,13 +1470,13 @@ class _VideoPaneState extends State<VideoPane> {
       }
       final c = VideoPlayerController.file(File(await widget.file));
       await c.initialize();
-      await c.setVolume(widget.volume.clamp(0.0, 1.0));
       await c.setLooping(widget.loop);
+      final p = _SafePlayer(c);
       if (!mounted) {
-        await c.dispose();
+        p.dispose();
         return;
       }
-      setState(() => _c = c);
+      setState(() => _p = p);
       _sync(force: true);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
@@ -1490,9 +1490,10 @@ class _VideoPaneState extends State<VideoPane> {
   }
 
   void _sync({bool force = false}) {
-    final c = _c;
-    if (c == null) return;
-    c.setVolume(widget.volume.clamp(0.0, 1.0));
+    final p = _p;
+    if (p == null) return;
+    final c = p.c;
+    p.volume(widget.volume.clamp(0.0, 1.0));
     var at = widget.at;
     final len = c.value.duration.inMilliseconds / 1000;
     if (widget.loop && len > 0) at = at % len;
@@ -1504,25 +1505,25 @@ class _VideoPaneState extends State<VideoPane> {
       if (round - drift < drift) drift = round - drift;
     }
     if (widget.playing) {
-      if (force || drift > 400 || !_running) c.seekTo(want);
-      if (!_running) c.play();
+      if (force || drift > 400 || !_running) p.seek(want, force: force || !_running);
+      if (!_running) p.play();
       _running = true;
     } else {
-      if (_running) c.pause();
+      if (_running) p.pause();
       _running = false;
-      if (drift > 40) c.seekTo(want);
+      p.seek(want);
     }
   }
 
   @override
   void dispose() {
-    _c?.dispose();
+    _p?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = _c;
+    final c = _p?.c;
     if (_failed || c == null) return widget.card;
     return ColoredBox(
       color: Colors.black,
@@ -1568,7 +1569,7 @@ class SoundBank extends StatefulWidget {
 }
 
 class _SoundBankState extends State<SoundBank> {
-  final _players = <String, VideoPlayerController?>{}; // null: being opened
+  final _players = <String, _SafePlayer?>{}; // null: being opened
   final _running = <String>{};
   final _broken = <String>{};
 
@@ -1597,11 +1598,12 @@ class _SoundBankState extends State<SoundBank> {
       }
       final c = VideoPlayerController.file(File(await widget.file(s.file)));
       await c.initialize();
+      final p = _SafePlayer(c);
       if (!mounted || !_players.containsKey(s.id)) {
-        await c.dispose();
+        p.dispose();
         return;
       }
-      _players[s.id] = c;
+      _players[s.id] = p;
       _sync(force: true);
     } catch (_) {
       _players.remove(s.id);
@@ -1621,29 +1623,73 @@ class _SoundBankState extends State<SoundBank> {
         _open(s);
         continue;
       }
-      final c = _players[s.id];
-      if (c == null) continue;
-      c.setVolume(s.volume.clamp(0.0, 1.0));
+      final p = _players[s.id];
+      if (p == null) continue;
+      p.volume(s.volume.clamp(0.0, 1.0));
       final go = widget.playing && !s.held;
       if (go) {
-        final drift = (c.value.position.inMilliseconds / 1000 - s.at).abs();
-        if (force || !_running.contains(s.id) || drift > 0.4) c.seekTo(Duration(milliseconds: (s.at * 1000).round()));
-        if (!_running.contains(s.id)) c.play();
+        final drift = (p.c.value.position.inMilliseconds / 1000 - s.at).abs();
+        if (force || !_running.contains(s.id) || drift > 0.4) {
+          p.seek(Duration(milliseconds: (s.at * 1000).round()), force: force || !_running.contains(s.id));
+        }
+        if (!_running.contains(s.id)) p.play();
         _running.add(s.id);
       } else if (_running.remove(s.id)) {
-        c.pause();
+        p.pause();
       }
     }
   }
 
   @override
   void dispose() {
-    for (final c in _players.values) {
-      c?.dispose();
+    for (final p in _players.values) {
+      p?.dispose();
     }
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// A player used carefully: the video backend is native, and a seek or volume call every frame, or a
+/// player let go with a call still pending, can bring it down. So a seek isn't sent while one is on its
+/// way or for a place it was just sent to, a level only when it changes, and nothing after it's let go.
+class _SafePlayer {
+  final VideoPlayerController c;
+  bool _gone = false;
+  bool _seeking = false;
+  Duration? _last;
+  double _level = -1;
+  _SafePlayer(this.c);
+
+  void volume(double v) {
+    if (_gone || (v - _level).abs() < 0.01) return;
+    _level = v;
+    c.setVolume(v).catchError((_) {});
+  }
+
+  void seek(Duration to, {bool force = false}) {
+    if (_gone || _seeking) return;
+    if (!force && _last != null && (to - _last!).inMilliseconds.abs() < 30) return;
+    _last = to;
+    _seeking = true;
+    c.seekTo(to).catchError((_) {}).whenComplete(() => _seeking = false);
+  }
+
+  void play() {
+    if (!_gone) c.play().catchError((_) {});
+  }
+
+  void pause() {
+    if (!_gone) c.pause().catchError((_) {});
+  }
+
+  /// Lets it go once what was asked of it has had time to finish.
+  void dispose() {
+    if (_gone) return;
+    _gone = true;
+    c.pause().catchError((_) {});
+    Future<void>.delayed(const Duration(milliseconds: 250), () => c.dispose().catchError((_) {}));
+  }
 }
