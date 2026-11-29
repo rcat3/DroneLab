@@ -59,6 +59,9 @@ class _FileBytes implements ByteSource {
 
 /// A recording's manifest, checked.
 class Recording {
+  /// The manifest `requires` entries this app can play (none yet; see [fromSource]).
+  static const supportedRequires = <String>{};
+
   /// Where it is.
   final String path;
   final String id;
@@ -141,6 +144,18 @@ class Recording {
         throw const RecordingException("The manifest can't be read");
       }
       if (m['format'] != 1) throw const RecordingException('This is a newer kind of recording than this app knows');
+      // What the player must be able to do for the recording to play as its author meant (the manifest's
+      // optional `requires`). An app that doesn't know one refuses the recording rather than playing it
+      // wrongly: a player skips cue types it doesn't know. Nothing is required yet; a feature that changes how
+      // a recording plays (branching on inputs, say) names itself here, and is added to [supportedRequires]
+      // in the version that can play it.
+      final needs = [for (final x in (m['requires'] as List? ?? const [])) '$x'];
+      final unknown = needs.where((x) => !supportedRequires.contains(x)).toList();
+      if (unknown.isNotEmpty) {
+        throw RecordingException(
+          'This recording needs something this app can\'t do yet (${unknown.join(', ')}). Update the app to play it',
+        );
+      }
       final author = m['author'] as Map<String, dynamic>? ?? const {};
       final key = _unhex(author['key'] as String? ?? '');
       final sig = _unhex(utf8.decode(await read('manifest.sig')).trim());
