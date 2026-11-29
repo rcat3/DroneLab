@@ -249,6 +249,27 @@ class _SpiralPainter extends CustomPainter {
 
 var _fvpReady = false;
 
+/// Whether a sound or video that is playing has to be put in place again. Where it should have got to is worked out
+/// from where it was last put ([anchorAt], [elapsed] seconds ago, null: never); it is put again if the playhead jumped
+/// from that, or the player (which says where it is only a couple of times a second, so a little behind) has really
+/// drifted, going round [loop] seconds if it loops.
+bool needsSeek({
+  required double target,
+  required double? anchorAt,
+  required double elapsed,
+  required double reported,
+  double? loop,
+}) {
+  if (anchorAt == null) return true;
+  if ((target - (anchorAt + elapsed)).abs() > 0.3) return true;
+  var drift = (reported - target).abs();
+  if (loop != null && loop > 0) {
+    final wrapped = drift % loop;
+    drift = math.min(wrapped, loop - wrapped);
+  }
+  return drift > 1.5;
+}
+
 /// A video in the preview: copied out of the recording, opened, and held to where the preview is
 /// (played while it plays, put at its place when it is held or moved). Muted: sound isn't previewed.
 class VideoPane extends StatefulWidget {
@@ -288,6 +309,7 @@ class _VideoPaneState extends State<VideoPane> {
   _SafePlayer? _p;
   bool _failed = false;
   bool _running = false;
+  (double, Stopwatch)? _anchor;
 
   @override
   void initState() {
@@ -342,19 +364,29 @@ class _VideoPaneState extends State<VideoPane> {
     final len = c.value.duration.inMilliseconds / 1000;
     if (widget.loop && len > 0) at = at % len;
     final want = Duration(milliseconds: (at * 1000).round());
-    var drift = (c.value.position - want).inMilliseconds.abs();
-    if (widget.loop && len > 0) {
-      // Near the join the player and the preview can be either side of it
-      final round = (len * 1000).round();
-      if (round - drift < drift) drift = round - drift;
-    }
     if (widget.playing) {
-      if (force || drift > 400 || !_running) p.seek(want, force: force || !_running);
+      // Where it should have got to is worked out from where it was last put (the player only says where it is a couple
+      // of times a second, and a seek is seen and heard): it is put again if the playhead jumped or it has really drifted
+      final resync =
+          force ||
+          !_running ||
+          needsSeek(
+            target: widget.at,
+            anchorAt: _anchor?.$1,
+            elapsed: (_anchor?.$2.elapsedMilliseconds ?? 0) / 1000,
+            reported: c.value.position.inMilliseconds / 1000,
+            loop: widget.loop && len > 0 ? len : null,
+          );
+      if (resync) {
+        p.seek(want, force: true);
+        _anchor = (widget.at, Stopwatch()..start());
+      }
       if (!_running) p.play();
       _running = true;
     } else {
       if (_running) p.pause();
       _running = false;
+      _anchor = null;
       p.seek(want);
     }
   }
@@ -395,6 +427,10 @@ class _SoundBankState extends State<SoundBank> {
   final _players = <String, _SafePlayer?>{}; // null: being opened
   final _running = <String>{};
   final _broken = <String>{};
+
+  /// Where each sound was last put and when (by our own clock): how far it should have got is worked out from that,
+  /// because the player only says where it is a couple of times a second and a seek into a steady tone is heard.
+  final _anchor = <String, (double, Stopwatch)>{};
 
   @override
   void didUpdateWidget(SoundBank old) {
@@ -446,6 +482,7 @@ class _SoundBankState extends State<SoundBank> {
     for (final id in _players.keys.where((id) => !ids.contains(id)).toList()) {
       _players.remove(id)?.dispose();
       _running.remove(id);
+      _anchor.remove(id);
     }
     for (final s in widget.sounds) {
       if (_broken.contains(s.id)) continue;
@@ -458,9 +495,19 @@ class _SoundBankState extends State<SoundBank> {
       p.volume(s.volume.clamp(0.0, 1.0));
       final go = widget.playing && !s.held;
       if (go) {
-        final drift = (p.c.value.position.inMilliseconds / 1000 - s.at).abs();
-        if (force || !_running.contains(s.id) || drift > 0.4) {
-          p.seek(Duration(milliseconds: (s.at * 1000).round()), force: force || !_running.contains(s.id));
+        final anchor = _anchor[s.id];
+        final resync =
+            force ||
+            !_running.contains(s.id) ||
+            needsSeek(
+              target: s.at,
+              anchorAt: anchor?.$1,
+              elapsed: (anchor?.$2.elapsedMilliseconds ?? 0) / 1000,
+              reported: p.c.value.position.inMilliseconds / 1000,
+            );
+        if (resync) {
+          p.seek(Duration(milliseconds: (s.at * 1000).round()), force: true);
+          _anchor[s.id] = (s.at, Stopwatch()..start());
         }
         if (!_running.contains(s.id)) p.play();
         _running.add(s.id);
