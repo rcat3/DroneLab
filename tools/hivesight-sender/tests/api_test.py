@@ -18,7 +18,7 @@ from dispatcher import param as P
 
 class FakeHost:
     def __init__(self):
-        self.state = {"fx": {"fade": 1.0, "brightness": 0.0}, "mix": {"master": 1.0},
+        self.state = {"fx": {"fade": 1.0, "fade_s": 0.6, "brightness": 0.0}, "mix": {"master": 1.0},
                       "photic": {"on": False, "sync": True, "hz": 10.0}, "beats": {"beat_hz": 6.0},
                       "view": {"zoom": 1.0}, "media": {"file": ""}}
         self.on_air = None
@@ -288,13 +288,72 @@ async def _run(check):
         await ws.send_json({"type": "resume", "ref": 1})
         res = await until(ws, "result")
         toy = base64.b64encode(b"\x41\x01\x05").decode()
-        check("resume fades back up and gives the toys back", res["ok"] and host.state["fx"]["fade"] == 0.8
-              and host.state["mix"]["master"] == 1.0 and host.toys_sent == [("v1", toy)],
-              f"{host.state} {host.toys_sent}")
+        check("resume fades back up", res["ok"] and host.state["fx"]["fade"] == 0.8
+              and host.state["mix"]["master"] == 1.0, f"{host.state}")
+        await asyncio.sleep(1.0)
+        check("an unreadable toy command goes out whole once the ramp is over",
+              host.toys_sent == [("v1", toy)] and not svc._toy_ramps, f"{host.toys_sent}")
         check("nothing is held after", not svc.held, "")
         await ws.send_json({"type": "bye"})
         await asyncio.sleep(0.3)
         check("saying bye leaves the session as it is", host.state["fx"]["fade"] == 0.8 and not svc.held, "")
+
+        # toys come back over a ramp
+        def vibe(*levels):
+            mask = sum(1 << i for i in range(len(levels)))
+            return base64.b64encode(bytes([0x41, mask, *levels, 100, 0, 0, 0])).decode()
+
+        api.TOY_RAMP_STEP_S = 0.05
+
+        def levels_of(v):
+            b = base64.b64decode(v)
+            return b[2], b[3]
+        ws, _ = await connect(lauth)
+        await ws.send_json({"type": "toys", "to": "v1", "v": vibe(10, 4)})
+        await until(ws, "result")
+        await ws.close()
+        await asyncio.sleep(0.3)
+        ws, _ = await connect(lauth)
+        await until(ws, "held")
+        host.toys_sent.clear()
+        await ws.send_json({"type": "resume", "ref": 2})
+        await until(ws, "result")
+        await asyncio.sleep(1.0)
+        got = [levels_of(v) for _, v in host.toys_sent]
+        rising = all(a[0] <= b[0] and a[1] <= b[1] for a, b in zip(got, got[1:]))
+        check("resumed toys rise in steps and end where they were",
+              len(got) > 3 and got[0][0] < 10 and got[-1] == (10, 4) and rising and len(set(got)) == len(got),
+              str(got))
+        check("a pattern's other bytes stay", all(base64.b64decode(v)[4:] == bytes([100, 0, 0, 0])
+                                                    for _, v in host.toys_sent), "")
+        # the script's own command during the ramp ends it
+        await ws.send_json({"type": "bye"})
+        await asyncio.sleep(0.3)
+        ws, _ = await connect(lauth)
+        await ws.close()
+        await asyncio.sleep(0.3)
+        await svc.discard(lrec["id"])
+        ws, _ = await connect(lauth)
+        await ws.send_json({"type": "toys", "to": "v1", "v": vibe(10, 4)})
+        await until(ws, "result")
+        await ws.close()
+        await asyncio.sleep(0.3)
+        ws, _ = await connect(lauth)
+        await until(ws, "held")
+        host.toys_sent.clear()
+        await ws.send_json({"type": "resume"})
+        await until(ws, "result")
+        await asyncio.sleep(0.2)
+        await ws.send_json({"type": "toys", "to": "v1", "v": vibe(2, 2)})
+        await until(ws, "result")
+        n = len(host.toys_sent)
+        await asyncio.sleep(0.8)
+        check("the script's own toy command ends the ramp",
+              len(host.toys_sent) == n and not svc._toy_ramps,
+              str([levels_of(v) for _, v in host.toys_sent]))
+        await ws.send_json({"type": "bye"})
+        await asyncio.sleep(0.3)
+        await svc.discard(lrec["id"])
 
         # a drop, then a new state instead of resume
         ws, _ = await connect(lauth)

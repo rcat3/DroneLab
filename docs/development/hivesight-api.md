@@ -124,10 +124,19 @@ stops the toys it had been driving (twice, as STOP TOYS does), and drops its
 waiting cues. It keeps the two levels and the last toy command per Vessel. The
 Guide shows "dropped" with **Resume** and **Leave it**. If the same token
 reconnects it is told (`held`) and may send `resume` (levels back, toys back as
-they were; subject to the Scripts switch and its scopes) or simply send new
+they were, rising over the picture's fade time; subject to the Scripts switch and its scopes) or simply send new
 cues, which discard what was held (the fade stays as it left it). A client that
 only watched, or said `bye`, leaves nothing behind. `hivesight_client.Guide`
 says `bye` when its `with` ends.
+
+Resumed toys ramp up rather than jump: for each Vessel the sender decodes the
+saved Vibe command and sends copies with every level scaled from 0 up to its
+own (one step per changed rounded level, at most every 0.3 s, over
+`fx.fade_s`, at least 0.5 s). Speed, react and pattern bytes are untouched, so
+built-in and custom patterns scale too (a level is how high a pattern goes). A
+command the sender can't read goes out whole at the end. The script's own toy
+command to that Vessel, a new drop, Leave it, revoke or Scripts off ends the
+ramp. Each step still passes the Vessel's own Permissions.
 
 ## MCP server
 
@@ -163,4 +172,4 @@ mapping, protocol messages, and calls through a real `ApiService`).
 
 ## Not yet
 
-A toys ramp on resume.
+
