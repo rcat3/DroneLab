@@ -24,6 +24,12 @@ file's hash once, at import.
 (and later `toys`, `voice`, `video`). A recording that sets `photic.on` has
 `light_pulse`.
 
+`requires` (optional, absent means nothing) lists what a player must be able to do to play the
+recording as its author meant, as opposed to `features`, which is what the person is told it uses. A player
+skips cue types it doesn't know, so a recording whose cues change how it plays (branching on inputs, say)
+names that here, and an app that doesn't list it in `Recording.supportedRequires` refuses to open it with
+"update the app". No writer sets it yet.
+
 `description` is the creator's note (up to 2000 characters). The Vessel shows
 it in the consent dialog and, in the headset, with a countdown before it
 plays. How long that wait is, is a setting on the phone (HiveSight →

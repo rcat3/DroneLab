@@ -63,7 +63,7 @@ void main() {
   setUp(() => dir = Directory.systemTemp.createTempSync('rec'));
   tearDown(() => dir.deleteSync(recursive: true));
 
-  Future<Uint8List> make({String title = 'T', List<int>? timeline}) async {
+  Future<Uint8List> make({String title = 'T', List<int>? timeline, List<String>? requires}) async {
     final id = await Identity.fromSeed(List.filled(32, 7));
     final tl = timeline ?? utf8.encode('{"format":1,"events":[{"t":0,"type":"end"}]}');
     final manifest = utf8.encode(
@@ -75,6 +75,7 @@ void main() {
         'created': 1,
         'length_s': 1.5,
         'features': ['words'],
+        if (requires != null) 'requires': requires,
         'files': {
           'timeline.json': {'size': tl.length, 'sha256': crypto.sha256.convert(tl).toString(), 'kind': 'timeline'},
         },
@@ -93,6 +94,16 @@ void main() {
     expect(r.features, {'words'});
     await r.verifyFiles();
     expect(await r.timelineText(), contains('"end"'));
+  });
+
+  test('a recording that requires something this app lacks is refused, one with none opens', () async {
+    final f = File('${dir.path}/r.hivesight')..writeAsBytesSync(await make(requires: ['branching']));
+    expect(
+      Recording.open(f.path),
+      throwsA(isA<RecordingException>().having((e) => e.toString(), 'text', contains('branching'))),
+    );
+    final g = File('${dir.path}/s.hivesight')..writeAsBytesSync(await make(requires: []));
+    expect((await Recording.open(g.path)).title, 'T');
   });
 
   test('an edited manifest is refused', () async {
