@@ -6,6 +6,7 @@ library;
 
 import 'hivesight_timeline.dart';
 import 'hivesight_toy_cue.dart';
+import 'patterns.dart' show PatternLibrary;
 
 /// The defaults of the settings the preview draws (the Vessel's, for the same names).
 const previewDefaults = <String, Object>{
@@ -269,7 +270,9 @@ PreviewState previewAt(TimelineDoc doc, double t) {
           for (var i = 0; i < 6; i++) {
             if (c.mask & (1 << i) != 0) toyLevels[i] = c.levels[i];
           }
-          toyPattern = c.custom ? 'a custom pattern' : c.builtIn;
+          toyPattern = c.custom
+              ? (PatternLibrary.instance?.byHash(c.hashHex!)?.pattern.name ?? 'a custom pattern')
+              : c.builtIn;
         }
       case 'end':
         ended = true;

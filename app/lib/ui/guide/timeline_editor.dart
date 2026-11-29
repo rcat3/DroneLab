@@ -22,7 +22,7 @@ import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_toy_cue.dart';
 import '../../comm/hivesight_trim.dart';
-import '../../comm/patterns.dart' show builtInPatterns;
+import '../../comm/patterns.dart' show PatternLibrary, builtInPatterns;
 import '../../comm/board_protocol.dart' show OthersCommand;
 import '../theme.dart';
 import 'progress_dialog.dart';
@@ -258,10 +258,16 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _undo.add(doc.toText());
     if (_undo.length > 100) _undo.removeAt(0);
     _redo.clear();
+    final was = _sel != null && _sel! < doc.events.length ? doc.events[_sel!] : null;
     setState(() {
       change();
+      ToyParts.tidy(doc);
       _dirty = true;
-      if (_sel != null && _sel! >= doc.events.length) _sel = null;
+      if (was != null && doc.events.any((e) => identical(e, was))) {
+        _sel = doc.events.indexWhere((e) => identical(e, was));
+      } else if (_sel != null && _sel! >= doc.events.length) {
+        _sel = null;
+      }
     });
   }
 
@@ -493,9 +499,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       'transition': {'effect': 'fade', 's': 2.0},
       't': _sel == null ? doc.length : _at,
     };
-    late int at;
-    _edit(() => at = doc.add(cue));
-    setState(() => _sel = at);
+    _edit(() => doc.add(cue));
+    setState(() => _sel = doc.events.indexOf(cue));
   }
 
   static const _fromMedia = {
@@ -536,9 +541,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       },
     };
     cue['t'] = _sel == null ? doc.length : _at;
-    late int at;
-    _edit(() => at = doc.add(cue));
-    setState(() => _sel = at);
+    _edit(() => doc.add(cue));
+    setState(() => _sel = doc.events.indexOf(cue));
   }
 
   /// Which file for a cue: one the recording has, or a new one.
@@ -690,9 +694,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     }
     final cue = jsonDecode(jsonEncode(_templates[name]!)) as Map<String, dynamic>;
     cue['t'] = _sel == null ? doc.length : _at;
-    late int at;
-    _edit(() => at = doc.add(cue));
-    setState(() => _sel = at);
+    _edit(() => doc.add(cue));
+    setState(() => _sel = doc.events.indexOf(cue));
   }
 
   void _trimHere() => _edit(() => doc.trim(_at));
@@ -1227,7 +1230,29 @@ class _Inspector extends StatelessWidget {
       speed: speed ?? c.speed,
       react: c.react,
       builtIn: identical(pattern, _keep) ? c.builtIn : pattern as String?,
+      hash: identical(pattern, _keep) ? c.hash : null,
     );
+    // The patterns to choose from: the built-in ones, then the library's (favourites first), and the one
+    // the cue has if the library doesn't.
+    final lib = PatternLibrary.instance;
+    final mine = [...?lib?.entries.where((x) => x.favourite), ...?lib?.entries.where((x) => !x.favourite)];
+    final labels = {for (final x in mine) 'lib:${x.hash}': x.pattern.name};
+    if (c.custom && !labels.containsKey('lib:${c.hashHex}')) {
+      labels['lib:${c.hashHex}'] = 'A pattern not in the library (${c.hashHex!.substring(0, 8)})';
+    }
+    void choose(String x) {
+      if (x.startsWith('lib:')) {
+        final entry = lib?.byHash(x.substring(4));
+        if (entry == null) return;
+        onEdit(() {
+          e['v'] = ToyCue.set(c.mask, c.levels, speed: c.speed, react: c.react, hash: entry.pattern.hash).encode();
+          ToyParts.add(doc, e, entry.pattern);
+        });
+      } else {
+        put(with_(pattern: x == 'None' ? null : x));
+      }
+    }
+
     return [
       const Text('Toy channels (V1 to V6, as the Vessel has their toys mapped)', style: TextStyle(color: Kc.muted)),
       for (var i = 0; i < OthersCommand.vibeChannels; i++)
@@ -1250,19 +1275,18 @@ class _Inspector extends StatelessWidget {
             SizedBox(width: 24, child: Text('${c.levels[i]}')),
           ],
         ),
-      if (c.custom)
-        const Text('A custom pattern (made live): kept as it is.', style: TextStyle(color: Kc.muted))
-      else ...[
-        _choice('Pattern', c.builtIn ?? 'None', [
-          'None',
-          ...builtInPatterns,
-        ], (x) => put(with_(pattern: x == 'None' ? null : x))),
-        if (c.builtIn != null)
-          _field('Pattern speed (25 to 300 %)', '${c.speed}', (x) {
-            final n = int.tryParse(x);
-            if (n != null && n >= 25 && n <= 300) put(with_(speed: n));
-          }),
-      ],
+      _choice(
+        'Pattern',
+        c.custom ? 'lib:${c.hashHex}' : (c.builtIn ?? 'None'),
+        ['None', ...builtInPatterns, ...labels.keys],
+        choose,
+        labels: labels,
+      ),
+      if (c.builtIn != null || c.custom)
+        _field('Pattern speed (25 to 300 %)', '${c.speed}', (x) {
+          final n = int.tryParse(x);
+          if (n != null && n >= 25 && n <= 300) put(with_(speed: n));
+        }),
     ];
   }
 
