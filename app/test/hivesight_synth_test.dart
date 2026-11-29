@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dronelab/comm/hivesight_synth.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
+import 'package:dronelab/ui/guide/timeline_preview.dart' show needsSeek;
 import 'package:flutter_test/flutter_test.dart';
 
 TimelineDoc _d(String events, [String start = '{}']) => TimelineDoc.parse('{"start":$start,"events":[$events]}');
@@ -98,6 +99,102 @@ void main() {
       expect(l, greaterThan(1000));
       expect(r, greaterThan(1000));
       expect(differ, greaterThan(synthRate ~/ 2));
+    });
+  });
+
+  group('noise with a beat in it is noise, not a chord', () {
+    /// How loud the left ear is at [hz] (Goertzel), over the second after the first.
+    double power(Int16List s, double hz) {
+      var s1 = 0.0, s2 = 0.0;
+      final w = 2 * math.cos(2 * math.pi * hz / synthRate);
+      for (var i = synthRate; i < synthRate * 5; i++) {
+        final s0 = s[i * 2] / 32768 + w * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+      }
+      return s1 * s1 + s2 * s2 - w * s1 * s2;
+    }
+
+    for (final kind in ['pink', 'white']) {
+      test('$kind: its sound is spread over the band, not gathered into a few tones', () {
+        final doc = _d(
+          '{"t":0,"type":"set","path":"beats.on","value":true},{"t":0,"type":"set","path":"beats.source","value":"$kind"},'
+          '{"t":0,"type":"set","path":"beats.carrier_hz","value":600},{"t":0,"type":"set","path":"beats.noise_bw","value":1200},'
+          '{"t":0,"type":"set","path":"beats.beat_hz","value":6}',
+        );
+        final s = _samples(renderBeats(beatPoints(doc, 5), 5));
+        // 60 places 20 Hz apart across the band (and a little each side)
+        final bins = [for (var k = 0; k < 90; k++) power(s, 330 + k * 15.0)];
+        final total = bins.fold(0.0, (a, b) => a + b);
+        final best = ([...bins]..sort()).reversed.take(8).fold(0.0, (a, b) => a + b);
+        expect(total, greaterThan(0));
+        // a chord of a few tones would have nearly all of it in a few places; noise has no such places
+        // (pink noise keeps more of its sound near the middle of the band, so it is allowed more in a few places)
+        expect(best / total, lessThan(kind == 'pink' ? 0.6 : 0.35), reason: kind);
+        // and it is about the band asked for: little of it far outside
+        expect(power(s, 150) + power(s, 1500), lessThan(total * 0.02));
+      });
+    }
+
+    test('the beat is in the noise: the right ear is the left moved up, so they are not the same', () {
+      final doc = _d(
+        '{"t":0,"type":"set","path":"beats.on","value":true},{"t":0,"type":"set","path":"beats.source","value":"white"},'
+        '{"t":0,"type":"set","path":"beats.beat_hz","value":10}',
+      );
+      final s = _samples(renderBeats(beatPoints(doc, 4), 4));
+      // the two ears drift in and out of step ten times a second: sum their product over a tenth of a second
+      var worst = 0.0;
+      for (var w = 0; w < 20; w++) {
+        var dot = 0.0, l2 = 0.0, r2 = 0.0;
+        for (var i = synthRate * 2 + w * 600; i < synthRate * 2 + (w + 1) * 600; i++) {
+          final l = s[i * 2].toDouble(), r = s[i * 2 + 1].toDouble();
+          dot += l * r;
+          l2 += l * l;
+          r2 += r * r;
+        }
+        worst = math.max(worst, dot.abs() / math.sqrt(l2 * r2 + 1));
+      }
+      expect(worst, lessThan(0.95)); // never the same signal in both ears
+    });
+
+    test('it stays at one loudness, whatever the width of the band', () {
+      double rms(String bw) {
+        final doc = _d(
+          '{"t":0,"type":"set","path":"beats.on","value":true},{"t":0,"type":"set","path":"beats.source","value":"white"},'
+          '{"t":0,"type":"set","path":"beats.noise_bw","value":$bw}',
+        );
+        final s = _samples(renderBeats(beatPoints(doc, 4), 4));
+        var sum = 0.0;
+        for (var i = synthRate * 2; i < synthRate * 4; i++) {
+          sum += math.pow(s[i * 2] / 32768, 2);
+        }
+        return math.sqrt(sum / (synthRate * 2));
+      }
+
+      final narrow = rms('200'), wide = rms('4000');
+      expect(narrow, greaterThan(0.02));
+      expect(narrow / wide, inInclusiveRange(0.6, 1.6));
+    });
+  });
+
+  group('when a playing sound is put in place again', () {
+    test('not for a player that says where it is only now and then, and so is a little behind', () {
+      // put at 10 s, a second ago: it should be at 11 s. The player says 10.55 (it is slow to say): no seek
+      expect(needsSeek(target: 11, anchorAt: 10, elapsed: 1, reported: 10.55), isFalse);
+      expect(needsSeek(target: 11.2, anchorAt: 10, elapsed: 1.2, reported: 10.4), isFalse);
+    });
+
+    test('for the first time, when the playhead jumped, and when the player has really wandered off', () {
+      expect(needsSeek(target: 5, anchorAt: null, elapsed: 0, reported: 0), isTrue);
+      expect(needsSeek(target: 20, anchorAt: 10, elapsed: 1, reported: 11), isTrue); // the playhead was moved
+      expect(needsSeek(target: 3, anchorAt: 10, elapsed: 1, reported: 11), isTrue);
+      expect(needsSeek(target: 11, anchorAt: 10, elapsed: 1, reported: 8.2), isTrue); // 2.8 s behind
+    });
+
+    test('a loop going round is not drift', () {
+      // a 10 s video, 9.9 s in on the timeline's count, the player already round again at 0.1
+      expect(needsSeek(target: 19.9, anchorAt: 19, elapsed: 0.9, reported: 9.9, loop: 10), isFalse);
+      expect(needsSeek(target: 19.9, anchorAt: 19, elapsed: 0.9, reported: 4, loop: 10), isTrue);
     });
   });
 

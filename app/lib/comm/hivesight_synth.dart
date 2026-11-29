@@ -74,19 +74,22 @@ List<BeatPoint> beatPoints(TimelineDoc doc, double seconds) {
 }
 
 /// The beats as a stereo WAV [seconds] long: the left ear has the carrier, the right has it [BeatPoint.beat] Hz higher.
-/// For noise ("pink" or "white") each ear has a band of noise made of partials, the right ear's all that much higher,
-/// so the beat is in it as it is in the Vessel's.
+/// For noise ("pink" or "white") each ear has a band of real noise around the carrier, [BeatPoint.bandwidth] Hz wide, and
+/// the right ear's band is the left's moved up by the beat (the noise is made as a slowly wandering pair of numbers, I and
+/// Q, which are then spun round at the carrier's frequency: spinning the right ear's a little faster is the shift).
 Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthRate}) {
   final n = (math.min(seconds, synthMost) * rate).round();
   final out = Int16List(n * 2);
   if (points.isEmpty) return wavOf(out, rate);
-  const partials = 16;
   final rand = math.Random(7);
-  final phase = List<double>.generate(partials, (_) => rand.nextDouble() * 2 * math.pi);
-  final phaseR = [...phase];
   var pl = 0.0, pr = 0.0;
   var pinkB0 = 0.0, pinkB1 = 0.0, pinkB2 = 0.0;
+  // the wandering pairs: a wide one and a narrow one (pink noise has more of its sound in its low part)
+  final wide = _Wander(), narrow = _Wander();
+  var gain = 1.0;
+  var noiseRun = 0;
   const tau = 2 * math.pi;
+  double gauss() => (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 2) * 1.732;
   for (var i = 0; i < n; i++) {
     final x = i / rate / controlStep;
     final k = math.min(x.floor(), points.length - 1);
@@ -104,24 +107,35 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
       if (a.source == 'tone') {
         l = math.sin(pl);
         r = math.sin(pr);
-        pl += tau * carrier / rate;
-        pr += tau * (carrier + beat) / rate;
       } else {
-        // a band of noise: partials spread across it, the right ear's all raised by the beat
-        final bw = math.max(50.0, lerp(a.bandwidth, b.bandwidth));
-        final low = math.max(30.0, carrier - bw / 2), step = bw / partials;
-        for (var p = 0; p < partials; p++) {
-          final hz = low + step * (p + 0.5);
-          final weight = a.source == 'pink' ? math.sqrt(low + bw / 2) / math.sqrt(hz) : 1.0;
-          phase[p] += tau * hz / rate;
-          phaseR[p] += tau * (hz + beat) / rate;
-          l += weight * math.sin(phase[p]);
-          r += weight * math.sin(phaseR[p]);
+        if (i % 32 == 0) {
+          final cutoff = math.max(25.0, lerp(a.bandwidth, b.bandwidth) / 2);
+          wide.tune(cutoff, rate);
+          narrow.tune(cutoff / 4, rate);
         }
-        final norm = 1 / math.sqrt(partials * 1.6);
-        l *= norm;
-        r *= norm;
+        wide.step(gauss(), gauss());
+        narrow.step(gauss(), gauss());
+        var zi = wide.i, zq = wide.q;
+        if (a.source == 'pink') {
+          zi = 0.45 * wide.i + 0.55 * narrow.i;
+          zq = 0.45 * wide.q + 0.55 * narrow.q;
+        }
+        final cl = math.cos(pl), sl = math.sin(pl), cr = math.cos(pr), sr = math.sin(pr);
+        l = zi * cl - zq * sl;
+        r = zi * cr - zq * sr;
+        // a steady loudness, however wide the band: the level is divided by how loud the noise is just now
+        final power = (l * l + r * r) / 2;
+        // (quick to find the level at first, so the noise doesn't swell in)
+        gain += (1 / math.sqrt(math.max(power, 1e-6)) - gain) * (noiseRun++ < 1500 ? 0.01 : 0.0005);
+        final g = math.min(gain, 40.0) * 0.5;
+        l *= g;
+        r *= g;
       }
+      pl += tau * carrier / rate;
+      pr += tau * (carrier + beat) / rate;
+    } else {
+      pl += tau * carrier / rate;
+      pr += tau * (carrier + beat) / rate;
     }
     var white = 0.0;
     if (bed > 0.0005) {
@@ -136,6 +150,22 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
     out[i * 2 + 1] = _s16((r * level * 0.8 + white) * 32767);
   }
   return wavOf(out, rate);
+}
+
+/// A pair of slowly wandering numbers (noise that has been through two low-pass filters each): complex noise as wide as
+/// the cutoff, around 0 Hz.
+class _Wander {
+  double i = 0, q = 0, i2 = 0, q2 = 0;
+  double _a = 0.1;
+
+  void tune(double cutoff, int rate) => _a = 1 - math.exp(-2 * math.pi * cutoff / rate);
+
+  void step(double ni, double nq) {
+    i2 += (ni - i2) * _a;
+    q2 += (nq - q2) * _a;
+    i += (i2 - i) * _a;
+    q += (q2 - q) * _a;
+  }
 }
 
 /// Words that type themselves out with a sound: when, what they say, how fast and what it sounds like.
