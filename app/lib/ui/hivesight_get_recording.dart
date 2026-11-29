@@ -10,9 +10,8 @@ import 'theme.dart';
 /// Scans a recording's code and gets what it points at, telling the person how it went. True if one was added.
 Future<bool> scanForRecording(BuildContext context, CommController comm) async {
   final messenger = ScaffoldMessenger.of(context);
-  final link = await Navigator.of(context).push<RecordingLink>(
-    MaterialPageRoute(builder: (_) => const HiveSightScanPage(forRecording: true)),
-  );
+  final link = await Navigator.of(context)
+      .push<RecordingLink>(MaterialPageRoute(builder: (_) => const HiveSightScanPage(forRecording: true)));
   if (link == null || !context.mounted) return false;
   final said = await getRecordingFromLink(context, comm, link);
   if (said != null) messenger.showSnackBar(SnackBar(content: Text(said)));
@@ -29,7 +28,13 @@ Future<String?> getRecordingFromLink(BuildContext context, CommController comm, 
     context: context,
     barrierDismissible: false,
     builder: (_) => const AlertDialog(
-      content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Expanded(child: Text('Looking at the recording…'))]),
+      content: Row(
+        children: [
+          CircularProgressIndicator(),
+          SizedBox(width: 20),
+          Expanded(child: Text('Looking at the recording…')),
+        ],
+      ),
     ),
   );
   Recording? looked;
@@ -49,7 +54,9 @@ Future<String?> getRecordingFromLink(BuildContext context, CommController comm, 
   final go = await showDialog<bool>(
     context: context,
     builder: (d) => AlertDialog(
-      title: Text(looked == null ? 'Download a recording?' : 'Download "${looked.title.isEmpty ? 'Untitled' : looked.title}"?'),
+      title: Text(
+        looked == null ? 'Download a recording?' : 'Download "${looked.title.isEmpty ? 'Untitled' : looked.title}"?',
+      ),
       content: SingleChildScrollView(child: looked == null ? _blind(link) : _about(comm, looked, have)),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
@@ -71,9 +78,17 @@ Future<String?> getRecordingFromLink(BuildContext context, CommController comm, 
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            LinearProgressIndicator(value: dl.total > 0 ? (dl.received / dl.total).clamp(0.0, 1.0) : null),
+            LinearProgressIndicator(
+              value: dl.checking || dl.total <= 0 ? null : (dl.received / dl.total).clamp(0.0, 1.0),
+            ),
             const SizedBox(height: 8),
-            Text(dl.total > 0 ? '${_size(dl.received)} of ${_size(dl.total)}' : _size(dl.received)),
+            Text(
+              dl.checking
+                  ? 'Got all ${_size(dl.received)}. Checking the files…'
+                  : dl.total > 0
+                  ? '${_size(dl.received)} of ${_size(dl.total)}'
+                  : _size(dl.received),
+            ),
           ],
         ),
       ),
@@ -86,6 +101,8 @@ Future<String?> getRecordingFromLink(BuildContext context, CommController comm, 
     got = await dl.run(() => progress.value++);
   } on RecordingException catch (e) {
     failed = e.message;
+  } catch (_) {
+    failed = "The download couldn't be finished";
   }
   progress.dispose();
   if (context.mounted) nav.pop(); // the downloading dialog
@@ -108,7 +125,11 @@ Widget _blind(RecordingLink link) => Column(
 
 Widget _about(CommController comm, Recording r, bool have) {
   final known = comm.people[r.authorId]?.name ?? '';
-  final author = known.isNotEmpty ? known : r.authorName.isNotEmpty ? r.authorName : r.authorShort;
+  final author = known.isNotEmpty
+      ? known
+      : r.authorName.isNotEmpty
+      ? r.authorName
+      : r.authorShort;
   return Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -127,9 +148,7 @@ Widget _about(CommController comm, Recording r, bool have) {
       Text('${recordingClock(r.length)} long, ${_size(r.bytes)}. It uses: ${recordingUses(r)}.'),
       const SizedBox(height: 8),
       Text(
-        have
-            ? 'You already have this one.'
-            : 'The signature is right. Nothing plays until you agree to what it uses.',
+        have ? 'You already have this one.' : 'The signature is right. Nothing plays until you agree to what it uses.',
         style: const TextStyle(color: Kc.muted),
       ),
       if (r.usesLightPulse) ...[
@@ -140,4 +159,8 @@ Widget _about(CommController comm, Recording r, bool have) {
   );
 }
 
-String _size(int b) => b < 1 << 20 ? '${(b / 1024).ceil()} KB' : b < 1 << 30 ? '${(b / (1 << 20)).toStringAsFixed(1)} MB' : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
+String _size(int b) => b < 1 << 20
+    ? '${(b / 1024).ceil()} KB'
+    : b < 1 << 30
+    ? '${(b / (1 << 20)).toStringAsFixed(1)} MB'
+    : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
