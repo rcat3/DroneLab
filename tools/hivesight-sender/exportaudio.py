@@ -5,7 +5,7 @@ the music and the sound of a film on the picture, the binaural beats (two tones,
 by the beat) and pink noise, each with the gain the timeline's settings give it, glided at a 20 Hz control rate. Left
 out: the sound of words being typed, and the toys, which have no sound.
 
-Needs numpy and scipy, and ffmpeg to decode the files.
+Needs numpy, and ffmpeg to decode the files.
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Callable
 
 import numpy as np
-from scipy import signal
 
 import preview
 
@@ -40,43 +39,58 @@ def _soft_clip(x):
 
 
 class _Pink:
-    """Paul Kellet's pink filter, as the engine has it, kept across blocks."""
-    A = ([0.99886], [0.99332], [0.96900], [0.86650], [0.55000], [-0.7616])
-    G = (0.0555179, 0.0750759, 0.1538520, 0.3104856, 0.5329522, -0.0168980)
+    """Pink noise (power falling as 1/f) made in chunks by shaping white noise's spectrum, crossfaded where they join
+    (power-complementary, so the level holds). It has the engine's pink level (the Kellet filter's, 0.193 rms) when
+    [white] is False; with [white] it is white noise of the engine's beat-noise level."""
+    CHUNK = 1 << 16
 
-    def __init__(self, seed: int):
+    def __init__(self, seed: int, white: bool = False):
         self.rng = np.random.default_rng(seed)
-        self.zi = [np.zeros(1) for _ in self.A]
-        self.prev_w = 0.0
+        self.white = white
+        h = self.CHUNK // 2
+        self.theta = np.linspace(0, np.pi / 2, h, endpoint=False)
+        self.tail = self._make()[h:]
+        self.pending = np.zeros(0)
 
-    def next(self, n: int):
-        w = self.rng.uniform(-1, 1, n)
-        acc = w * 0.5362
-        for i, (a, g) in enumerate(zip(self.A, self.G)):
-            y, self.zi[i] = signal.lfilter([g], [1.0, -a[0]], w, zi=self.zi[i])
-            acc += y
-        acc[1:] += w[:-1] * 0.115926
-        acc[0] += self.prev_w * 0.115926
-        self.prev_w = w[-1]
-        return acc * 0.11
+    def _make(self) -> np.ndarray:
+        n = self.CHUNK
+        if self.white:
+            return self.rng.uniform(-1, 1, n) * 0.5
+        spec = np.fft.rfft(self.rng.standard_normal(n))
+        f = np.arange(len(spec), dtype=float)
+        f[0] = 1.0
+        spec /= np.sqrt(f)
+        spec[0] = 0
+        x = np.fft.irfft(spec, n)
+        return x / x.std() * 0.193
+
+    def next(self, n: int) -> np.ndarray:
+        while len(self.pending) < n:
+            new = self._make()
+            h = self.CHUNK // 2
+            blended = self.tail * np.cos(self.theta) + new[:h] * np.sin(self.theta)
+            self.tail = new[h:]
+            self.pending = np.concatenate([self.pending, blended])
+        out, self.pending = self.pending[:n], self.pending[n:]
+        return out
 
 
 class _NoiseBeats:
     """Noise kept to a band, left as it is, and right moved up by the beat (single sideband through a Hilbert FIR)."""
     TAPS = 127
+    BAND_TAPS = 2049
 
     def __init__(self, seed: int):
-        self.rng = np.random.default_rng(seed)
-        self.pink = _Pink(seed + 1)
+        self.src = {True: _Pink(seed), False: _Pink(seed + 1, white=True)}
         m = np.arange(self.TAPS) - self.TAPS // 2
         h = np.zeros(self.TAPS)
         odd = m % 2 != 0
         h[odd] = 2 / (np.pi * m[odd]) * (0.54 + 0.46 * np.cos(np.pi * m[odd] / (self.TAPS // 2)))
-        self.h = h                # h[k] weights the sample k - mid ahead of the newest, as the engine's loop does
+        self.h = h                # h[k] weights the sample k before the newest, as the engine's loop does
         self.tail = np.zeros(self.TAPS - 1)
+        self.band_hist = np.zeros(self.BAND_TAPS - 1)
         self.band = (-1.0, -1.0)
-        self.sos = None
-        self.zi = None
+        self.fir = None
         self.phase = 0.0
         self.power = 0.05
 
@@ -87,14 +101,21 @@ class _NoiseBeats:
         self.band = (carrier, w)
         lo = max(20.0, carrier - w / 2)
         hi = min(RATE * 0.45, max(lo * 1.5, carrier + w / 2))
-        self.sos = np.vstack([signal.butter(2, lo, "highpass", fs=RATE, output="sos"),
-                              signal.butter(2, hi, "lowpass", fs=RATE, output="sos")])
-        self.zi = np.zeros((self.sos.shape[0], 2))
+        m = np.arange(self.BAND_TAPS) - self.BAND_TAPS // 2
+        lp = lambda fc: 2 * fc / RATE * np.sinc(2 * fc / RATE * m)  # noqa: E731
+        self.fir = (lp(hi) - lp(lo)) * np.blackman(self.BAND_TAPS)
+
+    def _band(self, x: np.ndarray) -> np.ndarray:
+        """[x] through the band's FIR (linear phase, so the same delay for the whole band), by FFT."""
+        buf = np.concatenate([self.band_hist, x])
+        self.band_hist = buf[-(self.BAND_TAPS - 1):]
+        size = 1 << int(np.ceil(np.log2(len(buf) + self.BAND_TAPS)))
+        y = np.fft.irfft(np.fft.rfft(buf, size) * np.fft.rfft(self.fir, size), size)
+        return y[self.BAND_TAPS - 1: self.BAND_TAPS - 1 + len(x)]
 
     def next(self, n: int, pink: bool, carrier: float, width: float, beat: float):
         self._set_band(carrier, width)
-        nz = self.pink.next(n) if pink else self.rng.uniform(-1, 1, n) * 0.5
-        x, self.zi = signal.sosfilt(self.sos, nz, zi=self.zi)
+        x = self._band(self.src[pink].next(n))
         buf = np.concatenate([self.tail, x])
         self.tail = buf[-(self.TAPS - 1):]
         # sample j of this block has the engine's history hist[latest - k] = buf[(TAPS-1) + j - k]

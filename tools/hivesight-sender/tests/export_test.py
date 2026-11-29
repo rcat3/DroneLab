@@ -85,6 +85,14 @@ def run(check):
         n = audio_of(d / "n.mp4")
         check("export: noise beats and pink noise make sound, finite, in both ears",
               np.isfinite(n).all() and n[:, 0].std() > 0.01 and n[:, 1].std() > 0.01 and np.abs(n).max() <= 1.0, (n.std(0), np.abs(n).max()))
+        # the beat on noise: the two ears summed rise and fall at the beat's rate
+        s = n[8000:, 0] + n[8000:, 1]
+        env = np.convolve(np.abs(s), np.ones(1200) / 1200, "same")
+        fs = np.fft.rfftfreq(len(env), 1 / 48000)
+        sp = np.abs(np.fft.rfft((env - env.mean()) * np.hanning(len(env))))
+        band = (fs > 1.0) & (fs < 20)
+        check("export: the noise beat rises and falls at the beat's rate (nothing else is on, noise_vol is 0.2 pink so allow it)",
+              abs(float(fs[band][np.argmax(sp[band])]) - 4.0) < 1.0, float(fs[band][np.argmax(sp[band])]))
         check("export: a colour picture fills the frame as the picture does",
               frame_of(d / "n.mp4", 1.0).reshape(90, 160, 3)[45, 80, 2] > 40, "")
 

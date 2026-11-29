@@ -7,13 +7,18 @@ import '../theme.dart';
 
 /// Runs [job] with a box titled [title] over the page; [job] calls the function it's given to say what
 /// it's doing and how far along (0 to 1, or null when it can't say). Returns what [job] returns; the box
-/// closes whether it finishes or fails.
+/// closes whether it finishes or fails. With [onCancel] the box has a Cancel button that calls it (the job
+/// is to stop and throw).
 Future<T> runWithProgress<T>(
   BuildContext context,
   String title,
-  Future<T> Function(void Function(String text, double? fraction) report) job,
-) async {
-  final state = ValueNotifier<({String text, double? fraction})>((text: '', fraction: null));
+  Future<T> Function(void Function(String text, double? fraction) report) job, {
+  VoidCallback? onCancel,
+}) async {
+  final state = ValueNotifier<({String text, double? fraction})>((
+    text: '',
+    fraction: null,
+  ));
   final nav = Navigator.of(context, rootNavigator: true);
   showDialog<void>(
     context: context,
@@ -38,11 +43,17 @@ Future<T> runWithProgress<T>(
             ),
           ),
         ),
+        actions: [
+          if (onCancel != null)
+            TextButton(onPressed: onCancel, child: const Text('Cancel')),
+        ],
       ),
     ),
   );
   try {
-    return await job((text, fraction) => state.value = (text: text, fraction: fraction));
+    return await job(
+      (text, fraction) => state.value = (text: text, fraction: fraction),
+    );
   } finally {
     nav.pop();
   }
