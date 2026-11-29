@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'desktop_window.dart';
 import 'package:flutter/services.dart';
 
 import '../comm/comm_controller.dart';
@@ -30,6 +31,9 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
   final _focus = FocusNode();
   bool _ptt = false; // push-to-talk mode: the mic's live only while held
 
+  /// What size the window was before the Guide made room for itself (null: it wasn't changed).
+  Size? _windowBefore;
+
   /// The windows narrower than this get one column under the preview.
   static const _wide = 900.0;
 
@@ -49,6 +53,14 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     GuideUi.instance.load();
     if (g.cameras.isEmpty) g.listDevices();
     if (g.state == SenderState.stopped) g.start();
+    // The Guide wants room: a phone-sized window is too small for it
+    DesktopWindow.grow(const Size(1600, 950)).then((was) {
+      if (!mounted) {
+        if (was != null) DesktopWindow.resize(was);
+      } else {
+        _windowBefore = was;
+      }
+    });
   }
 
   @override
@@ -57,6 +69,8 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     g.removeListener(_offerSave);
     _notices?.cancel();
     _focus.dispose();
+    final was = _windowBefore;
+    if (was != null) DesktopWindow.resize(was);
     super.dispose();
   }
 
