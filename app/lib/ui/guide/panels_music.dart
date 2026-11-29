@@ -131,7 +131,7 @@ class _MusicTabState extends State<MusicTab> {
       GSlide(g, 'music.vol', 'Volume', 0, 1.5, 0.01, enabled: en),
       GSlide(g, 'music.xfade_s', 'Crossfade', 0, 20, 0.5, unit: 's', enabled: en),
       GChoice(g, 'music.at_end', 'Queue empty', const [('stop', 'Stop'), ('loop', 'Repeat the track')], enabled: en),
-      // The level going out to the Vessels, with their film's sound
+      // The level going out to the Vessels, with their video's sound
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: ClipRRect(

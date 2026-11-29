@@ -16,7 +16,7 @@ import org.json.JSONObject
  *   ramp {path, to, s}       a number glides to a value over s seconds
  *   words / words_append / words_clear   the Guide's wire messages, as sent
  *   picture {source, transition}   what's on the picture (see Pictures)
- *   film {paused | seek}     the film on the picture is paused or resumed, or moved to a place
+ *   video {paused | seek}     the video on the picture is paused or resumed, or moved to a place
  *   audio / audio_stop / audio_ctl   the voice and music (see Sounds)
  *   toys {v}   an others.h Vibe command, base64, as the Guide sent it: given to the app, which
  *              checks the Vessel's permissions and holds the unit's lease (VesselToys)
@@ -25,7 +25,7 @@ import org.json.JSONObject
  * The format is described in docs/development/hivesight-recordings.md.
  *
  * [startAt] carries on from a place in it: what has been set, said, shown and
- * played by then is brought up to date first (a film or a track starts at the
+ * played by then is brought up to date first (a video or a track starts at the
  * right point in itself), then the clock runs on from there.
  */
 class Player(
@@ -181,7 +181,7 @@ class Player(
                             e.optDouble("fade", 1.0).toFloat(),
                         )
                         "picture" -> e.optJSONObject("source")?.let { picturesOf()?.take(it, e.optJSONObject("transition")) }
-                        "film" -> picturesOf()?.film(e)
+                        "video" -> picturesOf()?.video(e)
                         "toys" -> if (toysOn) HiveSightActivity.onToys?.invoke(e.optString("v"))
                         "audio" -> soundsOf()?.play(e)
                         "audio_stop" -> soundsOf()?.stop(e)

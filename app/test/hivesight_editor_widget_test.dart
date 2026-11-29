@@ -18,7 +18,7 @@ void main() {
       }),
       'Black',
     );
-    expect(cueSummary({'type': 'film', 'paused': true}), 'Film: pause');
+    expect(cueSummary({'type': 'video', 'paused': true}), 'Video: pause');
   });
 
   testWidgets('the preview draws the words of the moment', (t) async {

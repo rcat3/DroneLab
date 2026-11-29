@@ -77,11 +77,11 @@ async def _run(check):
     state["switch"] = {"effect": "fade", "secs": 1.5}
     now[0] = 30.0
     r = Recorder(d, state, {})
-    r.start({"kind": "file", "path": "/films/a b.mp4", "layout": "sbs", "from_s": 12.0})
+    r.start({"kind": "file", "path": "/videos/a b.mp4", "layout": "sbs", "from_s": 12.0})
     now[0] = 33.0
     r.picture({"kind": "image", "path": "/pics/p.png", "layout": "mono", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0})
     now[0] = 34.0
-    r.picture({"kind": "file", "path": "/films/a b.mp4", "layout": "sbs", "from_s": 0.0})
+    r.picture({"kind": "file", "path": "/videos/a b.mp4", "layout": "sbs", "from_s": 0.0})
     now[0] = 35.0
     r.picture({"kind": "color", "rgb": 0xFF0000})
     state["switch"] = {"effect": "cut", "secs": 1.5}
@@ -161,7 +161,7 @@ async def _run(check):
     recording.check_timeline(tl)
     check("toys are in what a recording uses", "toys" in recording.features_of(tl), "")
 
-    # Pauses and seeks of the film and the music, and settings of a still and a colour
+    # Pauses and seeks of the video and the music, and settings of a still and a colour
     d.register("media_seek", nop, {"pos": P("number")}, cue=True)
     d.register("music_pause", nop, {"paused": P("bool")}, cue=True)
     d.register("music_seek", nop, {"pos": P("number")}, cue=True)
@@ -177,17 +177,17 @@ async def _run(check):
     now[0] = 90.0
     tl = r.stop()
     ev = [(e["t"], e["type"], e.get("paused", e.get("seek", e.get("path")))) for e in tl["events"] if e["type"] != "end"]
-    check("the film's pauses and seeks are recorded, starting paused if it was",
-          ev[:3] == [(0.0, "film", True), (1.0, "film", False), (2.0, "film", 42.5)], str(ev))
+    check("the video's pauses and seeks are recorded, starting paused if it was",
+          ev[:3] == [(0.0, "video", True), (1.0, "video", False), (2.0, "video", 42.5)], str(ev))
     check("the music's pause and seek are recorded", ev[3:5] == [(3.0, "audio_ctl", True), (4.0, "audio_ctl", 10.0)], str(ev))
     check("a still's zoom and a colour are settings a recording keeps", ev[5:] == [(5.0, "set", "image.zoom"), (6.0, "set", "color.rgb")], str(ev))
     recording.check_timeline(tl)
     try:
-        recording.check_timeline({"format": 1, "events": [{"t": 0, "type": "film"}]})
+        recording.check_timeline({"format": 1, "events": [{"t": 0, "type": "video"}]})
         bad = False
     except recording.RecordingError:
         bad = True
-    check("a film cue needs paused or seek", bad, "")
+    check("a video cue needs paused or seek", bad, "")
 
     # The camera kept as a clip
     import time as _time

@@ -200,7 +200,7 @@ Uint8List storedZip(Map<String, Uint8List> files) {
 }
 
 /// A file to go into a recording: its bytes are read from [from] ([offset], [size]) when written,
-/// so a film is never held in memory.
+/// so a video is never held in memory.
 class ZipSource {
   final String name;
   final String from;

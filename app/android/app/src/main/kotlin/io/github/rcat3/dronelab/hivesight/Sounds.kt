@@ -6,8 +6,8 @@ import java.io.File
 /**
  * The sound a recording carries, played from the files inside it: the Guide's
  * voice (one track, from `audio {track: voice}`) and music (one track at a
- * time, a new one crossfading over the last). A film's own sound is played by
- * [Pictures] with the film.
+ * time, a new one crossfading over the last). A video's own sound is played by
+ * [Pictures] with the video.
  *
  *   audio {track: voice|music, file, from_s, gain, fade_s}
  *   audio_stop {track: music, fade_s}

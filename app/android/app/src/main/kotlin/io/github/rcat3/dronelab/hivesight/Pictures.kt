@@ -14,8 +14,8 @@ import java.io.FileInputStream
 import java.io.RandomAccessFile
 
 /**
- * What a recording shows as its picture: black, a colour, a still, or a film
- * played from where it lies inside the recording's zip (so a long film is
+ * What a recording shows as its picture: black, a colour, a still, or a video
+ * played from where it lies inside the recording's zip (so a long video is
  * never unpacked). A `picture` cue's source is put on the [StereoRenderer],
  * through a cut or a fade (a dissolve fades too, for now).
  *
@@ -25,7 +25,7 @@ import java.io.RandomAccessFile
  *          {kind: file, file, layout, from_s, loop}
  *   transition {effect: cut|fade|dissolve, s}
  *
- * A film's own sound isn't played yet.
+ * A video's own sound isn't played yet.
  */
 class Pictures(
     private val renderer: StereoRenderer,
@@ -33,12 +33,12 @@ class Pictures(
     private val zip: File,
     /** name -> [offset, size] of each media file inside [zip]. */
     private val ranges: Map<String, LongArray>,
-    /** Where a film's own sound goes. */
+    /** Where a video's own sound goes. */
     private val audio: () -> AudioEngine? = { null },
 ) {
     private val thread = HandlerThread("pictures").apply { start() }
     private val h = Handler(thread.looper)
-    private var film: FilmPlayer? = null
+    private var video: VideoPlayer? = null
 
     fun take(source: JSONObject, transition: JSONObject?) {
         val effect = transition?.optString("effect", "cut") ?: "cut"
@@ -52,10 +52,10 @@ class Pictures(
         }
     }
 
-    /** `film {paused | seek}`: the film on the picture is held or let go, or moved to a place. */
-    fun film(e: JSONObject) {
+    /** `video {paused | seek}`: the video on the picture is held or let go, or moved to a place. */
+    fun video(e: JSONObject) {
         h.post {
-            val f = film ?: return@post
+            val f = video ?: return@post
             if (e.has("paused")) f.paused = e.optBoolean("paused")
             if (e.has("seek")) f.seekReq = e.optDouble("seek", 0.0).coerceAtLeast(0.0)
         }
@@ -63,7 +63,7 @@ class Pictures(
 
     fun release() {
         h.removeCallbacksAndMessages(null)
-        h.post { film?.stop(); film = null }
+        h.post { video?.stop(); video = null }
         thread.quitSafely()
     }
 
@@ -80,8 +80,8 @@ class Pictures(
     }
 
     private fun swap(src: JSONObject, ready: () -> Unit) {
-        film?.stop(); film = null
-        if (src.optString("kind") == "file") { playFilm(src, ready); return }
+        video?.stop(); video = null
+        if (src.optString("kind") == "file") { playVideo(src, ready); return }
         when (src.optString("kind")) {
             "color" -> {
                 // The colour is a setting too (color.rgb): a recording can change it while it's showing
@@ -123,22 +123,22 @@ class Pictures(
         }
     }
 
-    private fun playFilm(src: JSONObject, ready: () -> Unit) {
+    private fun playVideo(src: JSONObject, ready: () -> Unit) {
         val r = range(src.optString("file"))
         if (r == null) { renderer.pictureMode = 0; ready(); return }
-        // The view's surface isn't made yet for a film at the very start: wait for it a moment
+        // The view's surface isn't made yet for a video at the very start: wait for it a moment
         renderer.pictureMode = 0
-        PictureFlow.await({ surface() }, { again -> h.postDelayed(again, PictureFlow.EVERY_MS) }, { surf -> startFilm(src, r, surf, ready) },
+        PictureFlow.await({ surface() }, { again -> h.postDelayed(again, PictureFlow.EVERY_MS) }, { surf -> startVideo(src, r, surf, ready) },
             { ready() })
     }
 
-    private fun startFilm(src: JSONObject, r: LongArray, surf: Surface, ready: () -> Unit) {
-        film = FilmPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
+    private fun startVideo(src: JSONObject, r: LongArray, surf: Surface, ready: () -> Unit) {
+        video = VideoPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
             src.optBoolean("loop"), renderer, audio()) { h.post(ready) }.also { it.start() }
     }
 
-    /** Decodes a film inside the zip to the renderer's surface, paced by its own timestamps. */
-    private class FilmPlayer(
+    /** Decodes a video inside the zip to the renderer's surface, paced by its own timestamps. */
+    private class VideoPlayer(
         private val zip: File, private val offset: Long, private val size: Long, private val surf: Surface,
         private val layout: String, private val from: Double, private val loop: Boolean,
         private val renderer: StereoRenderer, private val audio: AudioEngine?,
@@ -154,7 +154,7 @@ class Pictures(
 
         fun start() {
             running = true
-            thread = Thread(::run, "film").also { it.start() }
+            thread = Thread(::run, "video").also { it.start() }
         }
 
         fun stop() {
@@ -171,9 +171,9 @@ class Pictures(
                 }
             } catch (_: InterruptedException) {
             } catch (e: Exception) {
-                Log.w(TAG, "film failed: ${e.message}")
+                Log.w(TAG, "video failed: ${e.message}")
             }            finally {
-                // A film that never got a picture still lets the fade go on
+                // A video that never got a picture still lets the fade go on
                 if (!told && running) { told = true; onShown() }
             }
         }
@@ -245,7 +245,7 @@ class Pictures(
                         if (!shown) {
                             shown = true; renderer.pictureMode = 1
                             if (!told) { told = true; onShown() }
-                            // The film's own sound starts with its picture
+                            // The video's own sound starts with its picture
                             if (audio != null) {
                                 val t = TrackPcm()
                                 audio.localMedia.add(t)
@@ -256,7 +256,7 @@ class Pictures(
                     }
                 }
             } finally {
-                // A film that has played to its end lets its sound finish (it's buffered a little ahead)
+                // A video that has played to its end lets its sound finish (it's buffered a little ahead)
                 if (!running || loop) sound?.stop()
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }

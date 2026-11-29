@@ -10,7 +10,7 @@ hears. This page is for adding to it.
  (camera, file,  (2, with     (over black,     (permanent: never
   colour, image)  alpha)       by transition)   restarts)
 
- film sound ─┐
+ video sound ─┐
  music ──────┴─► media mixer (numpy, 10 ms) ──► RTP (media port)
 ```
 
@@ -22,10 +22,10 @@ hears. This page is for adding to it.
 - **A source** (`switcher.py`, class `Source`) runs by itself and hands
   finished frames to the deck it is given (`start(slot)` / `stop()`);
   playback sources also have `set_paused`, `seek`, `position`.
-- **A transition** (`Transition`) sets the decks' alphas and their film
+- **A transition** (`Transition`) sets the decks' alphas and their video
   sound for a progress `p` from 0 to 1. The switcher waits for the new
   source's first picture, then runs the transition on a timer.
-- **The media mixer** (`audiomix.py`) mixes tracks (each deck's film sound,
+- **The media mixer** (`audiomix.py`) mixes tracks (each deck's video sound,
   each music track) with gains that ramp, and sends one stream, so the
   Vessel needs nothing new for more sound.
 - **Settings** are one tree with dotted keys (`DEFAULT_STATE`). A key
@@ -55,15 +55,15 @@ is told the list, so its menu has it and nothing else changes.
 
 - A session starts on **black** (`BlackSource`, kind `black`); the camera isn't opened until it's taken.
 - `switcher.BUILTINS` lists the built-in sources (id, label, file): the test pattern (`TestPatternSource`) and
-  three 3D logo films, `builtin/katcorp.mp4`, `builtin/dronelab.mp4` and `builtin/katmark.mp4`, played in a loop (`LoopSource`, a
+  three 3D logo videos, `builtin/katcorp.mp4`, `builtin/dronelab.mp4` and `builtin/katmark.mp4`, played in a loop (`LoopSource`, a
   `FileSource` that always loops). The sender tells the Guide the list (`switch.builtins`), so the Guide's
-  Built-in tab shows a new one with no Dart change. To add a film: put it in `builtin/` as a side-by-side
+  Built-in tab shows a new one with no Dart change. To add a video: put it in `builtin/` as a side-by-side
   stereo pair (2560x720), add a line to `BUILTINS`.
-- The logo films are made by `make_logo_loops.py` (see its docstring for the fonts it needs): the flat
+- The logo videos are made by `make_logo_loops.py` (see its docstring for the fonts it needs): the flat
   logo is extruded into a slab and ray-marched for each eye (two cameras turned in on it), then encoded.
   The logos with letters sway back and forth (never showing them backwards); the plain mark spins all the way
   round. They're committed; rerun it only to change a logo.
-- A film's spec may carry `start` (seconds): where it starts, set from the Guide's bar while it's only
+- A video's spec may carry `start` (seconds): where it starts, set from the Guide's bar while it's only
   cued. Without one it goes on from where it was left (`Switcher.resume`).
 - File names in specs, and the music's, may be absolute paths: the Guide's "Choose files…" picks from
   anywhere (a thumb drive, Downloads). Relative names are still the folders' (`--media-dir`, `--music-dir`),

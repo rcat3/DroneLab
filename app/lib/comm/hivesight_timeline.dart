@@ -19,7 +19,7 @@ const timelineEventTypes = [
   'audio',
   'audio_stop',
   'audio_ctl',
-  'film',
+  'video',
   'toys',
   'end',
 ];

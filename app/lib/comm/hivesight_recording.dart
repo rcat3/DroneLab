@@ -213,7 +213,7 @@ class Recording {
   };
 
   /// Where each media file's bytes lie in the recording: name -> [offset, size]. The view plays
-  /// them from there, so a long film is never unpacked.
+  /// them from there, so a long video is never unpacked.
   Map<String, List<int>> get mediaRanges => {
     for (final e in _entries.entries)
       if (e.key.startsWith('media/')) e.key: [e.value.offset, e.value.size],

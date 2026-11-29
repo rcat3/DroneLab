@@ -143,7 +143,7 @@ DEFAULT_STATE = {
     # av_offset_ms > 0 delays the file's video to line up with the phone's
     # later-arriving audio (jitter buffer + Bluetooth); < 0 delays the audio.
     # at_end: loop, camera, hold, or next (the next one queued)
-    # layout: how a film is laid out for the two eyes: auto (guessed from its name and shape), or
+    # layout: how a video is laid out for the two eyes: auto (guessed from its name and shape), or
     # mono, sbs, hsbs, tb, htb
     "media": {"source": "black", "file": "", "paused": False, "at_end": "loop",
               "av_offset_ms": 150, "layout": "auto"},
@@ -374,7 +374,7 @@ class Sender:
         self._music_list: list[str] = []
         self._music_list_t = 0.0
         self.queue: list[dict] = []     # what's to go on next: {"kind": "file", "file": ...} ...
-        self.cue_duration = 0.0                # how long the cued film is
+        self.cue_duration = 0.0                # how long the cued video is
         self.cue_spec: dict | None = None   # what's picked to go on, and looked at
         self.preview_gen = 0
         self.last_keyframe = 0.0
@@ -441,7 +441,7 @@ class Sender:
         return switcher.program_desc(chain, VIDEO_DSCP)
 
     def media_desc(self):
-        """What the media mixer makes (films' sound, music) as RTP L16 on the media port."""
+        """What the media mixer makes (videos' sound, music) as RTP L16 on the media port."""
         return ("appsrc name=out is-live=true format=time do-timestamp=true block=false "
                 "caps=audio/x-raw,format=F32LE,rate=48000,channels=2,layout=interleaved ! queue ! audioconvert ! "
                 "audio/x-raw,format=S16BE,rate=48000,channels=2 ! "
@@ -726,10 +726,10 @@ class Sender:
             "token": P("string", required=True), "expires": P("number", required=True)}, "Open a session.")
         d("session_end", self._cmd_session_end, doc="End the session.")
         d("kick", self._cmd_kick, {"id": P("string", "the Vessel's id", required=True)}, "Remove a Vessel.")
-        d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a film.")
+        d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a video.")
         d("media_camera", self._cmd_media_camera, doc="Put the camera on air.")
         d("capture", self._cmd_capture, extra=True, doc="Choose the camera or capture device.")
-        d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the film on air.", cue=True)
+        d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the video on air.", cue=True)
         d("keyframe", self._cmd_keyframe, doc="Ask the encoder for a keyframe.")
         for name in ("scene_save", "scene_load", "scene_delete"):
             d(name, getattr(self, "_cmd_" + name), {"name": P("string", required=True, max_len=64)},
@@ -748,7 +748,7 @@ class Sender:
         d("queue_remove", self._cmd_queue_remove, {"index": P("int", min=0)}, "Remove a queued source.")
         d("queue_move", self._cmd_queue_move, {"from": P("int", min=0), "to": P("int", min=0)}, "Reorder the queue.")
         d("queue_clear", self._cmd_queue_clear, doc="Empty the queue.")
-        d("resume_clear", self._cmd_resume_clear, {"file": P("string")}, "A film starts from the beginning next time.")
+        d("resume_clear", self._cmd_resume_clear, {"file": P("string")}, "A video starts from the beginning next time.")
         d("music_play", self._cmd_music("play", "file", str), {"file": P("string")}, "Play a music file.")
         d("music_add", self._cmd_music("enqueue", "file", str), {"file": P("string")}, "Queue a music file.")
         d("music_remove", self._cmd_music("remove", "index", int), {"index": P("int", min=0)}, "Unqueue a track.")
@@ -777,7 +777,7 @@ class Sender:
         self._voice_noted = False
         on_air = self.on_air
         if on_air and on_air.get("kind") == "file" and not on_air.get("loop"):
-            # A film that's been playing starts the recording where it's got to
+            # A video that's been playing starts the recording where it's got to
             on_air = {**on_air, "from_s": round(self.media_position(), 2)}
         self.clips = []
         cur = self.switcher.on_air
@@ -814,7 +814,7 @@ class Sender:
 
     async def _cmd_record_save(self, msg):
         """Writes the recording just stopped: the Guide page has made and signed its manifest. Media is
-        copied in from where it is, so a big film is never held in memory."""
+        copied in from where it is, so a big video is never held in memory."""
         kept, error = self.kept, ""
         try:
             if kept is None:
@@ -859,7 +859,7 @@ class Sender:
         await self.update_preview()
 
     async def _cmd_resume_clear(self, msg):
-        """A film goes on from the start, not from where it was left."""
+        """A video goes on from the start, not from where it was left."""
         name = msg.get("file")
         self._glib(self.switcher.forget, name if isinstance(name, str) else None)
         await self.update_preview()
@@ -888,7 +888,7 @@ class Sender:
             return None
         out = {"kind": spec["kind"], "file": spec["file"][:600]}
         if spec["kind"] == "file" and isinstance(spec.get("start"), (int, float)) and spec["start"] >= 0:
-            out["start"] = float(spec["start"])     # where a film starts, if the Guide set it
+            out["start"] = float(spec["start"])     # where a video starts, if the Guide set it
         return out
 
     @staticmethod
@@ -955,7 +955,7 @@ class Sender:
         if src is None:
             return
         if "media.layout" in paths and src.kind == "file" and self.loop:
-            # Laid out another way: the film is made again, from where it is
+            # Laid out another way: the video is made again, from where it is
             self.switcher.forget(src.name)
             self.switcher.resume[src.name] = src.position()
             asyncio.run_coroutine_threadsafe(self._retake(src.name), self.loop)

@@ -34,12 +34,12 @@ class PreviewPicture {
   /// How much of it shows, 0 to 1 (a change goes out through black and in again).
   final double alpha;
 
-  /// Where a film has got to, seconds in it.
-  final double filmAt;
+  /// Where a video has got to, seconds in it.
+  final double videoAt;
 
-  /// A film that is held (paused by a cue).
+  /// A video that is held (paused by a cue).
   final bool held;
-  const PreviewPicture(this.source, this.alpha, this.filmAt, [this.held = false]);
+  const PreviewPicture(this.source, this.alpha, this.videoAt, [this.held = false]);
 }
 
 class PreviewState {
@@ -73,9 +73,9 @@ PreviewState previewAt(TimelineDoc doc, double t) {
   Map<String, dynamic>? picture, before;
   String? music, voice;
   var toys = false, ended = false;
-  double? filmPausedAt;
-  var filmOffset = 0.0; // seconds of film not played (held or jumped)
-  double? filmStart;
+  double? videoPausedAt;
+  var videoOffset = 0.0; // seconds of video not played (held or jumped)
+  double? videoStart;
 
   void settle(double now) {
     ramps.removeWhere((path, r) {
@@ -129,21 +129,21 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       case 'picture':
         before = picture;
         picture = {...e, 't': et};
-        filmOffset = 0;
-        filmPausedAt = null;
-        filmStart = et;
-      case 'film':
+        videoOffset = 0;
+        videoPausedAt = null;
+        videoStart = et;
+      case 'video':
         final src = picture?['source'] as Map?;
         if (src?['kind'] == 'file') {
-          final now = filmPausedAt ?? (et - (filmStart ?? et) - filmOffset);
+          final now = videoPausedAt ?? (et - (videoStart ?? et) - videoOffset);
           if (e['seek'] is num) {
-            filmOffset = (et - (filmStart ?? et)) - (e['seek'] as num).toDouble() + ((src?['from_s'] as num?)?.toDouble() ?? 0);
-            if (filmPausedAt != null) filmPausedAt = (e['seek'] as num).toDouble();
-          } else if (e['paused'] == true && filmPausedAt == null) {
-            filmPausedAt = now;
-          } else if (e['paused'] == false && filmPausedAt != null) {
-            filmOffset = (et - (filmStart ?? et)) - filmPausedAt;
-            filmPausedAt = null;
+            videoOffset = (et - (videoStart ?? et)) - (e['seek'] as num).toDouble() + ((src?['from_s'] as num?)?.toDouble() ?? 0);
+            if (videoPausedAt != null) videoPausedAt = (e['seek'] as num).toDouble();
+          } else if (e['paused'] == true && videoPausedAt == null) {
+            videoPausedAt = now;
+          } else if (e['paused'] == false && videoPausedAt != null) {
+            videoOffset = (et - (videoStart ?? et)) - videoPausedAt;
+            videoPausedAt = null;
           }
         }
       case 'audio':
@@ -195,10 +195,10 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       var at = 0.0;
       if (src['kind'] == 'file') {
         final started = picture['t'] as double;
-        at = ((src['from_s'] as num?)?.toDouble() ?? 0) + (filmPausedAt ?? (t - started - filmOffset));
+        at = ((src['from_s'] as num?)?.toDouble() ?? 0) + (videoPausedAt ?? (t - started - videoOffset));
         if (at < 0) at = 0;
       }
-      shownPicture = PreviewPicture(src, a, at, filmPausedAt != null);
+      shownPicture = PreviewPicture(src, a, at, videoPausedAt != null);
     }
   }
   return PreviewState(t, values, shown, shownPicture, music, voice, toys, ended);

@@ -66,18 +66,18 @@ Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool 
   }
 }
 
-/// What a media file is, by its name: 'image', 'film' or 'sound' (null: not one the Vessel plays).
+/// What a media file is, by its name: 'image', 'video' or 'sound' (null: not one the Vessel plays).
 String? mediaKindOf(String name) {
   final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
   if (const ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].contains(ext)) return 'image';
-  if (const ['mp4', 'm4v', 'mov', 'mkv', 'webm', '3gp'].contains(ext)) return 'film';
+  if (const ['mp4', 'm4v', 'mov', 'mkv', 'webm', '3gp'].contains(ext)) return 'video';
   if (const ['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'flac'].contains(ext)) return 'sound';
   return null;
 }
 
 const _lanes = <String, List<String>>{
   'Look': ['set', 'ramp'],
-  'Pictures': ['picture', 'film'],
+  'Pictures': ['picture', 'video'],
   'Words': ['words', 'words_append', 'words_clear'],
   'Sound': ['audio', 'audio_stop', 'audio_ctl'],
   'Toys': ['toys'],
@@ -95,10 +95,10 @@ String cueSummary(Map<String, dynamic> e) {
     'picture' => switch ((e['source'] as Map?)?['kind']) {
       'color' => 'Colour',
       'black' => 'Black',
-      final k => '${k == 'file' ? 'Film' : 'Picture'} ${(e['source'] as Map?)?['file'] ?? ''}'.trim(),
+      final k => '${k == 'file' ? 'Video' : 'Picture'} ${(e['source'] as Map?)?['file'] ?? ''}'.trim(),
     },
-    'film' =>
-      e['paused'] == null ? 'Film: jump to ${fmt(e['seek'])} s' : (e['paused'] == true ? 'Film: pause' : 'Film: play'),
+    'video' =>
+      e['paused'] == null ? 'Video: jump to ${fmt(e['seek'])} s' : (e['paused'] == true ? 'Video: pause' : 'Video: play'),
     'audio' => 'Start ${e['track']}: ${e['file']}',
     'audio_stop' => 'Stop ${e['track']}',
     'audio_ctl' =>
@@ -147,8 +147,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _clockWatch = Stopwatch();
   double _playFrom = 0;
   final _images = <String, Future<Uint8List>>{};
-  final _films = <String, Future<String>>{};
-  Directory? _filmDir;
+  final _videos = <String, Future<String>>{};
+  Directory? _videoDir;
 
   /// The files the recording holds or has been given, by name inside it.
   late final Map<String, EditedMedia> _files = {
@@ -158,7 +158,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   @override
   void dispose() {
     _timer?.cancel();
-    _filmDir?.delete(recursive: true).catchError((_) => _filmDir!);
+    _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
     super.dispose();
   }
 
@@ -199,12 +199,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     }
   }
 
-  /// A film copied out of the recording to a temporary file the player can open (once).
-  Future<String> _filmFile(String name) => _films.putIfAbsent(name, () async {
+  /// A video copied out of the recording to a temporary file the player can open (once).
+  Future<String> _videoFile(String name) => _videos.putIfAbsent(name, () async {
     final m = _files[name];
     if (m == null) throw StateError('no $name');
     if (m.offset == 0 && m.size == await File(m.path).length() && !m.path.endsWith('.hivesight')) return m.path;
-    final dir = _filmDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
+    final dir = _videoDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
     final out = File('${dir.path}${Platform.pathSeparator}${name.split('/').last}');
     final from = await File(m.path).open();
     final to = await out.open(mode: FileMode.write);
@@ -373,7 +373,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         OutlinedButton.icon(
           onPressed: _manageMedia,
           icon: const Icon(Icons.perm_media_outlined, size: 18),
-          label: Text('Pictures, films and sound (${_files.length})…'),
+          label: Text('Pictures, videos and sound (${_files.length})…'),
         ),
         OutlinedButton.icon(
           onPressed: _sel == null ? null : () => _edit(() => doc.removeAt(_sel!)),
@@ -422,9 +422,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       'transition': {'effect': 'fade', 's': 2.0},
     },
     'Stop the music': {'type': 'audio_stop', 'track': 'music', 'fade_s': 2.0},
-    'Hold the film': {'type': 'film', 'paused': true},
-    'Let the film go': {'type': 'film', 'paused': false},
-    'Jump the film to…': {'type': 'film', 'seek': 0.0},
+    'Hold the video': {'type': 'video', 'paused': true},
+    'Let the video go': {'type': 'video', 'paused': false},
+    'Jump the video to…': {'type': 'video', 'seek': 0.0},
     'Pause the music': {'type': 'audio_ctl', 'track': 'music', 'paused': true},
     'Resume the music': {'type': 'audio_ctl', 'track': 'music', 'paused': false},
     'The end': {'type': 'end'},
@@ -432,7 +432,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   static const _fromMedia = {
     'Picture from a file…': 'image',
-    'Film…': 'film',
+    'Video…': 'video',
     'Music…': 'music',
     'Voice track…': 'voice',
   };
@@ -451,7 +451,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         'source': {'kind': 'image', 'file': name, 'layout': 'mono'},
         'transition': {'effect': 'fade', 's': 2.0},
       },
-      'film' => {
+      'video' => {
         'type': 'picture',
         'source': {'kind': 'file', 'file': name, 'layout': 'mono', 'from_s': 0.0},
         'transition': {'effect': 'fade', 's': 2.0},
@@ -501,11 +501,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// Asks for files and adds them to the recording. Returns their names inside it.
   Future<List<String>> _addFiles({String? only}) async {
-    final kinds = {'image': 'Pictures', 'film': 'Films', 'sound': 'Sound'};
+    final kinds = {'image': 'Pictures', 'video': 'Videos', 'sound': 'Sound'};
     final picked = await openFiles(
       acceptedTypeGroups: [
         XTypeGroup(
-          label: only == null ? 'Pictures, films and sound' : kinds[only]!,
+          label: only == null ? 'Pictures, videos and sound' : kinds[only]!,
           extensions: [
             for (final e in const [
               'png',
@@ -541,7 +541,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       for (final f in picked) {
         final base = f.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
         if (mediaKindOf(base) == null) {
-          messenger.showSnackBar(SnackBar(content: Text("${f.name} isn't a picture, film or sound the phone plays")));
+          messenger.showSnackBar(SnackBar(content: Text("${f.name} isn't a picture, video or sound the phone plays")));
           continue;
         }
         var name = 'media/$base', n = 2;
@@ -568,11 +568,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         builder: (d, setSheet) {
           final used = doc.mediaUsed;
           return AlertDialog(
-            title: const Text('Pictures, films and sound'),
+            title: const Text('Pictures, videos and sound'),
             content: SizedBox(
               width: 460,
               child: _files.isEmpty
-                  ? const Text('None yet. Add the pictures, films and sound the cues will use.')
+                  ? const Text('None yet. Add the pictures, videos and sound the cues will use.')
                   : Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -835,7 +835,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         AspectRatio(
           aspectRatio: 16 / 9,
           child: ClipRect(
-            child: PreviewView(st: st, bytes: _mediaBytes, playing: _playing, film: _filmFile),
+            child: PreviewView(st: st, bytes: _mediaBytes, playing: _playing, video: _videoFile),
           ),
         ),
         Row(
@@ -856,7 +856,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           ],
         ),
         const Text(
-          'One eye, flat. Words, spiral, colours, pictures and films are drawn (the film without its sound), and sound and '
+          'One eye, flat. Words, spiral, colours, pictures and videos are drawn (the video without its sound), and sound and '
           'toys are only listed. The light pulse is never flashed here.',
           style: TextStyle(color: Kc.dim, fontSize: 12),
         ),
@@ -1040,7 +1040,7 @@ class _Inspector extends StatelessWidget {
         'color' => 'A colour',
         'black' => 'Black',
         'image' => 'A picture',
-        _ => 'A film',
+        _ => 'A video',
       }, style: const TextStyle(color: Kc.muted)),
       if (kind == 'color')
         _field(
@@ -1068,7 +1068,7 @@ class _Inspector extends StatelessWidget {
         ),
       ],
       if (kind == 'file') ...[
-        _field('Start the film at (seconds in)', '${src['from_s'] ?? 0}', (x) {
+        _field('Start the video at (seconds in)', '${src['from_s'] ?? 0}', (x) {
           final n = double.tryParse(x);
           if (n != null && n >= 0) put({...src, 'from_s': n});
         }),
@@ -1133,16 +1133,16 @@ class PreviewView extends StatelessWidget {
   final PreviewState st;
   final Future<Uint8List> Function(String) bytes;
 
-  /// Whether the preview is running, and where a film's file is (null: films are only a card).
+  /// Whether the preview is running, and where a video's file is (null: videos are only a card).
   final bool playing;
-  final Future<String> Function(String)? film;
-  const PreviewView({super.key, required this.st, required this.bytes, this.playing = false, this.film});
+  final Future<String> Function(String)? video;
+  const PreviewView({super.key, required this.st, required this.bytes, this.playing = false, this.video});
 
-  Widget _filmCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
+  Widget _videoCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
     color: const Color(0xFF14202C),
     child: Center(
       child: Text(
-        '${'${src['file']}'.split('/').last}\n${_clock(p.filmAt)} in',
+        '${'${src['file']}'.split('/').last}\n${_clock(p.videoAt)} in',
         textAlign: TextAlign.center,
         style: const TextStyle(color: Kc.muted),
       ),
@@ -1170,14 +1170,14 @@ class PreviewView extends StatelessWidget {
                   : const SizedBox.expand(),
             ),
             'file' =>
-              film == null
-                  ? _filmCard(src, p!)
-                  : FilmPane(
+              video == null
+                  ? _videoCard(src, p!)
+                  : VideoPane(
                       key: ValueKey('${src['file']}'),
-                      file: film!('${src['file']}'),
-                      at: p!.filmAt,
+                      file: video!('${src['file']}'),
+                      at: p!.videoAt,
                       playing: playing && !p.held,
-                      card: _filmCard(src, p),
+                      card: _videoCard(src, p),
                     ),
             _ => const SizedBox.expand(),
           };
@@ -1266,22 +1266,22 @@ class _SpiralPainter extends CustomPainter {
 
 var _fvpReady = false;
 
-/// A film in the preview: copied out of the recording, opened, and held to where the preview is
+/// A video in the preview: copied out of the recording, opened, and held to where the preview is
 /// (played while it plays, put at its place when it is held or moved). Muted: sound isn't previewed.
-class FilmPane extends StatefulWidget {
+class VideoPane extends StatefulWidget {
   final Future<String> file;
   final double at;
   final bool playing;
 
-  /// Shown while the film is being got ready, or if it can't be played.
+  /// Shown while the video is being got ready, or if it can't be played.
   final Widget card;
-  const FilmPane({super.key, required this.file, required this.at, required this.playing, required this.card});
+  const VideoPane({super.key, required this.file, required this.at, required this.playing, required this.card});
 
   @override
-  State<FilmPane> createState() => _FilmPaneState();
+  State<VideoPane> createState() => _VideoPaneState();
 }
 
-class _FilmPaneState extends State<FilmPane> {
+class _VideoPaneState extends State<VideoPane> {
   VideoPlayerController? _c;
   bool _failed = false;
   bool _running = false;
@@ -1317,7 +1317,7 @@ class _FilmPaneState extends State<FilmPane> {
   }
 
   @override
-  void didUpdateWidget(FilmPane old) {
+  void didUpdateWidget(VideoPane old) {
     super.didUpdateWidget(old);
     _sync();
   }

@@ -1,7 +1,7 @@
 /// The Guide page's Source tab: a video switcher. What's on air, what's
 /// picked to go on next (with a look at it), and how it changes over (a
 /// fade out to black and in, a dissolve, or a cut); the controls for the
-/// film that's on; then, for the kind of source being looked at, its own
+/// video that's on; then, for the kind of source being looked at, its own
 /// settings and what to pick from; and the queue. Every control stays where
 /// it is whatever's on.
 library;
@@ -195,7 +195,7 @@ class _SourceTabState extends State<SourceTab> {
           ('next', 'Next'),
         ], enabled: en),
         GSlide(g, 'media.av_offset_ms', 'A/V offset', -500, 1000, 10, unit: 'ms', enabled: en),
-        GSlide(g, 'mix.media_vol', 'Film sound', 0, 1.5, 0.01, enabled: en),
+        GSlide(g, 'mix.media_vol', 'Video sound', 0, 1.5, 0.01, enabled: en),
       ]),
     ]);
   }
@@ -367,7 +367,7 @@ class _SourceTabState extends State<SourceTab> {
           ('hsbs', 'Half side by side'),
           ('htb', 'Half top / bottom'),
         ], enabled: widget.enabled),
-        // Kept for where a film was left, so it can be taken from there again (or from the start)
+        // Kept for where a video was left, so it can be taken from there again (or from the start)
         SizedBox(
           height: 34,
           child: at == null
@@ -561,7 +561,7 @@ String _time(double s) {
 
 /// Skip back, Play or Pause, skip on, and the progress bar you can drag: in
 /// the same place whatever's on. With nothing playing they wait (disabled);
-/// Play puts the picked film on.
+/// Play puts the picked video on.
 class MediaControls extends StatefulWidget {
   final HiveSightGuide g;
   final bool enabled;
@@ -602,7 +602,7 @@ class _MediaControlsState extends State<MediaControls> {
   Widget build(BuildContext context) {
     final g = widget.g;
     final go = widget.enabled && !g.transitioning;
-    // Two things the bar can set: where the film that's on is, or, with one only picked, where it starts
+    // Two things the bar can set: where the video that's on is, or, with one only picked, where it starts
     final cueing = g.playTakesCue;
     final live = g.liveIsFile && g.mediaDuration > 0 && !cueing;
     final length = cueing ? g.cueDuration : g.mediaDuration;
