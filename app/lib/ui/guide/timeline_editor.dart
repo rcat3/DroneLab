@@ -14,6 +14,7 @@ import 'package:flutter/material.dart' hide Clip;
 import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_clips.dart';
+import '../../comm/hivesight_effects.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_media_probe.dart';
 import '../../comm/hivesight_preview_state.dart';
@@ -110,8 +111,19 @@ class _Template {
   final ClipKind? kind;
   final Map<String, dynamic> cue;
   final double? length;
-  final double fadeOut;
-  const _Template(this.icon, this.kind, this.cue, [this.length, this.fadeOut = 0]);
+  final double fadeOut, inFade;
+
+  /// Which heading it is listed under.
+  final String group;
+  const _Template(
+    this.icon,
+    this.kind,
+    this.cue, [
+    this.length,
+    this.fadeOut = 0,
+    this.inFade = 0,
+    this.group = 'Pictures, words and toys',
+  ]);
 }
 
 class TimelineEditorPage extends StatefulWidget {
@@ -833,7 +845,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           style: TextStyle(color: Kc.dim, fontSize: 12),
         ),
       ),
-      for (final e in _templates.entries)
+      for (final (i, e) in _templates.entries.indexed) ...[
+        if (i == 0 || _templates.entries.elementAt(i - 1).value.group != e.value.group)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+            child: Text(e.value.group, style: const TextStyle(color: Kc.muted, fontSize: 12)),
+          ),
         if (e.value.kind == null)
           ListTile(dense: true, leading: Icon(e.value.icon), title: Text(e.key), onTap: () => _addTemplate(e.key))
         else
@@ -845,13 +862,36 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
               dense: true,
               leading: Icon(e.value.icon),
               title: Text(e.key),
+              subtitle: e.value.group == 'Effects' ? Text(effectDef('${e.value.cue['effect']}')!.blurb) : null,
               onTap: () => _addTemplate(e.key),
             ),
           ),
+      ],
     ],
   );
 
+  static const _effectIcons = <String, IconData>{
+    'spiral': Icons.cyclone,
+    'beats': Icons.graphic_eq,
+    'photic': Icons.flash_on,
+    'screen': Icons.brightness_6,
+    'dim': Icons.brightness_low,
+    'levels': Icons.volume_up_outlined,
+    'zoom': Icons.zoom_in,
+  };
+
   static final _templates = <String, _Template>{
+    // Effects: each lasts a while, with settings of its own, and fades in and out
+    for (final d in effectDefs)
+      d.label: _Template(
+        _effectIcons[d.id] ?? Icons.auto_awesome,
+        ClipKind.effect,
+        {'type': 'effect', 'effect': d.id, 'params': d.starts},
+        d.id == 'dim' ? 4 : 20,
+        d.fades ? 2 : 0,
+        d.fades ? 2 : 0,
+        'Effects',
+      ),
     'Words': _Template(
       Icons.text_fields,
       ClipKind.words,
@@ -869,43 +909,102 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       'source': {'kind': 'black'},
       'transition': {'effect': 'fade', 's': 2.0},
     }, 5),
-    'Set a setting': _Template(Icons.tune, ClipKind.look, {'type': 'set', 'path': 'fx.fade', 'value': 1.0}, 0),
-    'Ramp a setting': _Template(Icons.show_chart, ClipKind.look, {
-      'type': 'ramp',
-      'path': 'spiral.amount',
-      'to': 0.5,
-      's': 3.0,
-    }, 3),
-    'Toys: levels': _Template(Icons.vibration, ClipKind.toys, {
-      'type': 'toys',
-      'v': ToyCue.set(1, [5]).encode(),
-    }, 5),
-    'Hold the video': _Template(Icons.pause_circle_outline, null, {'type': 'video', 'paused': true}),
-    'Let the video go': _Template(Icons.play_circle_outline, null, {'type': 'video', 'paused': false}),
-    'Jump the video to…': _Template(Icons.fast_forward_outlined, null, {'type': 'video', 'seek': 0.0}),
-    'Hold the music': _Template(Icons.pause_circle_outline, null, {
-      'type': 'audio_ctl',
-      'track': 'music',
-      'paused': true,
-    }),
-    'Let the music go': _Template(Icons.play_circle_outline, null, {
-      'type': 'audio_ctl',
-      'track': 'music',
-      'paused': false,
-    }),
+    'Toys: levels': _Template(
+      Icons.vibration,
+      ClipKind.toys,
+      {
+        'type': 'toys',
+        'v': ToyCue.set(1, [5]).encode(),
+      },
+      5,
+      2,
+      2,
+    ),
+    'Hold the video': _Template(
+      Icons.pause_circle_outline,
+      null,
+      {'type': 'video', 'paused': true},
+      null,
+      0,
+      0,
+      'While a video or music plays',
+    ),
+    'Let the video go': _Template(
+      Icons.play_circle_outline,
+      null,
+      {'type': 'video', 'paused': false},
+      null,
+      0,
+      0,
+      'While a video or music plays',
+    ),
+    'Jump the video to…': _Template(
+      Icons.fast_forward_outlined,
+      null,
+      {'type': 'video', 'seek': 0.0},
+      null,
+      0,
+      0,
+      'While a video or music plays',
+    ),
+    'Hold the music': _Template(
+      Icons.pause_circle_outline,
+      null,
+      {'type': 'audio_ctl', 'track': 'music', 'paused': true},
+      null,
+      0,
+      0,
+      'While a video or music plays',
+    ),
+    'Let the music go': _Template(
+      Icons.play_circle_outline,
+      null,
+      {'type': 'audio_ctl', 'track': 'music', 'paused': false},
+      null,
+      0,
+      0,
+      'While a video or music plays',
+    ),
+    // a single setting, for anything the effects don't cover
+    'A setting, at once': _Template(
+      Icons.tune,
+      ClipKind.look,
+      {'type': 'set', 'path': 'fx.fade', 'value': 1.0},
+      0,
+      0,
+      0,
+      'Anything else',
+    ),
+    'A setting, gliding': _Template(
+      Icons.show_chart,
+      ClipKind.look,
+      {'type': 'ramp', 'path': 'spiral.amount', 'to': 0.5, 's': 3.0},
+      3,
+      0,
+      0,
+      'Anything else',
+    ),
   };
 
   void _addTemplate(String name, {double? at, int? track}) {
     final t = _templates[name]!;
     final cue = jsonDecode(jsonEncode(t.cue)) as Map<String, dynamic>;
     if (t.kind == null) return _addSub(cue);
-    _addClip(t.kind!, cue, t.length, fadeOut: t.fadeOut, at: at, track: track);
+    _addClip(t.kind!, cue, t.length, fadeOut: t.fadeOut, inFade: t.inFade, at: at, track: track);
   }
 
   /// A clip at the playhead.
-  void _addClip(ClipKind kind, Map<String, dynamic> cue, double? length, {double fadeOut = 0, double? at, int? track}) {
+  void _addClip(
+    ClipKind kind,
+    Map<String, dynamic> cue,
+    double? length, {
+    double fadeOut = 0,
+    double inFade = 0,
+    double? at,
+    int? track,
+  }) {
     _edit(() {
-      final c = clips.place(kind, at ?? _t, length, cue, fadeOut: fadeOut, track: track);
+      final c = clips.place(kind, at ?? _t, length, cue, fadeOut: fadeOut, track: track)..inFade = inFade;
       _settle(c); // dropped on a clip: another track, or a transition
       _sel = clips.clips.indexOf(c);
       _selT = null;

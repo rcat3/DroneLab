@@ -18,6 +18,10 @@
 /// - A toys clip holds its channels until it ends (a stop, or a zero-level set) or a later clip takes them
 ///   over: the last to start owns a channel. Its fade-out is a few stepped sets, or a plain cut.
 /// - `set` is a point (length 0) and `ramp` lasts its `s`.
+/// - An effect (a spiral, binaural beats...) lasts a while and holds a set of settings; it is written as `set` and
+///   `ramp` cues, which carry a tag (`fxg`), and the first of them the whole clip (`fxclip`), so that opening the
+///   recording again finds the effect and not a heap of settings. A toys clip with a fade in or out is kept the same
+///   way (its fades are stepped sets, which look like nothing else).
 /// A clip with no length ([Clip.length] null) has no end of its own: it runs to the recording's end.
 library;
 
@@ -25,10 +29,11 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'board_protocol.dart' show OthersCommand;
+import 'hivesight_effects.dart';
 import 'hivesight_timeline.dart';
 import 'hivesight_toy_cue.dart';
 
-enum ClipKind { look, visual, words, music, voice, toys }
+enum ClipKind { look, visual, words, effect, music, voice, toys }
 
 /// How long a step of a toys fade-out is, seconds.
 const toyFadeStep = 0.25;
@@ -56,11 +61,22 @@ class Clip {
   /// as seconds after [start].
   List<Map<String, dynamic>> subs;
 
-  /// Words, music and toys: how long the last part of the clip fades out, seconds (0: a cut).
+  /// Words, music, toys and effects: how long the last part of the clip fades out, seconds (0: a cut).
   double fadeOut;
 
-  Clip(this.kind, this.track, this.start, this.length, this.cue, {List<Map<String, dynamic>>? subs, this.fadeOut = 0})
-    : subs = subs ?? [];
+  /// Toys and effects: how long the first part of the clip fades in, seconds (0: at once).
+  double inFade;
+
+  Clip(
+    this.kind,
+    this.track,
+    this.start,
+    this.length,
+    this.cue, {
+    List<Map<String, dynamic>>? subs,
+    this.fadeOut = 0,
+    this.inFade = 0,
+  }) : subs = subs ?? [];
 
   double? get end => length == null ? null : start + length!;
 
@@ -74,6 +90,7 @@ class Clip {
     ClipKind.visual => transition == 'cut' ? 0.0 : (((cue['transition'] as Map?)?['s']) as num?)?.toDouble() ?? 0.0,
     ClipKind.words => (cue['fade'] as num?)?.toDouble() ?? 1.0,
     ClipKind.music || ClipKind.voice => (cue['fade_s'] as num?)?.toDouble() ?? 0.0,
+    ClipKind.toys || ClipKind.effect => inFade,
     _ => null,
   };
 
@@ -89,12 +106,16 @@ class Clip {
         cue['fade'] = v;
       case ClipKind.music || ClipKind.voice:
         cue['fade_s'] = v;
+      case ClipKind.toys || ClipKind.effect:
+        inFade = v;
       default:
     }
   }
 
   /// Whether it has a fade-out that can be set (it has to end).
-  bool get canFadeOut => length != null && (kind == ClipKind.words || kind == ClipKind.music || kind == ClipKind.toys);
+  bool get canFadeOut =>
+      length != null &&
+      (kind == ClipKind.words || kind == ClipKind.music || kind == ClipKind.toys || kind == ClipKind.effect);
 
   Map<String, dynamic> toJson() => {
     'kind': kind.name,
@@ -104,6 +125,7 @@ class Clip {
     'cue': cue,
     if (subs.isNotEmpty) 'subs': subs,
     if (fadeOut != 0) 'fadeOut': fadeOut,
+    if (inFade != 0) 'inFade': inFade,
   };
 
   factory Clip.fromJson(Map<String, dynamic> j) => Clip(
@@ -114,6 +136,7 @@ class Clip {
     _clone(j['cue']) as Map<String, dynamic>,
     subs: [for (final s in (j['subs'] as List?) ?? const []) _clone(s) as Map<String, dynamic>],
     fadeOut: ((j['fadeOut'] as num?) ?? 0).toDouble(),
+    inFade: ((j['inFade'] as num?) ?? 0).toDouble(),
   );
 }
 
@@ -415,6 +438,8 @@ class ClipDoc {
         if (at.held) b.subs.insert(0, {'type': 'audio_ctl', 'track': 'music', 'paused': true, 't': 0.0});
       case ClipKind.words:
         b.cue['fade'] = 0.0;
+      case ClipKind.toys || ClipKind.effect:
+        b.inFade = 0;
       default:
     }
     clips.insert(clips.indexOf(c) + 1, b);
@@ -437,6 +462,7 @@ class ClipDoc {
     final k = same.indexOf(i);
     return switch (t.kind) {
       ClipKind.look => n == 1 ? 'Settings' : 'Settings ${k + 1}',
+      ClipKind.effect => n == 1 ? 'Effects' : 'Effects ${k + 1}',
       ClipKind.visual => n == 1 ? 'Picture' : 'Picture ${n - k}',
       ClipKind.words => n == 1 ? 'Words' : 'Words ${k + 1}',
       ClipKind.music => n == 1 ? 'Music' : 'Music ${k + 1}',
@@ -463,8 +489,21 @@ class ClipDoc {
       return c;
     }
 
+    // effects and faded toys carry their clip in the first of their cues; the cues made from it are dropped
+    final carried = {
+      for (final e in d.events)
+        if (e['fxclip'] is Map && e['fxg'] != null) e['fxg'],
+    };
     for (final e in d.events) {
       final t = _t(e);
+      if (e['fxg'] != null && carried.contains(e['fxg'])) {
+        final carry = e['fxclip'];
+        if (carry is Map) {
+          final c = Clip.fromJson({...Map<String, dynamic>.from(carry), 'track': 0, 'start': t});
+          clips.add(c);
+        }
+        continue;
+      }
       switch (e['type']) {
         case 'set':
           add(ClipKind.look, e, 0);
@@ -613,7 +652,15 @@ class ClipDoc {
   /// Gives every clip a track: one for each layer of words, otherwise the first one it fits on.
   void _layOut() {
     final horizon = _horizon;
-    const order = [ClipKind.look, ClipKind.visual, ClipKind.words, ClipKind.music, ClipKind.voice, ClipKind.toys];
+    const order = [
+      ClipKind.visual,
+      ClipKind.words,
+      ClipKind.effect,
+      ClipKind.music,
+      ClipKind.voice,
+      ClipKind.toys,
+      ClipKind.look,
+    ];
     for (final k in order) {
       final mine = clips.where((c) => c.kind == k).toList()..sort((a, b) => a.start.compareTo(b.start));
       if (k == ClipKind.words) {
@@ -738,7 +785,10 @@ class ClipDoc {
       subsOf(c);
     }
 
-    _toys(of(ClipKind.toys), put);
+    var group = 0;
+    int nextGroup() => ++group;
+    _effects(of(ClipKind.effect), put, nextGroup);
+    _toys(of(ClipKind.toys), put, nextGroup);
 
     for (final e in others) {
       put(_t(e), 1, {...e}..remove('t'));
@@ -853,25 +903,107 @@ class ClipDoc {
     return (pos: math.max(0.0, from + now), held: paused != null);
   }
 
-  void _toys(List<Clip> toys, void Function(double, int, Map<String, dynamic>) put) {
-    // Last to start owns a channel. Starts before steps before ends at the same moment, so a clip that
-    // takes the channels over at the moment another ends isn't cut off in between.
+  /// What an effect clip is made of in a recording: its settings set when it starts (glided in over its fade in),
+  /// put back to what they usually are when it ends (glided out over its fade out). The last to start has a
+  /// setting: an earlier effect that ends while a later one is on leaves it alone.
+  void _effects(List<Clip> effects, void Function(double, int, Map<String, dynamic>) put, int Function() nextGroup) {
+    // (when, rank, which, what): starts before the fade outs before the ends at the same moment
     final ops = <(double, int, int, Clip)>[];
+    final ids = <Clip, int>{};
+    final live = <Clip, ({double fadeIn, double fadeOut})>{};
     var n = 0;
-    final sent = <String>{};
-    for (final c in toys) {
+    for (final c in effects) {
+      final def = effectDef('${c.cue['effect']}');
+      if (def == null) continue;
+      ids[c] = nextGroup();
+      final length = c.length;
+      final fi = length == null ? c.inFade : math.min(c.inFade, length);
+      final fo = length == null ? 0.0 : math.min(c.fadeOut, length - fi);
+      live[c] = (fadeIn: math.max(0, fi), fadeOut: math.max(0, fo));
       ops.add((c.start, 0, n++, c));
-      if (c.length == null) continue;
-      final cue = ToyCue.parse('${c.cue['v']}');
-      final plain = cue.kind == ToyKind.set && !cue.custom && cue.builtIn == null;
-      final fo = math.min(c.fadeOut, c.length!);
-      if (plain && fo > _eps) {
-        final steps = math.max(1, (fo / toyFadeStep).round());
-        for (var k = 1; k < steps; k++) {
-          ops.add((c.start + c.length! - fo + k * fo / steps, 1 + k, n++, c));
+      if (length != null) {
+        if (fo > _eps) ops.add((c.start + length - fo, 1, n++, c));
+        ops.add((c.start + length, 2, n++, c));
+      }
+    }
+    ops.sort((a, b) {
+      final x = a.$1.compareTo(b.$1);
+      if (x != 0) return x;
+      final y = a.$2.compareTo(b.$2);
+      return y != 0 ? y : a.$3.compareTo(b.$3);
+    });
+    final owner = <String, Clip>{};
+    final first = <Clip>{};
+    // the cue as it goes into the recording: tagged as part of the clip, and the first carries the whole clip
+    void emit(double t, Clip c, Map<String, dynamic> e) {
+      final tagged = {...e, 'fxg': ids[c]};
+      if (first.add(c)) tagged['fxclip'] = {...c.toJson()..remove('track')};
+      put(t, 1, tagged);
+    }
+
+    for (final (t, rank, _, c) in ops) {
+      final def = effectDef('${c.cue['effect']}')!;
+      final fades = live[c]!;
+      final given = (c.cue['params'] as Map?) ?? const {};
+      for (final p in def.params) {
+        final value = given[p.key] ?? p.start;
+        if (rank == 0) {
+          owner[p.key] = c;
+          if (p.fades && p.kind != ParamKind.flag && fades.fadeIn > _eps) {
+            emit(t, c, {'type': 'set', 'path': p.key, 'value': p.def});
+            emit(t, c, {'type': 'ramp', 'path': p.key, 'to': value, 's': _r(fades.fadeIn)});
+          } else {
+            emit(t, c, {'type': 'set', 'path': p.key, 'value': value});
+          }
+        } else if (!identical(owner[p.key], c)) {
+          continue;
+        } else if (rank == 1) {
+          if (p.fades && p.kind != ParamKind.flag) {
+            emit(t, c, {'type': 'ramp', 'path': p.key, 'to': p.def, 's': _r(fades.fadeOut)});
+          }
+        } else {
+          owner.remove(p.key);
+          emit(t, c, {'type': 'set', 'path': p.key, 'value': p.def});
         }
       }
-      ops.add((c.start + c.length!, 1 << 20, n++, c));
+    }
+  }
+
+  void _toys(List<Clip> toys, void Function(double, int, Map<String, dynamic>) put, int Function() nextGroup) {
+    // Last to start owns a channel. Starts before fade-in steps before fade-out steps before ends at the same
+    // moment, so a clip that takes the channels over at the moment another ends isn't cut off in between.
+    const start = 0, stepIn = 1, stepOut = 2, end = 3;
+    final ops = <(double, int, int, Clip, int)>[]; // when, what, order, clip, which step
+    var n = 0;
+    final sent = <String>{};
+    final ids = <Clip, int>{};
+    final inSteps = <Clip, int>{}, outSteps = <Clip, int>{};
+    for (final c in toys) {
+      final cue = ToyCue.parse('${c.cue['v']}');
+      final plain = cue.kind == ToyKind.set && !cue.custom && cue.builtIn == null;
+      final length = c.length;
+      final fi = plain ? (length == null ? c.inFade : math.min(c.inFade, length)) : 0.0;
+      final fo = plain && length != null ? math.min(c.fadeOut, length - fi) : 0.0;
+      ops.add((c.start, start, n++, c, 0));
+      if (fi > _eps) {
+        final steps = math.max(1, (fi / toyFadeStep).round());
+        inSteps[c] = steps;
+        for (var k = 1; k < steps; k++) {
+          ops.add((c.start + k * fi / steps, stepIn, n++, c, k));
+        }
+      }
+      if (length != null) {
+        if (fo > _eps) {
+          final steps = math.max(1, (fo / toyFadeStep).round());
+          outSteps[c] = steps;
+          for (var k = 1; k < steps; k++) {
+            ops.add((c.start + length - fo + k * fo / steps, stepOut, n++, c, k));
+          }
+        }
+        ops.add((c.start + length, end, n++, c, 0));
+      }
+      // a fade is stepped sets, which look like nothing else: the clip is carried in the first of them
+      if (fi > _eps || fo > _eps) ids[c] = nextGroup();
     }
     ops.sort((a, b) {
       final x = a.$1.compareTo(b.$1);
@@ -880,17 +1012,33 @@ class ClipDoc {
       return y != 0 ? y : a.$3.compareTo(b.$3);
     });
     final owner = List<Clip?>.filled(OthersCommand.vibeChannels, null);
+    final first = <Clip>{};
     Map<String, dynamic> toyCue(ToyCue c) => {'type': 'toys', 'v': c.encode()};
-    for (final (t, order, _, c) in ops) {
+    void emit(double t, Clip c, Map<String, dynamic> e) {
+      final id = ids[c];
+      if (id == null) return put(t, 1, e);
+      final tagged = {...e, 'fxg': id};
+      if (first.add(c)) tagged['fxclip'] = {...c.toJson()..remove('track')};
+      put(t, 1, tagged);
+    }
+
+    for (final (t, what, _, c, k) in ops) {
       final cue = ToyCue.parse('${c.cue['v']}');
       if (cue.kind != ToyKind.set) continue;
-      if (order == 0) {
+      if (what == start) {
         if (cue.custom && sent.add(cue.hashHex!)) {
           for (final p in parts) {
             if (ToyParts.partOf(p) == cue.hashHex) put(t, 1, {...p});
           }
         }
-        put(t, 1, c.cue);
+        final steps = inSteps[c];
+        if (steps == null) {
+          emit(t, c, c.cue);
+        } else {
+          // the first step of the fade in: a part of each level
+          final levels = [for (final l in cue.levels) (l / steps).round()];
+          emit(t, c, toyCue(ToyCue.set(cue.mask, levels, speed: cue.speed, react: cue.react)));
+        }
         for (var i = 0; i < owner.length; i++) {
           if (cue.mask & (1 << i) != 0) owner[i] = c;
         }
@@ -901,16 +1049,19 @@ class ClipDoc {
         if (identical(owner[i], c)) mine |= 1 << i;
       }
       if (mine == 0) continue;
-      if (order == 1 << 20) {
+      if (what == end) {
         for (var i = 0; i < owner.length; i++) {
           if (identical(owner[i], c)) owner[i] = null;
         }
-        put(t, 1, owner.every((o) => o == null) ? toyCue(const ToyCue.stop()) : toyCue(ToyCue.set(mine, const [])));
+        emit(t, c, owner.every((o) => o == null) ? toyCue(const ToyCue.stop()) : toyCue(ToyCue.set(mine, const [])));
+      } else if (what == stepIn) {
+        final steps = inSteps[c]!;
+        final levels = [for (final l in cue.levels) (l * (k + 1) / steps).round()];
+        emit(t, c, toyCue(ToyCue.set(mine, levels, speed: cue.speed, react: cue.react)));
       } else {
-        final steps = math.max(1, (math.min(c.fadeOut, c.length!) / toyFadeStep).round());
-        final k = order - 1;
+        final steps = outSteps[c]!;
         final levels = [for (final l in cue.levels) (l * (1 - k / steps)).round()];
-        put(t, 1, toyCue(ToyCue.set(mine, levels, speed: cue.speed, react: cue.react)));
+        emit(t, c, toyCue(ToyCue.set(mine, levels, speed: cue.speed, react: cue.react)));
       }
     }
   }
