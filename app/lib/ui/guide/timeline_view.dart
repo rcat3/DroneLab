@@ -5,6 +5,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -12,6 +13,7 @@ import 'package:flutter/material.dart' hide Clip;
 import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_clips.dart';
+import '../../comm/hivesight_media_probe.dart';
 import '../theme.dart';
 import 'timeline_util.dart';
 
@@ -37,6 +39,32 @@ IconData clipIcon(ClipKind k) => switch (k) {
   ClipKind.voice => Icons.mic_none,
   ClipKind.toys => Icons.vibration,
 };
+
+/// What a clip shows behind its label: frames along a video, a still picture repeated, or the shape of a sound.
+class ClipArt {
+  final Thumbnails? frames;
+  final Uint8List? still;
+  final Waveform? wave;
+
+  /// Seconds into the file where the clip starts, and how long the file is (frames wrap round for a loop).
+  final double from;
+  final double? duration;
+  final bool loop;
+
+  /// Width over height of one eye's frame, and how the two eyes are laid out in the file.
+  final double aspect;
+  final String layout;
+  const ClipArt({
+    this.frames,
+    this.still,
+    this.wave,
+    this.from = 0,
+    this.duration,
+    this.loop = false,
+    this.aspect = 16 / 9,
+    this.layout = 'mono',
+  });
+}
 
 /// What a drag on a clip does.
 enum DragKind { move, trimStart, trimEnd, fadeIn, fadeOut }
@@ -81,6 +109,11 @@ class TimelineView extends StatelessWidget {
   /// A right click on a transition.
   final void Function(int clip, Offset at) onTransitionMenu;
 
+  /// What to show in a clip (null: nothing), and how long a clip with no end of its own lasts of itself (a sound's or
+  /// video's file; null: not known).
+  final ClipArt? Function(Clip clip)? art;
+  final double? Function(Clip clip)? naturalLength;
+
   /// Zoom by [factor] with the time at [dx] pixels in staying where it is (Ctrl and the wheel).
   final void Function(double factor, double dx) onZoom;
 
@@ -100,6 +133,8 @@ class TimelineView extends StatelessWidget {
     this.selectedTransition,
     required this.onSelectTransition,
     required this.onTransitionMenu,
+    this.art,
+    this.naturalLength,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -332,11 +367,76 @@ class TimelineView extends StatelessWidget {
     ];
   }
 
+  /// Frames, a still or a waveform across a clip's bar.
+  Widget _artLayer(ClipArt a, double w, double h, Color color) {
+    if (a.wave != null) {
+      return CustomPaint(painter: _WavePainter(a.wave!, a.from, zoom, color));
+    }
+    final still = a.still;
+    if (still != null) {
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          image: DecorationImage(
+            image: ResizeImage(MemoryImage(still), height: 64),
+            repeat: ImageRepeat.repeatX,
+            fit: BoxFit.fitHeight,
+            alignment: Alignment.centerLeft,
+          ),
+        ),
+      );
+    }
+    final f = a.frames;
+    if (f == null) return const SizedBox.shrink();
+    // tiles as wide as a frame is, no more than 60 of them across however long the bar is
+    final eye = a.layout == 'sbs' || a.layout == 'hsbs'
+        ? a.aspect / 2
+        : (a.layout == 'tb' || a.layout == 'htb' ? a.aspect * 2 : a.aspect);
+    final count = math.min(60, math.max(1, (w / (h * eye)).ceil()));
+    final tile = w / count;
+    return Row(
+      children: [
+        for (var i = 0; i < count; i++)
+          SizedBox(
+            width: tile,
+            height: h,
+            child: ClipRect(child: _frame(f, a, ((i + 0.5) * tile) / zoom, tile, h)),
+          ),
+      ],
+    );
+  }
+
+  Widget _frame(Thumbnails f, ClipArt a, double offset, double tile, double h) {
+    var t = a.from + offset;
+    final d = a.duration;
+    if (d != null && d > 0) t = a.loop ? t % d : math.min(t, d);
+    final image = Image.file(
+      File(f.at(t)),
+      cacheHeight: 96,
+      gaplessPlayback: true,
+      filterQuality: FilterQuality.low,
+      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    );
+    return switch (a.layout) {
+      'sbs' || 'hsbs' => FittedBox(
+        fit: BoxFit.cover,
+        alignment: Alignment.centerLeft,
+        child: Align(alignment: Alignment.centerLeft, widthFactor: 0.5, child: image),
+      ),
+      'tb' || 'htb' => FittedBox(
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+        child: Align(alignment: Alignment.topCenter, heightFactor: 0.5, child: image),
+      ),
+      _ => FittedBox(fit: BoxFit.cover, child: image),
+    };
+  }
+
   Widget _clip(int i, double length) {
     final c = doc.clips[i];
     final point = c.length == 0;
     final open = c.length == null;
-    final w = point ? 14.0 : math.max(((c.length ?? math.max(length - c.start, 1)) * zoom), 8.0);
+    final open0 = naturalLength?.call(c) ?? math.max(length - c.start, 1);
+    final w = point ? 14.0 : math.max(((c.length ?? open0) * zoom), 8.0);
     final sel = i == selected;
     final color = clipColor(c.kind);
     final overlap = doc.transitionAt(c) != null;
@@ -395,6 +495,7 @@ class TimelineView extends StatelessWidget {
                       : Stack(
                           fit: StackFit.expand,
                           children: [
+                            if (art?.call(c) case final a?) _artLayer(a, w, h - 2, color),
                             CustomPaint(painter: _FadePainter(fiW, foW, c.transition == 'dissolve')),
                             Align(
                               alignment: Alignment.centerLeft,
@@ -408,7 +509,11 @@ class TimelineView extends StatelessWidget {
                                         maxLines: 1,
                                         overflow: TextOverflow.clip,
                                         softWrap: false,
-                                        style: const TextStyle(color: Colors.white, fontSize: 11),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          shadows: [Shadow(blurRadius: 3), Shadow(blurRadius: 1)],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -552,6 +657,33 @@ class _DragZoneState extends State<_DragZone> {
       child: widget.child,
     ),
   );
+}
+
+/// The loudness of a sound along a clip, a bar for each couple of pixels, scaled so the loudest part fills the bar.
+class _WavePainter extends CustomPainter {
+  final Waveform wave;
+  final double from, zoom;
+  final Color color;
+  _WavePainter(this.wave, this.from, this.zoom, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = wave.maxPeak;
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.4)
+      ..strokeWidth = 1.5;
+    final mid = size.height / 2;
+    for (var x = 0.0; x < size.width; x += 2) {
+      final t0 = from + x / zoom;
+      if (t0 >= wave.seconds) break;
+      final v = (wave.peak(t0, from + (x + 2) / zoom) / top).clamp(0.0, 1.0);
+      final half = math.max(0.5, v * (mid - 2));
+      canvas.drawLine(Offset(x, mid - half), Offset(x, mid + half), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter o) => o.wave != wave || o.from != from || o.zoom != zoom;
 }
 
 /// The shapes of a clip's fades: a wedge across the top for a fade, a cross for a dissolve.

@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_clips.dart';
 import '../../comm/hivesight_guide.dart';
+import '../../comm/hivesight_media_probe.dart';
 import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
@@ -134,6 +135,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   String? _dragBefore;
   final _scroll = ScrollController();
 
+  /// What ffmpeg says about the files: how long they are, frames of the videos, the shape of the sounds.
+  final _probe = MediaProbe();
+  final _stills = <String, Uint8List>{};
+  final _askedArt = <String>{};
+
   /// Changes when the inspector has to make its fields again (after an undo, say).
   int _version = 0;
 
@@ -157,11 +163,18 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    _probe.addListener(_onProbe);
+  }
+
+  void _onProbe() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _probe.removeListener(_onProbe);
+    _probe.dispose();
     _timer?.cancel();
     _scroll.dispose();
     _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
@@ -405,28 +418,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
         child: Text('Click one to put it at the playhead.', style: TextStyle(color: Kc.dim, fontSize: 12)),
       ),
-      for (final m in _files.values)
-        ListTile(
-          dense: true,
-          leading: Icon(switch (mediaKindOf(m.name)) {
-            'image' => Icons.image_outlined,
-            'video' => Icons.movie_outlined,
-            _ => Icons.music_note,
-          }),
-          title: Text(m.name.split('/').last, overflow: TextOverflow.ellipsis),
-          subtitle: Text(formatBytes(m.size)),
-          onTap: () => _addMedia(m.name, mediaKindOf(m.name) == 'sound' ? 'music' : mediaKindOf(m.name)!),
-          trailing: mediaKindOf(m.name) == 'sound'
-              ? PopupMenuButton<String>(
-                  tooltip: 'Put it at the playhead as…',
-                  onSelected: (as) => _addMedia(m.name, as),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'music', child: Text('Music')),
-                    PopupMenuItem(value: 'voice', child: Text('Voice')),
-                  ],
-                )
-              : null,
-        ),
+      for (final m in _files.values) _mediaTile(m),
       ListTile(
         dense: true,
         leading: const Icon(Icons.add),
@@ -448,6 +440,48 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       ),
     ],
   );
+
+  /// One file in the media list: a frame or the picture, its name, how long it is.
+  Widget _mediaTile(EditedMedia m) {
+    final kind = mediaKindOf(m.name)!;
+    _wantArt(m.name, kind);
+    final info = _probe.infoNow(m.name);
+    final frame = kind == 'video' ? _probe.thumbnailsNow(m.name)?.files.firstOrNull : null;
+    final still = kind == 'image' ? _stills[m.name] : null;
+    final tile = SizedBox(
+      width: 56,
+      height: 32,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(3),
+        child: ColoredBox(
+          color: Kc.raised,
+          child: still != null
+              ? Image.memory(still, fit: BoxFit.cover, cacheHeight: 64, gaplessPlayback: true)
+              : frame != null
+              ? Image.file(File(frame), fit: BoxFit.cover, cacheHeight: 64, gaplessPlayback: true)
+              : Icon(kind == 'sound' ? Icons.music_note : Icons.movie_outlined, size: 18, color: Kc.dim),
+        ),
+      ),
+    );
+    final d = info?.duration;
+    return ListTile(
+      dense: true,
+      leading: tile,
+      title: Text(m.name.split('/').last, overflow: TextOverflow.ellipsis),
+      subtitle: Text('${formatBytes(m.size)}${d == null || kind == 'image' ? '' : ' · ${clock(d)}'}'),
+      onTap: () => _addMedia(m.name, kind == 'sound' ? 'music' : kind),
+      trailing: kind == 'sound'
+          ? PopupMenuButton<String>(
+              tooltip: 'Put it at the playhead as…',
+              onSelected: (as) => _addMedia(m.name, as),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'music', child: Text('Music')),
+                PopupMenuItem(value: 'voice', child: Text('Voice')),
+              ],
+            )
+          : null,
+    );
+  }
 
   Widget _cueList() => ListView(
     children: [
@@ -512,8 +546,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   /// A clip at the playhead.
-  void _addClip(ClipKind kind, Map<String, dynamic> cue, double? length, {double fadeOut = 0}) {
-    _edit(() => _sel = clips.clips.indexOf(clips.place(kind, _t, length, cue, fadeOut: fadeOut)));
+  void _addClip(ClipKind kind, Map<String, dynamic> cue, double? length, {double fadeOut = 0, double? at}) {
+    _edit(() => _sel = clips.clips.indexOf(clips.place(kind, at ?? _t, length, cue, fadeOut: fadeOut)));
   }
 
   /// A video or music cue (held, let go, jumped) for the clip that is playing at the playhead.
@@ -544,26 +578,49 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   /// A picture, video or sound from the recording's files, at the playhead. [as] is image, video, music or voice.
-  void _addMedia(String name, String as) {
+  /// A video or sound comes in as long as its file is, once that is known.
+  Future<void> _addMedia(String name, String as) async {
+    final at = _t;
+    double? length;
+    if (as != 'image') {
+      try {
+        length = (await _probe.info(name, await _videoFile(name)))?.duration;
+      } catch (_) {
+        length = null;
+      }
+      if (!mounted) return;
+    }
     switch (as) {
       case 'image':
-        _addClip(ClipKind.visual, {
-          'type': 'picture',
-          'source': {'kind': 'image', 'file': name, 'layout': 'mono'},
-          'transition': {'effect': 'fade', 's': 2.0},
-        }, 5);
-      case 'video':
-        _addClip(ClipKind.visual, {
-          'type': 'picture',
-          'source': {'kind': 'file', 'file': name, 'layout': 'mono', 'from_s': 0.0},
-          'transition': {'effect': 'fade', 's': 2.0},
-        }, 10);
-      default:
         _addClip(
-          as == 'voice' ? ClipKind.voice : ClipKind.music,
-          {'type': 'audio', 'track': as, 'file': name, 'from_s': 0.0, 'gain': 0.5, 'fade_s': as == 'voice' ? 0.0 : 2.0},
-          as == 'voice' ? null : 20,
-          fadeOut: as == 'voice' ? 0 : 2,
+          ClipKind.visual,
+          {
+            'type': 'picture',
+            'source': {'kind': 'image', 'file': name, 'layout': 'mono'},
+            'transition': {'effect': 'fade', 's': 2.0},
+          },
+          5,
+          at: at,
+        );
+      case 'video':
+        _addClip(
+          ClipKind.visual,
+          {
+            'type': 'picture',
+            'source': {'kind': 'file', 'file': name, 'layout': 'mono', 'from_s': 0.0},
+            'transition': {'effect': 'fade', 's': 2.0},
+          },
+          length ?? 10,
+          at: at,
+        );
+      default:
+        final music = as != 'voice';
+        _addClip(
+          music ? ClipKind.music : ClipKind.voice,
+          {'type': 'audio', 'track': as, 'file': name, 'from_s': 0.0, 'gain': 0.5, 'fade_s': music ? 2.0 : 0.0},
+          music ? (length ?? 20) : null,
+          fadeOut: music ? math.min(2, (length ?? 20) / 2) : 0,
+          at: at,
         );
     }
   }
@@ -788,6 +845,72 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (r != null && r[1] != 0) _edit(() => clips.shiftFrom(r[0], r[1]));
   }
 
+  // ------------------------------------------------------------- what ffmpeg knows
+  /// The file a clip plays and what kind it is ('image', 'video' or 'sound'), if it plays one.
+  static (String, String)? _fileOf(Clip c) {
+    final src = c.cue['source'];
+    if (c.kind == ClipKind.visual && src is Map) {
+      if (src['kind'] == 'image') return ('${src['file']}', 'image');
+      if (src['kind'] == 'file') return ('${src['file']}', 'video');
+    }
+    if ((c.kind == ClipKind.music || c.kind == ClipKind.voice) && c.cue['file'] is String) {
+      return ('${c.cue['file']}', 'sound');
+    }
+    return null;
+  }
+
+  /// Starts finding out about a file (once): its length, and frames or a waveform.
+  void _wantArt(String file, String kind) {
+    if (!_askedArt.add(file)) return;
+    if (kind == 'image') {
+      _mediaBytes(file).then((b) {
+        _stills[file] = b;
+        if (mounted) setState(() {});
+      }, onError: (_) {});
+      return;
+    }
+    _videoFile(file).then((path) async {
+      await _probe.info(file, path);
+      if (kind == 'video') {
+        await _probe.thumbnails(file, path);
+      } else {
+        await _probe.waveform(file, path);
+      }
+    }, onError: (_) {});
+  }
+
+  ClipArt? _art(Clip c) {
+    final f = _fileOf(c);
+    if (f == null) return null;
+    _wantArt(f.$1, f.$2);
+    final info = _probe.infoNow(f.$1);
+    final src = c.cue['source'];
+    return ClipArt(
+      still: f.$2 == 'image' ? _stills[f.$1] : null,
+      frames: f.$2 == 'video' ? _probe.thumbnailsNow(f.$1) : null,
+      wave: f.$2 == 'sound' ? _probe.waveformNow(f.$1) : null,
+      from: _fromOf(c),
+      duration: info?.duration,
+      loop: src is Map && src['loop'] == true,
+      aspect: info?.aspect ?? 16 / 9,
+      layout: src is Map ? '${src['layout'] ?? 'mono'}' : 'mono',
+    );
+  }
+
+  /// How long a video or sound lasts from where its clip starts in it (null: not known, or it isn't one).
+  double? _remaining(Clip c) {
+    final f = _fileOf(c);
+    final d = f == null || f.$2 == 'image' ? null : _probe.infoNow(f.$1)?.duration;
+    return d == null ? null : math.max(0.1, d - _fromOf(c));
+  }
+
+  /// The most a clip can be made to last: what's left of its file (null: no limit, or not known).
+  double? _maxLength(Clip c) {
+    final src = c.cue['source'];
+    if (src is Map && src['loop'] == true) return null;
+    return _remaining(c);
+  }
+
   // ------------------------------------------------------------------- dragging
   /// The times a dragged clip's edge snaps to: the start, the playhead, the end and the other clips' edges.
   double _snapTo(double v, int skip) {
@@ -885,7 +1008,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         ];
       case DragKind.trimEnd:
         final end = o.start + (o.length ?? math.max(doc.length - o.start, 1)) + dt;
-        c.length = _round3(math.max(0.1, _snapTo(end, i) - o.start));
+        var len = math.max(0.1, _snapTo(end, i) - o.start);
+        final cap = _maxLength(o);
+        if (cap != null && len > cap) len = cap;
+        c.length = _round3(len);
         if (c.fadeOut > c.length!) c.fadeOut = c.length!;
       case DragKind.fadeIn:
         c.setFadeIn(math.min(math.max(0, (o.fadeIn ?? 0) + dt), o.length ?? 60));
@@ -1159,6 +1285,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             _sel = null;
           }),
           onTransitionMenu: _transitionMenu,
+          art: _art,
+          naturalLength: _remaining,
           onSeek: _seek,
           onDragStart: _dragStart,
           onDrag: _drag,
