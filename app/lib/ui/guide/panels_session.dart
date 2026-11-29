@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../comm/conversations.dart';
 import '../../comm/hivesight_guide.dart';
@@ -101,20 +102,36 @@ class SetupNeeded extends StatelessWidget {
           onPressed: () async {
             final messenger = ScaffoldMessenger.of(context);
             final why = await g.setUpThisComputer();
-            if (why != null)
+            if (why != null) {
               messenger.showSnackBar(SnackBar(content: Text(why), duration: const Duration(seconds: 12)));
+            }
           },
           icon: const Icon(Icons.build_circle_outlined),
           label: const Text('Set up this computer'),
         ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              await Clipboard.setData(ClipboardData(text: g.installCommands));
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Copied. Paste it into a terminal to read it and run it yourself.')),
+              );
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text("Copy the commands instead"),
+          ),
+        ),
         if (!compact) ...[
-          const SizedBox(height: 6),
           const Text(
-            'This installs them with the system package manager and asks for your password. '
-            'Or in a terminal:',
+            'The button above installs them with the system package manager and asks for your password. '
+            "If you'd rather read the commands first, copy them and run them in a terminal; "
+            'press Check again afterwards:',
             style: gSmall,
           ),
-          SelectableText(g.installCommand, style: Kc.term(12)),
+          SelectableText(g.installCommands, style: Kc.term(12)),
           if (g.setupOutput.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(g.setupOutput.skip(g.setupOutput.length > 4 ? g.setupOutput.length - 4 : 0).join('\n'), style: gSmall),
