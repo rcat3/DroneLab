@@ -7,6 +7,7 @@
 /// play it as a sound that starts at 0 and follows the playhead.
 library;
 
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -20,6 +21,14 @@ const controlStep = 0.25;
 
 /// The longest a synthesised sound goes on, seconds (past it, silence).
 const synthMost = 900.0;
+
+/// Makes [kind] ('beats' or 'typing') for the recording whose timeline is [timeline] (its JSON), [seconds] long, on
+/// another isolate so that the page isn't held up. A function of its own and not a closure in a widget's method,
+/// because a closure there carries the whole widget with it, timers and all, which can't be sent.
+Future<Uint8List> renderInBackground(String kind, String timeline, double seconds) => Isolate.run(() {
+  final doc = TimelineDoc.parse(timeline);
+  return kind == 'beats' ? renderBeats(beatPoints(doc, seconds), seconds) : renderTyping(typeBursts(doc), seconds);
+});
 
 /// What the binaural beats are doing at a moment.
 class BeatPoint {

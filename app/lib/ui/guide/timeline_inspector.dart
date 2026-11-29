@@ -324,7 +324,10 @@ class _InspectorState extends State<Inspector> {
     ),
     const SizedBox(height: 8),
     FilledButton.tonalIcon(
-      onPressed: () => _applyLook((l) => l.terminal()),
+      onPressed: () => _applyLook((l) {
+        l.terminal();
+        if (l.typeSound == 'off') l.typeSound = 'tick'; // typed text with a sound, to start with
+      }),
       icon: const Icon(Icons.terminal),
       label: const Text('Make it terminal text'),
     ),
@@ -332,7 +335,7 @@ class _InspectorState extends State<Inspector> {
       padding: EdgeInsets.only(top: 6),
       child: Text(
         'Terminal text is green on black in a monospace font, with a glow, scanlines and a blinking cursor, and types '
-        'itself out. Each part can be changed in the panels above.',
+        'itself out with a soft tick for each letter. Each part can be changed in the panels above.',
         style: TextStyle(color: Kc.dim, fontSize: 12),
       ),
     ),
