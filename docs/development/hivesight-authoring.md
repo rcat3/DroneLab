@@ -20,7 +20,8 @@ and nothing about how it was made. A Vessel sees the same author as for the Guid
 
 `reference` (read first: every cue, every setting with its range, what is allowed, an example),
 `new_draft`, `list_drafts`, `set_info` (title, the note the person reads before it plays), `set_start`,
-`list_library`, `add_media`, `add_events`, `list_events`, `remove_events`, `state_at`, `preview`, `validate`, `save`.
+`list_library`, `describe_media`, `look_at_media`, `add_media`, `make_asset`, `make_speech`, `list_voices`, `run_generator`,
+`list_generators`, `add_events`, `list_events`, `remove_events`, `state_at`, `preview`, `validate`, `save`.
 
 - **Cues** are the recording format's own (`set`, `ramp`, `words`..., `picture`, `audio`, `toys`, `end`). Each
   is checked as it goes in, against the same rules as the Guide's editor and the Vessel's limits (ranges of
@@ -43,6 +44,46 @@ and nothing about how it was made. A Vessel sees the same author as for the Guid
 
 Drafts are kept in `~/.local/share/hivesight-author/` as they change, so a restart doesn't lose one.
 
+## Assets
+
+Code: `assets.py` (stills, loops, sound, looking at media, generators) and `speech.py` (Piper over Wyoming). Files
+made here go in the library's `generated/` folder (so `list_library` and `add_media` see them like any file) with a
+`<file>.info.json` saying how each was made, and are added to the draft in the same call (`add_to_draft: false` to
+leave it). A name that is already taken is refused; with no name the file is named from the request, so asking for the
+same thing again returns the file already made instead of making it twice.
+
+- **Looking.** `describe_media` gives size, length, dimensions, a guess at the stereo layout (from the name, or a shape
+  that can only be two pictures side by side; a half side-by-side file looks like a flat one, so look), loudness, and how
+  it was made. `look_at_media` shows a picture whole (so its layout is visible), a video as a sheet of frames, a sound
+  as its waveform.
+- **Simple assets, no outside tools** (`make_asset`): stills `solid`, `gradient`, `radial`, `noise`, `pattern`,
+  `text_card` (PNG, 1920x1080 by default, up to 3840x2160); videos `colorcycle` and `breathing` (H.264, up to 1920x1080
+  and 120 s, **loops that join up**: the hue turns exactly once, the brightness swells once, in the length asked); sounds
+  `drone` (slowly shifting sines, detuned a little between the ears), `noise` (white, pink, brown) and `silence` (Ogg Opus,
+  up to 30 minutes). `layout: sbs` repeats a still or video for both eyes. Deterministic: a `seed` gives the same file.
+- **Speech** (`make_speech`, `list_voices`): a Piper server over the Wyoming protocol, set with `HIVESIGHT_TTS=host:port`
+  (the speech tools only exist when it is set). The text is split into sentences, each spoken on its own on one connection,
+  joined with `gap_s` between (0.4 s) and longer where the text says `[pause 2s]`; `speed` (0.5 to 2) is ffmpeg's
+  `atempo` on each sentence. The file is Ogg Opus, mono, with 2 dB of headroom, and the answer lists each sentence's
+  `start_s` and `end_s` so words cues can be set to the voice (it is also kept in the file's info, for `describe_media`).
+  The voice is chosen per call by name or by part of one (`ryan` means the best quality `ryan`; two different voices
+  matching is an error that lists them), with `speaker` for multi-speaker voices (checked against the voice's list). The
+  default is `HIVESIGHT_TTS_VOICE`, or the server's own. The Wyoming Piper image downloads a voice the first time it is
+  asked for, and some voices fail on the server (a `FileNotFoundError` from it); that is passed on with a hint to try another.
+- **Generators** (`run_generator`, `list_generators`): any command that writes a file. `HIVESIGHT_GENERATORS` names a JSON
+  file:
+
+      {"generators": {"image": {
+          "description": "a picture from a prompt (local ComfyUI)",
+          "extension": "png", "timeout": 300,
+          "command": ["/home/me/bin/make-image", "--prompt", "{prompt}", "--size", "{size}", "{out}"],
+          "params": {"prompt": {"description": "what to draw", "required": true},
+                     "size": {"description": "WxH", "default": "1920x1080"}}}}}
+
+  The command runs without a shell: each `{param}` is one argument whatever it contains. `{out}` is where it must write; it
+  is renamed into place when the command succeeds, and a command that fails or writes nothing is reported with its error
+  text. The extension decides what kind of file it is. The AI sees the generators and their params, nothing of the command.
+
 ## What is allowed
 
 | | default | to change |
@@ -58,7 +99,7 @@ on playback, as for any recording.
 
 ## Environment
 
-`HIVESIGHT_MEDIA` (folders, `:` apart; default `~/Documents/HiveSight/media`, a folder of its own so nothing else on the disk is on offer to an AI), `HIVESIGHT_OUT`, `HIVESIGHT_AUTHOR_DIR`,
+`HIVESIGHT_TTS` (a Piper server, `host:port`), `HIVESIGHT_TTS_VOICE`, `HIVESIGHT_GENERATORS`, `HIVESIGHT_MEDIA` (folders, `:` apart; default `~/Documents/HiveSight/media`, a folder of its own so nothing else on the disk is on offer to an AI), `HIVESIGHT_OUT`, `HIVESIGHT_AUTHOR_DIR`,
 `HIVESIGHT_IDENTITY`, `HIVESIGHT_AUTHOR_NAME` (default: the username in the app's settings file).
 
 ## The preview
@@ -81,7 +122,8 @@ state rules cue by cue and the pixels of colours, stills in each layout, zoom, s
 
 ## Not here yet
 
-- Making assets: pictures, speech, music. The AI works with what is in the library.
+- Music and richer pictures need a generator set up (above); nothing is built in.
+- Stereo pairs from a single picture beyond repeating it (`layout: sbs`).
 - Custom toy patterns, and the voice effects of a live voice track.
 - Opening the saved file in the editor from the tool; open it in the Guide's editor to look before sharing.
 - Playing it on a Vessel: the preview is a drawing, not the player.

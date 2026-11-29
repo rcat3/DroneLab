@@ -399,6 +399,7 @@ class Renderer:
         self.w, self.h = size
         self.video_frame = video_frame or ffmpeg_frame
         self._stills: dict[str, Image.Image] = {}
+        self._durations: dict[Path, float] = {}
         self._fonts: dict[tuple, Any] = {}
         yy, xx = np.mgrid[0:self.h, 0:self.w].astype(np.float32)
         self.qx = (xx + 0.5 - self.w / 2) / (self.h / 2) * FIELD_HALF_H
@@ -437,7 +438,17 @@ class Renderer:
                 self._stills[file] = img
             fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
             return self._still(img, layout, fit, zoom, x, y)
-        frame = self.video_frame(path, p["video_at"]) if path and path.is_file() else None
+        at, ended = p["video_at"], False
+        if path and path.is_file() and at > 0:
+            dur = self._duration(path)
+            if dur:                                  # a loop wraps round; a film that has ended holds its last frame
+                if src.get("loop"):
+                    at = at % dur
+                elif at >= dur - 0.25:
+                    ended = True
+        frame = None
+        if path and path.is_file():
+            frame = ffmpeg_last_frame(path) if ended else self.video_frame(path, at)
         if frame is None:
             notes.append(f"{file}: no frame (ffmpeg missing or the file isn't readable): drawn as a card")
             card = Image.new("RGB", (self.w, self.h), (20, 32, 44))
@@ -446,6 +457,11 @@ class Renderer:
                    font=self.font("sans", 22, False, False), align="center")
             return np.asarray(card, np.float32) / 255, np.ones((self.h, self.w), np.float32)
         return self._video(frame, layout)
+
+    def _duration(self, path: Path) -> float:
+        if path not in self._durations:
+            self._durations[path] = float(authoring.probe(path).get("duration_s") or 0)
+        return self._durations[path]
 
     def _affine(self, region: "Image.Image", a: float, b: float, c: float, d: float, e: float, f: float):
         """Canvas -> region by the affine (x, y) -> (a x + b y + c, d x + e y + f)."""
@@ -664,6 +680,25 @@ def ffmpeg_frame(path: Path, at: float) -> "Image.Image | None":
             img = None
     if len(_frame_cache) > 64:
         _frame_cache.clear()
+    _frame_cache[key] = img
+    return img
+
+
+def ffmpeg_last_frame(path: Path) -> "Image.Image | None":
+    """The last frame of a video: the end of it is read and reversed (a seek to the very end finds nothing)."""
+    key = (str(path), -1)
+    if key in _frame_cache:
+        return _frame_cache[key]
+    img = None
+    dur = float(authoring.probe(path).get("duration_s") or 0)
+    if shutil.which("ffmpeg"):
+        try:
+            out = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, dur - 1.0):.3f}", "-i", str(path), "-vf", "reverse,scale='min(1920,iw)':-2",
+                                  "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True, timeout=60).stdout
+            if out:
+                img = Image.open(io.BytesIO(out)).convert("RGB")
+        except (OSError, subprocess.SubprocessError):
+            img = None
     _frame_cache[key] = img
     return img
 

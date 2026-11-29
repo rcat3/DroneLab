@@ -170,6 +170,18 @@ def run(check):
         film = tl([{"t": 0, "type": "picture", "source": {"kind": "file", "file": "media/green.mp4", "layout": "mono"}}])
         c = rv.render(film, 1.0)[0].getpixel((160, 144))
         check("preview: a video's frame is drawn", c[1] > 200 and c[0] < 60 and c[2] < 60, c)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=red:size=160x90:rate=5:duration=1.5",
+                        "-f", "lavfi", "-i", "color=c=green:size=160x90:rate=5:duration=1.5", "-filter_complex", "[0][1]concat=n=2:v=1[v]",
+                        "-map", "[v]", "-pix_fmt", "yuv420p", str(work / "rg.mp4")], check=True)
+        rl = preview.Renderer({"media/rg.mp4": work / "rg.mp4"}, (320, 288))
+
+        def at(loop, t):
+            e = tl([{"t": 0, "type": "picture", "source": {"kind": "file", "file": "media/rg.mp4", "layout": "mono", "loop": loop}}])
+            img, notes = rl.render(e, t)
+            return img.getpixel((160, 144)), notes
+        (c1, n1), (c2, n2) = at(True, 3.2), at(False, 3.2)
+        check("preview: a looping video wraps round past its end, and one that has ended holds its last frame",
+              c1[0] > 200 and c1[1] < 60 and c2[1] > 100 and c2[0] < 60 and not n1 and not n2, (c1, c2, n1, n2))
         gone = preview.Renderer({"media/green.mp4": work / "nothere.mp4"}, (160, 144))
         check("preview: a video that can't be read is a card with a note", any("no frame" in n for n in gone.render(film, 1.0)[1]), "")
 
