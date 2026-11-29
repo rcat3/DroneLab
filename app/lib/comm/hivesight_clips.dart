@@ -63,6 +63,36 @@ class Clip {
 
   Clip copy() => Clip.fromJson(toJson());
 
+  /// How a picture comes in: 'cut', 'fade' or 'dissolve' (null: not a picture).
+  String? get transition => kind == ClipKind.visual ? '${(cue['transition'] as Map?)?['effect'] ?? 'cut'}' : null;
+
+  /// Seconds it fades in (a picture's transition, words' fade, a sound's fade_s), or null if this kind doesn't.
+  double? get fadeIn => switch (kind) {
+    ClipKind.visual => transition == 'cut' ? 0.0 : (((cue['transition'] as Map?)?['s']) as num?)?.toDouble() ?? 0.0,
+    ClipKind.words => (cue['fade'] as num?)?.toDouble() ?? 1.0,
+    ClipKind.music || ClipKind.voice => (cue['fade_s'] as num?)?.toDouble() ?? 0.0,
+    _ => null,
+  };
+
+  void setFadeIn(double seconds) {
+    final v = _r(math.max(0, seconds));
+    switch (kind) {
+      case ClipKind.visual:
+        final tr = Map<String, dynamic>.from((cue['transition'] as Map?) ?? const {});
+        tr['effect'] = v == 0 ? 'cut' : (tr['effect'] == null || tr['effect'] == 'cut' ? 'fade' : tr['effect']);
+        tr['s'] = v;
+        cue['transition'] = tr;
+      case ClipKind.words:
+        cue['fade'] = v;
+      case ClipKind.music || ClipKind.voice:
+        cue['fade_s'] = v;
+      default:
+    }
+  }
+
+  /// Whether it has a fade-out that can be set (it has to end).
+  bool get canFadeOut => length != null && (kind == ClipKind.words || kind == ClipKind.music || kind == ClipKind.toys);
+
   Map<String, dynamic> toJson() => {
     'kind': kind.name,
     'track': track,
@@ -224,10 +254,7 @@ class ClipDoc {
     for (var i = tracks.length - 1; i >= 0; i--) {
       final k = tracks[i].kind;
       if (clips.any((c) => c.track == i) || tracksOf(k).length <= 1) continue;
-      tracks.removeAt(i);
-      for (final c in clips) {
-        if (c.track > i) c.track--;
-      }
+      removeTrack(i);
     }
   }
 
@@ -285,6 +312,56 @@ class ClipDoc {
     }
     final x = end;
     if (x != null && x >= from - _eps) end = _r(math.max(0, x + by));
+  }
+
+  /// Cuts clip [c] in two at [t]: the second part carries on from where the first leaves off. Returns it,
+  /// or null where the clip can't be cut there (a setting, a voice, or too near an end).
+  Clip? split(Clip c, double t) {
+    final e = c.end;
+    if (c.kind == ClipKind.voice || c.kind == ClipKind.look) return null;
+    if (t <= c.start + 0.05 || (e != null && t >= e - 0.05)) return null;
+    final rel = t - c.start;
+    final at = playState(c, t);
+    final b = Clip(
+      c.kind,
+      c.track,
+      _r(t),
+      e == null ? null : _r(e - t),
+      _clone(c.cue) as Map<String, dynamic>,
+      fadeOut: c.fadeOut,
+    );
+    for (final s in c.subs) {
+      final r = (s['t'] as num).toDouble();
+      if (r > rel + _eps) b.subs.add({...s, 't': _r(r - rel)});
+    }
+    c.subs.removeWhere((s) => (s['t'] as num) > rel + _eps);
+    c.length = _r(rel);
+    c.fadeOut = 0;
+    switch (c.kind) {
+      case ClipKind.visual:
+        b.cue['transition'] = {'effect': 'cut', 's': 0};
+        if ((b.cue['source'] as Map?)?['kind'] == 'file') {
+          b.cue['source'] = {...(b.cue['source'] as Map), 'from_s': _r(at.pos)};
+          if (at.held) b.subs.insert(0, {'type': 'video', 'paused': true, 't': 0.0});
+        }
+      case ClipKind.music:
+        b.cue['from_s'] = _r(at.pos);
+        b.cue['fade_s'] = 0.0;
+        if (at.held) b.subs.insert(0, {'type': 'audio_ctl', 'track': 'music', 'paused': true, 't': 0.0});
+      case ClipKind.words:
+        b.cue['fade'] = 0.0;
+      default:
+    }
+    clips.insert(clips.indexOf(c) + 1, b);
+    return b;
+  }
+
+  /// Takes track [i] away (it must have no clips on it).
+  void removeTrack(int i) {
+    tracks.removeAt(i);
+    for (final c in clips) {
+      if (c.track > i) c.track--;
+    }
   }
 
   /// What a track is called in the editor.
@@ -645,7 +722,7 @@ class ClipDoc {
       }
       // coming back after something above it: from where it has got to, with no transition
       final src = Map<String, dynamic>.from(_clone(c.cue['source']) as Map);
-      final at = _videoAt(c, a);
+      final at = playState(c, a);
       if (src['kind'] == 'file') src['from_s'] = _r(at.pos);
       put(a, 1, {
         ...c.cue,
@@ -661,8 +738,8 @@ class ClipDoc {
 
   /// Where a video clip has got to at [t] (seconds in its file), and whether it is held, the way the
   /// preview and the player follow its pause and jump cues.
-  static ({double pos, bool held}) _videoAt(Clip c, double t) {
-    final from = (((c.cue['source'] as Map?)?['from_s']) as num?)?.toDouble() ?? 0;
+  static ({double pos, bool held}) playState(Clip c, double t) {
+    final from = ((((c.cue['source'] as Map?)?['from_s']) ?? c.cue['from_s']) as num?)?.toDouble() ?? 0;
     final elapsed = t - c.start;
     var offset = 0.0;
     double? paused;

@@ -123,6 +123,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   bool _dirty = false;
   bool _saving = false;
   bool _mediaTab = true;
+  bool _snap = true;
+
+  // A drag in progress: the clip as it was and the whole recording as it was (for undo)
+  Clip? _dragOrig;
+  String? _dragBefore;
   final _scroll = ScrollController();
 
   /// Changes when the inspector has to make its fields again (after an undo, say).
@@ -145,7 +150,14 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   Clip? get _clip => _sel == null || _sel! >= clips.clips.length ? null : clips.clips[_sel!];
 
   @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _timer?.cancel();
     _scroll.dispose();
     _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
@@ -768,6 +780,232 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (r != null && r[1] != 0) _edit(() => clips.shiftFrom(r[0], r[1]));
   }
 
+  // ------------------------------------------------------------------- dragging
+  /// The times a dragged clip's edge snaps to: the start, the playhead, the end and the other clips' edges.
+  double _snapTo(double v, int skip) {
+    if (!_snap) return v;
+    final reach = 9 / _zoom;
+    var best = v, near = reach;
+    void tryAt(double x) {
+      if ((x - v).abs() < near) {
+        near = (x - v).abs();
+        best = x;
+      }
+    }
+
+    tryAt(0);
+    tryAt(_t);
+    final e = clips.end;
+    if (e != null) tryAt(e);
+    for (var i = 0; i < clips.clips.length; i++) {
+      if (i == skip) continue;
+      final c = clips.clips[i];
+      tryAt(c.start);
+      if (c.end != null) tryAt(c.end!);
+    }
+    return best;
+  }
+
+  double _round3(double v) => (v * 1000).round() / 1000;
+
+  static double _fromOf(Clip c) {
+    final src = c.cue['source'];
+    return (((src is Map ? src['from_s'] : null) ?? c.cue['from_s']) as num?)?.toDouble() ?? 0;
+  }
+
+  static bool _isMedia(Clip c) {
+    final src = c.cue['source'];
+    return c.kind == ClipKind.music ||
+        c.kind == ClipKind.voice ||
+        (c.kind == ClipKind.visual && src is Map && src['kind'] == 'file');
+  }
+
+  void _dragStart(int i, DragKind kind) {
+    _dragBefore = clips.toText();
+    _dragOrig = clips.clips[i].copy();
+    setState(() => _sel = i);
+  }
+
+  void _drag(int i, DragKind kind, double dt, int dTracks) {
+    final o = _dragOrig;
+    if (o == null || i >= clips.clips.length) return;
+    final c = clips.clips[i];
+    switch (kind) {
+      case DragKind.move:
+        final len = o.length ?? 0;
+        final raw = o.start + dt;
+        final a = _snapTo(raw, i);
+        final b = len > 0 ? _snapTo(raw + len, i) - len : raw;
+        var start = (a - raw).abs() <= (b - raw).abs() ? a : b;
+        if (_snap && (a == raw && b == raw)) start = raw;
+        c.start = _round3(math.max(0, start));
+        final same = clips.tracksOf(c.kind);
+        final want = o.track + dTracks;
+        c.track = same.reduce((x, y) => (x - want).abs() <= (y - want).abs() ? x : y);
+      case DragKind.trimStart:
+        final from = _isMedia(o) ? _fromOf(o) : 0.0;
+        final lo = _isMedia(o) ? math.max(0.0, o.start - from) : 0.0;
+        final hi = o.end == null ? double.infinity : o.end! - 0.1;
+        final ns = _snapTo(o.start + dt, i).clamp(lo, math.max(lo, hi)).toDouble();
+        final shift = ns - o.start;
+        c.start = _round3(ns);
+        if (o.end != null) c.length = _round3(o.end! - ns);
+        if (_isMedia(o)) {
+          final f = _round3(from + shift);
+          if (c.cue['source'] is Map) {
+            c.cue['source'] = {...(c.cue['source'] as Map), 'from_s': f};
+          } else {
+            c.cue['from_s'] = f;
+          }
+        }
+        c.subs = [
+          for (final s in o.subs)
+            if ((s['t'] as num) - shift >= 0) {...s, 't': _round3((s['t'] as num) - shift)},
+        ];
+      case DragKind.trimEnd:
+        final end = o.start + (o.length ?? math.max(doc.length - o.start, 1)) + dt;
+        c.length = _round3(math.max(0.1, _snapTo(end, i) - o.start));
+        if (c.fadeOut > c.length!) c.fadeOut = c.length!;
+      case DragKind.fadeIn:
+        c.setFadeIn(math.min(math.max(0, (o.fadeIn ?? 0) + dt), o.length ?? 60));
+      case DragKind.fadeOut:
+        c.fadeOut = _round3(math.min(math.max(0, o.fadeOut - dt), o.length ?? 0));
+    }
+    setState(() => doc = clips.toTimeline());
+  }
+
+  void _dragEnd() {
+    final i = _sel, before = _dragBefore;
+    _dragOrig = null;
+    _dragBefore = null;
+    if (i == null || before == null || i >= clips.clips.length) return;
+    final c = clips.clips[i];
+    final left = clips.tracks[c.track];
+    _settle(c);
+    final gone = clips.tracks.indexOf(left);
+    if (gone >= 0 && !clips.clips.any((o) => o.track == gone) && clips.tracksOf(left.kind).length > 1) {
+      clips.removeTrack(gone);
+    }
+    setState(() {
+      if (clips.toText() != before) {
+        _undo.add(before);
+        if (_undo.length > 100) _undo.removeAt(0);
+        _redo.clear();
+        _dirty = true;
+      }
+      doc = clips.toTimeline();
+      _version++;
+    });
+  }
+
+  /// A clip dropped on top of another on its track goes to a track of its kind with room, or to a new one.
+  void _settle(Clip c) {
+    bool clash(int track) => clips.clips.any((o) {
+      if (identical(o, c) || o.track != track) return false;
+      final ae = o.end ?? double.infinity, be = c.end ?? double.infinity;
+      final ao = math.max(ae - o.start, 0.01), bo = math.max(be - c.start, 0.01);
+      return o.start < c.start + (be.isInfinite ? 1e9 : bo) - 1e-3 &&
+          c.start < o.start + (ae.isInfinite ? 1e9 : ao) - 1e-3;
+    });
+    if (!clash(c.track)) return;
+    final mine = clips.tracksOf(c.kind)..sort((a, b) => (a - c.track).abs().compareTo((b - c.track).abs()));
+    for (final t in mine) {
+      if (!clash(t)) {
+        c.track = t;
+        return;
+      }
+    }
+    c.track = clips.addTrack(c.kind);
+  }
+
+  void _splitHere() {
+    final c = _clip;
+    if (c == null) return;
+    final from = _sel!;
+    // try it on a copy first, so a cut that can't be made leaves no step to undo
+    final probe = clips.copy();
+    if (probe.split(probe.clips[from], _t) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Put the playhead inside a clip that can be cut (not a setting or a voice)')),
+      );
+      return;
+    }
+    _edit(() {
+      clips.split(c, _t);
+      _sel = from;
+    });
+  }
+
+  void _zoomBy(double factor, double dx) {
+    final old = _zoom;
+    final anchor = ((_scroll.hasClients ? _scroll.offset : 0) + dx) / old;
+    final nz = (old * factor).clamp(4.0, 400.0).toDouble();
+    setState(() => _zoom = nz);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.jumpTo((anchor * nz - dx).clamp(0.0, _scroll.position.maxScrollExtent));
+    });
+  }
+
+  /// The next clip edge after (or before) the playhead.
+  void _jumpEdge(bool forward) {
+    final edges = <double>{0, doc.length};
+    for (final c in clips.clips) {
+      edges.add(c.start);
+      if (c.end != null) edges.add(c.end!);
+    }
+    final all = edges.toList()..sort();
+    final target = forward ? all.where((x) => x > _t + 0.01) : all.where((x) => x < _t - 0.01);
+    if (target.isNotEmpty) _seek(forward ? target.first : target.last);
+  }
+
+  /// Keys, when the editor is the page in front and no text is being typed.
+  bool _onKey(KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return false;
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus != null &&
+        (focus.widget is EditableText || focus.findAncestorWidgetOfExactType<EditableText>() != null)) {
+      return false;
+    }
+    final k = e.logicalKey;
+    final kb = HardwareKeyboard.instance;
+    final ctrl = kb.isControlPressed || kb.isMetaPressed, shift = kb.isShiftPressed;
+    if (ctrl) {
+      if (k == LogicalKeyboardKey.keyZ) {
+        shift ? _step(_redo, _undo) : _step(_undo, _redo);
+      } else if (k == LogicalKeyboardKey.keyY) {
+        _step(_redo, _undo);
+      } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight) {
+        _jumpEdge(k == LogicalKeyboardKey.arrowRight);
+      } else {
+        return false;
+      }
+      return true;
+    }
+    if (k == LogicalKeyboardKey.space) {
+      if (doc.length > 0) _play();
+    } else if (k == LogicalKeyboardKey.delete || k == LogicalKeyboardKey.backspace) {
+      _delete();
+    } else if (k == LogicalKeyboardKey.keyS) {
+      _splitHere();
+    } else if (k == LogicalKeyboardKey.arrowLeft) {
+      _skip(shift ? -5 : -1);
+    } else if (k == LogicalKeyboardKey.arrowRight) {
+      _skip(shift ? 5 : 1);
+    } else if (k == LogicalKeyboardKey.home) {
+      _seek(0);
+    } else if (k == LogicalKeyboardKey.end) {
+      _seek(doc.length);
+    } else if (k == LogicalKeyboardKey.equal || k == LogicalKeyboardKey.add || k == LogicalKeyboardKey.numpadAdd) {
+      _zoomBy(1.4, _scroll.hasClients ? _scroll.position.viewportDimension / 2 : 300);
+    } else if (k == LogicalKeyboardKey.minus || k == LogicalKeyboardKey.numpadSubtract) {
+      _zoomBy(1 / 1.4, _scroll.hasClients ? _scroll.position.viewportDimension / 2 : 300);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   // ------------------------------------------------------------------------ timeline
   Widget _timelinePanel() => Column(
     children: [
@@ -781,6 +1019,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           scroll: _scroll,
           onSelect: (i) => setState(() => _sel = i),
           onSeek: _seek,
+          onDragStart: _dragStart,
+          onDrag: _drag,
+          onDragEnd: _dragEnd,
+          onZoom: _zoomBy,
         ),
       ),
     ],
@@ -805,6 +1047,18 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           tooltip: 'Delete the clip',
           icon: const Icon(Icons.delete_outline),
           onPressed: _sel == null ? null : _delete,
+        ),
+        IconButton(
+          tooltip: 'Split at the playhead (S)',
+          icon: const Icon(Icons.content_cut),
+          onPressed: _sel == null ? null : _splitHere,
+        ),
+        IconButton(
+          tooltip: _snap ? 'Snapping to edges and the playhead (on)' : 'Snapping to edges and the playhead (off)',
+          isSelected: _snap,
+          icon: const Icon(Icons.straighten),
+          selectedIcon: const Icon(Icons.straighten, color: Kc.pink),
+          onPressed: () => setState(() => _snap = !_snap),
         ),
         PopupMenuButton<ClipKind>(
           tooltip: 'Add a track',
