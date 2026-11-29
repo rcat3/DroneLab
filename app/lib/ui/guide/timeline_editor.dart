@@ -4,13 +4,16 @@
 library;
 
 import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_guide.dart';
+import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
@@ -101,6 +104,69 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   bool _dirty = false;
   bool _saving = false;
 
+  // The preview: where it is in the recording, and whether it's running
+  double _t = 0;
+  bool _playing = false;
+  Timer? _timer;
+  final _clockWatch = Stopwatch();
+  double _playFrom = 0;
+  final _images = <String, Future<Uint8List>>{};
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _play() {
+    if (_playing) return _pause();
+    final end = doc.length;
+    if (_t >= end) _t = 0;
+    _playFrom = _t;
+    _clockWatch
+      ..reset()
+      ..start();
+    _timer = Timer.periodic(const Duration(milliseconds: 33), (_) {
+      final at = _playFrom + _clockWatch.elapsedMilliseconds / 1000;
+      if (at >= doc.length) {
+        _pause();
+        setState(() => _t = doc.length);
+      } else {
+        setState(() => _t = at);
+      }
+    });
+    setState(() => _playing = true);
+  }
+
+  void _pause() {
+    _timer?.cancel();
+    _clockWatch.stop();
+    if (mounted) setState(() => _playing = false);
+  }
+
+  void _seek(double t) {
+    final at = t.clamp(0.0, doc.length).toDouble();
+    setState(() => _t = at);
+    if (_playing) {
+      _playFrom = at;
+      _clockWatch
+        ..reset()
+        ..start();
+    }
+  }
+
+  Future<Uint8List> _mediaBytes(String name) => _images.putIfAbsent(name, () async {
+    final r = widget.source.mediaRanges[name];
+    if (r == null) throw StateError('no $name');
+    final f = await File(widget.source.path).open();
+    try {
+      await f.setPosition(r[0]);
+      return await f.read(r[1]);
+    } finally {
+      await f.close();
+    }
+  });
+
   Set<String> get _media => widget.source.mediaInfo.keys.toSet();
 
   /// Run [change] as one step that can be undone.
@@ -189,7 +255,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             Expanded(
               child: Row(
                 children: [
-                  SizedBox(width: 380, child: _list()),
+                  SizedBox(width: 320, child: _list()),
                   const VerticalDivider(width: 1, color: Kc.line),
                   Expanded(
                     child: _sel == null
@@ -204,6 +270,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                             onEdit: _edit,
                           ),
                   ),
+                  const VerticalDivider(width: 1, color: Kc.line),
+                  SizedBox(width: 440, child: _preview()),
                 ],
               ),
             ),
@@ -389,7 +457,24 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                           ),
                         ),
                       ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      height: 24,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapDown: (d) => _seek(d.localPosition.dx / _zoom),
+                        onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx / _zoom),
+                      ),
+                    ),
                     for (var i = 0; i < doc.events.length; i++) _cueChip(i, row),
+                    Positioned(
+                      left: _t * _zoom,
+                      top: 0,
+                      bottom: 0,
+                      child: IgnorePointer(child: Container(width: 2, color: Kc.pink)),
+                    ),
                   ],
                 ),
               ),
@@ -462,6 +547,61 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       );
     },
   );
+
+  // --------------------------------------------------------------------- preview
+  Widget _preview() {
+    final st = previewAt(doc, _t);
+    final length = doc.length;
+    final shown = [
+      for (final e in st.values.entries)
+        if (e.key != 'color.rgb' && e.value is! String && e.value != previewDefaults[e.key]) e,
+    ]..sort((a, b) => a.key.compareTo(b.key));
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        AspectRatio(
+          aspectRatio: 16 / 9,
+          child: ClipRect(
+            child: PreviewView(st: st, bytes: _mediaBytes),
+          ),
+        ),
+        Row(
+          children: [
+            IconButton(
+              tooltip: _playing ? 'Pause' : 'Play the preview',
+              icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
+              onPressed: length <= 0 ? null : _play,
+            ),
+            Expanded(
+              child: Slider(
+                value: _t.clamp(0.0, math.max(length, 0.001)),
+                max: math.max(length, 0.001),
+                onChanged: _seek,
+              ),
+            ),
+            Text('${_clock(_t)} / ${_clock(length)}', style: const TextStyle(color: Kc.muted, fontSize: 12)),
+          ],
+        ),
+        const Text(
+          'One eye, flat. Words, spiral, colours and pictures are drawn; films show where they are, and sound and '
+          'toys are only listed. The light pulse is never flashed here.',
+          style: TextStyle(color: Kc.dim, fontSize: 12),
+        ),
+        const SizedBox(height: 8),
+        if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),
+        if (st.music != null) Text('Music: ${st.music}', style: const TextStyle(color: Kc.muted)),
+        if (st.voice != null) Text('Voice: ${st.voice}', style: const TextStyle(color: Kc.muted)),
+        if (st.toys) const Text('Toys: some command has been sent', style: TextStyle(color: Kc.muted)),
+        if (st.ended) const Text('The recording has ended', style: TextStyle(color: Kc.muted)),
+        const SizedBox(height: 8),
+        for (final e in shown)
+          Text(
+            '${e.key}  ${e.value is double ? (e.value as double).toStringAsFixed(2) : e.value}',
+            style: const TextStyle(color: Kc.dim, fontSize: 12),
+          ),
+      ],
+    );
+  }
 
   // ------------------------------------------------------------------------ save
   Future<void> _save() async {
@@ -601,4 +741,132 @@ class _Inspector extends StatelessWidget {
           : null,
     ),
   );
+}
+
+Color _rgb(Object? v, [Color or = Colors.black]) => v is num ? Color(0xFF000000 | (v.toInt() & 0xFFFFFF)) : or;
+
+Color _hex(Object? v) {
+  final m = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch('$v');
+  return m == null ? Colors.white : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
+}
+
+/// One eye of the recording at a moment: what the picture, spiral and words look like.
+class PreviewView extends StatelessWidget {
+  final PreviewState st;
+  final Future<Uint8List> Function(String) bytes;
+  const PreviewView({super.key, required this.st, required this.bytes});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final h = box.maxHeight;
+        final p = st.picture;
+        final src = p?.source;
+        Widget picture = const SizedBox.expand();
+        if (src != null) {
+          picture = switch (src['kind']) {
+            'color' => ColoredBox(color: _rgb(st.number('color.rgb') != 0 ? st.number('color.rgb') : src['rgb'])),
+            'image' => FutureBuilder<Uint8List>(
+              future: bytes('${src['file']}'),
+              builder: (_, snap) => snap.hasData
+                  ? Transform.scale(
+                      scale: st.number('image.zoom', 1),
+                      child: Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true),
+                    )
+                  : const SizedBox.expand(),
+            ),
+            'file' => ColoredBox(
+              color: const Color(0xFF14202C),
+              child: Center(
+                child: Text(
+                  '${'${src['file']}'.split('/').last}\n${_clock(p!.filmAt)} in',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Kc.muted),
+                ),
+              ),
+            ),
+            _ => const SizedBox.expand(),
+          };
+          picture = Opacity(opacity: p!.alpha.clamp(0.0, 1.0), child: picture);
+        }
+        final amount = st.number('spiral.amount');
+        return ColoredBox(
+          color: Colors.black,
+          child: Opacity(
+            opacity: st.number('fx.fade', 1).clamp(0.0, 1.0),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                picture,
+                if (amount > 0)
+                  CustomPaint(
+                    painter: _SpiralPainter(
+                      amount.clamp(0.0, 1.0),
+                      st.number('spiral.arms', 3).round().clamp(1, 12),
+                      st.number('spiral.speed', 0.25),
+                      st.t,
+                    ),
+                  ),
+                for (final w in st.words)
+                  if (w.alpha > 0)
+                    Align(
+                      alignment: Alignment(
+                        ((w.cue['x'] as num?) ?? 0).toDouble(),
+                        -((w.cue['y'] as num?) ?? 0).toDouble(),
+                      ),
+                      child: Opacity(
+                        opacity: w.alpha.clamp(0.0, 1.0),
+                        child: Text(
+                          w.text,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: _hex(w.cue['color']),
+                            fontSize: (((w.cue['size'] as num?) ?? 0.12).toDouble() * h).clamp(6.0, h),
+                            fontWeight: w.cue['bold'] == true ? FontWeight.bold : FontWeight.normal,
+                            fontStyle: w.cue['italic'] == true ? FontStyle.italic : FontStyle.normal,
+                          ),
+                        ),
+                      ),
+                    ),
+                if (st.ended)
+                  const Center(
+                    child: Text('End of Recording', style: TextStyle(color: Kc.muted)),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SpiralPainter extends CustomPainter {
+  final double amount, speed, t;
+  final int arms;
+  _SpiralPainter(this.amount, this.arms, this.speed, this.t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide * 0.7;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.shortestSide * 0.03
+      ..color = Kc.pink.withValues(alpha: amount * 0.8);
+    for (var a = 0; a < arms; a++) {
+      final path = Path();
+      for (var i = 0; i <= 120; i++) {
+        final u = i / 120;
+        final ang = a * 2 * math.pi / arms + u * 3 * math.pi - t * speed * 2 * math.pi;
+        final o = c + Offset(math.cos(ang), math.sin(ang)) * (u * r);
+        i == 0 ? path.moveTo(o.dx, o.dy) : path.lineTo(o.dx, o.dy);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SpiralPainter o) => true;
 }

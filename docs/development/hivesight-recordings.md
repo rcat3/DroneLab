@@ -157,7 +157,15 @@ are copied from the original by streaming, never held in memory (`writeStoredZip
 written under a `.part` name and renamed; Python's zipfile reads it in `test/hivesight_edit_test.dart`).
 Media no cue points at is left out. The edited recording is the editor's, not the first author's.
 
-Not in the editor yet: adding pictures, films or sound of its own, preview, and use on a tablet.
+The preview (right of the editor) plays the cues in real time, or follows the slider and the ruler above the
+time line. `previewAt` (`lib/comm/hivesight_preview_state.dart`, tested) works out the state at any moment from
+the cues the way the Vessel's player does: settings from their defaults and the start state, ramps gliding from
+where they were, words by layer with their fades, a picture change out through black and in, a film's place
+through pauses and jumps. It draws one eye: colours, stills, the spiral and the words; a film is only a card
+saying where it has got to, and sound and toys are listed, not played. The light pulse is never flashed.
+
+Not in the editor yet: adding pictures, films or sound of its own, playing films and sound in the preview,
+and use on a tablet.
 
 ## Not built yet
 
