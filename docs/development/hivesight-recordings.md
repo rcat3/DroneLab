@@ -177,52 +177,81 @@ recordings; the id in the manifest follows the title, so the Vessels see a chang
 ## The timeline editor
 
 In the desktop Guide, the pencil button in the top bar opens a recording (`lib/ui/guide/timeline_editor.dart`).
-Its cues are on a time line in lanes (look, pictures, words, sound, toys) and in a list; a cue can be dragged
-to move it, and its fields changed, or deleted; cues can be added, the recording ended at a cue, a stretch cut
-out (the rest closes up) or room made (everything after a time moved). Undo and redo cover each step.
+It is laid out like a video editor: the media panel (files, and cue templates to drag) at the upper left, the preview
+with its transport (play, skip, frame step, start and end) at the upper right, the inspector for the selected clip
+beside them, and the timeline across the bottom with a ruler, a playhead and labelled tracks. Entering the Guide grows
+the window to fit (`lib/ui/desktop_window.dart`, a method channel on Linux's `my_application.cc`) and leaving puts it back.
 
-The model is `TimelineDoc` (`lib/comm/hivesight_timeline.dart`, tested in `test/hivesight_timeline_test.dart`),
-which also makes the checks the sender makes. Saving writes a new recording signed by the Guide's key
-(`writeEditedRecording` in the writer): the timeline is the edited one, and the media files its cues still use
-are copied from the original by streaming, never held in memory (`writeStoredZip`: stored, zip64 past 4 GB,
-written under a `.part` name and renamed; Python's zipfile reads it in `test/hivesight_edit_test.dart`).
-Media no cue points at is left out. The edited recording is the editor's, not the first author's.
+**Clips, not cues.** The file still holds only the cue list; the editor works on a clip model
+(`lib/comm/hivesight_clips.dart`, tested in `test/hivesight_clips_test.dart`) made from the cues when a recording is
+opened (`ClipDoc.fromTimeline`) and flattened back when it is kept (`toTimeline`). Neither the file format nor the
+Vessel's player changed. The rules that make a clip out of cues:
+- Pictures are stacked tracks; a lower-numbered track wins, and the track below resumes (its `from_s` adjusted by
+  `playState`) when the one above ends. A gap is black. Two pictures that overlap on one track are a transition (cut,
+  fade or dissolve): the overlap is the transition's length (`transitionAt`, `setTransition`).
+- Words are one track per layer. Music overlapping music is a crossfade. Voice is a track of its own (it can't be
+  ended: the format has no voice stop).
+- Toys: each channel's owner is the last cue to start it; fades in and out are stepped levels. Fades are only made for
+  plain levels, not patterns.
+- Effects (spiral, binaural beats, light pulse, screen look, dim, volume and pan, zoom; the tables are in
+  `lib/comm/hivesight_effects.dart`) are clips that write `set` and `ramp` cues: the settings are set when the clip
+  starts (glided in over its fade in) and put back to their defaults when it ends. Those cues carry two extra keys the
+  player ignores: `fxg` (a group id) and, on the first, `fxclip` (the clip as JSON), so reopening a recording finds the
+  effect clip again instead of showing a heap of settings. Settings without such tags stay as "Anything else" clips.
+- The recording's end follows the content (`ClipDoc.length`, an automatic end unless one was placed; an `end` cue is
+  always written).
 
-The preview (right of the editor) plays the cues in real time, or follows the slider and the ruler above the
-time line. `previewAt` (`lib/comm/hivesight_preview_state.dart`, tested) works out the state at any moment from
-the cues the way the Vessel's player does: settings from their defaults and the start state, ramps gliding from
-where they were, words by layer with their fades, a picture change out through black and in (or a dissolve, the old picture whole under the new), a video's place
-through pauses and jumps. It draws one eye: colours, stills, the spiral and the words; a video is played (muted) by
-`VideoPane` with the `fvp` backend of `video_player` (libmdk, registered on first use on Linux, Windows and macOS; the
-video is copied out of the recording to a temporary file, removed on leaving), and toys are listed, not played. The light pulse is never flashed.
+The round trip is tested by comparing `previewAt` at sampled times before and after.
+
+Editing: drag a clip to move it, its edges to resize, (Shift/Ctrl or a box to select several; they move, cut, duplicate
+and delete together), split at the playhead, markers (kept for the session only), drag files and cues in from the media
+panel, undo and redo. Frame step uses the video's frame rate (ffprobe). The source monitor takes over the preview to play
+a media file with in and out marks (`[` and `]`); dragging from it adds the marked part. Thumbnails, waveforms (a real dB
+scale) and durations come from ffmpeg and ffprobe (`lib/comm/hivesight_media_probe.dart`; two jobs at once).
+
+Saving writes a new recording signed by the Guide's key (`writeEditedRecording`): the timeline is the edited one, and
+the media files its cues still use are copied from the original by streaming, never held in memory (`writeStoredZip`:
+stored, zip64 past 4 GB, written under a `.part` name and renamed; Python's zipfile reads it in
+`test/hivesight_edit_test.dart`). Media no cue points at is left out. The edited recording is the editor's, not the
+first author's. The older cue-level model is still `TimelineDoc` (`lib/comm/hivesight_timeline.dart`), which also makes
+the checks the sender makes.
+
+**The preview** is `PreviewView` (`lib/ui/guide/timeline_preview.dart`), working from `previewAt`
+(`lib/comm/hivesight_preview_state.dart`), which works out the state at any moment from the cues the way the Vessel's
+player does. It shows one eye (the left): a picture's layout (mono, side by side, half side by side, top and bottom) is
+cropped by `EyeBox` (`lib/ui/guide/eye_box.dart`) everywhere the picture appears, so the preview, the source monitor and
+the thumbnails agree. Videos are played by `VideoPane` (`fvp`/libmdk), music and voice by `SoundBank`, both held in place
+by `needsSeek`: the library reports its position only about twice a second, so they are re-seeked only when the playhead
+jumps (more than 0.3 s) or the player has really drifted (more than 1.5 s), by comparing with the position the sound
+should have from where it was last placed and a stopwatch. Comparing the stale reported position with the timeline made
+every steady tone cut in and out.
+
+Binaural beats and the terminal's typing sounds are made up for the preview (`lib/comm/hivesight_synth.dart`, tested in
+`test/hivesight_synth_test.dart`): a 12 kHz stereo WAV rendered on an isolate (`renderInBackground`, a top-level function:
+a closure from a State method would capture the widget and can't be sent) from `previewAt` sampled every 0.25 s, played
+while the timeline plays. Tones use phase accumulators; pink and white noise are band noise spun at the carrier (right
+ear shifted up by the beat) with a loudness control, not a set of sine tones, which sounded like a chord. Capped at 15
+minutes. They are approximations: the Vessel makes the real sound, and the preview says so under the picture. Not
+previewed: motion and distortion of words, the light pulse (never flashed), toys (listed, not played), panning and the
+Vessel's voice effects.
+
+Tests for the page (`test/hivesight_editor_widget_test.dart`) use a fake Guide and `VideoPane.enabled = false` (no libmdk
+in the test environment; `SoundBank` respects it too).
 
 A recording can also be made from nothing (the pencil menu, "Make a new recording"): it starts on black with an
-end at 10 seconds. "Pictures, videos and sound…" adds files from disk (a picture, a video or sound the phone plays,
-found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`) and goes in under
-`media/<name>`. "Add a cue" then has picture, video, music and voice entries that choose one of those files, and
-cues for holding, letting go and jumping a video or the music. The inspector gives a picture's source and
-transition as choices (file, layout, start, loop, colour; cut, fade or dissolve) rather than as text. Files no
-cue uses are left out when it is saved, and the list says which those are.
+end at 10 seconds. "Pictures, videos and sound…" and the media panel add files from disk (a picture, a video or sound the
+phone plays, found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`) and goes in
+under `media/<name>`. Files no cue uses are left out when it is saved. "Built-in logo…" adds one of the sender's built-in
+videos (the logos, from `hivesight-sender/builtin`) as a looping picture, the way a recording made live keeps them.
 
-"Add a cue → Built-in logo…" adds one of the sender's built-in videos (the logos, from `hivesight-sender/builtin`,
-found beside the Guide's sender) as a looping picture, the way a recording made live keeps them.
-
-The preview plays sound: music and voice by `SoundBank` (a player each, from `previewAt`'s `sounds`: where each is in its
-file, how loud with the cue's gain, its fades, a crossfade out of the last music, and the recording's `mix.media_vol`,
-`mix.voice_vol` and `mix.master`; held and jumped by the sound cues), and a video's own sound at `mix.media_vol` as its
-picture fades. The speaker button in the preview turns it off. Panning and the Vessel's voice effects aren't heard.
-
-Toys cues are made as a channel list (`ToyCue`, `lib/comm/hivesight_toy_cue.dart`, tested): "Toys: set levels" has a
-box and a 0 to 20 slider for each of V1 to V6, and optionally one of the built-in patterns with its speed; "Toys: stop"
-stops them all. The `v` it writes is the same others.h Vibe command the Guide sends live (`OthersCommand.setVibe`).
-The Pattern list also holds the app's pattern library (favourites first). A custom pattern is a set by hash
-(`ToyCue.hash`) with the pattern's parts (0x45 cues, `ToyParts.cuesFor`) just before it at the same time, as a
-recording made live has them; the player already sends every earlier part again after a jump. `ToyParts.tidy` runs
-after each edit: parts nothing sets are dropped, and parts that a moved cue has got ahead of move up to it. A pattern
-that has since left the library still plays (the recording carries it) and is listed by its hash. The preview lists
+Toys clips are made as a channel list (`ToyCue`, `lib/comm/hivesight_toy_cue.dart`, tested): a 0 to 20 level for each of
+V1 to V6, and optionally one of the built-in patterns with its speed, or one from the app's pattern library (favourites
+first). A custom pattern is a set by hash (`ToyCue.hash`) with the pattern's parts (0x45 cues, `ToyParts.cuesFor`) just
+before it at the same time, as a recording made live has them; `ToyParts.tidy` runs after each edit. The preview lists
 where each channel has been left, and never sends anything: the Vessel's own permissions decide what is done on playback.
 
-Not in the editor yet: use on a tablet.
+Not done: a Left/Right/Both eye switch in the preview, previews while scrubbing for the made-up sounds, headset playback
+of tagged effect cues checked on a real Vessel, use on a tablet.
 
 ## Dissolve
 
