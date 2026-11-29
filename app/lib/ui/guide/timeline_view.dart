@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import '../../comm/hivesight_clips.dart';
 import '../../comm/hivesight_media_probe.dart';
 import '../theme.dart';
+import 'eye_box.dart';
 import 'timeline_util.dart';
 
 const timelineLabelWidth = 112.0;
@@ -438,13 +439,21 @@ class TimelineView extends StatelessWidget {
     ];
   }
 
+  /// "Loudest part: -12 dB", or a warning that it is silent, for a sound clip whose waveform is known.
+  static String _loud(ClipArt? a) {
+    final w = a?.wave;
+    if (w == null) return '';
+    final db = w.maxDb;
+    return db == null || db < -50 ? '\nNo sound in it (silent)' : '\nLoudest part ${db.toStringAsFixed(0)} dB';
+  }
+
   /// Frames, a still or a waveform across a clip's bar.
   Widget _artLayer(ClipArt a, double w, double h, Color color) {
     if (a.wave != null) {
       return CustomPaint(painter: _WavePainter(a.wave!, a.from, zoom, color));
     }
     final still = a.still;
-    if (still != null) {
+    if (still != null && a.layout == 'mono') {
       return DecoratedBox(
         decoration: BoxDecoration(
           image: DecorationImage(
@@ -457,49 +466,60 @@ class TimelineView extends StatelessWidget {
       );
     }
     final f = a.frames;
-    if (f == null) return const SizedBox.shrink();
-    // tiles as wide as a frame is, no more than 60 of them across however long the bar is
-    final eye = a.layout == 'sbs' || a.layout == 'hsbs'
-        ? a.aspect / 2
-        : (a.layout == 'tb' || a.layout == 'htb' ? a.aspect * 2 : a.aspect);
-    final count = math.min(60, math.max(1, (w / (h * eye)).ceil()));
-    final tile = w / count;
-    return Row(
-      children: [
-        for (var i = 0; i < count; i++)
-          SizedBox(
-            width: tile,
-            height: h,
-            child: ClipRect(child: _frame(f, a, ((i + 0.5) * tile) / zoom, tile, h)),
-          ),
-      ],
-    );
+    if (still == null && f == null) return const SizedBox.shrink();
+    // tiles as wide as one eye's picture is, no more than 60 of them across however long the bar is
+    Widget tiles(double aspect, Widget Function(double offset, double tile) frame) {
+      final count = math.min(60, math.max(1, (w / (h * eyeAspect(a.layout, aspect))).ceil()));
+      final tile = w / count;
+      return Row(
+        children: [
+          for (var i = 0; i < count; i++)
+            SizedBox(
+              width: tile,
+              height: h,
+              child: ClipRect(child: frame(((i + 0.5) * tile) / zoom, tile)),
+            ),
+        ],
+      );
+    }
+
+    if (still != null) {
+      // a still made for the two eyes: one eye of it
+      return FutureBuilder<ui.Image>(
+        future: decodeStill(still),
+        builder: (_, snap) {
+          final image = snap.data;
+          if (image == null) return const SizedBox.shrink();
+          return tiles(
+            image.width / image.height,
+            (_, _) => EyeBox(
+              layout: a.layout,
+              aspect: image.width / image.height,
+              child: RawImage(image: image, fit: BoxFit.fill),
+            ),
+          );
+        },
+      );
+    }
+    return tiles(a.aspect, (offset, tile) => _frame(f!, a, offset));
   }
 
-  Widget _frame(Thumbnails f, ClipArt a, double offset, double tile, double h) {
+  Widget _frame(Thumbnails f, ClipArt a, double offset) {
     var t = a.from + offset;
     final d = a.duration;
     if (d != null && d > 0) t = a.loop ? t % d : math.min(t, d);
-    final image = Image.file(
-      File(f.at(t)),
-      cacheHeight: 96,
-      gaplessPlayback: true,
-      filterQuality: FilterQuality.low,
-      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+    return EyeBox(
+      layout: a.layout,
+      aspect: a.aspect,
+      child: Image.file(
+        File(f.at(t)),
+        cacheHeight: 96,
+        gaplessPlayback: true,
+        fit: BoxFit.fill,
+        filterQuality: FilterQuality.low,
+        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+      ),
     );
-    return switch (a.layout) {
-      'sbs' || 'hsbs' => FittedBox(
-        fit: BoxFit.cover,
-        alignment: Alignment.centerLeft,
-        child: Align(alignment: Alignment.centerLeft, widthFactor: 0.5, child: image),
-      ),
-      'tb' || 'htb' => FittedBox(
-        fit: BoxFit.cover,
-        alignment: Alignment.topCenter,
-        child: Align(alignment: Alignment.topCenter, heightFactor: 0.5, child: image),
-      ),
-      _ => FittedBox(fit: BoxFit.cover, child: image),
-    };
   }
 
   Widget _clip(int i, double length) {
@@ -545,7 +565,8 @@ class TimelineView extends StatelessWidget {
         children: [
           Positioned.fill(
             child: Tooltip(
-              message: '${clock(c.start)}${c.length == null ? '' : ' for ${clock(c.length!)}'}\n${cueSummary(c.cue)}',
+              message:
+                  '${clock(c.start)}${c.length == null ? '' : ' for ${clock(c.length!)}'}\n${cueSummary(c.cue)}${_loud(art?.call(c))}',
               waitDuration: const Duration(milliseconds: 800),
               child: _DragZone(
                 cursor: SystemMouseCursors.grab,
@@ -804,7 +825,7 @@ class _DragZoneState extends State<_DragZone> {
   );
 }
 
-/// The loudness of a sound along a clip, a bar for each couple of pixels, scaled so the loudest part fills the bar.
+/// The loudness of a sound along a clip, a bar for each couple of pixels, as loud as it really is (see [Waveform.level]).
 class _WavePainter extends CustomPainter {
   final Waveform wave;
   final double from, zoom;
@@ -813,7 +834,6 @@ class _WavePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final top = wave.maxPeak;
     final paint = Paint()
       ..color = Colors.white.withValues(alpha: 0.4)
       ..strokeWidth = 1.5;
@@ -821,7 +841,7 @@ class _WavePainter extends CustomPainter {
     for (var x = 0.0; x < size.width; x += 2) {
       final t0 = from + x / zoom;
       if (t0 >= wave.seconds) break;
-      final v = (wave.peak(t0, from + (x + 2) / zoom) / top).clamp(0.0, 1.0);
+      final v = Waveform.level(wave.peak(t0, from + (x + 2) / zoom));
       final half = math.max(0.5, v * (mid - 2));
       canvas.drawLine(Offset(x, mid - half), Offset(x, mid + half), paint);
     }

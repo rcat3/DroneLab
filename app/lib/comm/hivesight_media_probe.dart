@@ -42,8 +42,19 @@ class Waveform {
 
   double get seconds => peaks.length / perSecond;
 
-  /// The loudest it gets anywhere (1 if it is silent, so it can be divided by).
-  late final double maxPeak = peaks.fold<double>(0, math.max) == 0 ? 1.0 : peaks.fold<double>(0, math.max);
+  /// The loudest it gets anywhere, 0 to 1.
+  late final double maxPeak = peaks.fold<double>(0, math.max);
+
+  /// How tall to draw a peak, 0 to 1: by how loud it really is, from nothing at -50 dB (hiss, room noise) to full at
+  /// 0 dB. It is not scaled to the file's own loudest part, so a quiet file looks quiet and a silent one looks silent.
+  static double level(double peak) {
+    if (peak <= 0) return 0;
+    final db = 20 * math.log(peak) / math.ln10;
+    return ((db + 50) / 50).clamp(0.0, 1.0);
+  }
+
+  /// The loudest it gets anywhere, in dB below full scale (null: silent).
+  double? get maxDb => maxPeak <= 0 ? null : 20 * math.log(maxPeak) / math.ln10;
 
   /// The loudest it gets from [from] to [to] seconds.
   double peak(double from, double to) {

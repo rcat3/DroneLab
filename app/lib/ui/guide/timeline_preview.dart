@@ -9,6 +9,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../comm/hivesight_preview_state.dart';
 import '../theme.dart';
+import 'eye_box.dart';
 import 'timeline_util.dart';
 
 Color _rgb(Object? v, [Color or = Colors.black]) => v is num ? Color(0xFF000000 | (v.toInt() & 0xFFFFFF)) : or;
@@ -86,7 +87,7 @@ class PreviewView extends StatelessWidget {
               builder: (_, snap) => snap.hasData
                   ? Transform.scale(
                       scale: under ? 1 : st.number('image.zoom', 1),
-                      child: Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true),
+                      child: StillEye(bytes: snap.data!, layout: '${src['layout'] ?? 'mono'}'),
                     )
                   : const SizedBox.expand(),
             ),
@@ -341,29 +342,7 @@ class _VideoPaneState extends State<VideoPane> {
     return ColoredBox(
       color: Colors.black,
       child: Center(
-        child: switch (widget.layout) {
-          'sbs' || 'hsbs' => AspectRatio(
-            aspectRatio: c.value.aspectRatio / 2,
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                widthFactor: 0.5,
-                child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-              ),
-            ),
-          ),
-          'tb' || 'htb' => AspectRatio(
-            aspectRatio: c.value.aspectRatio * 2,
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.topCenter,
-                heightFactor: 0.5,
-                child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-              ),
-            ),
-          ),
-          _ => AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-        },
+        child: EyeBox(layout: widget.layout, aspect: c.value.aspectRatio, child: VideoPlayer(c)),
       ),
     );
   }
