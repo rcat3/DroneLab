@@ -220,6 +220,10 @@ var _fvpReady = false;
 /// A video in the preview: copied out of the recording, opened, and held to where the preview is
 /// (played while it plays, put at its place when it is held or moved). Muted: sound isn't previewed.
 class VideoPane extends StatefulWidget {
+  /// Whether videos are opened at all (tests turn it off: they have no video library to load).
+  @visibleForTesting
+  static bool enabled = true;
+
   final Future<String> file;
   final double at;
   final bool playing;
@@ -260,6 +264,10 @@ class _VideoPaneState extends State<VideoPane> {
   }
 
   Future<void> _open() async {
+    if (!VideoPane.enabled) {
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
     try {
       if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
         fvp.registerWith(

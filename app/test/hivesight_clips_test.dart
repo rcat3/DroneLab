@@ -276,9 +276,9 @@ void main() {
           {'t': 10, 'type': 'toys', 'v': _stop},
         ]),
       );
-      expect(c.toTimeline().events.length, 2); // set, stop
+      expect(c.toTimeline().events.where((e) => e['type'] != 'end').length, 2); // set, stop
       c.clips.single.fadeOut = 2;
-      final ev = c.toTimeline().events;
+      final ev = c.toTimeline().events.where((e) => e['type'] != 'end').toList();
       final levels = [
         for (final e in ev) ToyCue.parse(e['v']).kind == ToyKind.set ? ToyCue.parse(e['v']).levels[0] : 0,
       ];
@@ -296,7 +296,11 @@ void main() {
         {'t': 6, 'type': 'toys', 'v': _stop},
       ]);
       final back = ClipDoc.fromTimeline(d).toTimeline();
-      expect(back.events.map((e) => ToyParts.partOf(e) != null ? 'part' : 'cue'), ['part', 'cue', 'cue']);
+      expect(back.events.where((e) => e['type'] != 'end').map((e) => ToyParts.partOf(e) != null ? 'part' : 'cue'), [
+        'part',
+        'cue',
+        'cue',
+      ]);
     });
   });
 
@@ -322,7 +326,7 @@ void main() {
     for (final k in ClipKind.values) {
       expect(c.tracksOf(k), isNotEmpty, reason: '$k');
     }
-    expect(c.toTimeline().events, isEmpty);
+    expect(c.toTimeline().events.map((e) => e['type']), ['end']); // there is always an end
   });
 
   group('trim, cut and make room', () {
@@ -523,6 +527,52 @@ void main() {
       expect(mid.under!.source['file'], 'media/a.mp4');
       expect(mid.under!.videoAt, 6); // held, not back at 0
       expect(mid.picture!.source['file'], 'media/b.mp4');
+    });
+  });
+
+  group('the end of the recording', () {
+    test('a clip put past the end carries the recording on, and taking it away puts the end back', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          _pic(0, {'kind': 'black'}),
+          {'t': 10, 'type': 'end'},
+        ]),
+      );
+      expect(c.end, 10); // chosen: nothing finishes there
+      expect(c.length, 10);
+      final later = c.place(ClipKind.words, 12, 4, {'type': 'words', 'text': 'late'});
+      expect(c.length, 16);
+      expect(c.toTimeline().events.last, {'type': 'end', 't': 16.0});
+      expect(previewAt(c.toTimeline(), 15).words, isNotEmpty);
+      c.clips.remove(later);
+      expect(c.length, 10);
+    });
+
+    test('an end where the last clip finishes goes with the clips', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 0, 'type': 'ramp', 'path': 'spiral.amount', 'to': 1, 's': 4},
+          {'t': 4, 'type': 'end'},
+        ]),
+      );
+      expect(c.end, isNull); // it is where the ramp finishes
+      c.clips.single.length = 6;
+      expect(c.length, 6);
+      expect(c.toTimeline().events.last['t'], 6);
+    });
+
+    test('an end that is set holds, and can be made to follow the clips again', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 0, 'type': 'ramp', 'path': 'spiral.amount', 'to': 1, 's': 4},
+          {'t': 9, 'type': 'end'},
+        ]),
+      );
+      expect(c.end, 9);
+      c.clips.single.length = 6;
+      expect(c.length, 9);
+      c.end = null;
+      expect(c.length, 6);
     });
   });
 }

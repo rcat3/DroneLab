@@ -1,4 +1,5 @@
 import 'package:dronelab/ui/guide/timeline_source.dart';
+import 'package:dronelab/ui/guide/timeline_util.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -50,5 +51,17 @@ void main() {
     expect(m.playing, isFalse);
     expect(m.t, 0.2);
     m.dispose();
+  });
+
+  test('times typed in are read as minutes, seconds and tenths', () {
+    expect(parseClock('65.5'), 65.5);
+    expect(parseClock('1:05.5'), 65.5);
+    expect(parseClock(' 0:03 '), 3);
+    expect(parseClock('1:02:03'), 3723);
+    expect(parseClock(''), isNull);
+    expect(parseClock('1:'), isNull);
+    expect(parseClock('abc'), isNull);
+    expect(parseClock('-4'), isNull);
+    expect(parseClock('1:2:3:4'), isNull);
   });
 }

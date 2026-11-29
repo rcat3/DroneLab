@@ -118,6 +118,11 @@ class TimelineView extends StatelessWidget {
   /// it was over, or -1).
   final ({ClipKind kind, double length})? Function(Object data)? dropInfo;
   final void Function(Object data, double t, int row)? onDrop;
+
+  /// The end of the recording is dragged: it begins, goes on (how far it has gone, seconds) and ends.
+  final VoidCallback? onEndStart;
+  final void Function(double seconds)? onEndDrag;
+  final VoidCallback? onEndEnd;
   final double? Function(Clip clip)? naturalLength;
 
   /// Zoom by [factor] with the time at [dx] pixels in staying where it is (Ctrl and the wheel).
@@ -143,6 +148,9 @@ class TimelineView extends StatelessWidget {
     this.naturalLength,
     this.dropInfo,
     this.onDrop,
+    this.onEndStart,
+    this.onEndDrag,
+    this.onEndEnd,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -202,6 +210,7 @@ class TimelineView extends StatelessWidget {
                             for (var i = 0; i < rows; i++) _rowBackground(i, width),
                             for (var i = 0; i < doc.clips.length; i++) _clip(i, length),
                             for (var i = 0; i < doc.clips.length; i++) ..._transition(i),
+                            _endMarker(length),
                             Positioned(
                               left: t * zoom - 6,
                               top: 0,
@@ -239,6 +248,54 @@ class TimelineView extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  /// Where the recording ends: a flag on the ruler and a line down through the tracks. Drag it to set the end (it
+  /// can't go before the last clip finishes).
+  Widget _endMarker(double length) {
+    final x = length * zoom;
+    return Positioned(
+      left: x - 1,
+      top: 0,
+      height: timelineRulerHeight + doc.tracks.length * timelineRowHeight,
+      width: 14,
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: timelineRulerHeight,
+            bottom: 0,
+            child: IgnorePointer(child: Container(width: 1.5, color: Kc.warn.withValues(alpha: 0.5))),
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            child: Tooltip(
+              message: 'The end of the recording (${clock(length)}). Drag to set it.',
+              child: _DragZone(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                onStart: () => onEndStart?.call(),
+                onUpdate: (d) => onEndDrag?.call(d.dx / zoom),
+                onEnd: () => onEndEnd?.call(),
+                child: Container(
+                  width: 14,
+                  height: timelineRulerHeight - 4,
+                  alignment: Alignment.centerLeft,
+                  decoration: const BoxDecoration(
+                    color: Kc.warn,
+                    borderRadius: BorderRadius.only(topRight: Radius.circular(3), bottomRight: Radius.circular(3)),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.only(left: 2),
+                    child: Icon(Icons.stop, size: 10, color: Colors.black87),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

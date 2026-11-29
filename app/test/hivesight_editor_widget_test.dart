@@ -6,6 +6,7 @@ import 'package:dronelab/ui/guide/timeline_source.dart';
 import 'package:dronelab/comm/comm_controller.dart';
 import 'package:dronelab/comm/hivesight_clips.dart';
 import 'package:dronelab/comm/hivesight_guide.dart';
+import 'package:dronelab/comm/hivesight_media_probe.dart';
 import 'package:dronelab/comm/identity.dart';
 import 'package:dronelab/comm/hivesight_preview_state.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
@@ -301,9 +302,9 @@ void main() {
       await t.pump();
       expect(find.byType(SourceView), findsOneWidget);
       expect(find.text('Source: p.png'), findsOneWidget);
-      expect(find.textContaining('Add at the playhead'), findsOneWidget);
+      expect(find.textContaining('Add at 0:0'), findsOneWidget);
       // Add it from the monitor: a picture clip at the playhead
-      await t.tap(find.textContaining('Add at the playhead'));
+      await t.tap(find.textContaining('Add at 0:0'));
       await t.pump();
       expect(
         find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').contains('Picture media/p.png')),
@@ -312,6 +313,132 @@ void main() {
       await t.tap(find.text('Timeline'));
       await t.pump();
       expect(find.byType(SourceView), findsNothing);
+      await leave(t);
+    });
+
+    testWidgets('a clip put past the end carries the recording on', (t) async {
+      await open(t);
+      expect(find.text('0:10.0 long'), findsOneWidget);
+      // the playhead to 12 s, then a Words cue at it: 4 s long
+      await t.tapAt(t.getTopLeft(find.byType(TimelineView)) + const Offset(timelineLabelWidth + 12 * 40, 10));
+      await t.pump();
+      await t.tap(find.text('Cues'));
+      await t.pump();
+      await t.tap(find.text('Words').first);
+      await t.pump();
+      expect(find.text('0:16.0 long'), findsOneWidget);
+      // and it plays to there
+      await t.tap(find.byTooltip('Undo'));
+      await t.pump();
+      expect(find.text('0:10.0 long'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('the progress bar seeks, and a time can be typed in', (t) async {
+      await open(t);
+      final bar = find.byType(Slider);
+      expect(bar, findsWidgets);
+      await t.tap(find.text('0:00.0').first); // the time: click to type
+      await t.pump();
+      await t.enterText(find.descendant(of: find.byType(TimeField), matching: find.byType(TextField)), '0:04.5');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pump();
+      expect(find.text('0:04.5'), findsWidgets);
+      // the slider is at 4.5 of 10
+      final slider = t.widget<Slider>(find.descendant(of: find.byType(MarkedSlider), matching: find.byType(Slider)));
+      expect(slider.value, closeTo(4.5, 0.01));
+      expect(slider.max, 10);
+      await leave(t);
+    });
+
+    testWidgets('a clip can be flipped to its source, the marks changed with [ and ], and put back on the clip', (
+      t,
+    ) async {
+      VideoPane.enabled = false; // there is no video library in a test
+      addTearDown(() => VideoPane.enabled = true);
+      final dir = Directory.systemTemp.createTempSync('marks');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final v = '${dir.path}/v.mp4';
+      final made = await t.runAsync(
+        () => Process.run('ffmpeg', [
+          '-v',
+          'error',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc=d=8:s=64x36:r=10',
+          '-pix_fmt',
+          'yuv420p',
+          v,
+        ]),
+      );
+      if (made == null || made.exitCode != 0) return;
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final media = await t.runAsync(() => EditedMedia.fromFile('media/v.mp4', v));
+      final probe = MediaProbe();
+      await t.runAsync(() => probe.info('media/v.mp4', v)); // known already: the real clock is not the test's
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(
+            g: _Guide(),
+            source: null,
+            doc: TimelineDoc.parse(events),
+            initialFiles: [media!],
+            probe: probe,
+          ),
+        ),
+      );
+      await t.pump();
+      Future<void> typeTime(String text) async {
+        await t.tap(find.byTooltip('Click to type a time'));
+        await t.pump();
+        await t.enterText(find.descendant(of: find.byType(TimeField), matching: find.byType(TextField)), text);
+        await t.testTextInput.receiveAction(TextInputAction.done);
+        await t.pump();
+      }
+
+      await t.tap(find.text('v.mp4'));
+      await t.pump();
+      expect(find.byType(SourceView), findsOneWidget);
+      expect(find.textContaining('/ 0:08'), findsOneWidget); // the whole file, not a segment
+      await typeTime('0:02');
+      await t.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
+      await typeTime('0:05');
+      await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await t.pump();
+      expect(find.text('Marked: 0:02.0 for 0:03.0'), findsOneWidget);
+      // add the marked part at the playhead (0): a video clip 3 s long
+      await t.tap(find.textContaining('Add at 0:0'));
+      await t.pump();
+      final clip = find.byWidgetPredicate(
+        (w) => w is Tooltip && (w.message ?? '').startsWith('0:00.0 for 0:03.0') && (w.message ?? '').contains('Video'),
+      );
+      expect(clip, findsOneWidget);
+      // back to the timeline, select the clip, flip to its source: all of the file, the clip's part marked
+      await t.tap(find.text('Timeline'));
+      await t.pump();
+      await t.tap(clip);
+      await t.pump();
+      await t.tap(find.text('Source'));
+      await t.pump();
+      expect(find.byType(SourceView), findsOneWidget);
+      expect(find.text('Marked: 0:02.0 for 0:03.0'), findsOneWidget);
+      expect(find.textContaining('/ 0:08'), findsOneWidget);
+      // move the out mark to 7 and use that part in the clip
+      await typeTime('0:07');
+      await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+      await t.pump();
+      expect(find.text('Marked: 0:02.0 for 0:05.0'), findsOneWidget);
+      await t.tap(find.text('Use this part in the clip'));
+      await t.pump();
+      await t.tap(find.text('Timeline'));
+      await t.pump();
+      expect(
+        find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith('0:00.0 for 0:05.0')),
+        findsOneWidget,
+      );
       await leave(t);
     });
   });

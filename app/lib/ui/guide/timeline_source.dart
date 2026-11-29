@@ -38,14 +38,15 @@ class SourceMonitor extends ChangeNotifier {
   bool get hasClock => kind != 'image' && (duration ?? 0) > 0;
   double get end => duration ?? 0;
 
-  void show(String name, String what, double? length) {
+  /// Looks at [name] from the start, or at [at] with the marks where they are given.
+  void show(String name, String what, double? length, {double? at, double? start, double? stop}) {
     _stop();
     file = name;
     kind = what;
     duration = length;
-    t = 0;
-    markIn = null;
-    markOut = null;
+    t = at ?? 0;
+    markIn = start;
+    markOut = stop;
     notifyListeners();
   }
 
@@ -255,4 +256,141 @@ class _SoundPainter extends CustomPainter {
 String sourceTimes(SourceMonitor m) {
   final marks = [if (m.markIn != null) 'in ${clock(m.markIn!)}', if (m.markOut != null) 'out ${clock(m.markOut!)}'];
   return '${clock(m.t)} / ${m.duration == null ? '…' : clock(m.duration!)}${marks.isEmpty ? '' : '   ${marks.join(', ')}'}';
+}
+
+/// A time to read, which becomes a box to type a new one in when it is clicked.
+class TimeField extends StatefulWidget {
+  final double seconds;
+  final void Function(double) onSubmit;
+  const TimeField({super.key, required this.seconds, required this.onSubmit});
+
+  @override
+  State<TimeField> createState() => _TimeFieldState();
+}
+
+class _TimeFieldState extends State<TimeField> {
+  bool _editing = false;
+  final _controller = TextEditingController();
+  final _focus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      if (!_focus.hasFocus && _editing) setState(() => _editing = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _begin() {
+    _controller.text = clock(widget.seconds);
+    _controller.selection = TextSelection(baseOffset: 0, extentOffset: _controller.text.length);
+    setState(() => _editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
+  }
+
+  void _submit(String text) {
+    final v = parseClock(text);
+    setState(() => _editing = false);
+    if (v != null) widget.onSubmit(v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_editing) {
+      return Tooltip(
+        message: 'Click to type a time',
+        child: InkWell(
+          borderRadius: BorderRadius.circular(4),
+          onTap: _begin,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Text(clock(widget.seconds), style: const TextStyle(color: Kc.text)),
+          ),
+        ),
+      );
+    }
+    return SizedBox(
+      width: 84,
+      height: 28,
+      child: TextField(
+        controller: _controller,
+        focusNode: _focus,
+        autofocus: true,
+        style: const TextStyle(fontSize: 14),
+        decoration: const InputDecoration(
+          isDense: true,
+          contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        ),
+        onSubmitted: _submit,
+      ),
+    );
+  }
+}
+
+/// A slider that shows where a part has been marked (the stretch between the in and out marks).
+class MarkedSlider extends StatelessWidget {
+  final double value, max;
+  final double? markIn, markOut;
+  final void Function(double) onChanged;
+  const MarkedSlider({
+    super.key,
+    required this.value,
+    required this.max,
+    required this.onChanged,
+    this.markIn,
+    this.markOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final top = math.max(max, 0.001);
+    return SizedBox(
+      height: 36,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (markIn != null || markOut != null)
+            Positioned.fill(
+              child: Padding(
+                // the slider's track is inset by its thumb
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: IgnorePointer(
+                  child: CustomPaint(painter: _MarkPainter((markIn ?? 0) / top, (markOut ?? top) / top)),
+                ),
+              ),
+            ),
+          Slider(value: value.clamp(0.0, top), max: top, onChanged: onChanged),
+        ],
+      ),
+    );
+  }
+}
+
+class _MarkPainter extends CustomPainter {
+  final double a, b;
+  _MarkPainter(this.a, this.b);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromLTRB(
+      a.clamp(0.0, 1.0) * size.width,
+      size.height / 2 - 7,
+      b.clamp(0.0, 1.0) * size.width,
+      size.height / 2 + 7,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(r, const Radius.circular(3)),
+      Paint()..color = Kc.pink.withValues(alpha: 0.35),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter o) => o.a != a || o.b != b;
 }
