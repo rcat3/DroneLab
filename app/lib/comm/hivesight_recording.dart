@@ -187,7 +187,7 @@ class Recording {
         final input = crypto.sha256.startChunkedConversion(sink);
         await f.setPosition(at.offset);
         for (var left = at.size; left > 0;) {
-          final chunk = await f.read(left < (1 << 20) ? left : (1 << 20));
+          final chunk = await f.read(left < (4 << 20) ? left : (4 << 20));
           if (chunk.isEmpty) throw RecordingException('${e.key} is cut short');
           input.add(chunk);
           left -= chunk.length;

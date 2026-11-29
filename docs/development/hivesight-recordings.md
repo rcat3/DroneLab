@@ -158,7 +158,9 @@ list of files at the end, so `Recording.fromSource` reads the end of the file, t
 signature and the timeline over range requests (`HttpBytes`, about six small requests, none of the
 media) and checks the signature and the timeline's hash. The person sees who made it, how long, how big
 and what it uses, and says Download or not. A server that can't answer ranges can still be downloaded
-from after a warning. The download streams into a `.part` file in the recordings folder, then
+from after a warning. The share streams with `addStream` (no flush of every chunk, nothing piled up in memory) and the download
+writes the same way, telling the dialog a few times a second; the check of every hash comes after it and the
+dialog says so. The download streams into a `.part` file in the recordings folder, then
 `Recording.importDownloaded` checks every hash and moves it in (or deletes it). So a link can't make
 anything play: playing is still the usual consent. `test/hivesight_share_test.dart` runs a share and a
 download in-process, including ranges, altered files and servers with no ranges.

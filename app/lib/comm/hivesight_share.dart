@@ -79,7 +79,9 @@ class HttpBytes implements ByteSource {
     await r.drain<void>();
     if (r.statusCode == 404 || r.statusCode == 410) throw const RecordingException('Nothing is at that link now');
     if (r.statusCode != 206) {
-      throw const RecordingException("That link can't send part of a file, so it can't be looked at before downloading");
+      throw const RecordingException(
+        "That link can't send part of a file, so it can't be looked at before downloading",
+      );
     }
     final total = RegExp(r'/(\d+)$').firstMatch(r.headers.value(HttpHeaders.contentRangeHeader) ?? '')?.group(1);
     if (total == null) throw const RecordingException("That link doesn't say how big the file is");
@@ -125,6 +127,9 @@ class Download {
   bool _cancelled = false;
   int received = 0;
   int total = 0;
+
+  /// All of it has come, and every file in it is being checked (this can take a while for a big one).
+  bool checking = false;
   Download(this.link);
 
   void cancel() {
@@ -140,20 +145,37 @@ class Download {
       final res = await req.close().timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) {
         await res.drain<void>();
-        throw RecordingException(res.statusCode == 404 ? 'Nothing is at that link now' : "That link can't be downloaded (${res.statusCode})");
+        throw RecordingException(
+          res.statusCode == 404 ? 'Nothing is at that link now' : "That link can't be downloaded (${res.statusCode})",
+        );
       }
       total = res.contentLength < 0 ? 0 : res.contentLength;
       final sink = part.openWrite();
       try {
-        await for (final c in res) {
-          sink.add(c);
-          received += c.length;
-          progress();
-        }
+        // addStream holds the network back when the disk is behind, so nothing piles up in memory
+        final clock = Stopwatch()..start();
+        var lastTold = -1000;
+        await sink.addStream(
+          res.map((c) {
+            received += c.length;
+            // told a few times a second, not for every piece
+            if (clock.elapsedMilliseconds - lastTold >= 200) {
+              lastTold = clock.elapsedMilliseconds;
+              progress();
+            }
+            return c;
+          }),
+        );
       } finally {
-        await sink.close();
+        // After a cancel the stream has failed and the sink is left half-bound: closing it can throw too
+        try {
+          await sink.close();
+        } catch (_) {}
       }
+      if (_cancelled) throw const RecordingException('Cancelled');
       if (total != 0 && received != total) throw const RecordingException('The download was cut short');
+      checking = true;
+      progress();
       return await Recording.importDownloaded(part.path);
     } on SocketException {
       throw RecordingException(_cancelled ? 'Cancelled' : "The download couldn't be finished");
@@ -163,6 +185,11 @@ class Download {
       throw const RecordingException("That link's security certificate isn't good");
     } on TimeoutException {
       throw const RecordingException("That link didn't answer");
+    } on RecordingException {
+      rethrow;
+    } catch (e) {
+      // Whatever else went wrong (a cancel can surface as any of several errors), the dialog must end
+      throw RecordingException(_cancelled ? 'Cancelled' : "The download couldn't be finished");
     } finally {
       _client.close(force: true);
       if (part.existsSync()) part.deleteSync();
@@ -239,12 +266,14 @@ class RecordingShare {
       }
       res.contentLength = to - from + 1;
       if (req.method == 'HEAD') return;
-      await for (final c in file.openRead(from, to + 1)) {
-        res.add(c);
-        sent += c.length;
-        onSent?.call();
-        await res.flush();
-      }
+      // addStream waits for the network as it goes: no flush of every chunk, and the file is never piled up in memory
+      await res.addStream(
+        file.openRead(from, to + 1).map((c) {
+          sent += c.length;
+          onSent?.call();
+          return c;
+        }),
+      );
     } catch (_) {
       // the other phone went away
     } finally {
