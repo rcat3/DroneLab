@@ -67,6 +67,11 @@ class ClipArt {
   });
 }
 
+bool get _additive {
+  final k = HardwareKeyboard.instance;
+  return k.isShiftPressed || k.isControlPressed || k.isMetaPressed;
+}
+
 /// What a drag on a clip does.
 enum DragKind { move, trimStart, trimEnd, fadeIn, fadeOut }
 
@@ -94,7 +99,19 @@ class TimelineView extends StatelessWidget {
   /// Pixels a second.
   final double zoom;
   final ScrollController scroll;
-  final void Function(int? clip) onSelect;
+  final void Function(int? clip, bool add) onSelect;
+
+  /// The other clips selected with it (indexes into [ClipDoc.clips]).
+  final Set<int> picked;
+
+  /// A box is dragged over empty space to pick the clips it touches: it starts (adding to the selection, or not), and
+  /// goes on with the clips it covers.
+  final void Function(bool add)? onMarqueeStart;
+  final void Function(Set<int> clips)? onMarquee;
+
+  /// Markers on the ruler (seconds), and a right click on one.
+  final List<double> markers;
+  final void Function(double marker)? onMarkerRemove;
   final void Function(double t) onSeek;
 
   /// A drag of a clip (or of one of its edges or fade handles) begins, goes on (with how far it has gone in seconds
@@ -143,6 +160,11 @@ class TimelineView extends StatelessWidget {
     required this.onDragEnd,
     required this.onZoom,
     this.selectedTransition,
+    this.picked = const {},
+    this.onMarqueeStart,
+    this.onMarquee,
+    this.markers = const [],
+    this.onMarkerRemove,
     required this.onSelectTransition,
     required this.onTransitionMenu,
     this.art,
@@ -208,7 +230,22 @@ class TimelineView extends StatelessWidget {
                           clipBehavior: ui.Clip.none,
                           children: [
                             _ruler(width),
+                            for (final m in markers) _marker(m),
                             for (var i = 0; i < rows; i++) _rowBackground(i, width),
+                            Positioned(
+                              left: 0,
+                              top: timelineRulerHeight,
+                              width: width,
+                              height: rows * timelineRowHeight,
+                              child: _MarqueeLayer(
+                                doc: doc,
+                                zoom: zoom,
+                                length: length,
+                                onClear: () => onSelect(null, false),
+                                onStart: onMarqueeStart,
+                                onPick: onMarquee,
+                              ),
+                            ),
                             for (var i = 0; i < doc.clips.length; i++) _clip(i, length),
                             for (var i = 0; i < doc.clips.length; i++) ..._transition(i),
                             _endMarker(length),
@@ -330,14 +367,29 @@ class TimelineView extends StatelessWidget {
     top: timelineRulerHeight + i * timelineRowHeight,
     width: width,
     height: timelineRowHeight,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => onSelect(null),
+    child: IgnorePointer(
       child: Container(
         decoration: BoxDecoration(
           color: i.isEven ? Kc.bg : Kc.dock,
           border: const Border(bottom: BorderSide(color: Kc.line)),
         ),
+      ),
+    ),
+  );
+
+  /// A marker: a flag on the ruler. A click goes there, a right click takes it away.
+  Widget _marker(double m) => Positioned(
+    left: m * zoom - 5,
+    top: 0,
+    width: 10,
+    height: timelineRulerHeight,
+    child: Tooltip(
+      message: 'Marker at ${clock(m)} (right click to remove)',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onSeek(m),
+        onSecondaryTap: () => onMarkerRemove?.call(m),
+        child: CustomPaint(painter: _MarkerPainter()),
       ),
     ),
   );
@@ -528,7 +580,7 @@ class TimelineView extends StatelessWidget {
     final open = c.length == null;
     final open0 = naturalLength?.call(c) ?? math.max(length - c.start, 1);
     final w = point ? 14.0 : math.max(((c.length ?? open0) * zoom), 8.0);
-    final sel = i == selected;
+    final sel = i == selected || picked.contains(i);
     final color = clipColor(c.kind);
     final overlap = doc.transitionAt(c) != null;
     final fi = overlap ? null : c.fadeIn, fo = c.canFadeOut ? c.fadeOut : null;
@@ -570,7 +622,7 @@ class TimelineView extends StatelessWidget {
               waitDuration: const Duration(milliseconds: 800),
               child: _DragZone(
                 cursor: SystemMouseCursors.grab,
-                onTap: () => onSelect(i),
+                onTap: () => onSelect(i, _additive),
                 onStart: () => onDragStart(i, DragKind.move),
                 onUpdate: (d) => onDrag(i, DragKind.move, d.dx / zoom, (d.dy / timelineRowHeight).round()),
                 onEnd: onDragEnd,
@@ -690,6 +742,90 @@ class _TransitionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TransitionPainter o) => o.dissolve != dissolve;
+}
+
+/// The empty space of the tracks: a click clears the selection, and a drag draws a box that picks the clips it touches.
+class _MarqueeLayer extends StatefulWidget {
+  final ClipDoc doc;
+  final double zoom, length;
+  final VoidCallback onClear;
+  final void Function(bool add)? onStart;
+  final void Function(Set<int>)? onPick;
+  const _MarqueeLayer({
+    required this.doc,
+    required this.zoom,
+    required this.length,
+    required this.onClear,
+    required this.onStart,
+    required this.onPick,
+  });
+
+  @override
+  State<_MarqueeLayer> createState() => _MarqueeLayerState();
+}
+
+class _MarqueeLayerState extends State<_MarqueeLayer> {
+  Offset? _from, _to;
+
+  Set<int> _hits(Rect box) {
+    final hits = <int>{};
+    for (var i = 0; i < widget.doc.clips.length; i++) {
+      final c = widget.doc.clips[i];
+      final end = c.start + (c.length ?? math.max(widget.length - c.start, 1));
+      final r = Rect.fromLTRB(
+        c.start * widget.zoom,
+        c.track * timelineRowHeight + 4,
+        math.max(end * widget.zoom, c.start * widget.zoom + 14),
+        (c.track + 1) * timelineRowHeight - 4,
+      );
+      if (r.overlaps(box)) hits.add(i);
+    }
+    return hits;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final box = _from == null || _to == null ? null : Rect.fromPoints(_from!, _to!);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onClear,
+      onPanDown: (d) => _from = d.localPosition,
+      onPanStart: (d) {
+        widget.onStart?.call(_additive);
+        setState(() => _to = d.localPosition);
+      },
+      onPanUpdate: (d) {
+        setState(() => _to = d.localPosition);
+        final b = Rect.fromPoints(_from ?? d.localPosition, d.localPosition);
+        widget.onPick?.call(_hits(b));
+      },
+      onPanEnd: (_) => setState(() => _from = _to = null),
+      onPanCancel: () => setState(() => _from = _to = null),
+      child: box == null
+          ? const SizedBox.expand()
+          : CustomPaint(painter: _BoxPainter(box), child: const SizedBox.expand()),
+    );
+  }
+}
+
+class _BoxPainter extends CustomPainter {
+  final Rect box;
+  _BoxPainter(this.box);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(box, Paint()..color = Kc.pink.withValues(alpha: 0.15));
+    canvas.drawRect(
+      box,
+      Paint()
+        ..color = Kc.pink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BoxPainter o) => o.box != box;
 }
 
 /// Takes what is dragged in from the media panel: shows where it would land (a ghost of the clip it would make, on
@@ -897,6 +1033,21 @@ class _FadePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FadePainter o) => o.inW != inW || o.outW != outW || o.dissolve != dissolve;
+}
+
+class _MarkerPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, size.height - 12)
+      ..lineTo(size.width, size.height - 12)
+      ..lineTo(size.width / 2, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = const Color(0xFF4DD0E1));
+  }
+
+  @override
+  bool shouldRepaint(_MarkerPainter o) => false;
 }
 
 class _RulerPainter extends CustomPainter {

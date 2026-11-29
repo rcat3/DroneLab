@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:dronelab/comm/hivesight_recording_writer.dart';
+import 'package:dronelab/ui/guide/timeline_inspector.dart';
 import 'package:dronelab/ui/guide/timeline_source.dart';
 // ignore_for_file: depend_on_referenced_packages
 import 'package:dronelab/comm/comm_controller.dart';
@@ -84,7 +85,7 @@ void main() {
               t: 0,
               zoom: 50,
               scroll: ScrollController(),
-              onSelect: (i) => picked = i,
+              onSelect: (i, _) => picked = i,
               onSeek: (s) => seeked = s,
               onDragStart: (_, _) {},
               onDrag: (_, _, _, _) {},
@@ -404,6 +405,13 @@ void main() {
       expect(find.byType(SourceView), findsOneWidget);
       expect(find.textContaining('/ 0:08'), findsOneWidget); // the whole file, not a segment
       await typeTime('0:02');
+      // a frame of this 10-a-second video is a tenth of a second
+      await t.tap(find.byTooltip('Forward one frame (.)'));
+      await t.pump();
+      expect(find.text('0:02.1'), findsOneWidget);
+      await t.tap(find.byTooltip('Back one frame (,)'));
+      await t.pump();
+      expect(find.text('0:02.0'), findsWidgets);
       await t.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
       await typeTime('0:05');
       await t.sendKeyEvent(LogicalKeyboardKey.bracketRight);
@@ -493,6 +501,164 @@ void main() {
       final play = t.getCenter(find.byIcon(Icons.play_arrow));
       expect(play.dx, closeTo(preview.center.dx, 1));
       expect(t.getCenter(find.byType(TimeField)).dx, lessThan(preview.left + preview.width / 3));
+      await leave(t);
+    });
+
+    // three clips on separate tracks: a picture, and two words one after the other
+    Future<void> openThree(WidgetTester t) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(
+            g: _Guide(),
+            source: null,
+            doc: TimelineDoc.parse(
+              '{"events":[{"t":0,"type":"picture","source":{"kind":"color","rgb":255},"transition":{"effect":"cut","s":0}},'
+              '{"t":2,"type":"words","layer":0,"text":"One","fade":1,"size":0.12},{"t":4,"type":"words_clear","fade":0},'
+              '{"t":6,"type":"words","layer":0,"text":"Two","fade":1},{"t":8,"type":"words_clear","fade":0},'
+              '{"t":10,"type":"end"}]}',
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+    }
+
+    Finder wordsClip(String text) =>
+        find.byWidgetPredicate((w) => w is Text && w.data == 'Words: "$text"' && w.style?.fontSize == 11);
+
+    testWidgets('Shift-click adds to the selection, and Delete takes them all away; one undo brings them back', (
+      t,
+    ) async {
+      await openThree(t);
+      await t.tap(wordsClip('One'));
+      await t.pump();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await t.tap(wordsClip('Two'));
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await t.pump();
+      expect(find.text('2 clips selected'), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.delete);
+      await t.pump();
+      expect(wordsClip('One'), findsNothing);
+      expect(wordsClip('Two'), findsNothing);
+      await t.tap(find.byTooltip('Undo'));
+      await t.pump();
+      expect(wordsClip('One'), findsOneWidget);
+      expect(wordsClip('Two'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('a box drawn on empty space picks the clips it touches, and they move together', (t) async {
+      await openThree(t);
+      final view = t.getTopLeft(find.byType(TimelineView));
+      final lane = view + const Offset(timelineLabelWidth, 0);
+      // from below-left of the first words clip (2 s) to the right of the second (8 s), across the words row (row 2)
+      final y = timelineRulerHeight + 2 * timelineRowHeight;
+      final g = await t.startGesture(lane + Offset(1.5 * 40, y + 38));
+      await g.moveBy(const Offset(30, -10));
+      await g.moveTo(lane + Offset(8.5 * 40, y + 4));
+      await g.up();
+      await t.pump();
+      expect(find.text('2 clips selected'), findsOneWidget);
+      final before = [t.getTopLeft(wordsClip('One')).dx, t.getTopLeft(wordsClip('Two')).dx];
+      await t.drag(wordsClip('One'), const Offset(80, 0)); // 2 s
+      await t.pump();
+      expect(t.getTopLeft(wordsClip('One')).dx - before[0], closeTo(80, 2));
+      expect(t.getTopLeft(wordsClip('Two')).dx - before[1], closeTo(80, 2));
+      await leave(t);
+    });
+
+    testWidgets('M puts a marker at the playhead and again takes it away; Ctrl+D duplicates', (t) async {
+      await openThree(t);
+      Finder marker() => find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith('Marker at'));
+      await t.tapAt(t.getTopLeft(find.byType(TimelineView)) + const Offset(timelineLabelWidth + 5 * 40, 10));
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await t.pump();
+      expect(marker(), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await t.pump();
+      expect(marker(), findsNothing);
+      await t.tap(wordsClip('One'));
+      await t.pump();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyD);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pump();
+      expect(wordsClip('One'), findsNWidgets(2));
+      await leave(t);
+    });
+
+    testWidgets('a words clip has real controls, and dragging a slider is one step to undo', (t) async {
+      await openThree(t);
+      await t.tap(wordsClip('One'));
+      await t.pump();
+      expect(find.text('Font'), findsOneWidget);
+      expect(find.text('Size'), findsOneWidget);
+      expect(find.text('12 %'), findsOneWidget);
+      final size = find.byWidgetPredicate((w) => w is Slider && w.min == 0.02 && w.max == 0.5);
+      await t.ensureVisible(size); // the inspector scrolls
+      await t.pump();
+      await t.drag(size, const Offset(60, 0));
+      await t.pump();
+      expect(find.text('12 %'), findsNothing);
+      await t.tap(find.byTooltip('Undo')); // the whole drag is one step
+      await t.pump();
+      await t.tap(wordsClip('One')); // undo lets go of the selection
+      await t.pump();
+      await t.scrollUntilVisible(
+        size,
+        100,
+        scrollable: find.descendant(of: find.byType(Inspector), matching: find.byType(Scrollable)).first,
+      );
+      expect(t.widget<Slider>(size).value, closeTo(0.12, 1e-6));
+      await leave(t);
+    });
+
+    testWidgets('a setting has a list to choose it from and a slider for its value', (t) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(
+            g: _Guide(),
+            source: null,
+            doc: TimelineDoc.parse(
+              '{"events":[{"t":1,"type":"ramp","path":"spiral.amount","to":0.5,"s":3},{"t":10,"type":"end"}]}',
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      await t.tap(
+        find.byWidgetPredicate(
+          (w) => w is Text && (w.data ?? '').startsWith('spiral.amount to') && w.style?.fontSize == 11,
+        ),
+      );
+      await t.pump();
+      expect(find.text('Setting'), findsOneWidget);
+      expect(find.text('Goes to'), findsOneWidget);
+      expect(find.text('0.50'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('the transport steps one frame at a time, by the keys too, and stays on the frames', (t) async {
+      await open(t);
+      double at() =>
+          t.widget<Slider>(find.descendant(of: find.byType(MarkedSlider), matching: find.byType(Slider))).value;
+      await t.tap(find.byTooltip('Forward one frame (.)'));
+      await t.pump();
+      expect(at(), closeTo(1 / 30, 1e-6)); // nothing with a frame rate is showing: thirty a second
+      await t.sendKeyEvent(LogicalKeyboardKey.period);
+      await t.pump();
+      expect(at(), closeTo(2 / 30, 1e-6));
+      await t.sendKeyEvent(LogicalKeyboardKey.comma);
+      await t.pump();
+      await t.tap(find.byTooltip('Back one frame (,)'));
+      await t.pump();
+      expect(at(), 0); // and not before the start
       await leave(t);
     });
   });

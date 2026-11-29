@@ -151,7 +151,26 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _redo = <String>[];
 
   /// The selected clip (an index into [ClipDoc.clips]).
-  int? _sel;
+  int? _selRaw;
+  int? get _sel => _selRaw;
+
+  /// Choosing one clip (or none) leaves just that one selected; [_picked] holds all the selected ones when there are
+  /// several (choosing with Shift or Ctrl, or a box drawn on the tracks).
+  set _sel(int? v) {
+    _selRaw = v;
+    _picked
+      ..clear()
+      ..addAll([?v]);
+  }
+
+  final _picked = <int>{};
+  Set<int> _marqueeBase = {};
+
+  /// Markers on the ruler, seconds. They are for finding your way about and are not kept in the recording.
+  final _markers = <double>[];
+
+  /// A slider in the inspector being dragged: the recording as it was.
+  String? _liveBefore;
 
   /// The picture whose transition is selected (an index into [ClipDoc.clips]).
   int? _selT;
@@ -164,6 +183,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   // A drag in progress: the clip as it was and the whole recording as it was (for undo)
   Clip? _dragOrig;
   int? _dragIndex;
+  Map<int, Clip>? _dragMulti;
   String? _dragBefore;
   final _scroll = ScrollController();
 
@@ -325,7 +345,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       clips.normalizeTransitions();
       doc = clips.toTimeline();
       _dirty = true;
-      if (_sel != null && _sel! >= clips.clips.length) _sel = null;
+      _picked.removeWhere((i) => i >= clips.clips.length);
+      if (_selRaw != null && !_picked.contains(_selRaw)) _selRaw = _picked.lastOrNull;
       _keepTransition();
     });
   }
@@ -389,6 +410,33 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   void _tSeek(double t) => _inSource ? _src.seek(t) : _seek(t);
   void _tSkip(double by) => _inSource ? _src.skip(by) : _skip(by);
   bool get _tPlaying => _inSource ? _src.playing : _playing;
+
+  /// How long a frame is where the preview is: the video that is showing, or the file being looked at (30 a second
+  /// when it isn't a video).
+  double _frameLength() {
+    String? file;
+    if (_inSource) {
+      file = _src.kind == 'video' ? _src.file : null;
+    } else {
+      final src = previewAt(doc, _t).picture?.source;
+      if (src != null && src['kind'] == 'file') file = '${src['file']}';
+    }
+    final fps = file == null ? null : _probe.infoNow(file)?.fps;
+    return fps != null && fps > 1 ? 1 / fps : 1 / 30;
+  }
+
+  /// One frame back (-1) or forward (1), on the grid of the frames, with playing paused.
+  void _frameStep(int direction) {
+    final step = _frameLength();
+    final to = (((_inSource ? _src.t : _t) / step).round() + direction) * step;
+    if (_inSource) {
+      _src.pause();
+      _src.seek(to);
+    } else {
+      _pause();
+      _seek(to);
+    }
+  }
 
   /// Looks at a file from the media panel in the preview's place.
   void _viewSource(String name, String kind) {
@@ -574,10 +622,15 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   Widget _inspectorPanel() {
     if (_selT != null && _selT! < clips.clips.length) return _transitionInspector(_selT!);
+    if (_picked.length > 1) return _multiInspector();
     final c = _clip;
     if (c == null) {
       return const Center(
-        child: Text('Click a clip to change it', style: TextStyle(color: Kc.muted)),
+        child: Text(
+          'Click a clip to change it. Shift or Ctrl clicks add to the selection, and a box drawn on the tracks picks the clips it touches.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Kc.muted),
+        ),
       );
     }
     return Inspector(
@@ -586,6 +639,59 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       clip: c,
       media: _names,
       onEdit: _edit,
+      live: _live,
+      liveStart: _liveStart,
+      liveEnd: _liveEnd,
+    );
+  }
+
+  /// Several clips selected: what can be done to them all.
+  Widget _multiInspector() {
+    final chosen = [for (final i in _picked.toList()..sort()) clips.clips[i]];
+    final first = chosen.map((c) => c.start).reduce(math.min);
+    final last = chosen.map((c) => c.start + (c.length ?? 0)).reduce(math.max);
+    return ListView(
+      key: ValueKey('multi-${_picked.length}-$_version'),
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('${chosen.length} clips selected', style: const TextStyle(fontSize: 16)),
+        Text(
+          'From ${clock(first)} to ${clock(last)}. Drag one to move them all.',
+          style: const TextStyle(color: Kc.muted),
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          initialValue: '0',
+          decoration: const InputDecoration(labelText: 'Move them all by (seconds, earlier is less than 0)'),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+          onFieldSubmitted: (v) {
+            final n = double.tryParse(v);
+            if (n != null) _moveSelected(n);
+          },
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _duplicate,
+              icon: const Icon(Icons.copy_all_outlined, size: 18),
+              label: const Text('Duplicate (Ctrl+D)'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _splitHere,
+              icon: const Icon(Icons.content_cut, size: 18),
+              label: const Text('Cut at the playhead (S)'),
+            ),
+            OutlinedButton.icon(
+              onPressed: _delete,
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('Delete'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1078,11 +1184,109 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   void _trimHere() => _edit(() => clips.trim(_t));
 
   void _delete() {
-    if (_sel == null) return;
+    if (_picked.isEmpty) return;
+    final gone = _picked.toList()..sort();
     _edit(() {
-      clips.clips.removeAt(_sel!);
+      for (final i in gone.reversed) {
+        clips.clips.removeAt(i);
+      }
       _sel = null;
       clips.tidyTracks();
+    });
+  }
+
+  /// The selected clips again, put after the last of them (or where the playhead is, if that is later).
+  void _duplicate() {
+    if (_picked.isEmpty) return;
+    final chosen = [for (final i in _picked.toList()..sort()) clips.clips[i]];
+    final first = chosen.map((c) => c.start).reduce(math.min);
+    final last = chosen.map((c) => c.start + (c.length ?? 0)).reduce(math.max);
+    final by = math.max(last - first, 0.5);
+    _edit(() {
+      final made = <int>{};
+      for (final c in chosen) {
+        final copy = c.copy()..start = _round3(c.start + by);
+        clips.clips.add(copy);
+        _settle(copy);
+        made.add(clips.clips.length - 1);
+      }
+      _picked
+        ..clear()
+        ..addAll(made);
+      _selRaw = made.last;
+    });
+  }
+
+  void _selectAll() {
+    setState(() {
+      _selT = null;
+      _picked
+        ..clear()
+        ..addAll([for (var i = 0; i < clips.clips.length; i++) i]);
+      _selRaw = _picked.lastOrNull;
+    });
+  }
+
+  /// The box drawn over the tracks covers these clips.
+  void _marquee(Set<int> hits) {
+    setState(() {
+      _selT = null;
+      _picked
+        ..clear()
+        ..addAll(_marqueeBase)
+        ..addAll(hits);
+      _selRaw = hits.isNotEmpty ? hits.last : _picked.lastOrNull;
+    });
+  }
+
+  void _toggleMarker() {
+    setState(() {
+      final near = _markers.where((m) => (m - _t).abs() < 0.05).toList();
+      if (near.isNotEmpty) {
+        _markers.removeWhere(near.contains);
+      } else {
+        _markers
+          ..add(_round3(_t))
+          ..sort();
+      }
+    });
+  }
+
+  /// Moves all the selected clips by [by] seconds (not before 0).
+  void _moveSelected(double by) {
+    if (_picked.isEmpty || by == 0) return;
+    final earliest = _picked.map((i) => clips.clips[i].start).reduce(math.min);
+    final shift = math.max(by, -earliest);
+    _edit(() {
+      for (final i in _picked) {
+        clips.clips[i].start = _round3(clips.clips[i].start + shift);
+      }
+      for (final i in _picked) {
+        _settle(clips.clips[i]);
+      }
+    });
+  }
+
+  // The inspector's sliders: one step to undo for the whole drag
+  void _liveStart() => _liveBefore = clips.toText();
+
+  void _live(void Function() change) {
+    setState(() {
+      change();
+      clips.normalizeTransitions();
+      doc = clips.toTimeline();
+      _dirty = true;
+    });
+  }
+
+  void _liveEnd() {
+    final before = _liveBefore;
+    _liveBefore = null;
+    if (before == null || clips.toText() == before) return;
+    setState(() {
+      _undo.add(before);
+      if (_undo.length > 100) _undo.removeAt(0);
+      _redo.clear();
     });
   }
 
@@ -1217,6 +1421,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
     tryAt(0);
     tryAt(_t);
+    _markers.forEach(tryAt);
     final e = clips.end;
     if (e != null) tryAt(e);
     for (var i = 0; i < clips.clips.length; i++) {
@@ -1253,7 +1458,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         t < clips.clips.length &&
         (kind == DragKind.trimStart || kind == DragKind.trimEnd) &&
         (i == t || identical(clips.transitionAt(clips.clips[t])?.from, clips.clips[i]));
-    if (!keep) {
+    _dragMulti = null;
+    if (kind == DragKind.move && _picked.length > 1 && _picked.contains(i)) {
+      // carrying the whole selection: each as it was
+      _dragMulti = {for (final j in _picked) j: clips.clips[j].copy()};
+      setState(() => _selRaw = i);
+    } else if (!keep) {
       _selectClip(i);
     }
   }
@@ -1270,10 +1480,25 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         final b = len > 0 ? _snapTo(raw + len, i) - len : raw;
         var start = (a - raw).abs() <= (b - raw).abs() ? a : b;
         if (_snap && (a == raw && b == raw)) start = raw;
-        c.start = _round3(math.max(0, start));
-        final same = clips.tracksOf(c.kind);
-        final want = o.track + dTracks;
-        c.track = same.reduce((x, y) => (x - want).abs() <= (y - want).abs() ? x : y);
+        final multi = _dragMulti;
+        if (multi == null) {
+          c.start = _round3(math.max(0, start));
+          final same = clips.tracksOf(c.kind);
+          final want = o.track + dTracks;
+          c.track = same.reduce((x, y) => (x - want).abs() <= (y - want).abs() ? x : y);
+        } else {
+          // the whole selection moves by as much as this one did, and none goes before 0
+          final earliest = multi.values.map((m) => m.start).reduce(math.min);
+          final by = math.max(-earliest, start - o.start);
+          final tracksBy = dTracks;
+          multi.forEach((j, orig) {
+            final m = clips.clips[j];
+            m.start = _round3(math.max(0, orig.start + by));
+            final same = clips.tracksOf(m.kind);
+            final want = orig.track + tracksBy;
+            m.track = same.reduce((x, y) => (x - want).abs() <= (y - want).abs() ? x : y);
+          });
+        }
       case DragKind.trimStart:
         final from = _isMedia(o) ? _fromOf(o) : 0.0;
         final lo = _isMedia(o) ? math.max(0.0, o.start - from) : 0.0;
@@ -1310,18 +1535,27 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   void _dragEnd() {
-    final i = _dragIndex, before = _dragBefore;
+    final i = _dragIndex, before = _dragBefore, multi = _dragMulti;
     _dragIndex = null;
     _dragOrig = null;
     _dragBefore = null;
+    _dragMulti = null;
     if (i == null || before == null || i >= clips.clips.length) return;
-    final c = clips.clips[i];
-    final left = clips.tracks[c.track];
-    _settle(c);
+    final moved = [
+      for (final j in multi?.keys ?? [i])
+        if (j < clips.clips.length) clips.clips[j],
+    ];
+    final lefts = {for (final c in moved) clips.tracks[c.track]};
+    for (final c in moved) {
+      _settle(c);
+    }
     clips.normalizeTransitions();
-    final gone = clips.tracks.indexOf(left);
-    if (gone >= 0 && !clips.clips.any((o) => o.track == gone) && clips.tracksOf(left.kind).length > 1) {
-      clips.removeTrack(gone);
+    // tracks the clips left empty go (but one of each kind stays)
+    for (final left in lefts) {
+      final gone = clips.tracks.indexOf(left);
+      if (gone >= 0 && !clips.clips.any((o) => o.track == gone) && clips.tracksOf(left.kind).length > 1) {
+        clips.removeTrack(gone);
+      }
     }
     setState(() {
       if (clips.toText() != before) {
@@ -1371,12 +1605,25 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   /// Selects a clip. If the source monitor was opened from a clip, it moves to this one (when it plays a file).
-  void _selectClip(int? i) {
+  void _selectClip(int? i, {bool add = false}) {
     setState(() {
-      _sel = i;
       _selT = null;
+      if (i == null) {
+        _sel = null;
+      } else if (add) {
+        // Shift or Ctrl: this one in or out of the selection
+        if (!_picked.remove(i)) _picked.add(i);
+        _selRaw = _picked.contains(i) ? i : _picked.lastOrNull;
+      } else {
+        _sel = i;
+      }
     });
-    if (i != null && _inSource && _srcClip != null && i < clips.clips.length && _fileOf(clips.clips[i]) != null) {
+    if (!add &&
+        i != null &&
+        _inSource &&
+        _srcClip != null &&
+        i < clips.clips.length &&
+        _fileOf(clips.clips[i]) != null) {
       _viewSourceOfClip();
     }
   }
@@ -1512,20 +1759,24 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   void _splitHere() {
-    final c = _clip;
-    if (c == null) return;
-    final from = _sel!;
+    final chosen = _picked.toList()..sort();
+    if (chosen.isEmpty) return;
     // try it on a copy first, so a cut that can't be made leaves no step to undo
     final probe = clips.copy();
-    if (probe.split(probe.clips[from], _t) == null) {
+    final cuttable = [
+      for (final i in chosen)
+        if (probe.split(probe.clips[i], _t) != null) i,
+    ];
+    if (cuttable.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Put the playhead inside a clip that can be cut (not a setting or a voice)')),
       );
       return;
     }
     _edit(() {
-      clips.split(c, _t);
-      _sel = from;
+      for (final i in cuttable) {
+        clips.split(clips.clips[i], _t);
+      }
     });
   }
 
@@ -1541,7 +1792,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// The next clip edge after (or before) the playhead.
   void _jumpEdge(bool forward) {
-    final edges = <double>{0, doc.length};
+    final edges = <double>{0, doc.length, ..._markers};
     for (final c in clips.clips) {
       edges.add(c.start);
       if (c.end != null) edges.add(c.end!);
@@ -1568,6 +1819,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         shift ? _step(_redo, _undo) : _step(_undo, _redo);
       } else if (k == LogicalKeyboardKey.keyY) {
         _step(_redo, _undo);
+      } else if (k == LogicalKeyboardKey.keyD) {
+        _duplicate();
+      } else if (k == LogicalKeyboardKey.keyA) {
+        _selectAll();
       } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight) {
         _jumpEdge(k == LogicalKeyboardKey.arrowRight);
       } else {
@@ -1587,10 +1842,16 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       _delete();
     } else if (k == LogicalKeyboardKey.keyS) {
       _splitHere();
+    } else if (k == LogicalKeyboardKey.keyM) {
+      _toggleMarker();
     } else if (k == LogicalKeyboardKey.arrowLeft) {
       _tSkip(shift ? -5 : -1);
     } else if (k == LogicalKeyboardKey.arrowRight) {
       _tSkip(shift ? 5 : 1);
+    } else if (k == LogicalKeyboardKey.comma) {
+      _frameStep(-1);
+    } else if (k == LogicalKeyboardKey.period) {
+      _frameStep(1);
     } else if (k == LogicalKeyboardKey.home) {
       _tSeek(0);
     } else if (k == LogicalKeyboardKey.end) {
@@ -1616,7 +1877,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           t: _t,
           zoom: _zoom,
           scroll: _scroll,
-          onSelect: _selectClip,
+          onSelect: (i, add) => _selectClip(i, add: add),
+          picked: _picked,
+          onMarqueeStart: (add) => _marqueeBase = add ? {..._picked} : {},
+          onMarquee: _marquee,
+          markers: _markers,
+          onMarkerRemove: (m) => setState(() => _markers.remove(m)),
           selectedTransition: _selT,
           onSelectTransition: (i) => setState(() {
             _selT = i;
@@ -1674,6 +1940,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           icon: const Icon(Icons.straighten),
           selectedIcon: const Icon(Icons.straighten, color: Kc.pink),
           onPressed: () => setState(() => _snap = !_snap),
+        ),
+        IconButton(
+          tooltip: 'Add or take away a marker at the playhead (M)',
+          icon: const Icon(Icons.bookmark_add_outlined),
+          onPressed: _toggleMarker,
         ),
         PopupMenuButton<ClipKind>(
           tooltip: 'Add a track',
@@ -1900,10 +2171,22 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                     visualDensity: VisualDensity.compact,
                     onPressed: canPlay ? () => _tSkip(-5) : null,
                   ),
+                  IconButton(
+                    tooltip: 'Back one frame (,)',
+                    icon: const Icon(Icons.navigate_before),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: canPlay ? () => _frameStep(-1) : null,
+                  ),
                   IconButton.filled(
                     tooltip: _tPlaying ? 'Pause' : 'Play',
                     icon: Icon(_tPlaying ? Icons.pause : Icons.play_arrow),
                     onPressed: canPlay ? _tPlay : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Forward one frame (.)',
+                    icon: const Icon(Icons.navigate_next),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: canPlay ? () => _frameStep(1) : null,
                   ),
                   IconButton(
                     tooltip: 'Forward 5 seconds',
