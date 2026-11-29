@@ -46,6 +46,8 @@ The same app, for a computer in place of a phone: a desktop or laptop on Ubuntu 
 
 The virtual unit hears through the computer's microphone and plays through its speakers: use headphones, or a voice effect played out loud feeds back.  Closing its window switches it off; the app starts it again next time.  Virtual units reach each other over the local network, but not real units over the radio: for real direct comms, connect a real unit.
 
+**HiveSight Guide** needs more than the app carries: GStreamer and a few Python libraries (about 150 MB on a fresh Raspberry Pi OS).  Open *HiveSight Guide* and, if anything's missing, it lists what and offers **Set up this computer**: it installs them with `apt` after asking for your password.  The same thing from a terminal: `sudo DroneLab/hivesight-sender/install-dependencies.sh`.
+
 To run two at once, as two people, start the second with `DroneLab/dronelab --profile 2`: it's a separate person, with its own identity, settings and unit.  More in the [`README.md`](../../app/linux/README.md) in the `DroneLab` folder.
 
 To update, unpack the new release over the old folder: the settings and identity are kept elsewhere, in `~/.local/share/io.github.rcat3.dronelab`.
