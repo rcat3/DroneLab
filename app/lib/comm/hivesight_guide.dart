@@ -332,7 +332,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// The command that installs everything, for a terminal.
   String get installCommand {
     final s = script;
-    return s == null ? '' : 'sudo ${File(s).parent.path}/install-dependencies.sh';
+    return s == null ? '' : 'sudo sh ${File(s).parent.path}/install-dependencies.sh';
   }
 
   /// Install what's missing: the system asks for the administrator's password in its own box
@@ -346,7 +346,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     notifyListeners();
     String? why;
     try {
-      final p = await Process.start('pkexec', [installer]);
+      final p = await Process.start('pkexec', ['/bin/sh', installer]);
       void take(List<int> b) {
         for (final l in utf8.decode(b, allowMalformed: true).split(RegExp(r'[\r\n]+'))) {
           if (l.trim().isEmpty) continue;
