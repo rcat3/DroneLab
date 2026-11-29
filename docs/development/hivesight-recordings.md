@@ -248,10 +248,12 @@ one at `alpha`. A film that was on holds at the place it had got to (it doesn't 
 
 ## Exporting as a video
 
-`tools/hivesight-sender/export.py RECORDING OUT.mp4 [--eye left|right] [--size 1280x720] [--fps 30] [--frame picture|vessel] [--to S]` plays a recording offline into an ordinary H.264 + AAC MP4. A recording is a script, so nothing is captured: `preview.Renderer` draws every frame (one eye, no lens distortion), `exportaudio.Mixer` mixes the sound, and ffmpeg encodes both.
+`tools/hivesight-sender/export.py RECORDING OUT.mp4 [--eye left|right|both] [--layout sbs|hsbs|tb|htb] [--size 1280x720] [--fps 30] [--frame picture|vessel] [--to S]` plays a recording offline into an ordinary H.264 + AAC MP4. A recording is a script, so nothing is captured: `preview.Renderer` draws every frame (one eye, no lens distortion), `exportaudio.Mixer` mixes the sound, and ffmpeg encodes both.
 
 - Frames are drawn in parallel by stretches of the timeline, each into its own MP4, then joined with the sound. Videos in the recording are read in order from one ffmpeg each (`VideoFrames`).
 - Sound follows the Vessel's AudioEngine: voice (pan, auto-pan), music, a film's own sound, tone or noise binaural beats, pink noise, with the settings looked at 20 times a second. Not included: the sound of typed words, toys.
 - `--frame picture` crops the field to the picture so it fills the frame; `vessel` keeps the whole field the Vessel sees, border included.
 - Limits are those of `preview.py` (no light pulse, word depth or most word motion). On a 24-core desktop 720p30 draws about 3x faster than real time for words and spirals.
-- Not done yet: both eyes side by side, an Export button in the app, a start time.
+- `--eye both` draws both eyes (`Renderer(stereo=True)`): each shows its half of a side-by-side or top-bottom picture, `fx.swap` and `fx.mono` work as on the Vessel, and words get the Vessel's depth offset (the plane at 1/nearness seen from `EYE_HALF` either side). `--size` is one eye's; `sbs` doubles the width, `hsbs` squeezes each eye to half the width so the file stays that size (`tb`, `htb` likewise).
+- A stereo file gets an `st3d` box (`stereo3d.py`, ffmpeg 4.4 can't write one from a filter), which is what YouTube and 3D players look for to offer it in 3D. Without it they show two flat pictures side by side.
+- Not done yet: an Export button in the app, a start time.
