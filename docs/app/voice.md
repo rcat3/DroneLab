@@ -162,6 +162,8 @@ These are the unit's own settings, so they also show on its display, in the Hive
 
 ## Setup: Sounds
 
+<img src="../images/app/setup_unit_sounds.png" width="300" alt="Sounds: the file the unit plays for an incoming call, a text message, a toy command and a display command">
+
 On a unit with a speaker, Setup's **Sounds**, under *Display Unit*, picks a sound file from the unit's SD card (its `sounds` folder, the Sound player's) for each of these, or none:
 
 - **Incoming call**: someone calling you.

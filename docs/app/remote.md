@@ -2,7 +2,12 @@
 
 The Remote tab puts your unit's own controls on the phone: what its display shows, its settings, your toys, the voice effect, sounds and the Terminal.  Everything you'd do by touching the display, without touching it.
 
-<img src="../images/app_remote.png" width="300" alt="The Remote tab: what the display shows, and buttons to change it">
+<p>
+<img src="../images/app/remote_screen.png" width="220" alt="The Remote tab's Screen tab: a picture of the display, arrows to move around, and what to show on it">
+<img src="../images/app/remote_sound.png" width="220" alt="The Sound tab: Voice Effects, Visualizer and Playback, with Play on speaker, Effect volume and Loud room">
+<img src="../images/app/remote_toys.png" width="220" alt="The Toys tab: the toys to connect, patterns, speed and STOP">
+<img src="../images/app/remote_terminal.png" width="220" alt="The Terminal tab: a box to type a message onto the display, and the letter size">
+</p>
 
 Back to [the app](README.md).
 
@@ -59,6 +64,8 @@ With the app, use the Remote tab: it keeps the phone online, so HiveMind's serve
 If the Remote tab says the unit isn't connected, it needs the app linked to the unit first: see [Connecting](connecting.md).
 
 ## Setup: General Setup
+
+<img src="../images/app/setup_general.png" width="300" alt="General Setup: Brightness, Rotation and what the unit shows at startup, then the WiFi hotspot's network and password">
 
 Setup's **General Setup**, under *Display Unit*, has the display's settings without opening the Remote: its **brightness**, **rotation** and what it shows **at startup**.  They're the unit's own, the same as on its display's Settings and the Remote's Setup tab, so a change in any of them shows in the others.  A link at the top jumps to the Remote tab for everything else.  It's there while the app's connected to the unit.
 

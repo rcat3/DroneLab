@@ -2,6 +2,14 @@
 
 New here?  Start with the [project page](../README.md).
 
+## HiveSight
+
+- [HiveSight](hivesight/README.md): what it is, what it needs, and staying safe.
+  - [Being guided](hivesight/being-guided.md): joining a session or playing a recording in a headset, and what you can switch off.
+  - [Guiding](hivesight/guiding.md): running a live session from the Guide.
+  - [Recordings](hivesight/recordings.md): playing, making, editing and sharing them.
+  - [AI guides](hivesight/ai-guides.md): scripts, AI clients, and building a recording from an idea.
+
 ## Building a unit
 
 - [Build Guide](build/README.md): choosing a model, and what you'll need.
@@ -11,7 +19,7 @@ New here?  Start with the [project page](../README.md).
 - [First Start](build/first-start.md): rotation, levelling, the voice effect, and your own images and sounds.
 - [Installing the App](app/installing.md): the DroneLab app for Android, and [connecting](app/connecting.md) it to the unit.
 
-## Using it
+## Using it (HiveMind and the app)
 
 - [The DroneLab App](app/README.md): what it does, the screen and its signs.
   - [Connecting](app/connecting.md): pairing the unit, joining the server, your avatar.
@@ -31,7 +39,7 @@ New here?  Start with the [project page](../README.md).
 - [The board](hardware/waveshare_esp32s3_touch_amoled_1_75.md): technical notes on the ESP32-S3-Touch-AMOLED-1.75.
   - [Direct Mode Range](hardware/direct-mode-range.md): why direct mode reaches across a room at most, and what might take it further.
 - [Hardware designs](../hardware/README.md): the housings' OpenSCAD designs.
-- [Developing](development/README.md): how the firmware is put together, [adding a feature](development/adding-a-feature.md), [the hardware abstraction layer](development/hardware-abstraction.md), [adding a board](development/adding-a-board.md) and [contributing](development/contributing.md).
+- [Developing](development/README.md): how the firmware is put together, the HiveSight [recording format](development/hivesight-recordings.md), [Guide API](development/hivesight-api.md) and [authoring server](development/hivesight-authoring.md), [adding a feature](development/adding-a-feature.md), [the hardware abstraction layer](development/hardware-abstraction.md), [adding a board](development/adding-a-board.md) and [contributing](development/contributing.md).
 - [The app's source](../app/README.md): building the app yourself.
 - [Former Boards](other-boards.md): the other displays the firmware used to run on.
 

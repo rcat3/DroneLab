@@ -10,7 +10,7 @@ Back to [the app](README.md).
 
 <img src="../images/app/permissions_features.png" width="300" alt="The Features tab for the Terminal: Nobody, Allowed or Anyone, Ignore broadcasts and Ignore channel commands, and each person with a switch">
 
-Pick a feature from the chips at the top, *VIBE*, *DISPLAY*, *SOUNDS* and any more to come, to see one at a time.  A feature set to *NOBODY* has its icon greyed.
+Pick a feature from the chips at the top, *VIBE*, *DISPLAY*, *SOUNDS* and *HIVESIGHT*, and any more to come, to see one at a time.  A feature set to *NOBODY* has its icon greyed.
 
 **Who can control it**:
 
@@ -32,6 +32,15 @@ With both on, only commands sent to you alone get through.
 Everyone on your list, with icons for what each is allowed.  Tap someone to choose everything they can control at once.  The remove button takes them off the list and allows them nothing: if they send you a command again, it comes in as a new request.
 
 People are known by their identity, not their name: their app signs each command with a key only it has.  So it's one entry whether they reach you over the server or direct, and nobody can pass as someone you've allowed by taking their name.  Someone using a name another person had first is marked ⚠.
+
+## HiveSight
+
+*HIVESIGHT* is about who may **guide you** in [HiveSight](../hivesight/README.md), not about commands to your unit, so it's kept on the phone.  Its *NOBODY*, *ALLOWED* and *ANYONE* mean the same as the others: *ALLOWED* lets in only the Guides, and the authors of recordings, you've switched on, and the first time one invites you, or you play their recording, the app asks.  Two switches below it hold whatever you've allowed:
+
+- **Ignore light pulses**: never show the flashing light pulse in a session or a recording, whoever guides you.
+- **Ignore toys**: never let a Guide or a recording use your toys, even if you've allowed them on *VIBE*.
+
+<img src="../images/app/permissions_hivesight.png" width="300" alt="The HIVESIGHT feature: Nobody, Allowed or Anyone, Ignore light pulses and Ignore toys, and each person with a switch">
 
 ## Requests
 

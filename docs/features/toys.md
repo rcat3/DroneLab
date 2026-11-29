@@ -8,9 +8,9 @@ It runs **Lovense** toys, which it talks to over Bluetooth itself, without Loven
 
 None of this is made, supported or endorsed by those makers, and a firmware update on a toy could change how it responds.  More makers can be added, each with a driver of its own (see `core/app/toy_driver.h`).
 
-| ![Control](../images/screens/lovense_control.png) | ![Devices](../images/screens/lovense_devices.png) | ![Patterns](../images/screens/lovense_patterns.png) | ![React to](../images/screens/lovense_react.png) |
-|:-:|:-:|:-:|:-:|
-| Control | Devices | Patterns | React to |
+| ![Toy Visualizer](../images/screens/toy_visualizer.png) | ![Control](../images/screens/lovense_control.png) | ![Devices](../images/screens/lovense_devices.png) | ![Patterns](../images/screens/lovense_patterns.png) | ![React to](../images/screens/lovense_react.png) |
+|:-:|:-:|:-:|:-:|:-:|
+| Toy Visualizer | Control | Devices | Patterns | React to |
 
 ## Channels
 
