@@ -33,7 +33,7 @@ names that here, and an app that doesn't list it in `Recording.supportedRequires
 `description` is the creator's note (up to 2000 characters). The Vessel shows
 it in the consent dialog and, in the headset, with a countdown before it
 plays. How long that wait is, is a setting on the phone (HiveSight →
-Settings, 1 minute to begin with): the info shows on both eyes' halves, then
+Settings, 30 seconds to begin with): the info shows on both eyes' halves, then
 fades, and the recording starts a few seconds later.
 
 ## The timeline

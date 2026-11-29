@@ -1,0 +1,85 @@
+# Being guided
+
+You're the **Vessel**: the one in the headset.  Everything here happens in the [DroneLab app](../app/installing.md) on an Android phone (Android 11 or newer).  Back to [HiveSight](README.md).
+
+Before you start: **headphones on, the phone in the headset, and somewhere comfortable to sit or lie.**  You can set everything up with the phone in your hand, and put it in the headset once the view opens.
+
+## Where it is
+
+On the phone, tap the status strip at the top to pull down the [links sheet](../app/connecting.md#the-links-sheet), scroll to the bottom of it, and tap **HiveSight**.  Its page has what you need:
+
+<p align="center"><img src="../images/hivesight/vessel_page.png" width="280" alt="The HiveSight page on the phone: Join a session, Scan a Guide's code, Recordings, Get a recording from a code, and Settings"></p>
+
+| | |
+|---|---|
+| **Join a session** | Joins the last session you were in again, while it's still open (greyed out until you've joined one).  A first invitation comes as a text, with a Join button. |
+| **Scan a Guide's code** | Joins a session by scanning the QR code on the Guide's screen. |
+| **Recordings** | The recordings on this phone, and a way to import more. |
+| **Get a recording from a code** | Downloads someone's recording by scanning their code. |
+| **Settings** | How long a recording waits before it starts (also under *HiveSight* in Setup). |
+
+## Joining a live session
+
+Your Guide asks you in one of three ways:
+
+- **An invitation in a text.**  It comes as a message, in any conversation, with a **Join** button, over the server or over [direct comms](../app/voice.md#two-links-server-and-direct) if you both have display units.  Tap Join.
+- **A QR code** on the Guide's screen.  Open HiveSight, *Scan a Guide's code*, and point the phone at it.  It needs no server and no display unit, only that you and the Guide's computer are on the same network.
+- **Join the last session again**, if you were thrown out or left by mistake and it's still open.
+
+The first time a Guide invites you, the app asks whether to **let them guide you**, and tells you what it means.  After that, joining asks only whether to open the view.
+
+<p align="center"><img src="../images/hivesight/vessel_join.png" width="260" alt="The notice before the view opens: Experimental. Your Guide controls what you see and hear. Back leaves the view."></p>  Allow it, and you're listed under *HiveSight* in [Permissions](../app/permissions.md), where you can take it back.  A code can be shown by anyone, so one from a Guide you don't know says so.
+
+You and the Guide need to be on the **same network**: the same Wi-Fi, or a hotspot one of you is making.  The network doesn't need the internet.  The phone may ask to stay connected to a Wi-Fi network that has no internet: say yes.
+
+When you join, the view opens: put the phone into the headset.  Your Guide takes it from there.  Each eye gets its own half of the screen, with the lens correction your Guide has set for your headset.
+
+<p align="center"><img src="../images/hivesight/headset_words.png" width="560" alt="The view in the headset: two copies of the picture side by side, with the DroneLab logo, a spiral and a few words over it"></p>
+
+**Leaving.**  Hold the volume-down button for a second and a half, or press Back.  The view closes, and your toys stop.  A Guide can end the session, too.  An invitation is good for 12 hours, which is as long as a session can last.
+
+## Playing a recording
+
+A recording is a file someone made: a session that plays itself, with no Guide and no network.
+
+<p align="center"><img src="../images/hivesight/vessel_recordings.png" width="280" alt="The Recordings list: Welcome to HiveSight and another, each with its author, length, size and what it uses, and an Import button"></p>
+
+1. **Get it.**  *Recordings* → **Import…** picks a `.hivesight` file from the phone.  Or *Get a recording from a code*, and scan a QR code someone shows you, which downloads it (see [Sharing](recordings.md#sharing)).
+2. **Check who made it.**  Each recording is listed with its title, length, size, and who made it.  The phone checks the signature, so if it says it's from someone, it is.  If you don't know them, it says so.
+3. **Tap the recording.**  A box tells you what the recording uses (*words, video, pictures, voice, music, toys, light pulse*), how long it is, and the author's note about it.  It also tells you:
+   - if it asks to use the **light pulse**, with the seizure warning, and a choice of *Play without the pulse*;
+   - if it uses **toys**, a tick box, *Use my toys*, which allows its author on Vibe (see [Permissions](../app/permissions.md)).  They stop when it ends or you leave.
+
+   <p align="center"><img src="../images/hivesight/vessel_play.png" width="280" alt="The box before a recording plays: who it's from, the author's note, how long it is, and that it uses words and video"></p>
+4. **Put the headset on.**  The view shows what's about to play, with a countdown, so you have time to put the phone in the headset and settle.  How long is up to you, in *Settings* (half a minute to begin with, from none up to five minutes).
+5. It begins a few seconds after the countdown ends.
+
+If you leave part of the way through, the phone remembers where you were.  Play it again, and it offers **Carry on from** that point, or *Start again*.  Carrying on brings everything back as it was: the words showing, the picture, the music, the toys' last command.
+
+Recordings can be removed from the phone from the same list (*Remove*), and put back later by importing them again.
+
+## Controlling what's allowed
+
+In **Setup → Permissions → HiveSight** you decide:
+
+<p align="center"><img src="../images/app/permissions_hivesight.png" width="280" alt="Permissions for HiveSight: Nobody, Allowed or Anyone, with Ignore light pulses and Ignore toys switches"></p>
+
+- **Who may guide you**: *Nobody*, *Allowed* (only the people you've switched on) or *Anyone*.  Playing a recording allows its author, after you've said yes in its box.
+- **Ignore light pulses**: never show the flashing light pulse, whoever guides you or whatever a recording says.
+- **Ignore toys**: never let a Guide use your toys in a session, even if you've allowed them on Vibe.
+
+Your toys also follow their own rules on *Vibe*.  See [Permissions](../app/permissions.md).
+
+## The headset
+
+Any headset that holds a phone in front of both eyes works.  The Guide has a **Calibrate** panel for the lens distortion and the view's centre, and the settings are kept on your phone.  Calibrate it once, in a live session, then it stays right.
+
+The Vessel doesn't wear a display unit or a mask: neither fits under a headset.  A display unit can stay beside you switched on, and the phone will use it to run your toys.
+
+## If it doesn't work
+
+- **The invitation says the session has ended.**  The Guide ended it, or its 12 hours ran out.  Ask for a new one.
+- **It joins but there's no picture.**  The phone and the Guide's computer need to be on the same network, and some routers stop devices on the same network talking to each other ("client isolation").  A phone hotspot always works.
+- **"HiveSight is set to Nobody."**  *Open HiveSight permissions* and change it.
+- **The toys don't run.**  Is the display unit on, connected and updated?  Did the Guide's author get allowed on Vibe?  Is *Ignore toys* off?
+- **It says "update the app" for a recording.**  The recording needs something this version of the app can't do yet.  Install the latest release.
