@@ -19,6 +19,9 @@ import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
+import '../../comm/hivesight_toy_cue.dart';
+import '../../comm/patterns.dart' show builtInPatterns;
+import '../../comm/board_protocol.dart' show OthersCommand;
 import '../theme.dart';
 import 'save_recording.dart' show recordingsFolder;
 
@@ -107,7 +110,7 @@ String cueSummary(Map<String, dynamic> e) {
       (e['paused'] == null
           ? 'Jump ${e['track']} to ${fmt(e['seek'])} s'
           : '${e['paused'] == true ? 'Pause' : 'Resume'} ${e['track']}'),
-    'toys' => 'Toys',
+    'toys' => ToyCue.parse('${e['v']}').summary,
     'end' => 'The end',
     final t => '$t',
   };
@@ -430,6 +433,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     'Jump the video to…': {'type': 'video', 'seek': 0.0},
     'Pause the music': {'type': 'audio_ctl', 'track': 'music', 'paused': true},
     'Resume the music': {'type': 'audio_ctl', 'track': 'music', 'paused': false},
+    'Toys: set levels': {
+      'type': 'toys',
+      'v': ToyCue.set(1, [5]).encode(),
+    },
+    'Toys: stop': {'type': 'toys', 'v': const ToyCue.stop().encode()},
     'The end': {'type': 'end'},
   };
 
@@ -923,14 +931,22 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
         const Text(
           'One eye, flat. Words, spiral, colours, pictures and videos are drawn, and sound is played (music, voice and '
-          "the video's own, at the levels the recording sets); toys are only listed. The light pulse is never flashed here.",
+          "the video's own, at the levels the recording sets); toys are listed, never sent. The light pulse is never flashed here.",
           style: TextStyle(color: Kc.dim, fontSize: 12),
         ),
         const SizedBox(height: 8),
         if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),
         if (st.music != null) Text('Music: ${st.music}', style: const TextStyle(color: Kc.muted)),
         if (st.voice != null) Text('Voice: ${st.voice}', style: const TextStyle(color: Kc.muted)),
-        if (st.toys) const Text('Toys: some command has been sent', style: TextStyle(color: Kc.muted)),
+        if (st.toys)
+          Text(
+            st.toyLevels.every((l) => l == 0)
+                ? 'Toys: stopped'
+                : 'Toys: ${[for (var i = 0; i < 6; i++)
+                        if (st.toyLevels[i] > 0) 'V${i + 1} ${st.toyLevels[i]}'].join(', ')}'
+                      '${st.toyPattern == null ? '' : ' (${st.toyPattern})'}',
+            style: const TextStyle(color: Kc.muted),
+          ),
         if (st.ended) const Text('The recording has ended', style: TextStyle(color: Kc.muted)),
         const SizedBox(height: 8),
         for (final e in shown)
@@ -1061,6 +1077,7 @@ class _Inspector extends StatelessWidget {
         }),
       ];
     }
+    if (k == 'v' && e['type'] == 'toys' && v is String) return _toys(e, v);
     if (k == 'track' && v is String) {
       return [
         _choice('Track', v, const ['music', 'voice'], (x) => onEdit(() => e[k] = x)),
@@ -1097,6 +1114,60 @@ class _Inspector extends StatelessWidget {
       },
     ];
   }
+
+  List<Widget> _toys(Map<String, dynamic> e, String v) {
+    final c = ToyCue.parse(v);
+    if (c.kind == ToyKind.stop) return [const Text('Stops every toy.', style: TextStyle(color: Kc.muted))];
+    if (c.kind != ToyKind.set) {
+      return [Text(c.summary, style: const TextStyle(color: Kc.muted))];
+    }
+    void put(ToyCue n) => onEdit(() => e['v'] = n.encode());
+    ToyCue with_({int? mask, List<int>? levels, int? speed, Object? pattern = _keep}) => ToyCue.set(
+      mask ?? c.mask,
+      levels ?? c.levels,
+      speed: speed ?? c.speed,
+      react: c.react,
+      builtIn: identical(pattern, _keep) ? c.builtIn : pattern as String?,
+    );
+    return [
+      const Text('Toy channels (V1 to V6, as the Vessel has their toys mapped)', style: TextStyle(color: Kc.muted)),
+      for (var i = 0; i < OthersCommand.vibeChannels; i++)
+        Row(
+          children: [
+            Checkbox(
+              value: c.mask & (1 << i) != 0,
+              onChanged: (x) => put(with_(mask: x == true ? c.mask | (1 << i) : c.mask & ~(1 << i))),
+            ),
+            SizedBox(width: 32, child: Text('V${i + 1}')),
+            Expanded(
+              child: Slider(
+                value: c.levels[i].toDouble(),
+                max: OthersCommand.levelTop.toDouble(),
+                divisions: OthersCommand.levelTop,
+                label: '${c.levels[i]}',
+                onChanged: c.mask & (1 << i) == 0 ? null : (x) => put(with_(levels: [...c.levels]..[i] = x.round())),
+              ),
+            ),
+            SizedBox(width: 24, child: Text('${c.levels[i]}')),
+          ],
+        ),
+      if (c.custom)
+        const Text('A custom pattern (made live): kept as it is.', style: TextStyle(color: Kc.muted))
+      else ...[
+        _choice('Pattern', c.builtIn ?? 'None', [
+          'None',
+          ...builtInPatterns,
+        ], (x) => put(with_(pattern: x == 'None' ? null : x))),
+        if (c.builtIn != null)
+          _field('Pattern speed (25 to 300 %)', '${c.speed}', (x) {
+            final n = int.tryParse(x);
+            if (n != null && n >= 25 && n <= 300) put(with_(speed: n));
+          }),
+      ],
+    ];
+  }
+
+  static const _keep = Object();
 
   List<Widget> _source(Map<String, dynamic> e, Map<String, dynamic> src) {
     void put(Map<String, dynamic> m) => onEdit(() => e['source'] = m);

@@ -181,7 +181,13 @@ file, how loud with the cue's gain, its fades, a crossfade out of the last music
 `mix.voice_vol` and `mix.master`; held and jumped by the sound cues), and a video's own sound at `mix.media_vol` as its
 picture fades. The speaker button in the preview turns it off. Panning and the Vessel's voice effects aren't heard.
 
-Not in the editor yet: toys cues, and use on a tablet.
+Toys cues are made as a channel list (`ToyCue`, `lib/comm/hivesight_toy_cue.dart`, tested): "Toys: set levels" has a
+box and a 0 to 20 slider for each of V1 to V6, and optionally one of the built-in patterns with its speed; "Toys: stop"
+stops them all. The `v` it writes is the same others.h Vibe command the Guide sends live (`OthersCommand.setVibe`).
+A cue recorded live with a custom pattern is kept as it is. The preview lists where each channel has been left, and
+never sends anything: the Vessel's own permissions decide what is done on playback.
+
+Not in the editor yet: custom patterns from the library in a toys cue, and use on a tablet.
 
 ## Not built yet
 
