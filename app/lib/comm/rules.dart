@@ -20,6 +20,14 @@ class RuleClass {
   static const estim = 3, machine = 4;    // 5 was to be pictures, which display covers
   static const all = [display, vibe, estim, machine, sounds];
 
+  /// HiveSight's, which the phone goes by and the unit never has: a Guide
+  /// guiding you. (The light pulse is one of its ignore options.)
+  static const hiveSight = 8;
+  static const phoneOnly = {hiveSight};
+
+  /// Every class Permissions shows.
+  static const shown = [...all, hiveSight];
+
   /// Where a class starts, before it's been set.
   static Policy defaultPolicy(int cls) => cls == estim ? Policy.off : Policy.ask;
 }
@@ -35,6 +43,14 @@ enum Policy {
 
 /// What a class ignores, whoever it's from (OTHERS_IGNORE_*).
 const ignoreEveryone = 0x02, ignoreChannel = 0x04;
+
+/// HiveSight's: never show the light pulse, whoever guides. Set to begin with.
+const ignoreLightPulse = 0x08;
+
+/// HiveSight's: never let a Guide use our toys in a session, even one we've
+/// allowed them on. Not set to begin with: the Vibe class's own permission
+/// is the consent.
+const ignoreToys = 0x10;
 
 class ClassRule {
   Policy policy;
@@ -97,7 +113,10 @@ class HiveRules {
   /// own are taken on when it connects (a new phone, or the app put back).
   bool owned = false;
 
-  ClassRule rule(int cls) => classes.putIfAbsent(cls, () => ClassRule(RuleClass.defaultPolicy(cls)));
+  ClassRule rule(int cls) => classes.putIfAbsent(
+    cls,
+    () => ClassRule(RuleClass.defaultPolicy(cls), cls == RuleClass.hiveSight ? ignoreLightPulse : 0),
+  );
   Policy policy(int cls) => rule(cls).policy;
 
   bool allows(String keyHex, int cls) => policy(cls) == Policy.anyone || (people[keyHex]?.allowed.contains(cls) ?? false);
@@ -169,7 +188,10 @@ class HiveRules {
     sections.add((0x01, [
       for (final c in RuleClass.all) ...[c, rule(c).policy.index, rule(c).ignore & 0xFF, 0],
     ]));
-    final allowed = [for (final p in people.values) if (p.allowed.isNotEmpty && !muted.contains(p.key)) p]
+    final allowed = [
+      for (final p in people.values)
+        if (p.allowed.any((c) => !RuleClass.phoneOnly.contains(c)) && !muted.contains(p.key)) p
+    ]
       ..sort((a, b) => b.seen.compareTo(a.seen));
     final listed = [
       for (final p in allowed) (p.key, p.name, _bits(p.allowed), 0),
@@ -206,7 +228,8 @@ class HiveRules {
     ]);
   }
 
-  static int _bits(Set<int> classes) => classes.fold(0, (b, c) => c >= 0 && c < 16 ? b | (1 << c) : b);
+  static int _bits(Set<int> classes) =>
+      classes.fold(0, (b, c) => c >= 0 && c < 16 && !RuleClass.phoneOnly.contains(c) ? b | (1 << c) : b);
 
   static List<int> _name(String name) => _utf8(name, 15, withLength: true);
 

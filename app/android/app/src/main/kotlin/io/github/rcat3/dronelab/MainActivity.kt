@@ -33,6 +33,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Do Not Disturb left changed by a view the system killed
+        if (Build.VERSION.SDK_INT >= 30 && !io.github.rcat3.dronelab.hivesight.HiveSightActivity.inFront) {
+            io.github.rcat3.dronelab.hivesight.Quiet.restore(this)
+        }
         val c = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/media_buttons")
         c.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -98,6 +102,83 @@ class MainActivity : FlutterActivity() {
                 "find" -> result.success(headset()?.let { it.productName?.toString() ?: "Headset" })
                 "start" -> result.success(startHeadset())
                 "stop" -> { stopHeadset(); result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
+        // HiveSight: "open" starts the Vessel's full-screen view on a session
+        // the app has checked (hivesight_button.dart), "supported" says
+        // whether this Android can (it needs 11)
+        val hiveChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/hivesight")
+        io.github.rcat3.dronelab.hivesight.HiveSightActivity.onClosed = {
+            runOnUiThread { hiveChannel.invokeMethod("closed", null) }
+        }
+        io.github.rcat3.dronelab.hivesight.HiveSightActivity.onToys = { v ->
+            runOnUiThread { hiveChannel.invokeMethod("toys", v) }
+        }
+        io.github.rcat3.dronelab.hivesight.HiveSightActivity.onToysStop = { why ->
+            runOnUiThread { hiveChannel.invokeMethod("toysStop", why) }
+        }
+        hiveChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "quietAccess" -> result.success(
+                    Build.VERSION.SDK_INT >= 30 && io.github.rcat3.dronelab.hivesight.Quiet.hasAccess(this))
+                "quietSettings" -> if (Build.VERSION.SDK_INT >= 30) {
+                    startActivity(io.github.rcat3.dronelab.hivesight.Quiet.settingsIntent())
+                    result.success(null)
+                } else result.success(null)
+                // The app's own page in Android's settings: to give the camera back after refusing it
+                "appSettings" -> {
+                    startActivity(
+                        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:$packageName")))
+                    result.success(null)
+                }
+                "toysState" -> {
+                    io.github.rcat3.dronelab.hivesight.HiveSightActivity.sendToysState(call.arguments as? String ?: "{}")
+                    result.success(null)
+                }
+                // Where a recording was left, in seconds (0: not part way), and forgetting it
+                "resumePosition" -> result.success(
+                    getSharedPreferences("hivesight", MODE_PRIVATE).getFloat("resume.${call.argument<String>("id")}", 0f).toDouble())
+                "clearResume" -> {
+                    getSharedPreferences("hivesight", MODE_PRIVATE).edit().remove("resume.${call.argument<String>("id")}").apply()
+                    result.success(null)
+                }
+                // A recording, played in the view by itself (the timeline's file, staged by the app)
+                "play" -> if (Build.VERSION.SDK_INT >= 30) {
+                    val i = Intent(this, io.github.rcat3.dronelab.hivesight.HiveSightActivity::class.java)
+                    i.putExtra("timeline", call.argument<String>("timeline"))
+                    i.putExtra("title", call.argument<String>("title") ?: "")
+                    i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
+                    i.putExtra("author", call.argument<String>("author") ?: "")
+                    i.putExtra("toys", call.argument<Boolean>("toys") ?: false)
+                    i.putExtra("id", call.argument<String>("id") ?: "")
+                    i.putExtra("from", call.argument<Double>("from") ?: 0.0)
+                    i.putExtra("file", call.argument<String>("file"))
+                    i.putExtra("media", call.argument<String>("media") ?: "{}")
+                    i.putExtra("description", call.argument<String>("description") ?: "")
+                    i.putExtra("length", call.argument<Int>("length") ?: 0)
+                    i.putExtra("delay", call.argument<Int>("delay") ?: 0)
+                    startActivity(i)
+                    result.success(null)
+                } else {
+                    result.error("unsupported", "HiveSight needs Android 11 or newer", null)
+                }
+                "supported" -> result.success(Build.VERSION.SDK_INT >= 30)
+                "open" -> if (Build.VERSION.SDK_INT >= 30) {
+                    val i = Intent(this, io.github.rcat3.dronelab.hivesight.HiveSightActivity::class.java)
+                    i.putStringArrayListExtra("hosts", ArrayList(call.argument<List<String>>("hosts") ?: emptyList()))
+                    i.putExtra("port", call.argument<Int>("port") ?: 0)
+                    i.putExtra("expires", (call.argument<Number>("expires") ?: 0).toLong())
+                    i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
+                    for (k in listOf("fingerprint", "token", "guide", "key", "sig", "name")) {
+                        i.putExtra(k, call.argument<String>(k))
+                    }
+                    startActivity(i)
+                    result.success(null)
+                } else {
+                    result.error("unsupported", "HiveSight needs Android 11 or newer", null)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -256,6 +337,9 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        io.github.rcat3.dronelab.hivesight.HiveSightActivity.onClosed = null
+        io.github.rcat3.dronelab.hivesight.HiveSightActivity.onToys = null
+        io.github.rcat3.dronelab.hivesight.HiveSightActivity.onToysStop = null
         stopHeadset()
         stopSession()
         dev?.let { unregisterReceiver(it) }

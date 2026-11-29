@@ -1,0 +1,480 @@
+package io.github.rcat3.dronelab.hivesight
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.wifi.WifiManager
+import android.opengl.GLSurfaceView
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import androidx.annotation.RequiresApi
+import android.view.Gravity
+import android.view.GestureDetector
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+
+@RequiresApi(30)
+class HiveSightActivity : Activity() {
+    private lateinit var glView: GLSurfaceView
+    private lateinit var renderer: StereoRenderer
+    private lateinit var labels: List<TextView>
+    private lateinit var control: ControlClient
+    private lateinit var video: RtpVideoReceiver
+    private lateinit var decoder: VideoDecoder
+    private lateinit var audio: AudioEngine
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val ui = Handler(Looper.getMainLooper())
+    @Volatile private var status = "Starting…"
+    @Volatile private var ended: String? = null
+    private lateinit var session: Session
+    /** Set once the view has what it needs (a session, or a recording): onCreate may finish before. */
+    private var ready = false
+    /** A recording, played here with no Guide and no network. */
+    private var player: Player? = null
+    private var playTitle = ""
+    private var pictures: Pictures? = null
+    private var sounds: Sounds? = null
+    private val playing get() = player != null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Only ever opened by the app, with a session it has checked
+        val timeline = intent.getStringExtra("timeline")
+        val s = if (timeline == null) sessionOf(intent) else null
+        if (s == null && timeline == null) { finish(); return }
+        Params.init(this)
+        if (s != null) {
+            session = s
+            Params.lightPulse = s.lightPulse
+        } else {
+            val text = runCatching { java.io.File(timeline!!).readText() }.getOrNull()
+            if (text == null) { finish(); return }
+            playTitle = intent.getStringExtra("title") ?: ""
+            Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
+            Params.resetForPlayback()
+            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds }, toysOn = intent.getBooleanExtra("toys", false),
+                startAt = intent.getDoubleExtra("from", 0.0), onEnd = { ui.post { endPlayback() } })
+        }
+        ready = true
+        applyOrientation()
+        // The brightness it has now, held (the phone's automatic brightness would
+        // otherwise keep adjusting it as the light sensor changes), until the Guide sets one
+        phoneBrightness = (android.provider.Settings.System.getInt(
+            contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0.05f, 1f)
+        Params.onChange = { k -> if (k == "fx.screen") ui.post { applyBrightness() } }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            preferredDisplayModeId = highestRefreshMode()
+        }
+        applyBrightness()
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (pm.isSustainedPerformanceModeSupported) window.setSustainedPerformanceMode(true)
+
+        val dm = resources.displayMetrics
+        val pxPerMm = maxOf(dm.xdpi, dm.ydpi) / 25.4f
+
+        decoder = VideoDecoder(
+            onNeedKeyframe = { if (::control.isInitialized) control.requestKeyframe() },
+            onVideoSize = { w, h -> renderer.videoW = w; renderer.videoH = h },
+        )
+        renderer = StereoRenderer(pxPerMm, blank = playing,
+            beatHz = { if (::audio.isInitialized) audio.currentBeatHz else 0f },
+            onSurfaceReady = { decoder.surface = it },
+            requestRender = { glView.requestRender() })
+        if (playing) {
+            val zip = intent.getStringExtra("file")
+            val ranges = runCatching {
+                val j = JSONObject(intent.getStringExtra("media") ?: "{}")
+                j.keys().asSequence().associateWith { k -> j.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } }
+            }.getOrDefault(emptyMap())
+            if (zip != null && ranges.isNotEmpty()) {
+                pictures = Pictures(renderer, { renderer.surfaceOf(it) }, java.io.File(zip), ranges,
+                    audio = { if (::audio.isInitialized) audio else null })
+                sounds = Sounds({ if (::audio.isInitialized) audio else null }, java.io.File(zip), ranges)
+            }
+        }
+        glView = GLSurfaceView(this).apply {
+            setEGLContextClientVersion(2)
+            setRenderer(renderer)
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY // smooth fades; picks up frames at vsync
+        }
+
+        // Status text, drawn once per eye so it is readable inside the viewer.
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.BLACK)
+        root.addView(glView)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        labels = List(2) {
+            TextView(this).apply {
+                setTextColor(Color.rgb(170, 170, 170)); textSize = 13f; gravity = Gravity.CENTER
+                setShadowLayer(4f, 0f, 0f, Color.BLACK)
+            }
+        }
+        for (l in labels) row.addView(l, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+
+        // Long-press (outside the viewer) opens settings. Taps do nothing: they
+        // happen too easily putting the phone in the viewer or taking it out.
+        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onLongPress(e: MotionEvent) = showSettings()
+        })
+        glView.setOnTouchListener { _, e -> gestures.onTouchEvent(e); true }
+
+        current = this
+        video = RtpVideoReceiver(VIDEO_PORT, onAccessUnit = decoder::submit, onNeedKeyframe = { if (::control.isInitialized) control.requestKeyframe() })
+        audio = AudioEngine(AUDIO_PORT, MEDIA_PORT)
+        if (!playing) {
+            control = newControl()
+            // Guide preview: both taps send through whichever control client is current.
+            renderer.preview = PreviewVideo { t, b -> control.sendBinary(t, b) }
+            audio.monitor = PreviewAudio { t, b -> control.sendBinary(t, b) }
+            requestLocalNetworkIfNeeded()
+        }
+    }
+
+    private fun newControl() = ControlClient(session, VIDEO_PORT, AUDIO_PORT, onStatus = { status = it },
+        onEnded = { ended = it; stopToys("ended") }, words = renderer.words,
+        onToys = { v -> onToys?.invoke(v) }, onLink = { up -> if (!up) stopToys("link") })
+
+    /** Everything the Guide has running on our toys stops, for whichever reason. */
+    private fun stopToys(why: String) {
+        onToysStop?.invoke(why)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!ready) return
+        hideSystemUi()
+        glView.onResume()
+        val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        // Disables Wi-Fi power save while we're in the foreground: big jitter win.
+        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "hivesight").apply {
+            setReferenceCounted(false); acquire()
+        }
+        if (playing) audio.start(network = false) else { decoder.start(); video.start(); audio.start() }
+        inFront = true
+        Quiet.start(this)
+        if (playing) beginPlayback()
+        else {
+            if (ended == null) control.start()
+            ui.post(statsTick)
+        }
+    }
+
+    override fun onPause() {
+        if (!ready) { super.onPause(); return }
+        ui.removeCallbacks(statsTick)
+        inFront = false
+        Quiet.restore(this)
+        if (playing) {
+            ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer)
+            // Leaving the view stops a recording for good: there is no one to carry on for
+            saveResume()
+            player?.stop()
+            pictures?.release(); pictures = null
+            sounds?.release(); sounds = null
+            renderer.exiting = true
+            stopToys("left")
+            audio.stop()
+            if (!isFinishing) finish()
+        } else {
+            control.stop(); video.stop(); audio.stop(); decoder.stop()
+        }
+        wifiLock?.release()
+        glView.onPause()
+        super.onPause()
+    }
+
+    // ------------------------------------------------------------ exit gesture
+    // Holding volume-down for 1.5 s leaves the session, with the headset on:
+    // the view goes black at once, the Guide is told, and the Activity closes.
+    // There's no confirmation, on purpose.
+    private val exitNow = Runnable { leaveSession() }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) ui.postDelayed(exitNow, EXIT_HOLD_MS)
+            if (e.action == KeyEvent.ACTION_UP) ui.removeCallbacks(exitNow)
+            return true // no volume change either: it's a button, not a volume control
+        }
+        if (e.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            // Volume up shows or hides the stats
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) Params.set("view.stats", !Params.b("view.stats"))
+            return true
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
+    private fun leaveSession() {
+        if (!::renderer.isInitialized || isFinishing) return
+        renderer.exiting = true
+        stopToys("left")
+        player?.stop()
+        Params.set("fx.fade", 0.0)
+        Params.set("photic.on", false)
+        if (::control.isInitialized) control.sendLeft() // control.stop() closes after it's sent
+        ui.postDelayed({ finish() }, 150)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi()
+    }
+
+    // ------------------------------------------------------------------ stats
+    private var lastBytes = 0L
+    private var lastFrames = 0L
+    private var lastTick = 0L
+
+    private val statsTick = object : Runnable {
+        override fun run() {
+            val now = System.nanoTime()
+            val dt = if (lastTick == 0L) 1.0 else (now - lastTick) / 1e9
+            lastTick = now
+            val fps = ((renderer.renderedFrames - lastFrames) / dt).toInt()
+            val kbps = ((video.bytes - lastBytes) * 8 / 1000 / dt).toInt()
+            lastFrames = renderer.renderedFrames; lastBytes = video.bytes
+            val videoLive = now - video.lastPacketNs < 1_000_000_000L
+            val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val stats = JSONObject()
+                .put("fps", fps).put("kbps", kbps).put("loss", video.lost)
+                .put("res", decoder.resolution).put("rtt_ms", control.rttMs)
+                .put("audio_ms", audio.bufferedMs).put("underruns", audio.underruns)
+                .put("media_ms", audio.mediaBufferedMs)
+                .put("out_latency_ms", audio.outLatencyMs)
+                .put("battery", bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY))
+                .put("thermal", pm.currentThermalStatus)
+            control.sendStats(stats)
+
+            val text = when {
+                ended != null -> "$ended\nBack leaves the view"
+                control.connectedHost == null -> status
+                !videoLive -> "$status\nwaiting for video…"
+                Params.b("view.stats") ->
+                    "$fps fps  $kbps kb/s  loss ${video.lost}\nrtt ${control.rttMs} ms  " +
+                        "voice buf ${audio.bufferedMs} ms  out ${audio.outLatencyMs} ms\n${decoder.resolution}"
+                else -> ""
+            }
+            for (l in labels) l.text = text
+            ui.postDelayed(this, 1000)
+        }
+    }
+
+    // --------------------------------------------------------------- settings
+    private fun showSettings() {
+        val prefs = Params.prefs() ?: return
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val reverse = CheckBox(this).apply {
+            text = "Flip screen (reverse landscape)"
+            isChecked = prefs.getBoolean("reverse", false)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0)
+            addView(TextView(context).apply { text = if (playing) "Playing $playTitle" else "Guided by ${session.guide}" })
+            addView(reverse)
+            addView(TextView(context).apply {
+                text = "\nLens calibration is adjusted from the Guide page and saved on this phone."
+            })
+        }
+        AlertDialog.Builder(this).setTitle("HiveSight").setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putBoolean("reverse", reverse.isChecked).apply()
+                applyOrientation()
+            }
+            .setNegativeButton("Cancel", null)
+            .setOnDismissListener { hideSystemUi() }
+            .show()
+    }
+
+    // ------------------------------------------------------------------ misc
+    private fun applyOrientation() {
+        requestedOrientation = if (Params.prefs()?.getBoolean("reverse", false) == true)
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    }
+
+    // ------------------------------------------------------- recording start
+    // A recording waits before it starts, with what it is and a countdown on both
+    // eyes' halves (time to get the headset on); then the text fades and the
+    // recording begins a few seconds later.
+    private var countdownEnd = 0L
+    private var counting = false
+    private val startPlayer = Runnable { player?.start() }
+
+    private val countdownTick = object : Runnable {
+        override fun run() {
+            val left = ((countdownEnd - android.os.SystemClock.elapsedRealtime() + 999) / 1000).toInt()
+            if (left > 0) {
+                for (l in labels) l.text = infoText(left)
+                ui.postDelayed(this, 250)
+                return
+            }
+            for (l in labels) l.animate().alpha(0f).setDuration(INFO_FADE_MS).start()
+            ui.postDelayed(startPlayer, INFO_FADE_MS + START_AFTER_FADE_MS)
+        }
+    }
+
+    private fun infoText(left: Int): String {
+        val title = playTitle.ifEmpty { "A recording" }
+        val by = intent.getStringExtra("author")?.takeIf { it.isNotEmpty() }?.let { "\nby $it" } ?: ""
+        val about = intent.getStringExtra("description")?.takeIf { it.isNotEmpty() }
+            ?.let { "\n\n" + if (it.length > 260) it.take(257) + "…" else it } ?: ""
+        val len = intent.getIntExtra("length", 0).let { if (it > 0) "  ·  ${it / 60}:${"%02d".format(it % 60)}" else "" }
+        return "$title$by$len$about\n\nStarts in ${left / 60}:${"%02d".format(left % 60)}\nHold volume-down to leave"
+    }
+
+    private fun beginPlayback() {
+        if (counting) return
+        counting = true
+        val delay = intent.getIntExtra("delay", 0)
+        if (delay <= 0) { player?.start(); return }
+        for (l in labels) { l.textSize = 15f; l.setPadding(dp(28), dp(16), dp(28), dp(16)); l.alpha = 1f }
+        countdownEnd = android.os.SystemClock.elapsedRealtime() + delay * 1000L
+        ui.post(countdownTick)
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    /** The recording is over: fade to black, stop the toys and the light pulse and beats, and
+     *  stay in the view with a message until the usual exit (volume-down held) is used. */
+    /** Where a recording was left, for "Carry on from": kept until it's played to its end. */
+    private fun saveResume() {
+        val id = intent.getStringExtra("id") ?: return
+        val p = player ?: return
+        val edit = Params.prefs()?.edit() ?: return
+        if (p.ended) edit.remove("resume.$id") else edit.putFloat("resume.$id", p.position().toFloat())
+        edit.apply()
+    }
+
+    private fun endPlayback() {
+        if (isFinishing) return
+        stopToys("ended")
+        Params.set("photic.on", false)
+        Params.set("beats.on", false)
+        renderer.words.clear(null, 1f)
+        Params.set("fx.fade", 0.0)
+        ui.postDelayed({
+            if (isFinishing) return@postDelayed
+            for (l in labels) {
+                l.textSize = 18f
+                l.text = "End of Recording\n\nLong press volume down or press back to exit HiveSight"
+                l.alpha = 0f
+                l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
+            }
+        }, (Params.f("fx.fade_s") * 1000).toLong() + 400)
+    }
+
+    private fun hideSystemUi() {
+        window.insetsController?.let {
+            it.hide(WindowInsets.Type.systemBars())
+            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN
+    }
+
+    private fun highestRefreshMode(): Int {
+        @Suppress("DEPRECATION")
+        val d = windowManager.defaultDisplay
+        val cur = d.mode
+        return d.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .maxByOrNull { it.refreshRate }?.modeId ?: 0
+    }
+
+    /** Newer Android versions gate LAN access behind a runtime permission. */
+    private fun requestLocalNetworkIfNeeded() {
+        val perm = LOCAL_NETWORK_PERMISSION
+        val exists = runCatching { packageManager.getPermissionInfo(perm, 0) }.isSuccess
+        if (exists && checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(perm), 1)
+        }
+    }
+
+    private var phoneBrightness = 0.5f
+
+    /** The Guide's screen brightness (fx.screen), or the phone's own level when it's 0. */
+    private fun applyBrightness() {
+        val v = Params.f("fx.screen")
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (v <= 0.001f) phoneBrightness else v.coerceIn(0.02f, 1f)
+        }
+    }
+
+    override fun onDestroy() {
+        Params.onChange = null
+        stopToys("closed")
+        Quiet.restore(this)
+        current = null
+        super.onDestroy()
+        if (ready) onClosed?.invoke()
+    }
+
+    companion object {
+        /** Called when the view closes: MainActivity tells the app, which holds HiveMind voice while it's open. */
+        @Volatile var onClosed: (() -> Unit)? = null
+
+        /** The view's in front: other apps' notifications are held back (Quiet). */
+        @Volatile var inFront = false
+
+        /** The Guide's toy commands (base64 others.h bytes), for the app to give the unit. */
+        @Volatile var onToys: ((String) -> Unit)? = null
+
+        /** Toys must stop: [why] is left, ended, link or closed. The app stops them on the unit. */
+        @Volatile var onToysStop: ((String) -> Unit)? = null
+
+        /** What the app says the Guide may do with toys (JSON): kept, and sent whenever we connect. */
+        @Volatile var toysState: String? = null
+        @Volatile private var current: HiveSightActivity? = null
+
+        fun sendToysState(json: String) {
+            toysState = json
+            current?.takeIf { it::control.isInitialized }?.control?.sendToysState(json)
+        }
+
+        /** How long volume-down is held to leave the session. */
+        const val EXIT_HOLD_MS = 1500L
+
+        /** A recording's info text fades over this, and it begins this long after. */
+        private const val INFO_FADE_MS = 1500L
+        private const val START_AFTER_FADE_MS = 3000L
+
+        /** The session, from the intent MainActivity starts this with; null if it isn't one. */
+        fun sessionOf(i: android.content.Intent): Session? {
+            val hosts = i.getStringArrayListExtra("hosts")?.filter { it.isNotBlank() } ?: return null
+            val fp = i.getStringExtra("fingerprint") ?: return null
+            val token = i.getStringExtra("token") ?: return null
+            if (hosts.isEmpty() || fp.length != 64) return null
+            return Session(
+                hosts = hosts, port = i.getIntExtra("port", 0), fingerprint = fp, token = token,
+                expiresMs = i.getLongExtra("expires", 0), guide = i.getStringExtra("guide") ?: "your Guide",
+                key = i.getStringExtra("key") ?: "", sig = i.getStringExtra("sig") ?: "",
+                lightPulse = i.getBooleanExtra("lightPulse", false), name = i.getStringExtra("name") ?: "",
+            )
+        }
+
+        const val VIDEO_PORT = 5004
+        const val AUDIO_PORT = 5006
+        const val MEDIA_PORT = 5008
+        private const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+    }
+}

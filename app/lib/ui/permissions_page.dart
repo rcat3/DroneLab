@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../comm/comm_controller.dart';
 import '../comm/permissions.dart';
+import '../comm/rules.dart' show RuleClass;
 import 'capabilities_ui.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -60,8 +61,9 @@ class PermissionsRow extends StatelessWidget {
       );
 }
 
-void openPermissions(BuildContext context, CommController comm) =>
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PermissionsPage(comm: comm)));
+/// The Permissions page, on Features and [feature] (a RuleClass) if given.
+void openPermissions(BuildContext context, CommController comm, {int? feature}) =>
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => PermissionsPage(comm: comm, feature: feature)));
 
 String _ago(DateTime t) {
   final s = DateTime.now().difference(t).inSeconds;
@@ -71,10 +73,10 @@ String _ago(DateTime t) {
   return '${s ~/ 86400} d ago';
 }
 
-String _names(Iterable<int> caps) => [for (final k in controlKinds) if (caps.contains(k.id)) k.name].join(' and ');
+String _names(Iterable<int> caps) => [for (final k in permissionKinds) if (caps.contains(k.id)) k.name].join(' and ');
 
 Widget _capIcons(Iterable<int> caps, {Color color = Kc.pink}) => Row(mainAxisSize: MainAxisSize.min, children: [
-      for (final k in controlKinds)
+      for (final k in permissionKinds)
         if (caps.contains(k.id))
           Padding(
             padding: const EdgeInsets.only(right: 6),
@@ -115,7 +117,7 @@ Future<Set<int>?> showGrantSheet(BuildContext context, CommController comm,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               SectionHeader(title),
               Panel(color: Kc.bg, children: [
-                for (final k in controlKinds)
+                for (final k in permissionKinds)
                   CheckboxListTile(
                     value: picked.contains(k.id),
                     onChanged: (on) => setState(() => on == true ? picked.add(k.id) : picked.remove(k.id)),
@@ -155,7 +157,8 @@ Future<Set<int>?> showGrantSheet(BuildContext context, CommController comm,
 /// allowed, and who's been declined. The log of commands is a tap away.
 class PermissionsPage extends StatelessWidget {
   final CommController comm;
-  const PermissionsPage({super.key, required this.comm});
+  final int? feature;
+  const PermissionsPage({super.key, required this.comm, this.feature});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -174,7 +177,7 @@ class PermissionsPage extends StatelessWidget {
               );
           return DefaultTabController(
             length: 4,
-            initialIndex: perms.requests.isEmpty ? 1 : 0,
+            initialIndex: perms.requests.isEmpty || feature != null ? 1 : 0,
             child: Scaffold(
               appBar: AppBar(
                 title: const Text('Permissions'),
@@ -224,7 +227,7 @@ class PermissionsPage extends StatelessWidget {
                 Expanded(
                   child: TabBarView(children: [
                     _RequestsTab(comm: comm, policy: policy),
-                    _FeaturesTab(comm: comm, policy: policy),
+                    _FeaturesTab(comm: comm, policy: policy, feature: feature),
                     _PeopleTab(comm: comm, policy: policy),
                     _DeclinedTab(comm: comm, policy: policy),
                   ]),
@@ -296,14 +299,15 @@ class _RequestsTab extends StatelessWidget {
 class _FeaturesTab extends StatefulWidget {
   final CommController comm;
   final PolicyView policy;
-  const _FeaturesTab({required this.comm, required this.policy});
+  final int? feature;
+  const _FeaturesTab({required this.comm, required this.policy, this.feature});
 
   @override
   State<_FeaturesTab> createState() => _FeaturesTabState();
 }
 
 class _FeaturesTabState extends State<_FeaturesTab> {
-  int _cap = controlKinds.first.id;
+  late int _cap = widget.feature ?? permissionKinds.first.id;
 
   Future<void> _set(ListedPerson u, bool on) async {
     final failed = await widget.comm.permissions.setAllowed(u.id, {_cap: on});
@@ -313,9 +317,11 @@ class _FeaturesTabState extends State<_FeaturesTab> {
   @override
   Widget build(BuildContext context) {
     final perms = widget.comm.permissions;
-    final kind = controlKinds.firstWhere((k) => k.id == _cap);
+    final kind = permissionKinds.firstWhere((k) => k.id == _cap);
     final p = widget.policy.caps[_cap];
     final people = widget.policy.everyone;
+    // HiveSight's: kept on the phone, and about invitations, not commands
+    final phoneOnly = RuleClass.phoneOnly.contains(_cap);
     Widget ignoring(String title, String subtitle, int bit) => PanelRow(
           title: title,
           subtitle: subtitle,
@@ -332,7 +338,7 @@ class _FeaturesTabState extends State<_FeaturesTab> {
       // Which feature: a chip each, wrapping onto more lines as there are
       // more of them; the icon dimmed for one that's set to Nobody
       Wrap(spacing: 8, runSpacing: 4, children: [
-        for (final k in controlKinds)
+        for (final k in permissionKinds)
           ChoiceChip(
             showCheckmark: false,
             avatar: Icon(k.icon,
@@ -366,6 +372,8 @@ class _FeaturesTabState extends State<_FeaturesTab> {
             Text(
               switch (p?.policy) {
                 Policy.off => "Nobody. The people you've allowed below are kept for when you turn it back on.",
+                Policy.ask when phoneOnly =>
+                  "Only the people switched on below. Joining anyone else's invitation asks you first.",
                 Policy.ask => 'Only the people switched on below. Commands from anyone else become requests.',
                 Policy.anyone => 'Everyone. The switches below make no difference while this is set.',
                 null => '',
@@ -374,9 +382,17 @@ class _FeaturesTabState extends State<_FeaturesTab> {
             ),
           ]),
         ),
-        ignoring('Ignore broadcasts', 'Commands sent to everyone, including on the open direct channel',
-            ignoreEveryone),
-        ignoring('Ignore channel commands', 'Commands sent to a whole channel rather than just to you', ignoreChannel),
+        if (!phoneOnly) ...[
+          ignoring('Ignore broadcasts', 'Commands sent to everyone, including on the open direct channel',
+              ignoreEveryone),
+          ignoring('Ignore channel commands', 'Commands sent to a whole channel rather than just to you',
+              ignoreChannel),
+        ] else ...[
+          ignoring('Ignore light pulses', 'Never show the flashing light pulse in a session, whoever guides you',
+              ignoreLightPulse),
+          ignoring('Ignore toys', "Never let a Guide use your toys in a session, even if you've allowed them on Vibe",
+              ignoreToys),
+        ],
       ]),
       const SectionHeader('People'),
       if (people.isEmpty)
@@ -413,7 +429,7 @@ class _PeopleTab extends StatelessWidget {
         title: 'What ${p.name} can control', id: p.id, initial: now, action: 'Save', all: false);
     if (caps == null) return;
     final failed = await comm.permissions.setAllowed(p.id, {
-      for (final k in controlKinds) k.id: caps.contains(k.id)
+      for (final k in permissionKinds) k.id: caps.contains(k.id)
     });
     if (context.mounted) _reportFailed(context, p.name, failed);
   }

@@ -10,6 +10,7 @@ import '../comm/virtual_unit.dart';
 import 'about_page.dart';
 import 'developer_page.dart';
 import 'display_unit_page.dart';
+import 'hivesight_settings_page.dart';
 import 'identity_page.dart';
 import 'permissions_page.dart';
 import 'phone_mic_ui.dart';
@@ -247,6 +248,16 @@ class SetupPage extends StatelessWidget {
                   subtitle: 'Make your own, keep those sent to you, and import or export them',
                   trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
                   onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PatternsPage(comm: comm))),
+                ),
+              ]),
+              const SectionHeader('HiveSight'),
+              Panel(children: [
+                PanelRow(
+                  leading: const Icon(Icons.visibility_outlined, color: Kc.muted),
+                  title: 'HiveSight settings',
+                  subtitle: 'How long a recording waits before it starts',
+                  trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const HiveSightSettingsPage())),
                 ),
               ]),
               const SectionHeader('Headphones'),

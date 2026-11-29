@@ -26,6 +26,7 @@ import 'calls.dart';
 import 'capabilities.dart';
 import 'invites.dart';
 import 'sent_sounds.dart';
+import 'hivesight_invite.dart';
 import 'server_invites.dart';
 import 'conversations.dart';
 import 'notifier.dart';
@@ -383,7 +384,13 @@ class CommController extends ChangeNotifier {
     ]);
     _directSoundSub = board.directSounds.listen(_onDirectSound);
     _directGroupSub = board.directGroups.listen(_onDirectGroup);
-    _recordSub = board.recorded.listen((s) => _recorder?.add(s));
+    _recordSub = board.recorded.listen((s) {
+      if (_unitVoiceSink != null) {
+        _unitVoicePacket(s);
+      } else {
+        _recorder?.add(s);
+      }
+    });
     recordEffect = p.getString('recordEffect');
     recordBeep = p.getBool('recordBeep') ?? false;
     recordForSending = p.getBool('recordForSending') ?? false;
@@ -547,6 +554,7 @@ class CommController extends ChangeNotifier {
 
   void _onBoardChanged() {
     if (recording && !recordingFromPhone && board.state != BoardState.connected) stopRecording();    // the board's gone
+    unawaited(_syncBoardHold());
     _checkDirectSince();
     if (board.state != BoardState.connected) _unitTracks = null;
     _checkBattery();
@@ -1185,6 +1193,7 @@ class CommController extends ChangeNotifier {
   /// A packet of the voice responder's: to the server as ours, or to the
   /// board to send over direct comms. Not while we're talking ourselves.
   Future<bool> _responderSend(bool direct, Uint8List opus, {required bool first, required bool last}) async {
+    if (hushed) return false;
     if (direct) {
       if (!boardTakesDirectVoice) return false;
       return board.sendFast(directVoiceMessage(opus, first: first, last: last), tries: 3, wait: const Duration(milliseconds: 5));
@@ -1306,7 +1315,7 @@ class CommController extends ChangeNotifier {
   /// just played for the same.
   void playUnitSound(UnitSoundEvent e) {
     final track = unitSounds[e];
-    if (track == null || !unitCanPlay) return;
+    if (track == null || !unitCanPlay || hushed) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - (_unitSoundAt[e] ?? 0) < unitSoundGapMs) return;
     _unitSoundAt[e] = now;
@@ -1444,6 +1453,7 @@ class CommController extends ChangeNotifier {
   /// Whether someone can be called: they've a key to sign for, and are on
   /// the server or nearby. Null if they can, or why not.
   String? whyNotCall(String personId) {
+    if (hushed) return 'Not during a HiveSight session';
     final name = people[personId]?.name ?? 'They';
     if (serverUser(personId) == null && directBoard(personId) == null) return '$name is out of reach';
     if (isPlainMumble(personId)) return null;     // a whisper line
@@ -1702,6 +1712,14 @@ class CommController extends ChangeNotifier {
           break;
         }
         calls[who.id] = c = Call(who.id, id, CallState.ringing, outgoing: false, nowMs: now);
+        if (hushed) {
+          // A HiveSight session: turned down, and kept as missed (once: their app rings again
+          // every few seconds till it hears), with nothing to say so meanwhile
+          _sendCall(who.id, CallOp.decline, id);
+          calls.remove(who.id);
+          if (_heldCalls.add('${who.id}:$id')) missedCalls.add(who.id);
+          break;
+        }
         final busyWith = inCallWith;
         notifier.showCall(who.id, name, avatarOf(who.id),
             inCallWith: busyWith == null ? null : people[busyWith]?.name ?? '?');
@@ -1929,6 +1947,7 @@ class CommController extends ChangeNotifier {
   /// again afterwards. Returns why not, or null.
   Future<String?> startRecording() async {
     if (recording) return null;
+    if (unitVoiceOn) return "The display unit's microphone is in use for HiveSight";
     final phone = phoneMicTalks;
     if (!phone) {
       if (board.state != BoardState.connected || board.status == null) return 'Connect to the board first';
@@ -2000,6 +2019,64 @@ class CommController extends ChangeNotifier {
     if (_resumeDirect && board.state == BoardState.connected) await setDirect(true);
     if (_resumeServer) await connectServer();
     await loadRecordings();
+  }
+
+  // ----- The unit's microphone, dry, for HiveSight's Guide -----
+
+  /// Where the unit's dry voice goes (48 kHz, mono), while it's wanted.
+  void Function(Int16List pcm)? _unitVoiceSink;
+  OpusVoiceDecoder? _unitVoiceDecoder;
+  int? _unitVoiceSeq;
+
+  bool get unitVoiceOn => _unitVoiceSink != null;
+
+  /// Why the unit's microphone can't be had now, or null.
+  String? get unitVoiceProblem {
+    if (board.state != BoardState.connected || board.status == null) return 'No display unit connected';
+    if (board.status!.version < commVersionDryRecord) return "The display unit's firmware is too old for this";
+    if (recording) return 'Recording now';
+    return null;
+  }
+
+  /// The unit's microphone with no effect on it (the Guide's effects are
+  /// made elsewhere), streamed as a recording is, to [sink]. While it
+  /// streams, the unit doesn't talk on HiveMind; the server stays connected
+  /// (HiveSight holds HiveMind voice itself, with [hush]). Called again while
+  /// on, it asks the unit again (after it reconnects). Returns why not, or
+  /// null.
+  Future<String?> startUnitVoice(void Function(Int16List pcm) sink) async {
+    final why = unitVoiceProblem;
+    if (why != null) return why;
+    if (_unitVoiceSink == null) {
+      holdToTalk(false);
+      _unitVoiceDecoder = OpusVoiceDecoder();
+    }
+    _unitVoiceSink = sink;
+    _unitVoiceSeq = null;
+    await board.send(recordMessage(true, dry: true));
+    notifyListeners();
+    return null;
+  }
+
+  Future<void> stopUnitVoice() async {
+    if (_unitVoiceSink == null) return;
+    _unitVoiceSink = null;
+    _unitVoiceDecoder = null;
+    if (board.state == BoardState.connected) await board.send(recordMessage(false));
+    notifyListeners();
+  }
+
+  void _unitVoicePacket(BoardSound s) {
+    final sink = _unitVoiceSink, dec = _unitVoiceDecoder;
+    if (sink == null || dec == null) return;
+    // Missing packets made up first, from this one's error correction, as the recorder does
+    final last = _unitVoiceSeq;
+    if (last != null && !s.first) {
+      final gap = ((s.seq - last) & 0xFFFF) - 1;
+      if (gap > 0 && gap < 50 && s.opus.isNotEmpty) sink(dec.decode(s.opus, fec: true, lossMs: gap * boardFrameMs));
+    }
+    _unitVoiceSeq = s.seq;
+    if (s.opus.isNotEmpty) sink(dec.decode(s.opus));
   }
 
   /// The recording playing, if one is.
@@ -2325,6 +2402,7 @@ class CommController extends ChangeNotifier {
   /// starts afresh.
   void holdToTalk(bool held) {
     if (held) {
+      if (hushed) return;
       _talk(true);
     } else if (headsetTalking) {
       _setHeadsetTalking(false);    // sets the board's talk off too
@@ -2336,6 +2414,7 @@ class CommController extends ChangeNotifier {
   /// Talk, or stop: through the unit when it's connected, else from the
   /// phone's own mic.
   void _talk(bool talk) {
+    if (talk && hushed) return;
     if (phoneMicTalks) {
       _setPhoneTalk(talk);
     } else {
@@ -2343,7 +2422,61 @@ class CommController extends ChangeNotifier {
     }
   }
 
+  /// A HiveSight Vessel's view is open on this phone: HiveMind voice is held
+  /// for as long as it is (see [hush]).
+  bool inVesselView = false;
+
+  /// Why HiveMind voice is held: 'vessel' (a Vessel's view is open here),
+  /// 'guide' (this computer's Guide has a HiveSight session on).
+  final Set<String> _hush = {};
+  bool _boardHeld = false;  // the unit's been told (holdMessage), on this connection
+  final Set<String> _heldCalls = {};    // calls turned down while held, "person:call id"
+
+  /// HiveMind voice held: nothing's played (voices, from the server or
+  /// direct comms, and tones), nothing of ours goes out (the app's talk, the
+  /// headphones' button, the unit's own button or voice mode: the unit's held
+  /// too), and calls are turned down, kept as missed with no notice, so
+  /// nothing breaks the session's mood or goes out by accident. Texts carry
+  /// on, and the server and direct comms stay up, for sessions that ride
+  /// them.
+  bool get hushed => _hush.isNotEmpty;
+
+  Future<void> hush(String why, bool on) async {
+    final was = hushed;
+    if (on ? !_hush.add(why) : !_hush.remove(why)) return;
+    mixer.hushed = hushed;
+    if (!hushed) _heldCalls.clear();
+    if (hushed && !was) {
+      mixer.stopTones();
+      _setHeadsetTalking(false, chirp: false);
+      _talk(false);
+      for (final id in calls.keys.toList()) {
+        endCall(id);
+      }
+    }
+    await _syncBoardHold();
+    notifyListeners();
+  }
+
+  /// The unit held while HiveMind voice is, told again when it reconnects.
+  Future<void> _syncBoardHold() async {
+    if (board.state != BoardState.connected) {
+      _boardHeld = false;
+      return;
+    }
+    if ((board.status?.version ?? 0) < commVersionHold || _boardHeld == hushed) return;
+    _boardHeld = hushed;
+    await board.send(holdMessage(hushed));
+  }
+
+  void setVesselView(bool on) {
+    if (on == inVesselView) return;
+    inVesselView = on;
+    unawaited(hush('vessel', on));
+  }
+
   void _onHeadsetPress() {
+    if (hushed) return;
     // Headphones send a press, not a hold: each press starts or stops
     _setHeadsetTalking(!headsetTalking);
   }
@@ -2367,6 +2500,8 @@ class CommController extends ChangeNotifier {
   void _onBoardSound(BoardSound s) {
     // The phone's mic is talking to the server: not both at once
     if (phoneSending && _phoneSendingRoute == TalkRoute.server) return;
+    // HiveMind voice held: the unit's own talking doesn't go out either
+    if (hushed) return;
     final m = mumble;
     if (m == null || m.state != MumbleState.connected) {
       _lastBoardSeq = null;
@@ -3604,6 +3739,8 @@ class CommController extends ChangeNotifier {
 
   /// A text's come in: a notification, unless its conversation's on screen.
   void _notifyText(Conversation c) {
+    // A HiveSight session: it's there, unread, with nothing to say so meanwhile
+    if (hushed) return;
     // In the headphones, whether it's on screen or not; and on the unit
     if (textTone) _tone(_callTones.text());
     playUnitSound(UnitSoundEvent.text);
@@ -3619,7 +3756,7 @@ class CommController extends ChangeNotifier {
     notifier.showTexts(c.key, c.title,
         [
           for (final e in last)
-            (fromLabel(e), e.kind == ConversationEntry.photo ? '📷 Photo' : PatternShare.preview(ServerInvite.preview(e.body)), e.time, _avatarByName(e.from))
+            (fromLabel(e), e.kind == ConversationEntry.photo ? '📷 Photo' : PatternShare.preview(ServerInvite.preview(HiveSightInvite.preview(e.body))), e.time, _avatarByName(e.from))
         ],
         group: group);
   }
