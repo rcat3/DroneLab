@@ -22,8 +22,26 @@ import '../../comm/hivesight_timeline.dart';
 import '../theme.dart';
 import 'save_recording.dart' show recordingsFolder;
 
-/// Asks for a recording and opens the editor on it.
-Future<void> editRecording(BuildContext context, HiveSightGuide g) async {
+/// The editor's start: a recording to open, or a new one from nothing.
+Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool create}) async {
+  final nav = Navigator.of(context);
+  if (create) {
+    final doc = TimelineDoc({}, [
+      {
+        't': 0.0,
+        'type': 'picture',
+        'source': {'kind': 'black'},
+        'transition': {'effect': 'cut', 's': 0},
+      },
+      {'t': 10.0, 'type': 'end'},
+    ]);
+    await nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => TimelineEditorPage(g: g, source: null, doc: doc),
+      ),
+    );
+    return;
+  }
   final folder = await recordingsFolder();
   final file = await openFile(
     initialDirectory: await Directory(folder).exists() ? folder : null,
@@ -36,8 +54,7 @@ Future<void> editRecording(BuildContext context, HiveSightGuide g) async {
   try {
     final r = await Recording.open(file.path);
     final doc = TimelineDoc.parse(await r.timelineText());
-    if (!context.mounted) return;
-    await Navigator.of(context).push(
+    await nav.push(
       MaterialPageRoute<void>(
         builder: (_) => TimelineEditorPage(g: g, source: r, doc: doc),
       ),
@@ -47,6 +64,15 @@ Future<void> editRecording(BuildContext context, HiveSightGuide g) async {
   } on FormatException {
     messenger.showSnackBar(const SnackBar(content: Text("Can't open that: its timeline can't be read")));
   }
+}
+
+/// What a media file is, by its name: 'image', 'film' or 'sound' (null: not one the Vessel plays).
+String? mediaKindOf(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  if (const ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].contains(ext)) return 'image';
+  if (const ['mp4', 'm4v', 'mov', 'mkv', 'webm', '3gp'].contains(ext)) return 'film';
+  if (const ['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'flac'].contains(ext)) return 'sound';
+  return null;
 }
 
 const _lanes = <String, List<String>>{
@@ -85,11 +111,19 @@ String cueSummary(Map<String, dynamic> e) {
   };
 }
 
+String _bytes(int b) => b < 1 << 20
+    ? '${(b / 1024).ceil()} KB'
+    : b < 1 << 30
+    ? '${(b / (1 << 20)).toStringAsFixed(1)} MB'
+    : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
+
 String _clock(double s) => '${s ~/ 60}:${(s % 60).toStringAsFixed(1).padLeft(4, '0')}';
 
 class TimelineEditorPage extends StatefulWidget {
   final HiveSightGuide g;
-  final Recording source;
+
+  /// The recording being edited (null: a new one).
+  final Recording? source;
   final TimelineDoc doc;
   const TimelineEditorPage({super.key, required this.g, required this.source, required this.doc});
 
@@ -115,6 +149,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _images = <String, Future<Uint8List>>{};
   final _films = <String, Future<String>>{};
   Directory? _filmDir;
+
+  /// The files the recording holds or has been given, by name inside it.
+  late final Map<String, EditedMedia> _files = {
+    for (final m in widget.source?.mediaFiles ?? <EditedMedia>[]) m.name: m,
+  };
 
   @override
   void dispose() {
@@ -162,15 +201,16 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// A film copied out of the recording to a temporary file the player can open (once).
   Future<String> _filmFile(String name) => _films.putIfAbsent(name, () async {
-    final r = widget.source.mediaRanges[name];
-    if (r == null) throw StateError('no $name');
+    final m = _files[name];
+    if (m == null) throw StateError('no $name');
+    if (m.offset == 0 && m.size == await File(m.path).length() && !m.path.endsWith('.hivesight')) return m.path;
     final dir = _filmDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
     final out = File('${dir.path}${Platform.pathSeparator}${name.split('/').last}');
-    final from = await File(widget.source.path).open();
+    final from = await File(m.path).open();
     final to = await out.open(mode: FileMode.write);
     try {
-      await from.setPosition(r[0]);
-      for (var left = r[1]; left > 0;) {
+      await from.setPosition(m.offset);
+      for (var left = m.size; left > 0;) {
         final b = await from.read(left < (1 << 20) ? left : (1 << 20));
         if (b.isEmpty) break;
         await to.writeFrom(b);
@@ -184,18 +224,18 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   });
 
   Future<Uint8List> _mediaBytes(String name) => _images.putIfAbsent(name, () async {
-    final r = widget.source.mediaRanges[name];
-    if (r == null) throw StateError('no $name');
-    final f = await File(widget.source.path).open();
+    final m = _files[name];
+    if (m == null) throw StateError('no $name');
+    final f = await File(m.path).open();
     try {
-      await f.setPosition(r[0]);
-      return await f.read(r[1]);
+      await f.setPosition(m.offset);
+      return await f.read(m.size);
     } finally {
       await f.close();
     }
   });
 
-  Set<String> get _media => widget.source.mediaInfo.keys.toSet();
+  Set<String> get _names => _files.keys.toSet();
 
   /// Run [change] as one step that can be undone.
   void _edit(void Function() change) {
@@ -239,7 +279,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final problems = doc.problems(_media);
+    final problems = doc.problems(_names);
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
@@ -247,7 +287,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text('Edit: ${widget.source.title.isEmpty ? 'Untitled' : widget.source.title}'),
+          title: Text(
+            widget.source == null
+                ? 'New recording'
+                : 'Edit: ${widget.source!.title.isEmpty ? 'Untitled' : widget.source!.title}',
+          ),
           actions: [
             IconButton(
               tooltip: 'Undo',
@@ -294,7 +338,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                             key: ValueKey('$_sel-${doc.events.length}-${_undo.length}'),
                             doc: doc,
                             index: _sel!,
-                            media: _media,
+                            media: _names,
                             onEdit: _edit,
                           ),
                   ),
@@ -319,8 +363,17 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         PopupMenuButton<String>(
           tooltip: 'Add a cue at the selected one (or the end)',
           onSelected: _add,
-          itemBuilder: (_) => [for (final e in _templates.keys) PopupMenuItem(value: e, child: Text(e))],
+          itemBuilder: (_) => [
+            for (final e in _templates.keys) PopupMenuItem(value: e, child: Text(e)),
+            const PopupMenuDivider(),
+            for (final e in _fromMedia.keys) PopupMenuItem(value: e, child: Text(e)),
+          ],
           child: const Chip(avatar: Icon(Icons.add, size: 18), label: Text('Add a cue')),
+        ),
+        OutlinedButton.icon(
+          onPressed: _manageMedia,
+          icon: const Icon(Icons.perm_media_outlined, size: 18),
+          label: Text('Pictures, films and sound (${_files.length})…'),
         ),
         OutlinedButton.icon(
           onPressed: _sel == null ? null : () => _edit(() => doc.removeAt(_sel!)),
@@ -369,10 +422,202 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       'transition': {'effect': 'fade', 's': 2.0},
     },
     'Stop the music': {'type': 'audio_stop', 'track': 'music', 'fade_s': 2.0},
+    'Hold the film': {'type': 'film', 'paused': true},
+    'Let the film go': {'type': 'film', 'paused': false},
+    'Jump the film to…': {'type': 'film', 'seek': 0.0},
+    'Pause the music': {'type': 'audio_ctl', 'track': 'music', 'paused': true},
+    'Resume the music': {'type': 'audio_ctl', 'track': 'music', 'paused': false},
     'The end': {'type': 'end'},
   };
 
+  static const _fromMedia = {
+    'Picture from a file…': 'image',
+    'Film…': 'film',
+    'Music…': 'music',
+    'Voice track…': 'voice',
+  };
+
+  /// Files of a kind the cue needs: music and voice are sound.
+  Iterable<String> _filesFor(String kind) =>
+      _files.keys.where((n) => mediaKindOf(n) == (kind == 'music' || kind == 'voice' ? 'sound' : kind));
+
+  Future<void> _addFromMedia(String label) async {
+    final kind = _fromMedia[label]!;
+    var name = await _pickFile(kind);
+    if (name == null || !mounted) return;
+    final cue = switch (kind) {
+      'image' => {
+        'type': 'picture',
+        'source': {'kind': 'image', 'file': name, 'layout': 'mono'},
+        'transition': {'effect': 'fade', 's': 2.0},
+      },
+      'film' => {
+        'type': 'picture',
+        'source': {'kind': 'file', 'file': name, 'layout': 'mono', 'from_s': 0.0},
+        'transition': {'effect': 'fade', 's': 2.0},
+      },
+      _ => {
+        'type': 'audio',
+        'track': kind == 'voice' ? 'voice' : 'music',
+        'file': name,
+        'from_s': 0.0,
+        'gain': 0.5,
+        'fade_s': 2.0,
+      },
+    };
+    cue['t'] = _sel == null ? doc.length : _at;
+    late int at;
+    _edit(() => at = doc.add(cue));
+    setState(() => _sel = at);
+  }
+
+  /// Which file for a cue: one the recording has, or a new one.
+  Future<String?> _pickFile(String kind) async {
+    final have = _filesFor(kind).toList();
+    if (have.isEmpty) {
+      final added = await _addFiles(only: kind == 'music' || kind == 'voice' ? 'sound' : kind);
+      return added.isEmpty ? null : added.first;
+    }
+    if (!mounted) return null;
+    return showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Which file?'),
+        children: [
+          for (final n in have)
+            SimpleDialogOption(onPressed: () => Navigator.pop(d, n), child: Text(n.split('/').last)),
+          const Divider(),
+          SimpleDialogOption(
+            onPressed: () async {
+              final added = await _addFiles(only: kind == 'music' || kind == 'voice' ? 'sound' : kind);
+              if (d.mounted) Navigator.pop(d, added.isEmpty ? null : added.first);
+            },
+            child: const Text('Add another file…'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Asks for files and adds them to the recording. Returns their names inside it.
+  Future<List<String>> _addFiles({String? only}) async {
+    final kinds = {'image': 'Pictures', 'film': 'Films', 'sound': 'Sound'};
+    final picked = await openFiles(
+      acceptedTypeGroups: [
+        XTypeGroup(
+          label: only == null ? 'Pictures, films and sound' : kinds[only]!,
+          extensions: [
+            for (final e in const [
+              'png',
+              'jpg',
+              'jpeg',
+              'webp',
+              'gif',
+              'bmp',
+              'mp4',
+              'm4v',
+              'mov',
+              'mkv',
+              'webm',
+              '3gp',
+              'ogg',
+              'opus',
+              'mp3',
+              'm4a',
+              'aac',
+              'wav',
+              'flac',
+            ])
+              if (only == null || mediaKindOf('x.$e') == only) e,
+          ],
+        ),
+      ],
+    );
+    if (picked.isEmpty || !mounted) return const [];
+    final messenger = ScaffoldMessenger.of(context);
+    final names = <String>[];
+    setState(() => _saving = true);
+    try {
+      for (final f in picked) {
+        final base = f.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+        if (mediaKindOf(base) == null) {
+          messenger.showSnackBar(SnackBar(content: Text("${f.name} isn't a picture, film or sound the phone plays")));
+          continue;
+        }
+        var name = 'media/$base', n = 2;
+        while (_files.containsKey(name)) {
+          name = 'media/$n-$base';
+          n++;
+        }
+        _files[name] = await EditedMedia.fromFile(name, f.path);
+        names.add(name);
+      }
+    } on FileSystemException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Couldn't read it: ${e.osError?.message ?? e.message}")));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    if (names.isNotEmpty) setState(() => _dirty = true);
+    return names;
+  }
+
+  Future<void> _manageMedia() async {
+    await showDialog<void>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setSheet) {
+          final used = doc.mediaUsed;
+          return AlertDialog(
+            title: const Text('Pictures, films and sound'),
+            content: SizedBox(
+              width: 460,
+              child: _files.isEmpty
+                  ? const Text('None yet. Add the pictures, films and sound the cues will use.')
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final m in _files.values)
+                          ListTile(
+                            dense: true,
+                            title: Text(m.name.split('/').last, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(
+                              '${_bytes(m.size)} · ${used.contains(m.name) ? 'used' : 'not used: left out when saved'}',
+                            ),
+                            trailing: used.contains(m.name)
+                                ? null
+                                : IconButton(
+                                    tooltip: 'Take it out',
+                                    icon: const Icon(Icons.delete_outline),
+                                    onPressed: () {
+                                      setSheet(() => _files.remove(m.name));
+                                      setState(() => _dirty = true);
+                                    },
+                                  ),
+                          ),
+                      ],
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  await _addFiles();
+                  setSheet(() {});
+                },
+                child: const Text('Add files…'),
+              ),
+              FilledButton(onPressed: () => Navigator.pop(d), child: const Text('Done')),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   void _add(String name) {
+    if (_fromMedia.containsKey(name)) {
+      _addFromMedia(name);
+      return;
+    }
     final cue = jsonDecode(jsonEncode(_templates[name]!)) as Map<String, dynamic>;
     cue['t'] = _sel == null ? doc.length : _at;
     late int at;
@@ -633,8 +878,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   // ------------------------------------------------------------------------ save
   Future<void> _save() async {
-    final title = TextEditingController(text: '${widget.source.title} (edited)');
-    final about = TextEditingController(text: widget.source.description);
+    final title = TextEditingController(
+      text: widget.source == null ? 'New recording' : '${widget.source!.title} (edited)',
+    );
+    final about = TextEditingController(text: widget.source?.description ?? '');
     final folder = await recordingsFolder();
     if (!mounted) return;
     final ok = await showDialog<bool>(
@@ -687,7 +934,6 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         path = '$folder${Platform.pathSeparator}$base $n.hivesight';
         n++;
       }
-      final s = widget.source;
       final length = await writeEditedRecording(
         path,
         me: me,
@@ -695,9 +941,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         title: t,
         description: a,
         timelineText: doc.toText(),
-        mediaInfo: s.mediaInfo,
-        mediaRanges: s.mediaRanges,
-        sourcePath: s.path,
+        media: _files.values.toList(),
       );
       _dirty = false;
       messenger.showSnackBar(SnackBar(content: Text('Kept ${_clock(length)} as $path')));
@@ -729,33 +973,139 @@ class _Inspector extends StatelessWidget {
           final t = double.tryParse(v);
           if (t != null && t >= 0 && t != TimelineDoc.timeOf(e)) onEdit(() => doc.move(index, t));
         }),
-        for (final k in e.keys.where((k) => k != 't' && k != 'type'))
-          switch (e[k]) {
-            final bool b => SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(k),
-              value: b,
-              onChanged: (v) => onEdit(() => e[k] = v),
-            ),
-            final num n => _field(k, '$n', (v) {
-              final x = num.tryParse(v);
-              if (x != null && x != n) onEdit(() => e[k] = x);
-            }),
-            final String s => _field(k, s, (v) {
-              if (v != s) onEdit(() => e[k] = v);
-            }),
-            final other => _field(k, jsonEncode(other), (v) {
-              try {
-                final x = jsonDecode(v);
-                if (x is Map || x is List) onEdit(() => e[k] = x);
-              } on FormatException {
-                // not valid yet: wait
-              }
-            }, lines: 3),
-          },
+        for (final k in e.keys.where((k) => k != 't' && k != 'type')) ..._fieldsFor(e, k),
       ],
     );
   }
+
+  List<Widget> _fieldsFor(Map<String, dynamic> e, String k) {
+    final v = e[k];
+    if (k == 'source' && v is Map) return _source(e, Map<String, dynamic>.from(v));
+    if (k == 'transition' && v is Map) {
+      final tr = Map<String, dynamic>.from(v);
+      return [
+        _choice('Change by', '${tr['effect'] ?? 'cut'}', const [
+          'cut',
+          'fade',
+          'dissolve',
+        ], (x) => onEdit(() => e[k] = {...tr, 'effect': x})),
+        _field('Change takes (seconds)', '${tr['s'] ?? 0}', (x) {
+          final n = double.tryParse(x);
+          if (n != null && n >= 0 && n <= 60) onEdit(() => e[k] = {...tr, 's': n});
+        }),
+      ];
+    }
+    if (k == 'track' && v is String) {
+      return [
+        _choice('Track', v, const ['music', 'voice'], (x) => onEdit(() => e[k] = x)),
+      ];
+    }
+    if (k == 'file' && v is String) {
+      return [
+        _choice('File', v, {...media, v}.toList(), (x) => onEdit(() => e[k] = x)),
+      ];
+    }
+    return [
+      switch (e[k]) {
+        final bool b => SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(k),
+          value: b,
+          onChanged: (v) => onEdit(() => e[k] = v),
+        ),
+        final num n => _field(k, '$n', (v) {
+          final x = num.tryParse(v);
+          if (x != null && x != n) onEdit(() => e[k] = x);
+        }),
+        final String s => _field(k, s, (v) {
+          if (v != s) onEdit(() => e[k] = v);
+        }),
+        final other => _field(k, jsonEncode(other), (v) {
+          try {
+            final x = jsonDecode(v);
+            if (x is Map || x is List) onEdit(() => e[k] = x);
+          } on FormatException {
+            // not valid yet: wait
+          }
+        }, lines: 3),
+      },
+    ];
+  }
+
+  List<Widget> _source(Map<String, dynamic> e, Map<String, dynamic> src) {
+    void put(Map<String, dynamic> m) => onEdit(() => e['source'] = m);
+    final kind = '${src['kind']}';
+    return [
+      Text(switch (kind) {
+        'color' => 'A colour',
+        'black' => 'Black',
+        'image' => 'A picture',
+        _ => 'A film',
+      }, style: const TextStyle(color: Kc.muted)),
+      if (kind == 'color')
+        _field(
+          'Colour (#rrggbb)',
+          '#${(((src['rgb'] as num?) ?? 0).toInt() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+          (x) {
+            final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(x.trim());
+            if (m != null) put({...src, 'rgb': int.parse(m.group(1)!, radix: 16)});
+          },
+        ),
+      if (kind == 'image' || kind == 'file') ...[
+        _choice('File', '${src['file']}', {...media, '${src['file']}'}.toList(), (x) => put({...src, 'file': x})),
+        _choice(
+          'Made for',
+          '${src['layout'] ?? 'mono'}',
+          const ['mono', 'sbs', 'hsbs', 'tb', 'htb'],
+          (x) => put({...src, 'layout': x}),
+          labels: const {
+            'mono': 'The same in both eyes',
+            'sbs': 'Side by side',
+            'hsbs': 'Half side by side',
+            'tb': 'Top and bottom',
+            'htb': 'Half top and bottom',
+          },
+        ),
+      ],
+      if (kind == 'file') ...[
+        _field('Start the film at (seconds in)', '${src['from_s'] ?? 0}', (x) {
+          final n = double.tryParse(x);
+          if (n != null && n >= 0) put({...src, 'from_s': n});
+        }),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Loop'),
+          value: src['loop'] == true,
+          onChanged: (x) => put({...src, 'loop': x}),
+        ),
+      ],
+    ];
+  }
+
+  Widget _choice(
+    String label,
+    String value,
+    List<String> options,
+    void Function(String) changed, {
+    Map<String, String> labels = const {},
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: DropdownButtonFormField<String>(
+      initialValue: options.contains(value) ? value : null,
+      decoration: InputDecoration(labelText: label),
+      isExpanded: true,
+      items: [
+        for (final o in options)
+          DropdownMenuItem(
+            value: o,
+            child: Text(labels[o] ?? o.split('/').last, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (x) {
+        if (x != null && x != value) changed(x);
+      },
+    ),
+  );
 
   Widget _field(String label, String value, void Function(String) changed, {int lines = 1}) => Padding(
     padding: const EdgeInsets.only(bottom: 8),

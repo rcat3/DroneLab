@@ -363,8 +363,47 @@ Future<void> writeStoredZip(
   await File(part).rename(path);
 }
 
-/// An edited recording written to [path]: [timeline] re-signed by [me] with the files from [source] its
-/// cues still use copied in. Returns its length in seconds.
+/// A media file for a recording: [size] bytes of [path] from [offset] (a whole file, or a part of
+/// another recording), named [name] (media/...) inside, with the hash the manifest keeps.
+class EditedMedia {
+  final String name;
+  final String path;
+  final int offset;
+  final int size;
+  final String sha256;
+  const EditedMedia(this.name, this.path, this.offset, this.size, this.sha256);
+
+  /// Reads [path] (all of it) to find its hash, for a file added to a recording.
+  static Future<EditedMedia> fromFile(String name, String path) async {
+    final f = await File(path).open();
+    try {
+      final size = await f.length();
+      final sink = _DigestOut();
+      final input = crypto.sha256.startChunkedConversion(sink);
+      for (var left = size; left > 0;) {
+        final b = await f.read(left < (1 << 20) ? left : (1 << 20));
+        if (b.isEmpty) throw const FileSystemException('The file is cut short');
+        input.add(b);
+        left -= b.length;
+      }
+      input.close();
+      return EditedMedia(name, path, 0, size, sink.digest.toString());
+    } finally {
+      await f.close();
+    }
+  }
+}
+
+class _DigestOut implements Sink<crypto.Digest> {
+  late crypto.Digest digest;
+  @override
+  void add(crypto.Digest data) => digest = data;
+  @override
+  void close() {}
+}
+
+/// A recording written to [path]: [timelineText] signed by [me], with those of [media] its cues use
+/// copied in (the others are left out). Returns its length in seconds.
 Future<double> writeEditedRecording(
   String path, {
   required Identity me,
@@ -372,9 +411,7 @@ Future<double> writeEditedRecording(
   required String title,
   required String description,
   required String timelineText,
-  required Map<String, Map<String, dynamic>> mediaInfo,
-  required Map<String, List<int>> mediaRanges,
-  required String sourcePath,
+  required List<EditedMedia> media,
   String origin = 'hand',
   bool forceZip64 = false,
 }) async {
@@ -385,17 +422,19 @@ Future<double> writeEditedRecording(
       if (e['type'] == 'picture' && (e['source'] as Map?)?['file'] is String) (e['source'] as Map)['file'] as String,
     ],
   };
-  final keep = {
-    for (final n in used)
-      if (mediaInfo.containsKey(n)) n: mediaInfo[n]!,
-  };
+  final keep = [
+    for (final m in media)
+      if (used.contains(m.name)) m,
+  ];
   final r = await signRecording(
     me: me,
     authorName: authorName,
     title: title,
     description: description,
     timelineText: timelineText,
-    media: keep,
+    media: {
+      for (final m in keep) m.name: {'size': m.size, 'sha256': m.sha256},
+    },
     origin: origin,
   );
   await writeStoredZip(
@@ -405,7 +444,7 @@ Future<double> writeEditedRecording(
       'manifest.sig': Uint8List.fromList(utf8.encode(r.sig)),
       'timeline.json': Uint8List.fromList(utf8.encode(r.timeline)),
     },
-    [for (final n in keep.keys) ZipSource(n, sourcePath, mediaRanges[n]![0], mediaRanges[n]![1])],
+    [for (final m in keep) ZipSource(m.name, m.path, m.offset, m.size)],
     forceZip64: forceZip64,
   );
   return r.length;
