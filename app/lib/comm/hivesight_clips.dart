@@ -165,6 +165,144 @@ class ClipDoc {
       if (tracks[i].kind == k) i,
   ];
 
+  /// Adds [t] at [index]; the clips on tracks from there down move with their tracks.
+  void insertTrack(int index, Track t) {
+    tracks.insert(index, t);
+    for (final c in clips) {
+      if (c.track >= index) c.track++;
+    }
+  }
+
+  /// A track for a clip of [kind] from [start] for [length] seconds: the first of its kind with room, or a
+  /// new one (above the others for pictures, which the upper ones hide; beside the last otherwise).
+  int trackFor(ClipKind kind, double start, double? length) {
+    final span = math.max(length ?? 0, 0.01);
+    final mine = tracksOf(kind);
+    for (final i in mine) {
+      final free = clips.every(
+        (c) =>
+            c.track != i ||
+            (c.length == null ? c.start + 0.01 : c.start + math.max(c.length!, 0.01)) <= start + _eps ||
+            c.start >= start + span - _eps,
+      );
+      if (free) return i;
+    }
+    return addTrack(kind);
+  }
+
+  /// Adds a track of [kind]: above the others for pictures (the upper ones hide the lower), after the last of its
+  /// kind otherwise. Returns its index.
+  int addTrack(ClipKind kind) {
+    final mine = tracksOf(kind);
+    if (kind == ClipKind.visual) {
+      final at = mine.isEmpty ? tracks.length : mine.first;
+      insertTrack(at, Track(kind));
+      return at;
+    }
+    final at = mine.isEmpty ? tracks.length : mine.last + 1;
+    final layer = kind == ClipKind.words && mine.isNotEmpty ? mine.map((i) => tracks[i].layer).reduce(math.max) + 1 : 0;
+    insertTrack(at, Track(kind, layer: layer));
+    return at;
+  }
+
+  /// Puts a new clip on a track with room for it. Returns it.
+  Clip place(ClipKind kind, double start, double? length, Map<String, dynamic> cue, {double fadeOut = 0}) {
+    final c = Clip(
+      kind,
+      trackFor(kind, start, length),
+      _r(start),
+      length == null ? null : _r(length),
+      cue,
+      fadeOut: fadeOut,
+    );
+    clips.add(c);
+    return c;
+  }
+
+  /// Takes away tracks no clip is on, keeping one of each kind.
+  void tidyTracks() {
+    for (var i = tracks.length - 1; i >= 0; i--) {
+      final k = tracks[i].kind;
+      if (clips.any((c) => c.track == i) || tracksOf(k).length <= 1) continue;
+      tracks.removeAt(i);
+      for (final c in clips) {
+        if (c.track > i) c.track--;
+      }
+    }
+  }
+
+  /// Ends the recording at [t]: clips that start after it go, the others that run past it are cut short.
+  void trim(double t) {
+    clips.removeWhere((c) => c.start > t + _eps);
+    for (final c in clips) {
+      if (c.length != null && c.start + c.length! > t) c.length = _r(math.max(0, t - c.start));
+    }
+    others.removeWhere((e) => _t(e) > t + _eps);
+    end = _r(t);
+  }
+
+  /// Takes out the stretch from [a] to [b] and closes the gap.
+  void cut(double a, double b) {
+    final d = b - a;
+    if (d <= 0) return;
+    clips.removeWhere((c) => c.start >= a - _eps && c.start < b - _eps && c.end != null && c.end! <= b + _eps);
+    for (final c in clips) {
+      final s = c.start, e = c.end;
+      if (s >= b - _eps) {
+        c.start = _r(s - d);
+      } else if (s < a - _eps) {
+        if (e != null && e > a) c.length = _r(c.length! - (math.min(e, b) - a));
+        c.subs.removeWhere((x) => s + (x['t'] as num) >= a && s + (x['t'] as num) < b);
+        for (final x in c.subs) {
+          if (s + (x['t'] as num) >= b) x['t'] = _r((x['t'] as num) - d);
+        }
+      } else {
+        // starts inside the stretch and goes on past it: it now starts where the stretch did
+        final gone = b - s;
+        c.start = _r(a);
+        if (e != null) c.length = _r(e - b);
+        c.subs.removeWhere((x) => (x['t'] as num) < gone);
+        for (final x in c.subs) {
+          x['t'] = _r((x['t'] as num) - gone);
+        }
+      }
+    }
+    others.removeWhere((e) => _t(e) >= a - _eps && _t(e) < b - _eps);
+    for (final e in others) {
+      if (_t(e) >= b - _eps) e['t'] = _r(_t(e) - d);
+    }
+    final x = end;
+    if (x != null) end = _r(x >= b ? x - d : math.min(x, a));
+  }
+
+  /// Moves every clip that starts at or after [from] by [by] seconds (not before 0).
+  void shiftFrom(double from, double by) {
+    for (final c in clips) {
+      if (c.start >= from - _eps) c.start = _r(math.max(0, c.start + by));
+    }
+    for (final e in others) {
+      if (_t(e) >= from - _eps) e['t'] = _r(math.max(0, _t(e) + by));
+    }
+    final x = end;
+    if (x != null && x >= from - _eps) end = _r(math.max(0, x + by));
+  }
+
+  /// What a track is called in the editor.
+  String trackName(int i) {
+    final t = tracks[i];
+    final same = tracksOf(t.kind);
+    final n = same.length;
+    final k = same.indexOf(i);
+    return switch (t.kind) {
+      ClipKind.look => n == 1 ? 'Settings' : 'Settings ${k + 1}',
+      ClipKind.visual => n == 1 ? 'Picture' : 'Picture ${n - k}',
+      ClipKind.words => n == 1 ? 'Words' : 'Words ${k + 1}',
+      ClipKind.music => n == 1 ? 'Music' : 'Music ${k + 1}',
+      ClipKind.voice => n == 1 ? 'Voice' : 'Voice ${k + 1}',
+      ClipKind.toys => n == 1 ? 'Toys' : 'Toys ${k + 1}',
+    };
+  }
+
   // ------------------------------------------------------------------ cues to clips
   factory ClipDoc.fromTimeline(TimelineDoc d) {
     final clips = <Clip>[];

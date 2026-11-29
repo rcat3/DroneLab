@@ -324,4 +324,45 @@ void main() {
     }
     expect(c.toTimeline().events, isEmpty);
   });
+
+  group('trim, cut and make room', () {
+    ClipDoc doc() => ClipDoc.fromTimeline(
+      _d([
+        _pic(0, {'kind': 'color', 'rgb': 1}),
+        {'t': 2, 'type': 'words', 'layer': 0, 'text': 'A', 'fade': 0},
+        {'t': 8, 'type': 'words_clear', 'fade': 0},
+        _pic(10, {'kind': 'color', 'rgb': 2}),
+        {'t': 12, 'type': 'set', 'path': 'fx.fade', 'value': 0.5},
+        {'t': 20, 'type': 'end'},
+      ]),
+    );
+
+    test('trim ends it, cutting short what runs past', () {
+      final c = doc()..trim(6);
+      expect(c.end, 6);
+      expect(c.clips.map((x) => [x.kind.name, x.start, x.length]), [
+        ['visual', 0, 6],
+        ['words', 2, 4],
+      ]);
+    });
+
+    test('cut closes the gap, shortening what spans it', () {
+      final c = doc()..cut(4, 11);
+      final m = {for (final x in c.clips) x.kind.name + x.start.toString(): x.length};
+      expect(m['visual0.0'], 4); // 0 to 10 lost the 4 to 10 it had inside
+      expect(m['words2.0'], 2); // 2 to 8 lost 4 to 8
+      expect(m['visual4.0'], isNull); // the second picture began inside, and now begins where the cut was
+      expect(c.clips.firstWhere((x) => x.kind == ClipKind.look).start, 5);
+      expect(c.end, 13);
+      // and what comes out plays right
+      expect(previewAt(c.toTimeline(), 3).words.length, 1);
+      expect(previewAt(c.toTimeline(), 4.5).picture!.source['rgb'], 2);
+    });
+
+    test('make room moves what is at or after a time', () {
+      final c = doc()..shiftFrom(10, 5);
+      expect(c.clips.map((x) => x.start), [0, 2, 15, 17]);
+      expect(c.end, 25);
+    });
+  });
 }
