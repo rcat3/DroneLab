@@ -33,12 +33,15 @@ sender as a SHA-256 hash in `api-tokens.json` (mode 0600, in the Guide's
 `hivesight` folder). Sent as `Authorization: Bearer hs_...`. Each token has
 scopes:
 
-- `settings`: `set`, `set_many` (not `photic.*`, and never `view.*`,
+- `settings`: `set`, `set_many`, `ramp` (not `photic.*`, and never `view.*`,
   `preview.*`, `video.*`, `stream.*`, `media.file`, `media.source`)
 - `words`: `words`, `words_append`, `words_clear`
 - `picture`: `take`, `cue`, `next`, the queue, `media_play`, `media_seek`
-  (not the camera; files are named by their place in the media folder,
-  never absolute or with `..`)
+  (files are named by their place in the media folder, never absolute or
+  with `..`)
+- `camera`: putting the Guide's camera on air (`media_camera`, or a `camera`
+  source in `take`, `cue` and the queue). Not in a new token's defaults;
+  choosing the device (`capture`) stays the Guide page's.
 - `music`: the `music_*` commands
 - `toys`: `toys`, at full range (the Vessel's own Permissions apply)
 - `light_pulse`: `photic.*`. Not in a new token's defaults.
@@ -53,11 +56,22 @@ them at its time, through `Dispatcher.run_guards`):
 
 - 20 cues a second, in bursts of 50
 - the look of the picture (`fx`, `spiral`, `color`, `image`, `photic`) changes
-  at most 6 times a second, so a script can't strobe. A smooth fade is many
-  small steps within that; a real `ramp` cue is a follow-up.
+  at most 6 times a second, so a script can't strobe. A `ramp` counts as one
+  change, however long it glides.
 - a light pulse never above 3 Hz (it follows `beats.beat_hz` when `photic.sync`
   is on, so a beat that would push it past 3 Hz is refused whatever the scope)
 - 2000 cues waiting per client
+
+## Ramps
+
+`{"type": "ramp", "path": "fx.fade", "to": 0, "s": 8}` glides a number setting
+from where it is to `to` over `s` seconds (0.05 to 3600). The sender steps it 20
+times a second and the Vessels get those as ordinary sets; a `set` of the same
+setting, another ramp of it, the end of the session, or the script being
+dropped or sent away ends it. At most 16 run at once. It is a recorded cue
+(the recording format's `ramp`, which the Vessel's player glides itself), so a
+script's smooth moves are kept as ramps, not as hundreds of sets. A ramp to a
+light pulse faster than the limit is refused like a set.
 
 ## HTTP
 
@@ -98,5 +112,5 @@ says `bye` when its `with` ends.
 
 ## Not yet
 
-A `ramp` cue, previews (`GET /api/preview`), a toys ramp on resume, the MCP
+Previews (`GET /api/preview`), a toys ramp on resume, the MCP
 server and examples (A3).

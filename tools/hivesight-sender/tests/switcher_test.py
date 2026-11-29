@@ -212,6 +212,21 @@ async def scenario(check, d: Path):
         await asyncio.sleep(1.5)
         check("a cue with `in` waits, then applies", early != 0.33 and g.state["mix"]["master"] == 0.33,
               f"{early} then {g.state['mix']['master']}")
+        # A ramp glides a number to its value, and a set of it stops the glide
+        await g.send(type="ramp", path="mix.master", to=0.8, s=1.0)
+        await asyncio.sleep(0.5)
+        mid = g.state["mix"]["master"]
+        await asyncio.sleep(1.0)
+        check("a ramp glides to its value", 0.4 < mid < 0.75 and g.state["mix"]["master"] == 0.8,
+              f"{mid} then {g.state['mix']['master']}")
+        await g.send(type="ramp", path="mix.master", to=0.1, s=2.0)
+        await asyncio.sleep(0.3)
+        await g.set("mix.master", 0.33)
+        await asyncio.sleep(0.6)
+        check("a set stops it", g.state["mix"]["master"] == 0.33, f"{g.state['mix']['master']}")
+        await g.send(type="ramp", path="media.paused", to=1, s=1)
+        await asyncio.sleep(0.3)
+        check("only a number can be ramped", g.state["media"]["paused"] is False, "")
         # Recording: the picture, with the camera kept as a clip, through the whole sender
         await g.set("switch.effect", "cut")
         await g.send(type="record_start")

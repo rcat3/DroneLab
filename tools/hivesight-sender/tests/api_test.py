@@ -40,6 +40,9 @@ class FakeHost:
     async def changed(self):
         self.changes += 1
 
+    def cancel_ramps(self, origin=None):
+        self.cancelled = origin
+
 
 def _bad_token(client, base):
     try:
@@ -71,6 +74,10 @@ async def _run(check):
     d.register("toys", h, {"to": P("string"), "v": P("string", required=True)}, cue=True, scope="toys")
     d.register("take", h, {"spec": P("object")}, scope="picture")
     d.register("media_play", h, {"file": P("string", required=True)}, scope="picture")
+    d.register("ramp", h, {"path": P("string", required=True), "to": P("number", required=True),
+                           "s": P("number", required=True)}, cue=True, scopes=("settings", "light_pulse"),
+               scope=lambda c: "light_pulse" if str(c.get("path", "")).startswith("photic.") else "settings")
+    d.register("media_camera", h, scope="camera")
     d.register("session_end", h)                    # the Guide page's alone
 
     # ---- tokens
@@ -134,7 +141,21 @@ async def _run(check):
             code, r = await post({"type": "media_play", "file": bad})
             check(f"a file outside the folders is refused ({bad})", code == 422, str(r))
         code, r = await post({"type": "take", "spec": {"kind": "camera"}})
-        check("a script can't put the camera on air", code == 422, str(r))
+        check("a script needs the camera scope for the camera", code == 422 and "camera" in r["error"], str(r))
+        code, r = await post({"type": "media_camera"})
+        check("in any form", code == 422 and "camera" in r["error"], str(r))
+        ct2, crec2 = store.create("Cam", [*api.DEFAULT_SCOPES, "camera"])
+        camauth = {"Authorization": f"Bearer {ct2}"}
+        code, r = await post({"type": "take", "spec": {"kind": "camera"}}, camauth)
+        code2, r2 = await post({"type": "media_camera"}, camauth)
+        check("with it, it can", code == 200 and code2 == 200, f"{r} {r2}")
+        check("and a new token hasn't it", "camera" not in api.DEFAULT_SCOPES and "camera" in api.SCOPES, "")
+        code, r = await post({"type": "ramp", "path": "mix.master", "to": 0.5, "s": 2})
+        check("a ramp is a cue like a set", code == 200 and seen[-1]["to"] == 0.5, str(r))
+        code, r = await post({"type": "ramp", "path": "photic.hz", "to": 2, "s": 2})
+        check("and has the same scopes", code == 422 and "light_pulse" in r["error"], str(r))
+        code, r = await post({"type": "ramp", "path": "view.zoom", "to": 2, "s": 2})
+        check("and the same off limits", code == 422, str(r))
         code, r = await post({"type": "take", "spec": {"kind": "file", "file": "sub/a.mp4"}})
         check("a file in a folder is fine", code == 200, str(r))
         code, r = await post({"cues": [{"type": "set", "path": "fx.fade", "value": 1}, {"type": "nope"}]})
@@ -148,6 +169,12 @@ async def _run(check):
         await asyncio.sleep(1.1)
         code, r = await post({"type": "set_many", "values": {"photic.hz": 8, "photic.on": True}}, lauth)
         check("a fast pulse isn't", code == 422 and "limited" in r["error"], str(r))
+        host.state["photic"].update(on=True, sync=False)
+        await asyncio.sleep(1.1)
+        code, r = await post({"type": "ramp", "path": "photic.hz", "to": 9, "s": 5}, lauth)
+        check("a ramp to a fast pulse isn't allowed either", code == 422 and "limited" in r["error"], str(r))
+        code, r = await post({"type": "ramp", "path": "photic.hz", "to": 2, "s": 5}, lauth)
+        check("a slow one is", code == 200, str(r))
         host.state["photic"].update(on=True, sync=True)
         await asyncio.sleep(1.1)
         code, r = await post({"type": "set", "path": "beats.beat_hz", "value": 10}, auth)

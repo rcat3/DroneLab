@@ -119,12 +119,17 @@ class ScriptsDialog extends StatelessWidget {
                     value: scopes.contains(e.key),
                     onChanged: (v) => setState(() => v == true ? scopes.add(e.key) : scopes.remove(e.key)),
                     title: Text(e.value),
-                    subtitle: e.key == 'light_pulse'
-                        ? const Text(
-                            'Flashing light can trigger seizures in some people.',
-                            style: TextStyle(color: Kc.warn),
-                          )
-                        : null,
+                    subtitle: switch (e.key) {
+                      'light_pulse' => const Text(
+                        'Flashing light can trigger seizures in some people.',
+                        style: TextStyle(color: Kc.warn),
+                      ),
+                      'camera' => const Text(
+                        'Vessels see what your camera sees, whenever the script chooses.',
+                        style: TextStyle(color: Kc.warn),
+                      ),
+                      _ => null,
+                    },
                   ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int?>(

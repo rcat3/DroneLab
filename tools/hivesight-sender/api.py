@@ -51,6 +51,7 @@ SCOPES = {
     "picture": "choose and play pictures and films, seek",
     "music": "play and queue music",
     "toys": "send toy commands to Vessels (their own Permissions still apply)",
+    "camera": "put the Guide’s camera on air (Vessels see what it sees)",
     "light_pulse": "colour pulsing of the picture (never faster than the limit)",
 }
 DEFAULT_SCOPES = ("settings", "words", "picture", "music", "toys")
@@ -75,7 +76,7 @@ TOKEN_NAME_MAX = 40
 
 def paths_of(fields: dict) -> list[str]:
     """The settings a `set` or `set_many` cue names."""
-    if fields.get("type") == "set":
+    if fields.get("type") in ("set", "ramp"):
         return [str(fields.get("path", ""))]
     if fields.get("type") == "set_many" and isinstance(fields.get("values"), dict):
         return [str(k) for k in fields["values"]]
@@ -256,6 +257,7 @@ class ApiService:
         self.conns.clear()
         self.held.clear()
         self.dispatcher.cancel_all("api")
+        self.host.cancel_ramps("api")
         self._ports.clear()
         if self._runner:
             await self._runner.cleanup()
@@ -313,8 +315,8 @@ class ApiService:
         spec = fields.get("spec")
         names = [fields.get("file")]
         if isinstance(spec, dict):
-            if spec.get("kind") == "camera":
-                return "the camera is only for the Guide page"
+            if spec.get("kind") == "camera" and "camera" not in (origin.scopes or ()):
+                return "this client may not use camera"
             if spec.get("trusted"):
                 return "trusted isn't a field for scripts"
             names.append(spec.get("file"))
@@ -359,6 +361,8 @@ class ApiService:
         new = {}
         if fields.get("type") == "set":
             new[fields["path"]] = fields.get("value")
+        elif fields.get("type") == "ramp":
+            new[fields["path"]] = fields.get("to")
         elif isinstance(fields.get("values"), dict):
             new = fields["values"]
         st = self.host.state
@@ -424,6 +428,7 @@ class ApiService:
         saved = {"fx.fade": st["fx"]["fade"], "mix.master": st["mix"]["master"]}
         toys = dict(self.toys_last.get(conn.token_id, {}))
         self.dispatcher.cancel_origin(self.origin_of(rec).label())
+        self.host.cancel_ramps(self.origin_of(rec).label())
         await self.host.set_state("fx.fade", 0.0)
         await self.host.set_state("mix.master", 0.0)
         for to in toys:
@@ -462,7 +467,10 @@ class ApiService:
         if c:
             c.bye = True
             await c.ws.close(code=4004, message=b"disconnected by the Guide")
-        self.dispatcher.cancel_origin(Origin("api", c.name if c else "").label())
+        if c:
+            label = Origin("api", c.name).label()
+            self.dispatcher.cancel_origin(label)
+            self.host.cancel_ramps(label)
 
     async def revoke(self, token_id: str) -> bool:
         rec = self.tokens.tokens.get(token_id)
@@ -471,6 +479,7 @@ class ApiService:
         self.toys_last.pop(token_id, None)
         if rec:
             self.dispatcher.cancel_origin(self.origin_of(rec).label())
+            self.host.cancel_ramps(self.origin_of(rec).label())
         ok = self.tokens.revoke(token_id)
         await self.host.changed()
         return ok
