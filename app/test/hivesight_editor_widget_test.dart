@@ -1,11 +1,25 @@
 // ignore_for_file: depend_on_referenced_packages
+import 'package:dronelab/comm/comm_controller.dart';
 import 'package:dronelab/comm/hivesight_clips.dart';
+import 'package:dronelab/comm/hivesight_guide.dart';
+import 'package:dronelab/comm/identity.dart';
 import 'package:dronelab/comm/hivesight_preview_state.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
 import 'package:dronelab/ui/guide/timeline_editor.dart';
 import 'package:dronelab/ui/guide/timeline_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _Comm extends Fake implements CommController {
+  @override
+  Identity? get identity => null;
+}
+
+class _Guide extends Fake implements HiveSightGuide {
+  @override
+  CommController get comm => _Comm();
+}
 
 void main() {
   test('cue summaries read as words', () {
@@ -64,6 +78,10 @@ void main() {
               scroll: ScrollController(),
               onSelect: (i) => picked = i,
               onSeek: (s) => seeked = s,
+              onDragStart: (_, _) {},
+              onDrag: (_, _, _, _) {},
+              onDragEnd: () {},
+              onZoom: (_, _) {},
             ),
           ),
         ),
@@ -79,5 +97,92 @@ void main() {
     expect(seeked, closeTo(2, 0.05));
     expect(find.text('Picture'), findsOneWidget);
     expect(find.text('Words'), findsOneWidget);
+  });
+
+  group('the editor page', () {
+    const events =
+        '{"events":[{"t":0,"type":"picture","source":{"kind":"color","rgb":255},"transition":{"effect":"cut","s":0}},'
+        '{"t":2,"type":"words","layer":0,"text":"Breathe","fade":1},{"t":6,"type":"words_clear","fade":0},'
+        '{"t":10,"type":"end"}]}';
+
+    // the words clip's label on the timeline (the inspector says the same in a bigger size)
+    Finder wordsBar() =>
+        find.byWidgetPredicate((w) => w is Text && w.data == 'Words: "Breathe"' && w.style?.fontSize == 11);
+
+    Future<void> open(WidgetTester t) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(g: _Guide(), source: null, doc: TimelineDoc.parse(events)),
+        ),
+      );
+      await t.pump();
+    }
+
+    Future<void> leave(WidgetTester t) async {
+      await t.pumpWidget(const SizedBox());
+    }
+
+    testWidgets('dragging a clip moves it, one step to undo, and the keys delete and undo', (t) async {
+      await open(t);
+      final words = wordsBar();
+      final before = t.getTopLeft(words).dx;
+      await t.drag(words, const Offset(80, 0)); // 40 px a second: 2 s
+      await t.pump();
+      expect(t.getTopLeft(words).dx - before, closeTo(80, 1.5));
+      await t.tap(words);
+      await t.pump();
+      expect(find.text('Start (seconds)'), findsOneWidget);
+      // one undo puts it back
+      await t.tap(find.byTooltip('Undo'));
+      await t.pump();
+      expect(t.getTopLeft(words).dx, closeTo(before, 0.5));
+      // Delete takes the selected clip away; nothing is selected after an undo, so select it first
+      await t.tap(words);
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.delete);
+      await t.pump();
+      expect(words, findsNothing);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pump();
+      expect(words, findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('the edge of a clip changes its length, and space plays', (t) async {
+      await open(t);
+      final words = wordsBar();
+      final bar = find.ancestor(of: words, matching: find.byType(Container)).first;
+      final w = t.getSize(bar).width; // 4 s
+      expect(w, closeTo(160, 1));
+      await t.tap(words);
+      await t.pump();
+      final right = t.getTopRight(bar);
+      await t.dragFrom(right - const Offset(3, -15), const Offset(40, 0)); // an edge, 1 s longer
+      await t.pump();
+      expect(t.getSize(find.ancestor(of: words, matching: find.byType(Container)).first).width, closeTo(200, 2));
+      await t.sendKeyEvent(LogicalKeyboardKey.space);
+      await t.pump();
+      expect(find.byIcon(Icons.pause), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.space);
+      await t.pump();
+      expect(find.byIcon(Icons.play_arrow), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('S cuts the selected clip at the playhead in two', (t) async {
+      await open(t);
+      await t.tap(wordsBar());
+      await t.pump();
+      await t.tapAt(t.getTopLeft(find.byType(TimelineView)) + const Offset(timelineLabelWidth + 4 * 40, 10)); // 4 s
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await t.pump();
+      expect(wordsBar(), findsNWidgets(2));
+      await leave(t);
+    });
   });
 }

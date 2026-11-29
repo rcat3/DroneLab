@@ -7,7 +7,9 @@ import 'dart:math' as math;
 
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Clip;
+import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_clips.dart';
 import '../theme.dart';
@@ -36,6 +38,21 @@ IconData clipIcon(ClipKind k) => switch (k) {
   ClipKind.toys => Icons.vibration,
 };
 
+/// What a drag on a clip does.
+enum DragKind { move, trimStart, trimEnd, fadeIn, fadeOut }
+
+/// Declines the wheel while Ctrl is held, so the timeline can zoom with it instead of scrolling.
+class _CtrlPhysics extends ScrollPhysics {
+  const _CtrlPhysics({super.parent});
+
+  @override
+  _CtrlPhysics applyTo(ScrollPhysics? ancestor) => _CtrlPhysics(parent: buildParent(ancestor));
+
+  @override
+  bool shouldAcceptUserOffset(ScrollMetrics position) =>
+      !HardwareKeyboard.instance.isControlPressed && super.shouldAcceptUserOffset(position);
+}
+
 class TimelineView extends StatelessWidget {
   final ClipDoc doc;
 
@@ -51,6 +68,15 @@ class TimelineView extends StatelessWidget {
   final void Function(int? clip) onSelect;
   final void Function(double t) onSeek;
 
+  /// A drag of a clip (or of one of its edges or fade handles) begins, goes on (with how far it has gone in seconds
+  /// and in tracks since it began) and ends.
+  final void Function(int clip, DragKind kind) onDragStart;
+  final void Function(int clip, DragKind kind, double seconds, int tracks) onDrag;
+  final VoidCallback onDragEnd;
+
+  /// Zoom by [factor] with the time at [dx] pixels in staying where it is (Ctrl and the wheel).
+  final void Function(double factor, double dx) onZoom;
+
   const TimelineView({
     super.key,
     required this.doc,
@@ -60,6 +86,10 @@ class TimelineView extends StatelessWidget {
     required this.scroll,
     required this.onSelect,
     required this.onSeek,
+    required this.onDragStart,
+    required this.onDrag,
+    required this.onDragEnd,
+    required this.onZoom,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -77,64 +107,75 @@ class TimelineView extends StatelessWidget {
       builder: (context, box) {
         final length = doc.length;
         final width = math.max(box.maxWidth - timelineLabelWidth, (length + 15) * zoom);
-        return SingleChildScrollView(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: timelineLabelWidth,
-                child: Column(
-                  children: [
-                    const SizedBox(height: timelineRulerHeight),
-                    for (var i = 0; i < rows; i++) _label(i),
-                  ],
+        return Listener(
+          onPointerSignal: (e) {
+            if (e is PointerScrollEvent && HardwareKeyboard.instance.isControlPressed) {
+              GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+                onZoom(e.scrollDelta.dy < 0 ? 1.15 : 1 / 1.15, e.localPosition.dx - timelineLabelWidth);
+              });
+            }
+          },
+          child: SingleChildScrollView(
+            physics: const _CtrlPhysics(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: timelineLabelWidth,
+                  child: Column(
+                    children: [
+                      const SizedBox(height: timelineRulerHeight),
+                      for (var i = 0; i < rows; i++) _label(i),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  controller: scroll,
-                  scrollDirection: Axis.horizontal,
-                  child: SizedBox(
-                    width: width,
-                    height: timelineRulerHeight + rows * timelineRowHeight,
-                    child: Stack(
-                      clipBehavior: ui.Clip.none,
-                      children: [
-                        _ruler(width),
-                        for (var i = 0; i < rows; i++) _rowBackground(i, width),
-                        for (var i = 0; i < doc.clips.length; i++) _clip(i, length),
-                        Positioned(
-                          left: t * zoom - 6,
-                          top: 0,
-                          bottom: 0,
-                          child: IgnorePointer(
-                            child: SizedBox(
-                              width: 12,
-                              child: Stack(
-                                alignment: Alignment.topCenter,
-                                children: [
-                                  Positioned.fill(
-                                    child: Center(child: Container(width: 2, color: Kc.softRed)),
-                                  ),
-                                  Container(
-                                    width: 12,
-                                    height: 12,
-                                    decoration: const BoxDecoration(
-                                      color: Kc.softRed,
-                                      borderRadius: BorderRadius.vertical(bottom: Radius.circular(6)),
+                Expanded(
+                  child: SingleChildScrollView(
+                    controller: scroll,
+                    physics: const _CtrlPhysics(),
+                    scrollDirection: Axis.horizontal,
+                    child: SizedBox(
+                      width: width,
+                      height: timelineRulerHeight + rows * timelineRowHeight,
+                      child: Stack(
+                        clipBehavior: ui.Clip.none,
+                        children: [
+                          _ruler(width),
+                          for (var i = 0; i < rows; i++) _rowBackground(i, width),
+                          for (var i = 0; i < doc.clips.length; i++) _clip(i, length),
+                          Positioned(
+                            left: t * zoom - 6,
+                            top: 0,
+                            bottom: 0,
+                            child: IgnorePointer(
+                              child: SizedBox(
+                                width: 12,
+                                child: Stack(
+                                  alignment: Alignment.topCenter,
+                                  children: [
+                                    Positioned.fill(
+                                      child: Center(child: Container(width: 2, color: Kc.softRed)),
                                     ),
-                                  ),
-                                ],
+                                    Container(
+                                      width: 12,
+                                      height: 12,
+                                      decoration: const BoxDecoration(
+                                        color: Kc.softRed,
+                                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(6)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -146,7 +187,10 @@ class TimelineView extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: 8),
     decoration: const BoxDecoration(
       color: Kc.panel,
-      border: Border(bottom: BorderSide(color: Kc.line), right: BorderSide(color: Kc.line)),
+      border: Border(
+        bottom: BorderSide(color: Kc.line),
+        right: BorderSide(color: Kc.line),
+      ),
     ),
     child: Row(
       children: [
@@ -202,48 +246,231 @@ class TimelineView extends StatelessWidget {
     final point = c.length == 0;
     final open = c.length == null;
     final w = point ? 14.0 : math.max(((c.length ?? math.max(length - c.start, 1)) * zoom), 8.0);
-    final selectedNow = i == selected;
+    final sel = i == selected;
     final color = clipColor(c.kind);
-    return Positioned(
-      left: c.start * zoom,
-      top: timelineRulerHeight + c.track * timelineRowHeight + 4,
-      width: w,
-      height: timelineRowHeight - 8,
-      child: Tooltip(
-        message: '${clock(c.start)}${c.length == null ? '' : ' for ${clock(c.length!)}'}\n${cueSummary(c.cue)}',
-        waitDuration: const Duration(milliseconds: 600),
-        child: GestureDetector(
-          onTap: () => onSelect(i),
-          child: Container(
-            clipBehavior: ui.Clip.antiAlias,
-            padding: EdgeInsets.symmetric(horizontal: point ? 0 : 6),
-            alignment: Alignment.centerLeft,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: selectedNow ? 1 : 0.85),
-              borderRadius: BorderRadius.circular(point ? 7 : 4),
-              border: Border.all(color: selectedNow ? Colors.white : Colors.black26, width: selectedNow ? 2 : 1),
-            ),
-            child: point
-                ? const Center(child: Icon(Icons.flag, size: 10, color: Colors.white))
-                : Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          cueSummary(c.cue),
-                          maxLines: 1,
-                          overflow: TextOverflow.clip,
-                          softWrap: false,
-                          style: const TextStyle(color: Colors.white, fontSize: 11),
-                        ),
-                      ),
-                      if (open) const Icon(Icons.arrow_right_alt, size: 14, color: Colors.white70),
-                    ],
-                  ),
+    final fi = c.fadeIn, fo = c.canFadeOut ? c.fadeOut : null;
+    final fiW = ((fi ?? 0) * zoom).clamp(0.0, w).toDouble();
+    final foW = ((fo ?? 0) * zoom).clamp(0.0, w).toDouble();
+    final trim = !point && w >= 24;
+    final h = timelineRowHeight - 8;
+    Widget handle(double left, DragKind kind) => Positioned(
+      left: left,
+      top: 1,
+      child: _DragZone(
+        cursor: SystemMouseCursors.resizeColumn,
+        onStart: () => onDragStart(i, kind),
+        onUpdate: (d) => onDrag(i, kind, d.dx / zoom, 0),
+        onEnd: onDragEnd,
+        child: Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.black54),
           ),
         ),
       ),
     );
+    return Positioned(
+      left: c.start * zoom,
+      top: timelineRowHeight * c.track + timelineRulerHeight + 4,
+      width: w,
+      height: h,
+      child: Stack(
+        clipBehavior: ui.Clip.none,
+        children: [
+          Positioned.fill(
+            child: Tooltip(
+              message: '${clock(c.start)}${c.length == null ? '' : ' for ${clock(c.length!)}'}\n${cueSummary(c.cue)}',
+              waitDuration: const Duration(milliseconds: 800),
+              child: _DragZone(
+                cursor: SystemMouseCursors.grab,
+                onTap: () => onSelect(i),
+                onStart: () => onDragStart(i, DragKind.move),
+                onUpdate: (d) => onDrag(i, DragKind.move, d.dx / zoom, (d.dy / timelineRowHeight).round()),
+                onEnd: onDragEnd,
+                child: Container(
+                  clipBehavior: ui.Clip.antiAlias,
+                  alignment: Alignment.centerLeft,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: sel ? 1 : 0.85),
+                    borderRadius: BorderRadius.circular(point ? 7 : 4),
+                    border: Border.all(color: sel ? Colors.white : Colors.black26, width: sel ? 2 : 1),
+                  ),
+                  child: point
+                      ? const Center(child: Icon(Icons.flag, size: 10, color: Colors.white))
+                      : Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            CustomPaint(painter: _FadePainter(fiW, foW, c.transition == 'dissolve')),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Padding(
+                                      padding: EdgeInsets.only(left: 6 + math.min(fiW, 40)),
+                                      child: Text(
+                                        cueSummary(c.cue),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.clip,
+                                        softWrap: false,
+                                        style: const TextStyle(color: Colors.white, fontSize: 11),
+                                      ),
+                                    ),
+                                  ),
+                                  if (open) const Icon(Icons.arrow_right_alt, size: 14, color: Colors.white70),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                ),
+              ),
+            ),
+          ),
+          if (trim)
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 7,
+              child: _DragZone(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                onStart: () => onDragStart(i, DragKind.trimStart),
+                onUpdate: (d) => onDrag(i, DragKind.trimStart, d.dx / zoom, 0),
+                onEnd: onDragEnd,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          if (trim && c.kind != ClipKind.voice)
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 7,
+              child: _DragZone(
+                cursor: SystemMouseCursors.resizeLeftRight,
+                onStart: () => onDragStart(i, DragKind.trimEnd),
+                onUpdate: (d) => onDrag(i, DragKind.trimEnd, d.dx / zoom, 0),
+                onEnd: onDragEnd,
+                child: const SizedBox.expand(),
+              ),
+            ),
+          if (sel && trim && fi != null) handle(math.max(fiW, 8) - 5, DragKind.fadeIn),
+          if (sel && trim && fo != null) handle(w - math.max(foW, 8) - 5, DragKind.fadeOut),
+        ],
+      ),
+    );
   }
+}
+
+/// Something dragged with the mouse: it keeps where the drag began, so it still knows when the timeline around it
+/// is rebuilt as it moves.
+class _DragZone extends StatefulWidget {
+  final Widget child;
+  final MouseCursor cursor;
+  final VoidCallback? onTap;
+  final VoidCallback onStart;
+
+  /// How far the pointer has gone since the drag began, pixels.
+  final void Function(Offset) onUpdate;
+  final VoidCallback onEnd;
+  const _DragZone({
+    required this.child,
+    required this.cursor,
+    required this.onStart,
+    required this.onUpdate,
+    required this.onEnd,
+    this.onTap,
+  });
+
+  @override
+  State<_DragZone> createState() => _DragZoneState();
+}
+
+class _DragZoneState extends State<_DragZone> {
+  Offset? _down;
+  Offset? _from;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: widget.cursor,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      // measured from where the pointer went down, so the clip doesn't lag behind it by the slop
+      onPanDown: (d) => _down = d.globalPosition,
+      onPanStart: (d) {
+        _from = _down ?? d.globalPosition;
+        widget.onStart();
+      },
+      onPanUpdate: (d) {
+        final f = _from;
+        if (f != null) widget.onUpdate(d.globalPosition - f);
+      },
+      onPanEnd: (_) {
+        _from = null;
+        widget.onEnd();
+      },
+      onPanCancel: () {
+        if (_from != null) {
+          _from = null;
+          widget.onEnd();
+        }
+      },
+      child: widget.child,
+    ),
+  );
+}
+
+/// The shapes of a clip's fades: a wedge across the top for a fade, a cross for a dissolve.
+class _FadePainter extends CustomPainter {
+  final double inW, outW;
+  final bool dissolve;
+  _FadePainter(this.inW, this.outW, this.dissolve);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height;
+    final shade = Paint()..color = Colors.black.withValues(alpha: 0.35);
+    final line = Paint()
+      ..color = Colors.white.withValues(alpha: 0.75)
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+    if (inW > 1) {
+      if (dissolve) {
+        canvas.drawLine(Offset.zero, Offset(inW, h), line);
+        canvas.drawLine(Offset(0, h), Offset(inW, 0), line);
+      } else {
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, 0)
+            ..lineTo(inW, 0)
+            ..lineTo(0, h)
+            ..close(),
+          shade,
+        );
+        canvas.drawLine(Offset(0, h), Offset(inW, 0), line);
+      }
+    }
+    if (outW > 1) {
+      final x = size.width;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, 0)
+          ..lineTo(x - outW, 0)
+          ..lineTo(x, h)
+          ..close(),
+        shade,
+      );
+      canvas.drawLine(Offset(x - outW, 0), Offset(x, h), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_FadePainter o) => o.inW != inW || o.outW != outW || o.dissolve != dissolve;
 }
 
 class _RulerPainter extends CustomPainter {

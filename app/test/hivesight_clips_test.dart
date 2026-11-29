@@ -365,4 +365,87 @@ void main() {
       expect(c.end, 25);
     });
   });
+
+  group('split', () {
+    test('cutting a video, held and jumped, in two plays just the same', () {
+      final d = _d([
+        _pic(0, {'kind': 'file', 'file': 'media/a.mp4', 'from_s': 10.0}, 'fade', 2),
+        {'t': 3, 'type': 'video', 'paused': true},
+        {'t': 5, 'type': 'video', 'paused': false},
+        {'t': 9, 'type': 'video', 'seek': 40.0},
+        {'t': 20, 'type': 'end'},
+      ]);
+      for (final at in [1.0, 4.0, 7.0, 12.0]) {
+        final c = ClipDoc.fromTimeline(d);
+        final b = c.split(c.clips.single, at)!;
+        expect(c.clips.length, 2);
+        expect(c.clips.first.length, at);
+        expect(b.start, at);
+        final back = c.toTimeline();
+        for (var t = 0.0; t <= 20; t += 0.5) {
+          // a cut is a cut: the second half comes in with no transition, so compare from just after the cut
+          if (t >= at && t < at + 0.01) continue;
+          final x = previewAt(back, t), y = previewAt(d, t);
+          expect(x.picture?.videoAt ?? 0, closeTo(y.picture?.videoAt ?? 0, 1e-6), reason: 'split at $at, t $t');
+          expect(x.picture?.held, y.picture?.held, reason: 'split at $at, t $t');
+        }
+      }
+    });
+
+    test('music carries on from where it had got to, words and toys split plainly', () {
+      final d = _d(
+        [
+          {'t': 0, 'type': 'audio', 'track': 'music', 'file': 'media/m.ogg', 'from_s': 2, 'gain': 1, 'fade_s': 1},
+          {'t': 4, 'type': 'audio_ctl', 'track': 'music', 'paused': true},
+          {'t': 6, 'type': 'audio_ctl', 'track': 'music', 'paused': false},
+          {'t': 0, 'type': 'words', 'layer': 0, 'text': 'A', 'fade': 2},
+          {'t': 10, 'type': 'words_clear', 'fade': 2},
+          {'t': 12, 'type': 'audio_stop', 'track': 'music', 'fade_s': 0},
+        ]..sort((a, b) => (a['t'] as num).compareTo(b['t'] as num)),
+      );
+      final c = ClipDoc.fromTimeline(d);
+      final m = c.clips.firstWhere((x) => x.kind == ClipKind.music);
+      final w = c.clips.firstWhere((x) => x.kind == ClipKind.words);
+      c.split(m, 5);
+      c.split(w, 6);
+      final back = c.toTimeline();
+      for (var t = 1.5; t <= 11; t += 0.5) {
+        final x = previewAt(back, t), y = previewAt(d, t);
+        expect(
+          x.sounds.map((s) => s.at.toStringAsFixed(3)),
+          y.sounds.map((s) => s.at.toStringAsFixed(3)),
+          reason: '$t',
+        );
+        expect(x.words.map((s) => s.text), y.words.map((s) => s.text), reason: '$t');
+      }
+      expect(w.fadeOut, 0);
+      expect(c.split(c.clips.firstWhere((x) => x.kind == ClipKind.music), 0.01), isNull);
+    });
+  });
+
+  test('fades are read and set per kind of clip, a picture with none is a cut', () {
+    final c = ClipDoc.fromTimeline(
+      _d([
+        _pic(0, {'kind': 'color', 'rgb': 1}),
+        {'t': 1, 'type': 'words', 'layer': 0, 'text': 'A'},
+        {'t': 2, 'type': 'audio', 'track': 'music', 'file': 'media/m.ogg'},
+      ]),
+    );
+    final pic = c.clips[0], words = c.clips[1], music = c.clips[2];
+    expect(pic.fadeIn, 0);
+    pic.setFadeIn(2);
+    expect(pic.transition, 'fade');
+    expect(pic.fadeIn, 2);
+    pic.cue['transition'] = {'effect': 'dissolve', 's': 2};
+    pic.setFadeIn(3);
+    expect(pic.transition, 'dissolve');
+    pic.setFadeIn(0);
+    expect(pic.transition, 'cut');
+    expect(words.fadeIn, 1); // what the player does when there is no fade
+    words.setFadeIn(0.5);
+    expect(words.cue['fade'], 0.5);
+    music.setFadeIn(4);
+    expect(music.cue['fade_s'], 4);
+    expect(music.canFadeOut, isFalse); // it has no end
+  });
 }
