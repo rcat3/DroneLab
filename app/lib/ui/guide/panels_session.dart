@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../comm/conversations.dart';
 import '../../comm/hivesight_guide.dart';
@@ -59,6 +60,99 @@ Future<void> inviteToSession(BuildContext context, HiveSightGuide g) async {
   );
 }
 
+/// What this computer still needs before HiveSight can start, in plain words, with a button that
+/// installs it (the system asks for the password) and the same thing as a command for a terminal.
+class SetupNeeded extends StatelessWidget {
+  final HiveSightGuide g;
+  final bool compact;
+  const SetupNeeded(this.g, {super.key, this.compact = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final items = g.missing;
+    if (g.settingUp) {
+      final last = g.setupOutput.isEmpty ? 'Waiting for the password…' : g.setupOutput.last;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Setting up this computer…', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 6),
+          const LinearProgressIndicator(),
+          const SizedBox(height: 6),
+          Text(last, style: gSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ],
+      );
+    }
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'This computer needs a few more things for HiveSight',
+          style: TextStyle(fontWeight: FontWeight.w600, color: Kc.softRed),
+        ),
+        const SizedBox(height: 4),
+        for (final m in items)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text('• ${m.label}, for ${m.why}', style: gSmall),
+          ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            final why = await g.setUpThisComputer();
+            if (why != null) {
+              messenger.showSnackBar(SnackBar(content: Text(why), duration: const Duration(seconds: 12)));
+            }
+          },
+          icon: const Icon(Icons.build_circle_outlined),
+          label: const Text('Set up this computer'),
+        ),
+        const SizedBox(height: 4),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
+              await Clipboard.setData(ClipboardData(text: g.installCommands));
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Copied. Paste it into a terminal to read it and run it yourself.')),
+              );
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text("Copy the commands instead"),
+          ),
+        ),
+        if (!compact) ...[
+          const Text(
+            'The button above installs them with the system package manager and asks for your password. '
+            "If you'd rather read the commands first, copy them and run them in a terminal; "
+            'press Check again afterwards:',
+            style: gSmall,
+          ),
+          SelectableText(g.installCommands, style: Kc.term(12)),
+          if (g.setupOutput.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(g.setupOutput.skip(g.setupOutput.length > 4 ? g.setupOutput.length - 4 : 0).join('\n'), style: gSmall),
+          ],
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () async {
+                g.state = SenderState.stopped;
+                await g.refreshSetup();
+                if (g.missing.isEmpty) g.start();
+              },
+              child: const Text('Check again'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// Start a session, or when one's on: when it ends, and Invite, Show code
 /// and End, with the same dialogs wherever it's shown.
 class SessionControls extends StatelessWidget {
@@ -85,6 +179,19 @@ class SessionControls extends StatelessWidget {
             ),
             const SizedBox(height: 10),
           ],
+          if (g.missing.isNotEmpty || g.settingUp) ...[
+            SetupNeeded(g, compact: compact),
+            const SizedBox(height: 10),
+          ] else if (g.state == SenderState.failed && g.problem != null) ...[
+            Text(g.problem!, style: const TextStyle(color: Kc.softRed)),
+            const SizedBox(height: 6),
+            OutlinedButton(onPressed: g.start, child: const Text('Try again')),
+            const SizedBox(height: 10),
+          ] else if (!running && g.state != SenderState.stopped)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text('Getting the sender ready…', style: gSmall),
+            ),
           FilledButton.icon(
             onPressed: running ? g.startSession : null,
             icon: const Icon(Icons.play_arrow),
@@ -283,13 +390,11 @@ class _SenderTabState extends State<SenderTab> {
         _audio != o.audio || _mic != o.mic || _media.text.trim() != o.mediaDir || _music.text.trim() != o.musicDir;
     final row = gRow;
     return GCard(null, [
-      if (g.state == SenderState.failed && g.problem != null) ...[
+      if (g.missing.isNotEmpty || g.settingUp) ...[
+        SetupNeeded(g),
+        const SizedBox(height: 8),
+      ] else if (g.state == SenderState.failed && g.problem != null) ...[
         Text(g.problem!, style: const TextStyle(color: Kc.softRed)),
-        if (g.missing.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          const Text('Install them, then start it again:', style: gSmall),
-          SelectableText('sudo apt install ${g.missing.join(' ')}', style: Kc.term(13)),
-        ],
         const SizedBox(height: 8),
       ],
       SwitchListTile(

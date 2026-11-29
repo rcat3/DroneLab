@@ -153,6 +153,19 @@ class _Step {
   _Step(this.before, this.after, this.at);
 }
 
+/// Something this computer needs for the sender, and the packages that provide it.
+class SetupItem {
+  final String label;
+
+  /// What it's for.
+  final String why;
+  final List<String> packages;
+
+  /// What the check saw, for the curious.
+  final String detail;
+  const SetupItem(this.label, this.why, this.packages, [this.detail = '']);
+}
+
 enum SenderState { stopped, starting, running, failed }
 
 class HiveSightGuide extends ChangeNotifier implements GuideSettings {
@@ -195,8 +208,19 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// Why it isn't running, when it failed.
   String? problem;
 
-  /// What's missing to run it: packages to install.
-  List<String> missing = const [];
+  /// What this computer still needs to run it, as found by the last check (empty: nothing, or not
+  /// checked yet).
+  List<SetupItem> missing = const [];
+
+  /// The packages to install for [missing] (the whole set when the check couldn't be made).
+  List<String> get missingPackages => {for (final m in missing) ...m.packages}.toList();
+
+  /// Whether the check has been made yet.
+  bool setupChecked = false;
+
+  /// Setting this computer up (installing what's missing) is under way, with its output so far.
+  bool settingUp = false;
+  final List<String> setupOutput = [];
 
   /// Its last lines of output, for when something's wrong.
   final List<String> output = [];
@@ -259,42 +283,110 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     if (output.length > 200) output.removeRange(0, output.length - 200);
   }
 
-  /// What the system's Python lacks for the sender, as packages to install
-  /// (Debian/Ubuntu names).
-  Future<List<String>> checkMissing() async {
-    const probe = '''
-import importlib, sys
-missing = []
-try:
-    import gi
-    gi.require_version("Gst", "1.0")
-    gi.require_version("GstPbutils", "1.0")
-    from gi.repository import Gst, GstPbutils
-except Exception:
-    missing.append("gi")
-for m in ("aiohttp", "numpy"):
-    try:
-        importlib.import_module(m)
-    except Exception:
-        missing.append(m)
-print(" ".join(missing))
-''';
+  /// What this computer lacks for the sender, in words a person can follow (check_setup.py, run
+  /// with the system's Python). Only what's required is returned.
+  Future<List<SetupItem>> checkMissing() async {
+    final s = script;
+    if (s == null) return const [];
+    final check = '${File(s).parent.path}/check_setup.py';
     try {
-      final r = await Process.run(python, ['-c', probe]);
-      if (r.exitCode != 0) return ['python3'];
-      final names = (r.stdout as String).trim().split(' ').where((s) => s.isNotEmpty);
+      final r = await Process.run(python, [check]);
+      if (r.exitCode != 0) throw const ProcessException(python, []);
+      final j = jsonDecode((r.stdout as String).trim().split('\n').last) as Map<String, dynamic>;
       return [
-        for (final n in names)
-          switch (n) {
-            'gi' => 'python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0',
-            'aiohttp' => 'python3-aiohttp',
-            'numpy' => 'python3-numpy',
-            _ => n,
-          },
+        for (final c in j['checks'] as List<dynamic>)
+          if (c['ok'] != true && c['required'] == true)
+            SetupItem(c['label'] as String, c['why'] as String, [
+              for (final p in c['packages'] as List<dynamic>) p as String,
+            ], c['detail'] as String? ?? ''),
       ];
     } on ProcessException {
-      return ['python3'];
+      // No Python 3 at its usual place, or the check itself failed
+      return const [
+        SetupItem('Python 3', 'running the sender', [
+          'python3',
+          'python3-gi',
+        ], "/usr/bin/python3 isn't there or won't run"),
+      ];
+    } on FormatException {
+      return const [
+        SetupItem('Python 3', 'running the sender', ['python3'], "the setup check didn't answer"),
+      ];
     }
+  }
+
+  /// Check again what's missing, for the Guide page to say so before anyone presses Start.
+  Future<void> refreshSetup() async {
+    if (!supported || state == SenderState.running || state == SenderState.starting || settingUp) return;
+    missing = await checkMissing();
+    setupChecked = true;
+    if (missing.isEmpty && state == SenderState.failed && _failedForSetup) {
+      state = SenderState.stopped;
+      problem = null;
+    }
+    notifyListeners();
+  }
+
+  bool _failedForSetup = false;
+
+  /// The commands that install what's missing, written out in full for someone to read, copy and run
+  /// themselves (what the installer script runs, for just the missing packages).
+  String get installCommands => 'sudo apt-get update\nsudo apt-get install -y ${missingPackages.join(' ')}';
+
+  /// The command that installs everything, for a terminal.
+  String get installCommand {
+    final s = script;
+    return s == null ? '' : 'sudo sh ${File(s).parent.path}/install-dependencies.sh';
+  }
+
+  /// Install what's missing: the system asks for the administrator's password in its own box
+  /// (pkexec), then the sender starts if the Guide page is waiting for it. Why not, or null.
+  Future<String?> setUpThisComputer() async {
+    final s = script;
+    if (s == null || settingUp) return null;
+    final installer = '${File(s).parent.path}/install-dependencies.sh';
+    settingUp = true;
+    setupOutput.clear();
+    notifyListeners();
+    String? why;
+    try {
+      final p = await Process.start('pkexec', ['/bin/sh', installer]);
+      void take(List<int> b) {
+        for (final l in utf8.decode(b, allowMalformed: true).split(RegExp(r'[\r\n]+'))) {
+          if (l.trim().isEmpty) continue;
+          setupOutput.add(l);
+          if (setupOutput.length > 300) setupOutput.removeRange(0, setupOutput.length - 300);
+        }
+        notifyListeners();
+      }
+
+      p.stdout.listen(take);
+      p.stderr.listen(take);
+      final code = await p.exitCode;
+      if (code == 126 || code == 127 && setupOutput.isEmpty) {
+        why = 'The password was not given, so nothing was installed.';
+      } else if (code != 0) {
+        why =
+            "The installation didn't finish (exit code $code). Its last lines are below; "
+            'you can also run it yourself: $installCommand';
+      }
+    } on ProcessException {
+      why =
+          "This computer can't ask for the password itself. Run this in a terminal, then press Check again: "
+          '$installCommand';
+    }
+    settingUp = false;
+    state = SenderState.stopped;
+    problem = null;
+    missing = await checkMissing();
+    setupChecked = true;
+    if (why == null && missing.isNotEmpty) {
+      why =
+          'It installed, but ${missing.map((m) => m.label).join(', ')} still ${missing.length == 1 ? "isn't" : "aren't"} found.';
+    }
+    notifyListeners();
+    if (why == null) start();
+    return why;
   }
 
   /// The cameras and microphones, as the sender finds them.
@@ -335,10 +427,13 @@ print(" ".join(missing))
     output.clear();
     notifyListeners();
     missing = await checkMissing();
+    setupChecked = true;
     if (missing.isNotEmpty) {
-      _fail('Some things the sender needs are missing');
+      _failedForSetup = true;
+      _fail('This computer needs a few more things before HiveSight can start.');
       return;
     }
+    _failedForSetup = false;
     final dir = Directory('${(await AppProfile.files()).path}/hivesight');
     await dir.create(recursive: true);
     final cert = me.hiveSightCertificate;
@@ -394,7 +489,7 @@ print(" ".join(missing))
       });
       p.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen(_say);
       unawaited(
-        p.exitCode.then((code) {
+        p.exitCode.then((code) async {
           if (_process != p) return;
           _process = null;
           _closeLink();
@@ -402,6 +497,14 @@ print(" ".join(missing))
             state = SenderState.stopped;
             notifyListeners();
           } else {
+            // Stopped by itself: a missing piece is the usual reason, and worth a plain answer
+            final lacks = await checkMissing();
+            if (lacks.isNotEmpty) {
+              missing = lacks;
+              _failedForSetup = true;
+              _fail('This computer needs a few more things before HiveSight can start.');
+              return;
+            }
             final last = output.lastWhere((l) => l.trim().isNotEmpty, orElse: () => 'it stopped ($code)');
             _fail('The sender stopped: ${last.replaceFirst(RegExp(r'^\d\d:\d\d:\d\d \w+\s+'), '')}');
           }
@@ -1232,7 +1335,13 @@ print(" ".join(missing))
       check();
       await done.future.timeout(const Duration(seconds: 20), onTimeout: () {});
       removeListener(check);
-      if (state != SenderState.running) return problem ?? "The HiveSight sender didn't start";
+      if (state != SenderState.running) {
+        if (missing.isNotEmpty) {
+          return 'This computer is missing ${missing.map((m) => m.label).join(', ')}. '
+              'Open the HiveSight Guide and press "Set up this computer".';
+        }
+        return problem ?? "The HiveSight sender didn't start";
+      }
     }
     await refreshAddrs();
     if (addrs.isEmpty) return "This computer isn't on a network the Vessel can reach";
