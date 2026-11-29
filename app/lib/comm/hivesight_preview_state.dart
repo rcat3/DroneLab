@@ -1,0 +1,211 @@
+/// What a recording looks like at a moment in it, worked out from its cues (the editor's preview).
+/// It follows the Vessel's player: settings start from their defaults and the timeline's `start`,
+/// a ramp glides from the value it found, a later set or ramp takes over, words keep their layer,
+/// a picture change fades out through black and in again.
+library;
+
+import 'hivesight_timeline.dart';
+
+/// The defaults of the settings the preview draws (the Vessel's, for the same names).
+const previewDefaults = <String, Object>{
+  'fx.fade': 1.0,
+  'spiral.amount': 0.0,
+  'spiral.speed': 0.25,
+  'spiral.arms': 3,
+  'photic.on': false,
+  'beats.on': false,
+  'image.zoom': 1.0,
+  'color.rgb': 0,
+};
+
+class PreviewWords {
+  final int layer;
+  final Map<String, dynamic> cue;
+  final String text;
+
+  /// How visible: 0 to 1, with the fade in and out.
+  final double alpha;
+  const PreviewWords(this.layer, this.cue, this.text, this.alpha);
+}
+
+class PreviewPicture {
+  final Map<String, dynamic> source;
+
+  /// How much of it shows, 0 to 1 (a change goes out through black and in again).
+  final double alpha;
+
+  /// Where a film has got to, seconds in it.
+  final double filmAt;
+  const PreviewPicture(this.source, this.alpha, this.filmAt);
+}
+
+class PreviewState {
+  final double t;
+  final Map<String, Object> values;
+  final List<PreviewWords> words;
+
+  /// The picture showing (null: black).
+  final PreviewPicture? picture;
+  final String? music, voice;
+  final bool toys;
+  final bool ended;
+  const PreviewState(this.t, this.values, this.words, this.picture, this.music, this.voice, this.toys, this.ended);
+
+  double number(String path, [double or = 0]) => (values[path] as num?)?.toDouble() ?? or;
+  bool flag(String path) => values[path] == true || (values[path] is num && (values[path] as num) != 0);
+}
+
+PreviewState previewAt(TimelineDoc doc, double t) {
+  final values = <String, Object>{...previewDefaults};
+  void put(String path, Object? v) {
+    if (v is num || v is bool || v is String) values[path] = v!;
+  }
+
+  doc.start.forEach((section, m) {
+    if (m is Map) m.forEach((k, v) => put('$section.$k', v));
+  });
+  // path -> (from, to, start, seconds): a ramp still gliding
+  final ramps = <String, (double, double, double, double)>{};
+  final words = <int, _Words>{};
+  Map<String, dynamic>? picture, before;
+  String? music, voice;
+  var toys = false, ended = false;
+  double? filmPausedAt;
+  var filmOffset = 0.0; // seconds of film not played (held or jumped)
+  double? filmStart;
+
+  void settle(double now) {
+    ramps.removeWhere((path, r) {
+      if (now >= r.$3 + r.$4) {
+        values[path] = r.$2;
+        return true;
+      }
+      return false;
+    });
+  }
+
+  double valueNow(String path, double now) {
+    final r = ramps[path];
+    if (r != null) return r.$1 + (r.$2 - r.$1) * ((now - r.$3) / r.$4).clamp(0.0, 1.0);
+    return (values[path] as num?)?.toDouble() ?? 0;
+  }
+
+  for (final e in doc.events) {
+    final et = TimelineDoc.timeOf(e);
+    if (et > t) break;
+    settle(et);
+    switch (e['type']) {
+      case 'set':
+        final p = '${e['path']}';
+        ramps.remove(p);
+        put(p, e['value']);
+      case 'ramp':
+        final p = '${e['path']}';
+        final s = ((e['s'] as num?) ?? 0).toDouble();
+        final from = valueNow(p, et);
+        ramps.remove(p);
+        if (s <= 0) {
+          put(p, e['to']);
+        } else {
+          values[p] = from;
+          ramps[p] = (from, ((e['to'] as num?) ?? 0).toDouble(), et, s);
+        }
+      case 'words':
+        words[(e['layer'] as num?)?.toInt() ?? -1] = _Words(e, '${e['text'] ?? ''}', et);
+      case 'words_append':
+        final w = words[(e['layer'] as num?)?.toInt() ?? -1];
+        if (w != null) w.text += '${e['newline'] == false ? '' : '\n'}${e['text'] ?? ''}';
+      case 'words_clear':
+        final fade = ((e['fade'] as num?) ?? 0).toDouble();
+        final layers = e['layers'];
+        for (final entry in words.entries) {
+          if (layers is List && !layers.contains(entry.key)) continue;
+          entry.value.clearAt = et;
+          entry.value.clearFade = fade;
+        }
+      case 'picture':
+        before = picture;
+        picture = {...e, 't': et};
+        filmOffset = 0;
+        filmPausedAt = null;
+        filmStart = et;
+      case 'film':
+        final src = picture?['source'] as Map?;
+        if (src?['kind'] == 'file') {
+          final now = filmPausedAt ?? (et - (filmStart ?? et) - filmOffset);
+          if (e['seek'] is num) {
+            filmOffset = (et - (filmStart ?? et)) - (e['seek'] as num).toDouble() + ((src?['from_s'] as num?)?.toDouble() ?? 0);
+            if (filmPausedAt != null) filmPausedAt = (e['seek'] as num).toDouble();
+          } else if (e['paused'] == true && filmPausedAt == null) {
+            filmPausedAt = now;
+          } else if (e['paused'] == false && filmPausedAt != null) {
+            filmOffset = (et - (filmStart ?? et)) - filmPausedAt;
+            filmPausedAt = null;
+          }
+        }
+      case 'audio':
+        if (e['track'] == 'voice') {
+          voice = '${e['file']}';
+        } else {
+          music = '${e['file']}';
+        }
+      case 'audio_stop':
+        music = null;
+      case 'toys':
+        toys = true;
+      case 'end':
+        ended = true;
+    }
+  }
+  settle(t);
+  for (final p in ramps.keys.toList()) {
+    values[p] = valueNow(p, t);
+  }
+
+  final shown = <PreviewWords>[];
+  for (final entry in words.entries) {
+    final w = entry.value;
+    final fade = ((w.cue['fade'] as num?) ?? 1).toDouble();
+    var a = fade <= 0 ? 1.0 : ((t - w.at) / fade).clamp(0.0, 1.0);
+    if (w.clearAt != null) {
+      final out = w.clearFade <= 0 ? 0.0 : 1 - ((t - w.clearAt!) / w.clearFade).clamp(0.0, 1.0);
+      if (out <= 0) continue;
+      a = a < out ? a : out;
+    }
+    final opacity = ((w.cue['opacity'] as num?) ?? 1).toDouble();
+    shown.add(PreviewWords(entry.key, w.cue, w.text, a * opacity));
+  }
+
+  PreviewPicture? shownPicture;
+  if (picture != null) {
+    final tr = (picture['transition'] as Map?) ?? const {};
+    final s = ((tr['s'] as num?) ?? 0).toDouble();
+    final fading = tr['effect'] != 'cut' && s > 0;
+    final p = fading ? ((t - (picture['t'] as double)) / s).clamp(0.0, 1.0) : 1.0;
+    final src = Map<String, dynamic>.from(picture['source'] as Map);
+    final oldSrc = before?['source'] as Map?;
+    if (fading && p < 0.5) {
+      // still the old one on its way out
+      shownPicture = oldSrc == null ? null : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, 0);
+    } else {
+      final a = fading ? (p - 0.5) * 2 : 1.0;
+      var at = 0.0;
+      if (src['kind'] == 'file') {
+        final started = picture['t'] as double;
+        at = ((src['from_s'] as num?)?.toDouble() ?? 0) + (filmPausedAt ?? (t - started - filmOffset));
+        if (at < 0) at = 0;
+      }
+      shownPicture = PreviewPicture(src, a, at);
+    }
+  }
+  return PreviewState(t, values, shown, shownPicture, music, voice, toys, ended);
+}
+
+class _Words {
+  final Map<String, dynamic> cue;
+  String text;
+  final double at;
+  double? clearAt;
+  double clearFade = 0;
+  _Words(this.cue, this.text, this.at);
+}
