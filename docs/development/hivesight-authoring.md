@@ -20,7 +20,7 @@ and nothing about how it was made. A Vessel sees the same author as for the Guid
 
 `reference` (read first: every cue, every setting with its range, what is allowed, an example),
 `new_draft`, `list_drafts`, `set_info` (title, the note the person reads before it plays), `set_start`,
-`list_library`, `add_media`, `add_events`, `list_events`, `remove_events`, `state_at`, `validate`, `save`.
+`list_library`, `add_media`, `add_events`, `list_events`, `remove_events`, `state_at`, `preview`, `validate`, `save`.
 
 - **Cues** are the recording format's own (`set`, `ramp`, `words`..., `picture`, `audio`, `toys`, `end`). Each
   is checked as it goes in, against the same rules as the Guide's editor and the Vessel's limits (ranges of
@@ -33,9 +33,11 @@ and nothing about how it was made. A Vessel sees the same author as for the Guid
 - **Media** comes only from the library: the media folders and the sender's built-in logo videos, by name.
   No absolute paths, no `..`, no link that leads out of the folder. A cue names a file as `add_media` named
   it; only files a cue uses are written, streamed and never held whole.
-- **`state_at`** works out what is showing and doing at a time (settings with a ramp part way, the words,
-  picture, music, toys). It is the same idea as the editor's preview, in words, so the AI can check what it
-  wrote. It does not draw anything; there is no picture to look at yet.
+- **`state_at`** works out what is showing and doing at a time (settings with a ramp part way, the words with how
+  visible each is, the picture and what it is dissolving from, a video's place in its file, the sounds and their
+  volume, the toys), in words.
+- **`preview`** draws it: one eye, 640x576, as a JPEG; or up to 12 times as a sheet with the times on it (`times`, or
+  `from_t`, `to_t` and `count`), returned as an image the model can see, with notes on what it left out. See below.
 - **`save`** checks everything, adds an `end` if there is none, writes `~/Documents/HiveSight/<title>.hivesight`
   (never over another file: ` 2`, ` 3`...), reads it back, and returns the path.
 
@@ -59,9 +61,27 @@ on playback, as for any recording.
 `HIVESIGHT_MEDIA` (folders, `:` apart; default `~/Documents/HiveSight/media`, a folder of its own so nothing else on the disk is on offer to an AI), `HIVESIGHT_OUT`, `HIVESIGHT_AUTHOR_DIR`,
 `HIVESIGHT_IDENTITY`, `HIVESIGHT_AUTHOR_NAME` (default: the username in the app's settings file).
 
+## The preview
+
+`tools/hivesight-sender/preview.py`. `state_at` is a port of the editor's `previewAt`
+(`hivesight_preview_state.dart`), so the timing rules are the same as the editor's and the Vessel player's: ramps,
+fades through black, dissolves, a video's place through holds and jumps, words crossing over on a layer, appended
+words after their pause, typing, music crossfades. The drawing (numpy and PIL; ffmpeg for frames of a video)
+follows the Vessel's renderer where that is cheap: a still is placed as the fragment shader places it (fit, fill,
+stretch, `image.zoom`, `x`, `y`, the layouts, the eye's part of a side-by-side or top-bottom file), the spiral is
+the shader's logarithmic spiral (its turns are the integral of `spiral.speed`), and the effects are its `adjust`
+and vignette. Words use the Vessel's units: a line `size` tall, wrapped 1.3 across, at x*0.5, y*0.4, with the modes
+that move them (breathe, drift, orbit, sway, spiral) drawn where they are at that moment.
+
+It is a check on what is where and when, not the exact look. Not drawn: the light pulse (a note says it is on), the
+lens distortion and the eye's real field of view (a view 2 units tall is assumed, so "runs past the edge" is
+approximate), a word's depth and 3D turning, its distortion effects and the motion of the other modes, the spiral
+and words' stereo offset. A video that ffmpeg can't read is a card. The tests (`tests/preview_test.py`) check the
+state rules cue by cue and the pixels of colours, stills in each layout, zoom, spiral, words and effects.
+
 ## Not here yet
 
-- A picture of the result (the editor's preview is Dart). `state_at` is text.
 - Making assets: pictures, speech, music. The AI works with what is in the library.
 - Custom toy patterns, and the voice effects of a live voice track.
 - Opening the saved file in the editor from the tool; open it in the Guide's editor to look before sharing.
+- Playing it on a Vessel: the preview is a drawing, not the player.

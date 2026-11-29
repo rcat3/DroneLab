@@ -650,6 +650,8 @@ def main():
     mcp_test.run(check)
     import author_test
     author_test.run(check)
+    import preview_test
+    preview_test.run(check)
     if "--no-switcher" not in sys.argv:
         import switcher_test
         switcher_test.run(check)

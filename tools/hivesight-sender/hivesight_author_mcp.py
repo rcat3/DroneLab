@@ -19,11 +19,13 @@ The environment (all optional):
     HIVESIGHT_TOYS          1 (default) or 0: toys cues allowed
     HIVESIGHT_LIGHT_PULSE   0 (default) or 1: photic.* allowed (then held to 3 Hz)
 
-Start with the `reference` tool. A refused call comes back as a tool error with
+Start with the `reference` tool. `preview` draws what the recording looks like (needs numpy and PIL;
+ffmpeg for frames of a video). A refused call comes back as a tool error with
 the reason, so the AI can fix it.
 """
 from __future__ import annotations
 
+import base64
 import json
 import sys
 from typing import Any, Callable
@@ -79,6 +81,13 @@ TOOLS: dict[str, tuple[str, dict]] = {
     "state_at": ("What the recording shows and does at a moment: settings changed from their defaults (a glide part "
                  "way), the words on each layer, the picture, the music, the toys. Use it to check the result.",
                  obj({"draft": DRAFT, "t": T}, ["t"])),
+    "preview": ("A picture of the recording at one or more moments (up to 12, as a sheet with the times on it): one "
+                "eye, with the picture and its effects, the spiral, and the words as the Vessel lays them out. "
+                "Give `times`, or from_t, to_t and count. It is for checking what is where and when, not the exact "
+                "look: the light pulse is never drawn, nor the lens, a word's depth or its 3D motion. The notes say "
+                "what it left out and which words run past the edge.",
+                obj({"draft": DRAFT, "times": {"type": "array", "items": T, "maxItems": 12},
+                     "from_t": T, "to_t": T, "count": {"type": "integer", "minimum": 2, "maximum": 12}})),
     "validate": ("Check the whole draft: errors that stop it being saved, and warnings. Also its length and what it uses.",
                  obj({"draft": DRAFT})),
     "save": ("Check, sign (with the Guide's key) and write the recording, then read it back to make sure it opens. It "
@@ -107,7 +116,7 @@ def reference(o: Options) -> str:
         "",
         "A recording is a start state plus cues at times (seconds), and media files. A Vessel (a phone in a headset) plays it "
         "alone: no Guide. Work like this: new_draft, set_start, list_library + add_media for any pictures/videos/sound, "
-        "add_events, then validate, state_at at a few moments to check the result, and save.",
+        "add_events, then validate, look with `preview` (a picture of several moments at once) and `state_at` (the same in words), fix what is wrong, and save.",
         "",
         "Everything starts black and silent from the defaults below. Nothing moves unless a cue moves it, so say where "
         "things go: a picture cue to show something, `fx.fade` (0 black .. 1 full) to bring the picture in and out, "
@@ -159,7 +168,9 @@ def reference(o: Options) -> str:
         "- A person watches this in a headset, alone: give things time. Fade the picture in at the start (`fx.fade` 0 -> 1) and "
         "out before the `end`; hold words long enough to read slowly (about 0.3 s a word plus a few seconds).",
         "- Put a note in `description` saying what it is and what it uses; the person reads it first.",
-        "- Check with state_at before saving: at a few moments, and just before the end.",
+        "- Look before saving: preview a sheet of moments across the piece, and the moment just before the end. The preview is "
+        "one eye drawn the way the Vessel does it, so words that run past its edge, a picture too small or too big, or a spiral "
+        "that swamps the words show up there.",
         "",
         "## Example",
         json.dumps([
@@ -228,6 +239,16 @@ class Author:
             return {"removed": d.remove_events(a.get("indexes"), a.get("from_t"), a.get("to_t")), "cues": len(d.events)}
         if tool == "state_at":
             return d.state_at(float(a["t"]))
+        if tool == "preview":
+            times = a.get("times")
+            if times is None and a.get("from_t") is not None and a.get("to_t") is not None:
+                n = int(a.get("count", 6))
+                lo, hi = float(a["from_t"]), float(a["to_t"])
+                times = [round(lo + (hi - lo) * i / max(1, n - 1), 2) for i in range(n)]
+            if not times:
+                raise RecordingError("say when: `times`, or from_t, to_t and count")
+            data, notes = d.preview([float(x) for x in times])
+            return {"image": data, "text": "\n".join(notes) or "ok (nothing left out beyond the usual: see the tool's description)"}
         if tool == "validate":
             return d.summary()
         if tool == "save":
@@ -262,7 +283,11 @@ def handle(msg: dict, author: Author) -> dict | None:
         if name not in TOOLS:
             return ok(base._text(f"no tool {name!r}", True))
         try:
-            return ok(base._text(author.call(name, p.get("arguments") or {})))
+            res = author.call(name, p.get("arguments") or {})
+            if isinstance(res, dict) and isinstance(res.get("image"), bytes):
+                return ok({"content": [{"type": "image", "data": base64.b64encode(res["image"]).decode(), "mimeType": "image/jpeg"},
+                                       {"type": "text", "text": res["text"]}], "isError": False})
+            return ok(base._text(res))
         except RecordingError as e:
             return ok(base._text(str(e), True))
         except (TypeError, ValueError, KeyError) as e:
