@@ -58,6 +58,8 @@ dependencies:
   mobile_scanner: ^7.5.0     # Vessel: scanning a Guide's HiveSight code (bundled model, works offline)
   record: ^7.2.0            # no unit: talking from the phone's microphone (phone_mic.dart)
   file_selector: ^1.1.0      # HiveMind Control: a sound file to send (sound_sheet.dart)
+  fvp: ^0.40.0
+  video_player: ^2.14.1
 
 # flutter_pcm_sound with a change for headset mics: packages/flutter_pcm_sound/DRONELAB.md
 dependency_overrides:
