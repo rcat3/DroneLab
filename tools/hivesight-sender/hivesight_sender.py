@@ -69,7 +69,7 @@ import switcher  # noqa: E402
 import studio  # noqa: E402
 import voice_input  # noqa: E402
 import api  # noqa: E402
-from dispatcher import GUI, Dispatcher, param as P  # noqa: E402
+from dispatcher import GUI, CueError, Dispatcher, current_origin, param as P  # noqa: E402
 from settings import preset_values, resolved_presets, set_many, set_path  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -77,6 +77,7 @@ log = logging.getLogger("hivesight")
 
 VIDEO_PORT, AUDIO_PORT, MEDIA_PORT = 5004, 5006, 5008
 WORD_LAYERS = 8  # phrases the Vessel can show at once
+RAMP_STEP_S, RAMP_MIN_S, RAMP_MAX_S, RAMP_MAX = 0.05, 0.05, 3600, 16
 RTP_PAYLOADERS = ("pay", "mpay")  # element names whose RTP numbering survives rebuilds
 VIDEO_DSCP = 40  # CS5 -> WMM video access category
 AUDIO_DSCP = 48  # CS6 -> WMM voice access category
@@ -404,6 +405,7 @@ class Sender:
         self.switcher = switcher.Switcher(self.mixer, self._switch_changed, self._notify_sync)
         self.switcher.on_preview = self._preview_jpeg
         self.dispatcher = Dispatcher()
+        self._ramps: dict[str, tuple[asyncio.Task, str]] = {}   # setting -> its task, and who began it
         self._register_commands()
         self.api = api.ApiService(self, self.dispatcher, api.TokenStore(args.api_tokens), cert=args.cert,
                                   key=args.key, port=args.api_port, tls_port=args.api_tls_port)
@@ -707,6 +709,13 @@ class Sender:
         }, "Change several settings at once.", cue=True, scopes=("settings", "light_pulse"),
             scope=lambda c: "light_pulse" if any(str(k).startswith("photic.") for k in (c.get("values") or {}))
             else "settings")
+        d("ramp", self._cmd_ramp, {
+            "path": P("string", "a number setting, as section.key", required=True, max_len=64),
+            "to": P("number", "where it ends up", required=True),
+            "s": P("number", "seconds it takes", required=True, min=RAMP_MIN_S, max=RAMP_MAX_S),
+        }, "Glide a number setting from where it is to a value, over some seconds (a new set or ramp of it "
+           "takes over).", cue=True, scopes=("settings", "light_pulse"),
+            scope=lambda c: "light_pulse" if str(c.get("path", "")).startswith("photic.") else "settings")
         d("words", self._cmd_words, {
             "layer": P("int", "which of the layers to show on", required=True, min=0, max=WORD_LAYERS - 1),
             "text": P("string", "what to say"),
@@ -731,7 +740,7 @@ class Sender:
         d("session_end", self._cmd_session_end, doc="End the session.")
         d("kick", self._cmd_kick, {"id": P("string", "the Vessel's id", required=True)}, "Remove a Vessel.")
         d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a video.", scope="picture")
-        d("media_camera", self._cmd_media_camera, doc="Put the camera on air.")
+        d("media_camera", self._cmd_media_camera, doc="Put the camera on air.", scope="camera")
         d("capture", self._cmd_capture, extra=True, doc="Choose the camera or capture device.")
         d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the video on air.", cue=True, scope="picture")
         d("keyframe", self._cmd_keyframe, doc="Ask the encoder for a keyframe.")
@@ -1405,10 +1414,55 @@ class Sender:
     # sends the Guide's messages there.
 
     async def _cmd_set(self, msg):
+        self._stop_ramp(msg["path"])
         await self.handle_set(msg["path"], msg["value"])
 
     async def _cmd_set_many(self, msg):
+        for path in msg.get("values") or ():
+            self._stop_ramp(str(path))
         await self.handle_set_many(msg.get("values"))
+
+    # A ramp is the sender stepping a setting from where it is to where it's going, 20 times a
+    # second (the Vessels get those as sets); a set or another ramp of it, or the end of the
+    # session, ends it. Recordings keep the ramp itself.
+    def _stop_ramp(self, path: str) -> None:
+        entry = self._ramps.pop(path, None)
+        if entry:
+            entry[0].cancel()
+
+    def cancel_ramps(self, origin: str | None = None) -> None:
+        """Stops the ramps [origin] (a label like api:name, or a kind like api) began; all if None."""
+        for path, (task, label) in list(self._ramps.items()):
+            if origin is None or label == origin or label.split(":")[0] == origin:
+                task.cancel()
+                del self._ramps[path]
+
+    async def _cmd_ramp(self, msg):
+        path, to, secs = msg["path"], float(msg["to"]), float(msg["s"])
+        try:
+            now = get_path(self.state, path)
+        except (KeyError, TypeError):
+            raise CueError(f"ramp: there's no setting {path}") from None
+        if isinstance(now, bool) or not isinstance(now, (int, float)):
+            raise CueError(f"ramp: {path} isn't a number")
+        if path not in self._ramps and len(self._ramps) >= RAMP_MAX:
+            raise CueError(f"ramp: {RAMP_MAX} ramps are going already")
+        self._stop_ramp(path)
+        task = asyncio.create_task(self._ramping(path, float(now), to, secs))
+        self._ramps[path] = (task, current_origin().label())
+
+    async def _ramping(self, path: str, start: float, to: float, secs: float) -> None:
+        t0 = time.monotonic()
+        try:
+            while True:
+                await asyncio.sleep(RAMP_STEP_S)
+                k = min(1.0, (time.monotonic() - t0) / secs)
+                await self.handle_set(path, to if k >= 1.0 else start + (to - start) * k)
+                if k >= 1.0:
+                    break
+        finally:
+            if self._ramps.get(path, (None,))[0] is asyncio.current_task():
+                del self._ramps[path]
 
     async def _cmd_words(self, msg):
         # Words for a Vessel's view, one of WORD_LAYERS layers: relayed as
@@ -1545,6 +1599,7 @@ class Sender:
         if self.session_token is not None:
             log.info("session ended")
         self.session_token, self.session_expires = None, 0.0
+        self.cancel_ramps()
         self.word_cues.clear()
         self._set_live(False)
         for w, i in list(self.clients.items()):

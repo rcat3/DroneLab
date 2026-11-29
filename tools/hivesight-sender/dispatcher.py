@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import contextvars
 import itertools
 import logging
 import time
@@ -58,6 +59,13 @@ class Origin:
 
 
 GUI = Origin("gui")
+
+_ORIGIN: contextvars.ContextVar[Origin] = contextvars.ContextVar("hivesight_origin", default=GUI)
+
+
+def current_origin() -> Origin:
+    """Who the cue a handler is running for is from."""
+    return _ORIGIN.get()
 
 
 @dataclass
@@ -215,12 +223,18 @@ class Dispatcher:
             if why:
                 self._note(origin, fields, False, why, t)
                 return {"ok": False, "error": why, "unknown": False}
+        token = _ORIGIN.set(origin)
         try:
             await cmd.handler(fields)
+        except CueError as e:       # the handler says why, in words the client can read
+            self._note(origin, fields, False, str(e), t)
+            return {"ok": False, "error": str(e), "unknown": False}
         except Exception as e:      # a handler's failure is the cue's, not the dispatcher's
             log.exception("%s failed", cmd.name)
             self._note(origin, fields, False, f"{type(e).__name__}: {e}", t)
             return {"ok": False, "error": f"{cmd.name} failed", "unknown": False}
+        finally:
+            _ORIGIN.reset(token)
         self._note(origin, fields, True, "", t)
         if cmd.cue:
             event = {"t": t, "cue": fields, "origin": origin}

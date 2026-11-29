@@ -139,6 +139,11 @@ class Recorder:
         elif kind == "set_many":
             for path, value in (cue.get("values") or {}).items():
                 self._set(path, value, t)
+        elif kind == "ramp" and isinstance(cue.get("to"), (int, float)) and isinstance(cue.get("s"), (int, float)) \
+                and str(cue.get("path", "")).split(".")[0] in recording.SETTING_SECTIONS:
+            self._held.pop(cue["path"], None)
+            self.events.append({"t": round(t, 3), "type": "ramp", "path": cue["path"], "to": cue["to"],
+                                "s": cue["s"]})
         elif kind == "media_seek" and isinstance(cue.get("pos"), (int, float)):
             self.events.append({"t": round(t, 3), "type": "video", "seek": float(cue["pos"])})
         elif kind == "music_pause":
