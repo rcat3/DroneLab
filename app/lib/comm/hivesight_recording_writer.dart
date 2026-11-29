@@ -413,6 +413,7 @@ Future<double> writeEditedRecording(
   required String timelineText,
   required List<EditedMedia> media,
   String origin = 'hand',
+  DateTime? created,
   bool forceZip64 = false,
 }) async {
   final timeline = jsonDecode(timelineText) as Map;
@@ -436,6 +437,7 @@ Future<double> writeEditedRecording(
       for (final m in keep) m.name: {'size': m.size, 'sha256': m.sha256},
     },
     origin: origin,
+    created: created,
   );
   await writeStoredZip(
     path,

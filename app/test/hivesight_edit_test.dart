@@ -132,4 +132,26 @@ void main() {
     ]);
     expect('${py.stdout}'.trim(), 'From nothing', reason: '${py.stderr}');
   });
+
+  test('saving over the original keeps its media and time, and changes only what was asked', () async {
+    final path = '${dir.path}/o.hivesight';
+    await writeEditedRecording(
+      path,
+      me: me,
+      authorName: 'Me',
+      title: 'Renamed',
+      description: 'about it',
+      timelineText: await rec.timelineText(),
+      media: rec.mediaFiles,
+      origin: rec.origin,
+      created: rec.created,
+    );
+    final r = await Recording.open(path);
+    await r.verifyFiles();
+    expect(r.title, 'Renamed');
+    expect(r.description, 'about it');
+    expect(r.created, rec.created);
+    expect(r.mediaInfo.keys.toSet(), {'media/video.mp4', 'media/song.ogg'});
+    expect(File('$path.part').existsSync(), isFalse);
+  });
 }
