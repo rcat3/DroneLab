@@ -48,6 +48,22 @@ void main() {
     expect(previewAt(d, 13).picture!.alpha, closeTo(0.5, 1e-9));
   });
 
+  test('a dissolve comes in over the old picture, which stays whole under it', () {
+    final d = _d(
+      '{"t":0,"type":"picture","source":{"kind":"file","file":"media/a.mp4"},"transition":{"effect":"cut","s":0}},'
+      '{"t":10,"type":"picture","source":{"kind":"color","rgb":1},"transition":{"effect":"dissolve","s":4}}',
+    );
+    final mid = previewAt(d, 11);
+    expect(mid.picture!.source['kind'], 'color');
+    expect(mid.picture!.alpha, closeTo(0.25, 1e-9));
+    expect(mid.under!.source['file'], 'media/a.mp4');
+    expect(mid.under!.alpha, 1);
+    expect(mid.under!.videoAt, closeTo(10, 1e-9)); // the film holds where it had got to
+    expect(previewAt(d, 14).under, isNull);
+    expect(previewAt(d, 14).picture!.alpha, 1);
+    expect(previewAt(d, 5).under, isNull);
+  });
+
   test('video position follows pause and seek', () {
     final d = _d(
       '{"t":0,"type":"picture","source":{"kind":"file","file":"media/a.mp4"},"transition":{"effect":"cut","s":0}},'

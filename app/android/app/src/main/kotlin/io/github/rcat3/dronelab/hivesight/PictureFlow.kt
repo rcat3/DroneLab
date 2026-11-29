@@ -31,6 +31,20 @@ internal object PictureFlow {
     }
 
     /**
+     * A dissolve: [prepare] loads the new picture beside the old one, which stays on, and says when it has its first
+     * picture; then [ramp] mixes it in from 0 to 1 over [secs], and [finish] makes it the current one. Nothing goes
+     * through black.
+     */
+    fun dissolve(
+        secs: Double,
+        prepare: (ready: () -> Unit) -> Unit,
+        ramp: (from: Float, to: Float, secs: Double, done: () -> Unit) -> Unit,
+        finish: () -> Unit,
+    ) {
+        prepare { ramp(0f, 1f, secs) { finish() } }
+    }
+
+    /**
      * Calls [found] with what [get] gives, at once or once it gives one, trying again through
      * [later] up to [TRIES] times; [gaveUp] if it never does.
      */

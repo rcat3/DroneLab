@@ -32,7 +32,8 @@ class PreviewWords {
 class PreviewPicture {
   final Map<String, dynamic> source;
 
-  /// How much of it shows, 0 to 1 (a change goes out through black and in again).
+  /// How much of it shows, 0 to 1 (a fade goes out through black and in again; a dissolve is this one
+  /// coming in over [PreviewState.under]).
   final double alpha;
 
   /// Where a video has got to, seconds in it.
@@ -91,6 +92,9 @@ class PreviewState {
 
   /// The picture showing (null: black).
   final PreviewPicture? picture;
+
+  /// During a dissolve, the picture going out, which stays whole under [picture] while that comes in.
+  final PreviewPicture? under;
   final List<PreviewSound> sounds;
   final bool toys;
 
@@ -107,8 +111,9 @@ class PreviewState {
     this.toys,
     this.toyLevels,
     this.toyPattern,
-    this.ended,
-  );
+    this.ended, [
+    this.under,
+  ]);
 
   /// The files of the music and voice that are on (a music fading out as another comes in still counts).
   String? get music => sounds.where((x) => x.track == 'music').map((x) => x.file).lastOrNull;
@@ -139,6 +144,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
   double? videoPausedAt;
   var videoOffset = 0.0; // seconds of video not played (held or jumped)
   double? videoStart;
+  var beforeAt = 0.0; // where the video that was on had got to when the picture changed
 
   void settle(double now) {
     ramps.removeWhere((path, r) {
@@ -191,6 +197,10 @@ PreviewState previewAt(TimelineDoc doc, double t) {
         }
       case 'picture':
         before = picture;
+        final old = picture?['source'] as Map?;
+        beforeAt = old?['kind'] == 'file'
+            ? ((old?['from_s'] as num?)?.toDouble() ?? 0) + (videoPausedAt ?? (et - (videoStart ?? et) - videoOffset))
+            : 0;
         picture = {...e, 't': et};
         videoOffset = 0;
         videoPausedAt = null;
@@ -284,7 +294,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
     shown.add(PreviewWords(entry.key, w.cue, w.text, a * opacity));
   }
 
-  PreviewPicture? shownPicture;
+  PreviewPicture? shownPicture, underPicture;
   if (picture != null) {
     final tr = (picture['transition'] as Map?) ?? const {};
     final s = ((tr['s'] as num?) ?? 0).toDouble();
@@ -292,7 +302,18 @@ PreviewState previewAt(TimelineDoc doc, double t) {
     final p = fading ? ((t - (picture['t'] as double)) / s).clamp(0.0, 1.0) : 1.0;
     final src = Map<String, dynamic>.from(picture['source'] as Map);
     final oldSrc = before?['source'] as Map?;
-    if (fading && p < 0.5) {
+    if (tr['effect'] == 'dissolve' && fading) {
+      // the new one comes in over the old, which stays whole (a film that was on holds where it had got to)
+      var at = 0.0;
+      if (src['kind'] == 'file') {
+        at =
+            ((src['from_s'] as num?)?.toDouble() ?? 0) +
+            (videoPausedAt ?? (t - (picture['t'] as double) - videoOffset));
+        if (at < 0) at = 0;
+      }
+      shownPicture = PreviewPicture(src, p, at, videoPausedAt != null);
+      if (p < 1 && oldSrc != null) underPicture = PreviewPicture(Map<String, dynamic>.from(oldSrc), 1, beforeAt, true);
+    } else if (fading && p < 0.5) {
       // still the old one on its way out
       shownPicture = oldSrc == null ? null : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, 0, true);
     } else {
@@ -317,7 +338,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       PreviewSound(x.track, x.file, x.id, x.position(t).clamp(0.0, 1e9), x.gain * env * level, x.heldAt != null),
     );
   }
-  return PreviewState(t, values, shown, shownPicture, sounds, toys, toyLevels, toyPattern, ended);
+  return PreviewState(t, values, shown, shownPicture, sounds, toys, toyLevels, toyPattern, ended, underPicture);
 }
 
 class _Words {

@@ -1302,36 +1302,38 @@ class PreviewView extends StatelessWidget {
       builder: (context, box) {
         final h = box.maxHeight;
         final p = st.picture;
-        final src = p?.source;
-        Widget picture = const SizedBox.expand();
-        if (src != null) {
-          picture = switch (src['kind']) {
-            'color' => ColoredBox(color: _rgb(st.number('color.rgb') != 0 ? st.number('color.rgb') : src['rgb'])),
+        // One picture: a colour, a still or a video. The one going out under a dissolve doesn't play or sound.
+        Widget one(PreviewPicture p, {bool under = false}) {
+          final src = p.source;
+          final w = switch (src['kind']) {
+            'color' => ColoredBox(
+              color: _rgb(!under && st.number('color.rgb') != 0 ? st.number('color.rgb') : src['rgb']),
+            ),
             'image' => FutureBuilder<Uint8List>(
               future: bytes('${src['file']}'),
               builder: (_, snap) => snap.hasData
                   ? Transform.scale(
-                      scale: st.number('image.zoom', 1),
+                      scale: under ? 1 : st.number('image.zoom', 1),
                       child: Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true),
                     )
                   : const SizedBox.expand(),
             ),
             'file' =>
               video == null
-                  ? _videoCard(src, p!)
+                  ? _videoCard(src, p)
                   : VideoPane(
-                      key: ValueKey('${src['file']}'),
+                      key: ValueKey('${under ? 'under:' : ''}${src['file']}'),
                       file: video!('${src['file']}'),
-                      at: p!.videoAt,
-                      playing: playing && !p.held,
+                      at: p.videoAt,
+                      playing: playing && !p.held && !under,
                       loop: src['loop'] == true,
                       layout: '${src['layout'] ?? 'mono'}',
-                      volume: volume * st.number('mix.master', 1) * st.number('mix.media_vol', 1) * p.alpha,
+                      volume: under ? 0 : volume * st.number('mix.master', 1) * st.number('mix.media_vol', 1) * p.alpha,
                       card: _videoCard(src, p),
                     ),
             _ => const SizedBox.expand(),
           };
-          picture = Opacity(opacity: p!.alpha.clamp(0.0, 1.0), child: picture);
+          return under ? w : Opacity(opacity: p.alpha.clamp(0.0, 1.0), child: w);
         }
         final amount = st.number('spiral.amount');
         return ColoredBox(
@@ -1431,6 +1433,11 @@ class VideoPane extends StatefulWidget {
   final String layout;
 
   /// Shown while the video is being got ready, or if it can't be played.
+
+        final under = st.under;
+        final Widget picture = p == null
+            ? const SizedBox.expand()
+            : Stack(fit: StackFit.expand, children: [if (under != null) one(under, under: true), one(p)]);
   final Widget card;
   const VideoPane({
     super.key,

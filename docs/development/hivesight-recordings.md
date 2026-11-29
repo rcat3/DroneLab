@@ -43,8 +43,8 @@ event. `events` are sorted by `t` (seconds):
   has it. `source` is `{kind: black}`, `{kind: color, rgb}`, `{kind: image, file, layout}`
   or `{kind: file, file, layout, from_s, loop}`, where `file` is a `media/...` entry and
   `layout` is mono, sbs, hsbs, tb or htb. `transition` is `{effect: cut|fade|dissolve, s}`:
-  a fade goes out through black and in again, in `s` seconds in all; a dissolve does the
-  same for now. A recording starts on black until its first `picture`.
+  a fade goes out through black and in again, in `s` seconds in all; a dissolve shows the new
+  picture over the old one in `s` seconds, with no dip (see "Dissolve" below). A recording starts on black until its first `picture`.
 - `audio {track, file, from_s, gain, fade_s}`: starts a sound file from `media/` (Ogg Opus, or
   anything Android decodes). `track` is `voice` (the Guide's processed voice, kept as one file
   from when the first of it came; it follows `mix.voice_vol` and the pan) or `music` (one at a
@@ -160,7 +160,7 @@ Media no cue points at is left out. The edited recording is the editor's, not th
 The preview (right of the editor) plays the cues in real time, or follows the slider and the ruler above the
 time line. `previewAt` (`lib/comm/hivesight_preview_state.dart`, tested) works out the state at any moment from
 the cues the way the Vessel's player does: settings from their defaults and the start state, ramps gliding from
-where they were, words by layer with their fades, a picture change out through black and in, a video's place
+where they were, words by layer with their fades, a picture change out through black and in (or a dissolve, the old picture whole under the new), a video's place
 through pauses and jumps. It draws one eye: colours, stills, the spiral and the words; a video is played (muted) by
 `VideoPane` with the `fvp` backend of `video_player` (libmdk, registered on first use on Linux, Windows and macOS; the
 video is copied out of the recording to a temporary file, removed on leaving), and toys are listed, not played. The light pulse is never flashed.
@@ -189,6 +189,24 @@ never sends anything: the Vessel's own permissions decide what is done on playba
 
 Not in the editor yet: custom patterns from the library in a toys cue, and use on a tablet.
 
-## Not built yet
+## Dissolve
 
-A real dissolve (two pictures at once; it fades through black for now). See the plan in the notes.
+The renderer holds two pictures, as two `PictureSlot`s (`cur` is the one on show). Each has its own mode
+(black, film, still, colour), size, layout and textures: an external texture and a `SurfaceTexture` for a
+film, a 2D texture for a still. The shader makes `pic()` and `picB()` from one template and mixes them by
+`uMixB` (`dissolveT`) before the look settings, so the spiral, words and light pulse sit over the mix and
+nothing dips. The first slot's texture units are 0 and 1, the second's 2 and 3.
+
+`Pictures.dissolve` does this: the picture going out is frozen with its current look (a still's zoom,
+place and fit, a colour), because the settings (`image.*`, `color.rgb`) now belong to the one coming in;
+the new picture is loaded into the other slot; when it has its first picture `dissolveT` runs 0 to 1 over
+`s`; then `promote()` swaps the slots and lets the old one go (`PictureFlow.dissolve` is the order of it,
+tested without Android). A video going out fades its sound over the dissolve and one coming in fades in.
+A new `picture` cue during a dissolve settles it first (it goes to whichever picture was nearer).
+
+Film to film needs two decoders at once. If the second one can't start, or gives no picture in 2 seconds,
+the old film is stopped where it is (its slot keeps the last frame) and the new one tries again, so the
+dissolve still goes from the old film's last picture and nothing dips to black.
+
+The editor's preview draws the same: `PreviewState.under` is the picture going out, whole, under the new
+one at `alpha`. A film that was on holds at the place it had got to (it doesn't play under the dissolve).

@@ -32,10 +32,6 @@ class StereoRenderer(
 ) : GLSurfaceView.Renderer {
 
     private var program = 0
-    private var oesTex = 0
-    private var surfaceTexture: SurfaceTexture? = null
-    private val texMatrix = FloatArray(16)
-    @Volatile private var frameAvailable = false
     @Volatile var videoW = 0
     @Volatile var videoH = 0
     @Volatile var renderedFrames = 0L; private set
@@ -60,16 +56,18 @@ class StereoRenderer(
 
     // What a recording's picture is (blank mode): 0 black, 1 the video decoded to the surface,
     // 2 a still, 3 a colour. [pictureMix] fades it (a transition) under the spiral, words and pulse.
-    @Volatile var pictureMode = 0
-    @Volatile var stillW = 1
-    @Volatile var stillH = 1
     @Volatile var pictureMix = 1f
-    @Volatile var layoutOverride: String? = null
-    @Volatile var picW = 1280
-    @Volatile var picH = 720
-    /** A still to put on the GPU on the next frame. */
-    @Volatile var pendingStill: android.graphics.Bitmap? = null
-    private var stillTex = 0
+    /**
+     * Two pictures can be held at once (a dissolve): [cur] is the one on show, the other is the one coming in.
+     * Each has its own mode (0 black, 1 video decoded to its surface, 2 a still, 3 a colour), size, layout and
+     * textures. [dissolveT] is how much of the other shows (0 none, 1 all of it); [promote] makes it the current one.
+     */
+    val slots = arrayOf(PictureSlot(), PictureSlot())
+    @Volatile var cur = 0; private set
+    @Volatile var dissolveT = 0f
+    private val slotLock = Any()
+    fun promote() = synchronized(slotLock) { cur = 1 - cur; dissolveT = 0f }
+    fun surfaceOf(i: Int): Surface? = slots[i].surface
     /** The exit gesture: black at once, whatever the Guide says. */
     @Volatile var exiting = false
     private lateinit var quad: FloatBuffer
@@ -82,35 +80,41 @@ class StereoRenderer(
             .apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); position(0) }
 
         val t = IntArray(1)
-        GLES20.glGenTextures(1, t, 0)
-        oesTex = t[0]
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        for ((i, sl) in slots.withIndex()) {
+            GLES20.glGenTextures(1, t, 0)
+            sl.oesTex = t[0]
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + 2 * i)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, sl.oesTex)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
 
-        // The still's texture, on unit 1 (an empty one till there's a picture)
-        GLES20.glGenTextures(1, t, 0)
-        stillTex = t[0]
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
-        GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            // The still's texture (an empty one till there's a picture)
+            GLES20.glGenTextures(1, t, 0)
+            sl.stillTex = t[0]
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1 + 2 * i)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sl.stillTex)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        }
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
         words.onSurfaceCreated(::buildProgram)
         fbo = 0; fboTex = 0; fboW = 0; fboH = 0 // new EGL context: old objects are gone
 
-        surfaceTexture?.release()
-        val st = SurfaceTexture(oesTex)
-        st.setOnFrameAvailableListener { frameAvailable = true; requestRender() }
-        surfaceTexture = st
-        android.opengl.Matrix.setIdentityM(texMatrix, 0)
-        onSurfaceReady(Surface(st))
+        for (sl in slots) {
+            sl.texture?.release()
+            val st = SurfaceTexture(sl.oesTex)
+            st.setOnFrameAvailableListener { sl.frameAvailable = true; requestRender() }
+            sl.texture = st
+            android.opengl.Matrix.setIdentityM(sl.texMatrix, 0)
+            sl.surface = Surface(st)
+        }
+        onSurfaceReady(slots[0].surface!!)
     }
 
     override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
@@ -118,13 +122,22 @@ class StereoRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
-        val st = surfaceTexture ?: return
-        if (frameAvailable) {
-            frameAvailable = false
-            st.updateTexImage()
-            st.getTransformMatrix(texMatrix)
-            renderedFrames++
+        if (slots[0].texture == null) return
+        for (sl in slots) {
+            val st = sl.texture ?: continue
+            if (sl.frameAvailable) {
+                sl.frameAvailable = false
+                st.updateTexImage()
+                st.getTransformMatrix(sl.texMatrix)
+                renderedFrames++
+            }
         }
+        val ia: Int
+        val mixB: Float
+        synchronized(slotLock) { ia = cur; mixB = dissolveT }
+        val sa = slots[ia]
+        val sb = slots[1 - ia]
+        val dissolving = blank && mixB > 0.001f
 
         // Smooth fade toward the target over fx.fade_s seconds.
         val now = System.nanoTime()
@@ -152,23 +165,26 @@ class StereoRenderer(
         if (!blank && (videoW == 0 || videoH == 0)) return
 
         GLES20.glUseProgram(program)
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
-        GLES20.glUniform1i(u["uTex"]!!, 0)
-        pendingStill?.let { bmp ->
-            pendingStill = null
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
-            android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
-            bmp.recycle()
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        // The current picture's textures on units 0 and 1, the one coming in on 2 and 3
+        for ((k, sl) in listOf(sa, sb).withIndex()) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + 2 * k)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, sl.oesTex)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE1 + 2 * k)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, sl.stillTex)
+            sl.pendingStill?.let { bmp ->
+                sl.pendingStill = null
+                android.opengl.GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+                bmp.recycle()
+            }
         }
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
-        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, stillTex)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glUniform1i(u["uTex"]!!, 0)
         GLES20.glUniform1i(u["uStill"]!!, 1)
+        GLES20.glUniform1i(u["uTexB"]!!, 2)
+        GLES20.glUniform1i(u["uStillB"]!!, 3)
 
-        GLES20.glUniformMatrix4fv(u["uTexMat"]!!, 1, false, texMatrix, 0)
+        GLES20.glUniformMatrix4fv(u["uTexMat"]!!, 1, false, sa.texMatrix, 0)
+        GLES20.glUniformMatrix4fv(u["uTexMatB"]!!, 1, false, sb.texMatrix, 0)
         val pos = GLES20.glGetAttribLocation(program, "aPos")
         GLES20.glEnableVertexAttribArray(pos)
         GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
@@ -177,40 +193,37 @@ class StereoRenderer(
         //   mono  one image for both eyes          sbs  side-by-side, full width per eye
         //   hsbs  side-by-side, squeezed (half)    tb   top-bottom (left eye on top)
         //   htb   top-bottom, squeezed (half)
-        val layout = if (blank) (layoutOverride ?: "mono") else Params.s("stream.layout")
-        val vw = if (blank) picW else videoW
-        val vh = if (blank) picH else videoH
-        val sideBySide = layout == "sbs" || layout == "hsbs"
-        val topBottom = layout == "tb" || layout == "htb"
+        val ga = Geo(if (blank) (sa.layout ?: "mono") else Params.s("stream.layout"),
+            if (blank) sa.picW else videoW, if (blank) sa.picH else videoH)
+        val gb = Geo(sb.layout ?: "mono", sb.picW, sb.picH)
         val leftOnly = Params.b("fx.mono")
         val swap = Params.b("fx.swap")
         val eyeW = width / 2
         val sepPx = Params.f("view.lens_sep_mm") * pxPerMm
         val lensY = height / 2f + Params.f("view.lens_y_mm") * pxPerMm
         val radius = EYE_RELIEF_MM * pxPerMm
-        val subW = if (sideBySide) 0.5f else 1f
-        val subH = if (topBottom) 0.5f else 1f
-        val aspect = when (layout) {
-            "sbs" -> vw * 0.5f / vh
-            "tb" -> vw / (vh * 0.5f)
-            else -> vw.toFloat() / vh // mono, and half-* formats stretch back to full
-        }
         val halfH = 0.7f * Params.f("view.zoom").coerceAtLeast(0.05f)
         val conv = Params.f("view.convergence")
         val vert = Params.f("view.vertical")
 
         val kNow = floatArrayOf(Params.f("view.k1"), Params.f("view.k2"))
         GLES20.glUniform2f(u["uK"]!!, kNow[0], kNow[1])
-        GLES20.glUniform2f(u["uImgHalf"]!!, halfH * aspect, halfH)
-        GLES20.glUniform1f(u["uMode"]!!, if (blank) pictureMode.toFloat() else 1f)
-        val rgb = Params.i("color.rgb")
-        GLES20.glUniform3f(u["uColor"]!!, (rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f)
-        // A still: placed in the eye's frame (zoom, fit, place) the way the Guide's sender does
-        GLES20.glUniform2f(u["uStillSize"]!!, stillW.toFloat(), stillH.toFloat())
-        GLES20.glUniform4f(u["uStillA"]!!, Params.f("image.zoom").coerceIn(0.05f, 40f),
-            when (Params.s("image.fit")) { "fill" -> 1f; "stretch" -> 2f; else -> 0f },
-            if (layout == "hsbs" || layout == "htb") 1f else 0f, 0f)
-        GLES20.glUniform2f(u["uStillPos"]!!, Params.f("image.x").coerceIn(-1f, 1f), Params.f("image.y").coerceIn(-1f, 1f))
+        // Each picture: what it is and how it's placed (a still's zoom, fit and place, a colour) the way the
+        // Guide's sender does. The one going out keeps what it was frozen with; the other follows the settings.
+        fun slotUniforms(sl: PictureSlot, g: Geo, sfx: String, mode: Float) {
+            GLES20.glUniform2f(u["uImgHalf$sfx"]!!, halfH * g.aspect, halfH)
+            GLES20.glUniform1f(u["uMode$sfx"]!!, mode)
+            val look = sl.frozen ?: Look.now()
+            val rgb = look.rgb
+            GLES20.glUniform3f(u["uColor$sfx"]!!, (rgb shr 16 and 255) / 255f, (rgb shr 8 and 255) / 255f, (rgb and 255) / 255f)
+            GLES20.glUniform2f(u["uStillSize$sfx"]!!, sl.stillW.toFloat(), sl.stillH.toFloat())
+            GLES20.glUniform4f(u["uStillA$sfx"]!!, look.zoom.coerceIn(0.05f, 40f), look.fit,
+                if (g.layout == "hsbs" || g.layout == "htb") 1f else 0f, 0f)
+            GLES20.glUniform2f(u["uStillPos$sfx"]!!, look.x.coerceIn(-1f, 1f), look.y.coerceIn(-1f, 1f))
+        }
+        slotUniforms(sa, ga, "", if (blank) sa.mode.toFloat() else 1f)
+        slotUniforms(sb, gb, "B", if (dissolving) sb.mode.toFloat() else 0f)
+        GLES20.glUniform1f(u["uMixB"]!!, if (dissolving) mixB.coerceIn(0f, 1f) else 0f)
         GLES20.glUniform1f(u["uPic"]!!, if (blank) pictureMix.coerceIn(0f, 1f) else 1f)
         GLES20.glUniform1f(u["uMirror"]!!, if (Params.b("fx.mirror")) 1f else 0f)
         GLES20.glUniform1f(u["uRot"]!!, if (Params.b("fx.rotate180")) 1f else 0f)
@@ -249,12 +262,15 @@ class StereoRenderer(
             // Lens centre in viewport-local px: the lenses sit symmetric about the screen centre.
             val lensX = if (eye == 0) width / 2f - sepPx / 2f else sepPx / 2f
             GLES20.glUniform2f(u["uLens"]!!, lensX * s, lensY * s)
-            var srcEye = if (swap) 1 - eye else eye
-            if (leftOnly || !(sideBySide || topBottom)) srcEye = 0
-            val u0 = if (sideBySide) srcEye * 0.5f else 0f
-            // Texture v runs bottom-up, so the top half (left eye) starts at 0.5.
-            val v0 = if (topBottom) (if (srcEye == 0) 0.5f else 0f) else 0f
-            GLES20.glUniform4f(u["uEyeRect"]!!, u0, subW, v0, subH)
+            // Which part of each picture this eye shows
+            for ((g, sfx) in listOf(ga to "", gb to "B")) {
+                var srcEye = if (swap) 1 - eye else eye
+                if (leftOnly || !(g.sideBySide || g.topBottom)) srcEye = 0
+                val u0 = if (g.sideBySide) srcEye * 0.5f else 0f
+                // Texture v runs bottom-up, so the top half (left eye) starts at 0.5.
+                val v0 = if (g.topBottom) (if (srcEye == 0) 0.5f else 0f) else 0f
+                GLES20.glUniform4f(u["uEyeRect$sfx"]!!, u0, g.subW, v0, g.subH)
+            }
             val sign = if (eye == 0) 1f else -1f
             GLES20.glUniform2f(u["uShift"]!!, sign * conv, sign * vert * 0.5f)
             // Smooth (sinusoidal) brightness pulse; alternate mode puts the eyes in anti-phase.
@@ -313,14 +329,14 @@ class StereoRenderer(
         GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0,
             GLES20.GL_TEXTURE_2D, fboTex, 0)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
-        // Leave the video texture bound on unit 0 for the draw that follows.
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, oesTex)
+        // Leave the current video texture bound on unit 0 for the draw that follows.
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, slots[cur].oesTex)
         fboW = w; fboH = h
     }
 
     fun release() {
-        surfaceTexture?.release()
-        surfaceTexture = null
+        for (sl in slots) { sl.texture?.release(); sl.texture = null; sl.surface = null }
     }
 
     private fun buildProgram(vs: String, fs: String): Int {
@@ -351,7 +367,8 @@ class StereoRenderer(
             "uTex", "uTexMat", "uOrigin", "uLens", "uR", "uK", "uImgHalf", "uEyeRect", "uShift",
             "uMode", "uColor", "uPic", "uStill", "uStillSize", "uStillA", "uStillPos", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
             "uVignette", "uGrid", "uEdge", "uSpiral", "uSpiral2", "uSpiralColor",
-            "uPhotic", "uPhoticColor",
+            "uPhotic", "uPhoticColor", "uMixB",
+            "uTexB", "uTexMatB", "uImgHalfB", "uEyeRectB", "uModeB", "uColorB", "uStillB", "uStillSizeB", "uStillAB", "uStillPosB",
         )
 
         /** Flicker ceiling. Above this a 120 Hz display can't render a clean sine anyway. */
@@ -374,29 +391,76 @@ class StereoRenderer(
             void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
         """
 
-        private const val FRAG = """
+        /**
+         * What one picture looks like at a point: rgb, and alpha 1 where the picture is (inside its frame, and not
+         * black). Made twice: for the current picture (no suffix) and the one coming in (suffix B), each with its
+         * own textures, layout and placement.
+         */
+        private const val PIC_FN = """
+            uniform samplerExternalOES uTex@@;
+            uniform sampler2D uStill@@;
+            uniform vec3 uColor@@;
+            uniform vec2 uStillSize@@, uStillPos@@;
+            uniform vec4 uStillA@@;   // zoom, fit (0 fit, 1 fill, 2 stretch), squeezed layout, -
+            uniform mat4 uTexMat@@;
+            uniform vec2 uImgHalf@@;  // half extent of the image, tan-angle units
+            uniform vec4 uEyeRect@@;  // u0, width, v0, height of this eye in the texture
+            uniform float uMode@@;
+
+            vec4 pic@@(vec2 q) {
+                vec2 uv = q / (2.0 * uImgHalf@@) + 0.5 + uShift;
+                if (uRot > 0.5) uv = 1.0 - uv;
+                if (uMirror > 0.5) uv.x = 1.0 - uv.x;
+                bool inside = uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0;
+                if (!(inside && uMode@@ > 0.5)) return vec4(0.0);
+                vec3 c;
+                vec2 tc = vec2(uEyeRect@@.x + uv.x * uEyeRect@@.y, uEyeRect@@.z + uv.y * uEyeRect@@.w);
+                if (uMode@@ > 2.5) c = uColor@@;
+                else if (uMode@@ > 1.5) {
+                    // The part of the picture this eye shows, in pixels, placed in the 1280 x 720 frame
+                    vec2 region0 = vec2(uEyeRect@@.x, 1.0 - (uEyeRect@@.z + uEyeRect@@.w));
+                    vec2 rpx = uEyeRect@@.yw * uStillSize@@;
+                    vec2 eyepx = vec2(1280.0, 720.0);
+                    vec2 s = vec2(min(eyepx.x / rpx.x, eyepx.y / rpx.y));
+                    if (uStillA@@.y > 1.5 || uStillA@@.z > 0.5) s = eyepx / rpx;
+                    else if (uStillA@@.y > 0.5) s = vec2(max(eyepx.x / rpx.x, eyepx.y / rpx.y));
+                    s *= uStillA@@.x;
+                    vec2 d = rpx * s;
+                    vec2 t = (eyepx - d) / 2.0 + uStillPos@@ * abs(d - eyepx) / 2.0;
+                    vec2 src = (vec2(uv.x, 1.0 - uv.y) * eyepx - t) / s;
+                    if (src.x >= 0.0 && src.y >= 0.0 && src.x <= rpx.x && src.y <= rpx.y)
+                        c = texture2D(uStill@@, region0 + src / uStillSize@@).rgb;
+                    else c = vec3(0.0);
+                }
+                else c = texture2D(uTex@@, (uTexMat@@ * vec4(tc, 0.0, 1.0)).xy).rgb;
+                return vec4(c, 1.0);
+            }
+        """
+
+        private val FRAG = """
             #extension GL_OES_EGL_image_external : require
             precision highp float;
-            uniform samplerExternalOES uTex;
-            uniform sampler2D uStill;
-            uniform vec3 uColor;
-            uniform vec2 uStillSize, uStillPos;
-            uniform vec4 uStillA;   // zoom, fit (0 fit, 1 fill, 2 stretch), squeezed layout, -
-            uniform mat4 uTexMat;
             uniform vec2 uOrigin;   // viewport origin (px)
             uniform vec2 uLens;     // lens centre within viewport (px)
             uniform float uR;       // px per tan-angle unit
             uniform vec2 uK;        // radial distortion k1, k2
-            uniform vec2 uImgHalf;  // half extent of the image, tan-angle units
-            uniform vec4 uEyeRect;  // u0, width, v0, height of this eye in the texture
             uniform vec2 uShift;    // convergence / vertical alignment (image units)
-            uniform float uMode, uPic, uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
+            uniform float uPic, uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
+            uniform float uMixB;    // how much of the picture coming in shows (a dissolve)
             uniform vec3 uTint;
             uniform vec4 uSpiral;       // amount, spin angle, arms, twist
             uniform vec2 uSpiral2;      // edge softness, zoom phase (0..1)
             uniform vec3 uSpiralColor;
             uniform vec2 uPhotic;       // amount (colour field mix), pulse brightness for this eye
             uniform vec3 uPhoticColor;
+        """ + PIC_FN.replace("@@", "") + PIC_FN.replace("@@", "B") + """
+
+            vec3 adjust(vec3 c) {
+                c = (c - 0.5) * uContrast + 0.5 + uBright;
+                float l = dot(c, vec3(0.299, 0.587, 0.114));
+                c = mix(vec3(l), c, uSat) * uTint;
+                return mix(c, 1.0 - c, uInvert);
+            }
 
             void main() {
                 vec2 p = (gl_FragCoord.xy - uOrigin - uLens) / uR;
@@ -407,31 +471,14 @@ class StereoRenderer(
                 if (uMirror > 0.5) uv.x = 1.0 - uv.x;
                 bool inside = uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0;
                 vec3 c = vec3(0.0);
-                if (inside && uMode > 0.5) {
-                    vec2 tc = vec2(uEyeRect.x + uv.x * uEyeRect.y, uEyeRect.z + uv.y * uEyeRect.w);
-                    if (uMode > 2.5) c = uColor;
-                    else if (uMode > 1.5) {
-                        // The part of the picture this eye shows, in pixels, placed in the 1280 x 720 frame
-                        vec2 region0 = vec2(uEyeRect.x, 1.0 - (uEyeRect.z + uEyeRect.w));
-                        vec2 rpx = uEyeRect.yw * uStillSize;
-                        vec2 eyepx = vec2(1280.0, 720.0);
-                        vec2 s = vec2(min(eyepx.x / rpx.x, eyepx.y / rpx.y));
-                        if (uStillA.y > 1.5 || uStillA.z > 0.5) s = eyepx / rpx;
-                        else if (uStillA.y > 0.5) s = vec2(max(eyepx.x / rpx.x, eyepx.y / rpx.y));
-                        s *= uStillA.x;
-                        vec2 d = rpx * s;
-                        vec2 t = (eyepx - d) / 2.0 + uStillPos * abs(d - eyepx) / 2.0;
-                        vec2 src = (vec2(uv.x, 1.0 - uv.y) * eyepx - t) / s;
-                        if (src.x >= 0.0 && src.y >= 0.0 && src.x <= rpx.x && src.y <= rpx.y)
-                            c = texture2D(uStill, region0 + src / uStillSize).rgb;
-                        else c = vec3(0.0);
-                    }
-                    else c = texture2D(uTex, (uTexMat * vec4(tc, 0.0, 1.0)).xy).rgb;
-                    c = (c - 0.5) * uContrast + 0.5 + uBright;
-                    float l = dot(c, vec3(0.299, 0.587, 0.114));
-                    c = mix(vec3(l), c, uSat) * uTint;
-                    c = mix(c, 1.0 - c, uInvert) * uPic;
+                vec4 a = pic(q);
+                if (a.a > 0.5) c = adjust(a.rgb);
+                if (uMixB > 0.001) {
+                    // A dissolve: the two pictures mixed, each as it looks on its own (nothing dips to black)
+                    vec4 b = picB(q);
+                    c = mix(c, b.a > 0.5 ? adjust(b.rgb) : vec3(0.0), uMixB);
                 }
+                c *= uPic;
 
                 // Logarithmic spiral centred on the lens (drawn in undistorted lens space,
                 // so it is perfectly round through the optics).
@@ -460,5 +507,55 @@ class StereoRenderer(
                 gl_FragColor = vec4(clamp(c, 0.0, 1.0) * uFade, 1.0);
             }
         """
+    }
+}
+
+/** Where a picture's still is placed and what colour it is: frozen on the one going out, so it keeps its look. */
+class Look(val zoom: Float, val x: Float, val y: Float, val fit: Float, val rgb: Int) {
+    companion object {
+        /** The settings as they are now. */
+        fun now() = Look(Params.f("image.zoom"), Params.f("image.x"), Params.f("image.y"),
+            when (Params.s("image.fit")) { "fill" -> 1f; "stretch" -> 2f; else -> 0f }, Params.i("color.rgb"))
+    }
+}
+
+/** One of the two pictures: its kind, size, layout, a still waiting for the GPU, and its textures and surface. */
+class PictureSlot {
+    /** 0 black, 1 a video decoded to [surface], 2 a still, 3 a colour. */
+    @Volatile var mode = 0
+    @Volatile var stillW = 1
+    @Volatile var stillH = 1
+    @Volatile var picW = 1280
+    @Volatile var picH = 720
+    @Volatile var layout: String? = null
+    /** A still to put on the GPU on the next frame. */
+    @Volatile var pendingStill: android.graphics.Bitmap? = null
+    /** Null: follows the settings (image.*, color.rgb). */
+    @Volatile var frozen: Look? = null
+    internal var oesTex = 0
+    internal var stillTex = 0
+    internal var texture: SurfaceTexture? = null
+    @Volatile var surface: Surface? = null; internal set
+    @Volatile internal var frameAvailable = false
+    internal val texMatrix = FloatArray(16)
+
+    /** Empty again: black, no still held. */
+    fun clear() {
+        mode = 0; frozen = null; layout = null
+        if (stillW > 1 || stillH > 1) pendingStill = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        stillW = 1; stillH = 1
+    }
+}
+
+/** The shape of a picture's frame: how its layout splits into eyes. */
+private class Geo(val layout: String, vw: Int, vh: Int) {
+    val sideBySide = layout == "sbs" || layout == "hsbs"
+    val topBottom = layout == "tb" || layout == "htb"
+    val subW = if (sideBySide) 0.5f else 1f
+    val subH = if (topBottom) 0.5f else 1f
+    val aspect = when (layout) {
+        "sbs" -> vw * 0.5f / vh
+        "tb" -> vw / (vh * 0.5f)
+        else -> vw.toFloat() / vh // mono, and half-* formats stretch back to full
     }
 }
