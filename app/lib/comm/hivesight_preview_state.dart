@@ -36,7 +36,10 @@ class PreviewPicture {
 
   /// Where a film has got to, seconds in it.
   final double filmAt;
-  const PreviewPicture(this.source, this.alpha, this.filmAt);
+
+  /// A film that is held (paused by a cue).
+  final bool held;
+  const PreviewPicture(this.source, this.alpha, this.filmAt, [this.held = false]);
 }
 
 class PreviewState {
@@ -186,7 +189,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
     final oldSrc = before?['source'] as Map?;
     if (fading && p < 0.5) {
       // still the old one on its way out
-      shownPicture = oldSrc == null ? null : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, 0);
+      shownPicture = oldSrc == null ? null : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, 0, true);
     } else {
       final a = fading ? (p - 0.5) * 2 : 1.0;
       var at = 0.0;
@@ -195,7 +198,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
         at = ((src['from_s'] as num?)?.toDouble() ?? 0) + (filmPausedAt ?? (t - started - filmOffset));
         if (at < 0) at = 0;
       }
-      shownPicture = PreviewPicture(src, a, at);
+      shownPicture = PreviewPicture(src, a, at, filmPausedAt != null);
     }
   }
   return PreviewState(t, values, shown, shownPicture, music, voice, toys, ended);

@@ -11,6 +11,8 @@ import 'dart:math' as math;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:fvp/fvp.dart' as fvp;
+import 'package:video_player/video_player.dart';
 
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_preview_state.dart';
@@ -111,10 +113,13 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _clockWatch = Stopwatch();
   double _playFrom = 0;
   final _images = <String, Future<Uint8List>>{};
+  final _films = <String, Future<String>>{};
+  Directory? _filmDir;
 
   @override
   void dispose() {
     _timer?.cancel();
+    _filmDir?.delete(recursive: true).catchError((_) => _filmDir!);
     super.dispose();
   }
 
@@ -154,6 +159,29 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         ..start();
     }
   }
+
+  /// A film copied out of the recording to a temporary file the player can open (once).
+  Future<String> _filmFile(String name) => _films.putIfAbsent(name, () async {
+    final r = widget.source.mediaRanges[name];
+    if (r == null) throw StateError('no $name');
+    final dir = _filmDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
+    final out = File('${dir.path}${Platform.pathSeparator}${name.split('/').last}');
+    final from = await File(widget.source.path).open();
+    final to = await out.open(mode: FileMode.write);
+    try {
+      await from.setPosition(r[0]);
+      for (var left = r[1]; left > 0;) {
+        final b = await from.read(left < (1 << 20) ? left : (1 << 20));
+        if (b.isEmpty) break;
+        await to.writeFrom(b);
+        left -= b.length;
+      }
+    } finally {
+      await from.close();
+      await to.close();
+    }
+    return out.path;
+  });
 
   Future<Uint8List> _mediaBytes(String name) => _images.putIfAbsent(name, () async {
     final r = widget.source.mediaRanges[name];
@@ -562,7 +590,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         AspectRatio(
           aspectRatio: 16 / 9,
           child: ClipRect(
-            child: PreviewView(st: st, bytes: _mediaBytes),
+            child: PreviewView(st: st, bytes: _mediaBytes, playing: _playing, film: _filmFile),
           ),
         ),
         Row(
@@ -583,7 +611,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           ],
         ),
         const Text(
-          'One eye, flat. Words, spiral, colours and pictures are drawn; films show where they are, and sound and '
+          'One eye, flat. Words, spiral, colours, pictures and films are drawn (the film without its sound), and sound and '
           'toys are only listed. The light pulse is never flashed here.',
           style: TextStyle(color: Kc.dim, fontSize: 12),
         ),
@@ -754,7 +782,22 @@ Color _hex(Object? v) {
 class PreviewView extends StatelessWidget {
   final PreviewState st;
   final Future<Uint8List> Function(String) bytes;
-  const PreviewView({super.key, required this.st, required this.bytes});
+
+  /// Whether the preview is running, and where a film's file is (null: films are only a card).
+  final bool playing;
+  final Future<String> Function(String)? film;
+  const PreviewView({super.key, required this.st, required this.bytes, this.playing = false, this.film});
+
+  Widget _filmCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
+    color: const Color(0xFF14202C),
+    child: Center(
+      child: Text(
+        '${'${src['file']}'.split('/').last}\n${_clock(p.filmAt)} in',
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Kc.muted),
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -776,16 +819,16 @@ class PreviewView extends StatelessWidget {
                     )
                   : const SizedBox.expand(),
             ),
-            'file' => ColoredBox(
-              color: const Color(0xFF14202C),
-              child: Center(
-                child: Text(
-                  '${'${src['file']}'.split('/').last}\n${_clock(p!.filmAt)} in',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Kc.muted),
-                ),
-              ),
-            ),
+            'file' =>
+              film == null
+                  ? _filmCard(src, p!)
+                  : FilmPane(
+                      key: ValueKey('${src['file']}'),
+                      file: film!('${src['file']}'),
+                      at: p!.filmAt,
+                      playing: playing && !p.held,
+                      card: _filmCard(src, p),
+                    ),
             _ => const SizedBox.expand(),
           };
           picture = Opacity(opacity: p!.alpha.clamp(0.0, 1.0), child: picture);
@@ -869,4 +912,97 @@ class _SpiralPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SpiralPainter o) => true;
+}
+
+var _fvpReady = false;
+
+/// A film in the preview: copied out of the recording, opened, and held to where the preview is
+/// (played while it plays, put at its place when it is held or moved). Muted: sound isn't previewed.
+class FilmPane extends StatefulWidget {
+  final Future<String> file;
+  final double at;
+  final bool playing;
+
+  /// Shown while the film is being got ready, or if it can't be played.
+  final Widget card;
+  const FilmPane({super.key, required this.file, required this.at, required this.playing, required this.card});
+
+  @override
+  State<FilmPane> createState() => _FilmPaneState();
+}
+
+class _FilmPaneState extends State<FilmPane> {
+  VideoPlayerController? _c;
+  bool _failed = false;
+  bool _running = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+        fvp.registerWith(
+          options: {
+            'platforms': ['linux', 'windows', 'macos'],
+          },
+        );
+        _fvpReady = true;
+      }
+      final c = VideoPlayerController.file(File(await widget.file));
+      await c.initialize();
+      await c.setVolume(0);
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
+      setState(() => _c = c);
+      _sync(force: true);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(FilmPane old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync({bool force = false}) {
+    final c = _c;
+    if (c == null) return;
+    final want = Duration(milliseconds: (widget.at * 1000).round());
+    final drift = (c.value.position - want).inMilliseconds.abs();
+    if (widget.playing) {
+      if (force || drift > 400 || !_running) c.seekTo(want);
+      if (!_running) c.play();
+      _running = true;
+    } else {
+      if (_running) c.pause();
+      _running = false;
+      if (drift > 40) c.seekTo(want);
+    }
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (_failed || c == null) return widget.card;
+    return ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+      ),
+    );
+  }
 }
