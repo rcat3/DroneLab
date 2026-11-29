@@ -24,6 +24,7 @@ import 'app_profile.dart';
 import 'comm_controller.dart';
 import 'guide_presets.dart';
 import 'guide_settings.dart';
+import 'hivesight_api.dart';
 import 'conversations.dart';
 import 'hivesight_invite.dart';
 import 'hivesight_recording_writer.dart';
@@ -358,6 +359,8 @@ print(" ".join(missing))
         '$vesselPort',
         '--scenes',
         '${dir.path}/scenes.json',
+        '--api-tokens',
+        '${dir.path}/api-tokens.json',
         if (fxLibrary != null) ...['--fx-lib', fxLibrary!],
         ...options.args,
       ]);
@@ -547,6 +550,12 @@ print(" ".join(missing))
   /// The Guide's own presets for the panels, kept on this computer.
   final GuidePresets presetStore = GuidePresets();
   List<GuideVessel> vessels = const [];
+
+  /// Script access (the Guide API): the switch, tokens, clients, any that dropped.
+  ScriptsState scripts = const ScriptsState();
+
+  /// A token just made: shown once, then cleared with [dismissNewToken].
+  NewScriptToken? newToken;
   List<String> scenes = const [], presets = const [];
   double micDb = -100, outDb = -100;
   bool gateOpen = false;
@@ -613,12 +622,7 @@ print(" ".join(missing))
   /// it can take a while for a long video. Null when it's done, or why not.
   Future<String?> saveRecorded(String path, SignedRecording r) {
     _saving = Completer<String?>();
-    command('record_save', {
-      'path': path,
-      'manifest': base64Encode(r.manifest),
-      'sig': r.sig,
-      'timeline': r.timeline,
-    });
+    command('record_save', {'path': path, 'manifest': base64Encode(r.manifest), 'sig': r.sig, 'timeline': r.timeline});
     return _saving!.future.timeout(const Duration(minutes: 30), onTimeout: () => 'The sender never said it was saved');
   }
 
@@ -680,6 +684,9 @@ print(" ".join(missing))
         final why = (m['error'] as String?) ?? '';
         _saving?.complete(why.isEmpty ? null : why);
         _saving = null;
+      case 'api_token':
+        newToken = NewScriptToken(m['name'] as String? ?? '', m['token'] as String? ?? '');
+        notifyListeners();
       case 'vessel_left':
         // They used the exit gesture in the headset
         final who = vessels.where((v) => v.id == m['id']);
@@ -695,6 +702,8 @@ print(" ".join(missing))
       for (final c in m['clients'] as List<dynamic>)
         if ((c as Map<String, dynamic>)['role'] == 'vessel') _vessel(c, s),
     ];
+    final api = m['api'];
+    if (api is Map<String, dynamic>) scripts = ScriptsState.fromJson(api);
     scenes = [for (final x in m['scenes'] as List<dynamic>? ?? const []) x as String];
     presets = [for (final x in m['presets'] as List<dynamic>? ?? const []) x as String];
     micDb = (m['mic_db'] as num?)?.toDouble() ?? -100;
@@ -927,6 +936,24 @@ print(" ".join(missing))
   void playFile(String name) => command('media_play', {'file': name});
 
   void useCamera() => command('media_camera');
+
+  /// Script access: who may connect (off, this computer, the network).
+  void setScripts(ScriptsMode mode) => command('api_mode', {'mode': mode.name});
+
+  /// Make a token for a script; it comes back once, as [newToken]. [days]: until it stops working.
+  void makeToken(String name, List<String> scopes, {int? days}) =>
+      command('api_token_create', {'name': name, 'scopes': scopes, 'days': ?days});
+  void revokeToken(String id) => command('api_token_revoke', {'id': id});
+  void disconnectScript(String id) => command('api_disconnect', {'id': id});
+
+  /// A script that dropped: fade the session back up, or leave it as it is.
+  void resumeScript(String id) => command('api_resume', {'id': id});
+  void leaveScript(String id) => command('api_discard', {'id': id});
+  void dismissNewToken() {
+    newToken = null;
+    notifyListeners();
+  }
+
   void seek(double s) => command('media_seek', {'pos': s});
   void saveScene(String name) => command('scene_save', {'name': name});
   void loadScene(String name) => command('scene_load', {'name': name});

@@ -44,3 +44,4 @@ tools/mumble/data/
 
 # HiveSight sender: build_fx.sh output
 tools/hivesight-sender/build/
+tools/hivesight-sender/api-tokens.json

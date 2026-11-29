@@ -5,10 +5,12 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../comm/hivesight_api.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_invite.dart';
 import '../theme.dart';
 import 'guide_layout.dart';
+import 'scripts_dialog.dart';
 import 'timeline_editor.dart';
 
 class GuideTopBar extends StatelessWidget {
@@ -128,6 +130,8 @@ class GuideTopBar extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(width: 8),
+        _ScriptsButton(g, compact: compact),
         const SizedBox(width: 4),
         IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
         IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
@@ -143,6 +147,42 @@ class GuideTopBar extends StatelessWidget {
         const SizedBox(width: 4),
         LayoutMenu(compact: compact),
       ],
+    );
+  }
+}
+
+/// Scripts: off, or who is driving; amber when one has dropped and waits for you.
+class _ScriptsButton extends StatelessWidget {
+  final HiveSightGuide g;
+  final bool compact;
+  const _ScriptsButton(this.g, {required this.compact});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = g.scripts;
+    final dropped = s.held.isNotEmpty;
+    final on = s.mode != ScriptsMode.off;
+    final color = dropped ? Kc.warn : (on ? Kc.green : Kc.text);
+    final text = dropped
+        ? 'SCRIPT DROPPED'
+        : on
+        ? 'SCRIPTS${s.clients.isEmpty ? '' : ' ${s.clients.length}'}'
+        : 'SCRIPTS';
+    return Tooltip(
+      message: dropped
+          ? 'A script dropped: the session faded out. Open to resume it or leave it.'
+          : 'Let programs drive the session: ${s.mode.label}',
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          minimumSize: Size(compact ? 48 : 110, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          foregroundColor: color,
+          side: BorderSide(color: dropped ? Kc.warn : (on ? Kc.darkGreen : Kc.line)),
+        ),
+        onPressed: g.state == SenderState.running ? () => showScripts(context, g) : null,
+        icon: Icon(dropped ? Icons.link_off : Icons.terminal, size: 18),
+        label: Text(compact ? '' : text),
+      ),
     );
   }
 }

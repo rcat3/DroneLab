@@ -1,0 +1,102 @@
+# The HiveSight Guide API
+
+Scripts, programs and AIs can drive a session. A script sends the same cues the
+Guide page does, through the sender's [cue dispatcher](hivesight-dispatcher.md),
+so a recording is a log of cues and a script is a recording being written live
+(and a recorded run of a script is marked `scripted`).
+
+Code: `tools/hivesight-sender/api.py` (service, tokens, limits),
+`hivesight_client.py` (Python client and the `hivesight` command),
+`tests/api_test.py`. The Guide's side is `app/lib/comm/hivesight_api.dart` and
+`app/lib/ui/guide/scripts_dialog.dart` (the top bar's SCRIPTS button).
+
+## Who may connect
+
+The Guide's **Scripts** setting, off every time the sender starts:
+
+| Mode | Listens on | Needs |
+| --- | --- | --- |
+| Off | nothing | |
+| This computer | `127.0.0.1:8765`, plain | a token |
+| Network | also `0.0.0.0:8766`, TLS | a token, and the certificate's SHA-256 fingerprint (the Guide shows it; the client pins it) |
+
+Turning it on asks once. Turning it off, or deleting a token, sends the clients
+away at once (no fade), drops the cues they had waiting, and forgets what was
+held. Requests carrying an `Origin` header (web pages) are refused, and an
+address that sends ten wrong tokens in a minute is turned away for a minute.
+Beyond the local network, tunnel or port-forward: the TLS and token still apply.
+
+## Tokens
+
+Made in the Guide (name, scopes, optional expiry), shown once, kept by the
+sender as a SHA-256 hash in `api-tokens.json` (mode 0600, in the Guide's
+`hivesight` folder). Sent as `Authorization: Bearer hs_...`. Each token has
+scopes:
+
+- `settings`: `set`, `set_many` (not `photic.*`, and never `view.*`,
+  `preview.*`, `video.*`, `stream.*`, `media.file`, `media.source`)
+- `words`: `words`, `words_append`, `words_clear`
+- `picture`: `take`, `cue`, `next`, the queue, `media_play`, `media_seek`
+  (not the camera; files are named by their place in the media folder,
+  never absolute or with `..`)
+- `music`: the `music_*` commands
+- `toys`: `toys`, at full range (the Vessel's own Permissions apply)
+- `light_pulse`: `photic.*`. Not in a new token's defaults.
+
+Everything with no scope (the session, kick, recording, scenes, the camera, the
+API's own controls) is the Guide page's alone.
+
+## Limits
+
+In `api.LIMITS`, held to when a cue runs (so a cue scheduled ahead is held to
+them at its time, through `Dispatcher.run_guards`):
+
+- 20 cues a second, in bursts of 50
+- the look of the picture (`fx`, `spiral`, `color`, `image`, `photic`) changes
+  at most 6 times a second, so a script can't strobe. A smooth fade is many
+  small steps within that; a real `ramp` cue is a follow-up.
+- a light pulse never above 3 Hz (it follows `beats.beat_hz` when `photic.sync`
+  is on, so a beat that would push it past 3 Hz is refused whatever the scope)
+- 2000 cues waiting per client
+
+## HTTP
+
+All JSON, all with the token.
+
+- `GET /api/describe`: the commands a script may use, with fields and scopes,
+  the scopes and the limits.
+- `GET /api/state`: `{state, status}`, the settings tree and the status.
+- `POST /api/cue`: one cue, or `{"cues": [up to 500]}`; the answer is
+  `{ok, error}` (or `{results: [...]}`), status 422 when any was refused.
+  A cue may carry `at` (session clock, seconds) or `in` (from now).
+
+## WebSocket `/api/ws`
+
+Cues in, one JSON object each (`ref` is echoed back):
+
+- any command: answered by `{"type": "result", "ref", "ok", "error"}`
+- `{"type": "describe"}`, `{"type": "state"}`, `{"type": "ping"}`
+- `{"type": "resume"}`: after a drop (below)
+- `{"type": "bye"}`: leave on purpose
+
+And out: `hello` (name, scopes, limits, status), `status` each second when it
+changes (`clock`, `session`, `vessels` with their toy state, `on_air`, `held`),
+and `held` when the token reconnects with something to resume.
+
+## When a client drops
+
+A client that has run a cue over a WebSocket and then goes without `bye`
+leaves the session faded out: the sender sets `fx.fade` and `mix.master` to 0,
+stops the toys it had been driving (twice, as STOP TOYS does), and drops its
+waiting cues. It keeps the two levels and the last toy command per Vessel. The
+Guide shows "dropped" with **Resume** and **Leave it**. If the same token
+reconnects it is told (`held`) and may send `resume` (levels back, toys back as
+they were; subject to the Scripts switch and its scopes) or simply send new
+cues, which discard what was held (the fade stays as it left it). A client that
+only watched, or said `bye`, leaves nothing behind. `hivesight_client.Guide`
+says `bye` when its `with` ends.
+
+## Not yet
+
+A `ramp` cue, previews (`GET /api/preview`), a toys ramp on resume, the MCP
+server and examples (A3).
