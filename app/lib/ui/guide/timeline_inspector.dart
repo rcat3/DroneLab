@@ -1,36 +1,73 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Clip;
 import 'package:flutter/services.dart';
 
-import '../../comm/hivesight_timeline.dart';
+import '../../comm/hivesight_clips.dart';
 import '../../comm/hivesight_toy_cue.dart';
 import '../../comm/patterns.dart' show PatternLibrary, builtInPatterns;
 import '../../comm/board_protocol.dart' show OthersCommand;
 import '../theme.dart';
 import 'timeline_util.dart';
 
-/// The fields of one cue: its time and each of its settings, changed as typed.
+/// The fields of one clip: when it starts, how long it lasts and each of its settings, changed as typed.
 class Inspector extends StatelessWidget {
-  final TimelineDoc doc;
-  final int index;
+  final ClipDoc doc;
+  final Clip clip;
   final Set<String> media;
   final void Function(void Function()) onEdit;
-  const Inspector({super.key, required this.doc, required this.index, required this.media, required this.onEdit});
+  const Inspector({super.key, required this.doc, required this.clip, required this.media, required this.onEdit});
+
+  static const _names = {
+    ClipKind.look: 'A setting',
+    ClipKind.visual: 'Picture or video',
+    ClipKind.words: 'Words',
+    ClipKind.music: 'Music',
+    ClipKind.voice: 'Voice',
+    ClipKind.toys: 'Toys',
+  };
 
   @override
   Widget build(BuildContext context) {
-    final e = doc.events[index];
+    final e = clip.cue;
+    final point = clip.kind == ClipKind.look && e['type'] == 'set';
+    final noEnd = clip.kind == ClipKind.voice; // the format can't stop a voice: it plays its file
+    final fades = clip.kind == ClipKind.words || clip.kind == ClipKind.music || clip.kind == ClipKind.toys;
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Text(cueSummary(e), style: const TextStyle(fontSize: 16)),
+        Text(_names[clip.kind]!, style: const TextStyle(color: Kc.muted, fontSize: 12)),
+        Text(cueSummary(e), style: const TextStyle(fontSize: 16), maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
-        _field('Time (seconds)', '${e['t']}', (v) {
+        _field('Start (seconds)', '${clip.start}', (v) {
           final t = double.tryParse(v);
-          if (t != null && t >= 0 && t != TimelineDoc.timeOf(e)) onEdit(() => doc.move(index, t));
+          if (t != null && t >= 0 && t != clip.start) onEdit(() => clip.start = t);
         }),
-        for (final k in e.keys.where((k) => k != 't' && k != 'type')) ..._fieldsFor(e, k),
+        if (!point && !noEnd) ...[
+          if (clip.kind != ClipKind.look)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Runs to the end of the recording'),
+              value: clip.length == null,
+              onChanged: (v) => onEdit(() => clip.length = v ? null : 5.0),
+            ),
+          if (clip.length != null)
+            _field('Lasts (seconds)', '${clip.length}', (v) {
+              final n = double.tryParse(v);
+              if (n != null && n > 0 && n != clip.length) onEdit(() => clip.length = n);
+            }),
+        ],
+        if (fades && clip.length != null)
+          _field(
+            clip.kind == ClipKind.toys ? 'Fade out over (seconds, 0 is a cut)' : 'Fades out over (seconds)',
+            '${clip.fadeOut}',
+            (v) {
+              final n = double.tryParse(v);
+              if (n != null && n >= 0 && n != clip.fadeOut) onEdit(() => clip.fadeOut = n);
+            },
+          ),
+        for (final k in e.keys.where((k) => !const {'type', 'layer'}.contains(k) && !(k == 's' && e['type'] == 'ramp')))
+          ..._fieldsFor(e, k),
       ],
     );
   }
@@ -119,7 +156,9 @@ class Inspector extends StatelessWidget {
         if (entry == null) return;
         onEdit(() {
           e['v'] = ToyCue.set(c.mask, c.levels, speed: c.speed, react: c.react, hash: entry.pattern.hash).encode();
-          ToyParts.add(doc, e, entry.pattern);
+          if (!doc.parts.any((p) => ToyParts.partOf(p) == entry.pattern.hashHex)) {
+            doc.parts.addAll([for (final c in ToyParts.cuesFor(entry.pattern, 0)) {...c}..remove('t')]);
+          }
         });
       } else {
         put(with_(pattern: x == 'None' ? null : x));
@@ -247,7 +286,7 @@ class Inspector extends StatelessWidget {
       decoration: InputDecoration(labelText: label),
       maxLines: lines,
       onChanged: changed,
-      inputFormatters: lines == 1 && label.startsWith('Time')
+      inputFormatters: lines == 1 && RegExp(r'^(Start|Lasts|Fade)').hasMatch(label)
           ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
           : null,
     ),
