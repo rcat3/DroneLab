@@ -20,7 +20,7 @@ import 'timeline_util.dart';
 
 const timelineLabelWidth = 112.0;
 const timelineRulerHeight = 26.0;
-const timelineRowHeight = 40.0;
+const timelineRowHeight = 36.0;
 
 /// The colour of a kind of clip.
 Color clipColor(ClipKind k) => switch (k) {
@@ -583,7 +583,11 @@ class TimelineView extends StatelessWidget {
     final open0 = naturalLength?.call(c) ?? math.max(length - c.start, 1);
     final w = point ? 14.0 : math.max(((c.length ?? open0) * zoom), 8.0);
     final sel = i == selected || picked.contains(i);
-    final color = clipColor(c.kind);
+    // a colour picture is drawn in its own colour
+    final src = c.cue['source'];
+    final color = c.kind == ClipKind.visual && src is Map && src['kind'] == 'color'
+        ? Color(0xFF000000 | (((src['rgb'] as num?) ?? 0).toInt() & 0xFFFFFF))
+        : clipColor(c.kind);
     final overlap = doc.transitionAt(c) != null;
     final fi = overlap ? null : c.fadeIn, fo = c.canFadeOut ? c.fadeOut : null;
     final fiW = ((fi ?? 0) * zoom).clamp(0.0, w).toDouble();

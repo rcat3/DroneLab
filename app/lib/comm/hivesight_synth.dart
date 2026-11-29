@@ -1,0 +1,229 @@
+/// Sounds the Vessel makes up itself, made up again for the editor's preview: binaural beats, and the typing sounds of
+/// words that type themselves out. They are approximations (the Vessel's device does the real thing, with its own
+/// synthesis), but they follow the recording: what the settings are doing is read from [previewAt] every
+/// [controlStep] seconds, so a beat that glides or a volume that fades is heard gliding and fading.
+///
+/// Each comes out as one stereo WAV as long as the recording, silent where nothing sounds, so that the preview can
+/// play it as a sound that starts at 0 and follows the playhead.
+library;
+
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'hivesight_preview_state.dart';
+import 'hivesight_timeline.dart';
+
+const synthRate = 12000;
+
+/// How often the settings are read, seconds.
+const controlStep = 0.25;
+
+/// The longest a synthesised sound goes on, seconds (past it, silence).
+const synthMost = 900.0;
+
+/// What the binaural beats are doing at a moment.
+class BeatPoint {
+  final bool on;
+  final double carrier, beat, bandwidth, volume, noiseVolume;
+
+  /// 'tone', 'pink' or 'white'.
+  final String source;
+  const BeatPoint(this.on, this.carrier, this.beat, this.bandwidth, this.volume, this.noiseVolume, this.source);
+
+  double get level => on ? volume : 0;
+}
+
+/// Whether anything in [doc] turns the beats on (so it is worth reading the settings through it).
+bool hasBeats(TimelineDoc doc) {
+  bool on(Object? v) => v == true || (v is num && v != 0);
+  if (doc.start['beats'] is Map && on((doc.start['beats'] as Map)['on'])) return true;
+  return doc.events.any(
+    (e) => (e['type'] == 'set' || e['type'] == 'ramp') && e['path'] == 'beats.on' && on(e['value'] ?? e['to']),
+  );
+}
+
+/// The beats settings through the recording, one point every [controlStep] seconds from 0 to [seconds].
+List<BeatPoint> beatPoints(TimelineDoc doc, double seconds) {
+  final points = <BeatPoint>[];
+  final n = (math.min(seconds, synthMost) / controlStep).ceil() + 1;
+  for (var i = 0; i < n; i++) {
+    final s = previewAt(doc, i * controlStep);
+    final master = s.number('mix.master', 1);
+    points.add(
+      BeatPoint(
+        s.flag('beats.on'),
+        s.number('beats.carrier_hz', 200),
+        s.number('beats.beat_hz', 6),
+        s.number('beats.noise_bw', 1500),
+        s.number('mix.beats_vol', 0.25) * master,
+        s.number('mix.noise_vol', 0) * master,
+        '${s.values['beats.source'] ?? 'tone'}',
+      ),
+    );
+  }
+  return points;
+}
+
+/// The beats as a stereo WAV [seconds] long: the left ear has the carrier, the right has it [BeatPoint.beat] Hz higher.
+/// For noise ("pink" or "white") each ear has a band of noise made of partials, the right ear's all that much higher,
+/// so the beat is in it as it is in the Vessel's.
+Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthRate}) {
+  final n = (math.min(seconds, synthMost) * rate).round();
+  final out = Int16List(n * 2);
+  if (points.isEmpty) return wavOf(out, rate);
+  const partials = 16;
+  final rand = math.Random(7);
+  final phase = List<double>.generate(partials, (_) => rand.nextDouble() * 2 * math.pi);
+  final phaseR = [...phase];
+  var pl = 0.0, pr = 0.0;
+  var pinkB0 = 0.0, pinkB1 = 0.0, pinkB2 = 0.0;
+  const tau = 2 * math.pi;
+  for (var i = 0; i < n; i++) {
+    final x = i / rate / controlStep;
+    final k = math.min(x.floor(), points.length - 1);
+    final a = points[k], b = points[math.min(k + 1, points.length - 1)];
+    final f = x - k;
+    double lerp(double p, double q) => p + (q - p) * f;
+    final level = lerp(a.level, b.level);
+    final bed = lerp(a.on ? a.noiseVolume : 0, b.on ? b.noiseVolume : 0);
+    if (level <= 0.0005 && bed <= 0.0005) {
+      continue;
+    }
+    final carrier = lerp(a.carrier, b.carrier), beat = lerp(a.beat, b.beat);
+    double l = 0, r = 0;
+    if (level > 0.0005) {
+      if (a.source == 'tone') {
+        l = math.sin(pl);
+        r = math.sin(pr);
+        pl += tau * carrier / rate;
+        pr += tau * (carrier + beat) / rate;
+      } else {
+        // a band of noise: partials spread across it, the right ear's all raised by the beat
+        final bw = math.max(50.0, lerp(a.bandwidth, b.bandwidth));
+        final low = math.max(30.0, carrier - bw / 2), step = bw / partials;
+        for (var p = 0; p < partials; p++) {
+          final hz = low + step * (p + 0.5);
+          final weight = a.source == 'pink' ? math.sqrt(low + bw / 2) / math.sqrt(hz) : 1.0;
+          phase[p] += tau * hz / rate;
+          phaseR[p] += tau * (hz + beat) / rate;
+          l += weight * math.sin(phase[p]);
+          r += weight * math.sin(phaseR[p]);
+        }
+        final norm = 1 / math.sqrt(partials * 1.6);
+        l *= norm;
+        r *= norm;
+      }
+    }
+    var white = 0.0;
+    if (bed > 0.0005) {
+      // pink noise in both ears (Paul Kellet's filter)
+      final w = rand.nextDouble() * 2 - 1;
+      pinkB0 = 0.99765 * pinkB0 + w * 0.0990460;
+      pinkB1 = 0.96300 * pinkB1 + w * 0.2965164;
+      pinkB2 = 0.57000 * pinkB2 + w * 1.0526913;
+      white = (pinkB0 + pinkB1 + pinkB2 + w * 0.1848) * 0.25 * bed;
+    }
+    out[i * 2] = _s16((l * level * 0.8 + white) * 32767);
+    out[i * 2 + 1] = _s16((r * level * 0.8 + white) * 32767);
+  }
+  return wavOf(out, rate);
+}
+
+/// Words that type themselves out with a sound: when, what they say, how fast and what it sounds like.
+class TypeBurst {
+  final double t, speed, level;
+  final String text, sound;
+  const TypeBurst(this.t, this.text, this.speed, this.sound, this.level);
+}
+
+const typeSounds = ['tick', 'scan', 'pulse', 'fm', 'blip', 'click'];
+
+/// The typing in [doc]: each `words` cue that types itself out with a sound.
+List<TypeBurst> typeBursts(TimelineDoc doc) {
+  final out = <TypeBurst>[];
+  for (final e in doc.events) {
+    if (e['type'] != 'words' || e['typing'] != true) continue;
+    final sound = '${e['type_sound'] ?? 'off'}';
+    if (!typeSounds.contains(sound)) continue;
+    final t = TimelineDoc.timeOf(e);
+    final s = previewAt(doc, t);
+    final speed = (((e['type_speed'] as num?) ?? 25).toDouble()).clamp(2.0, 120.0);
+    out.add(
+      TypeBurst(t, '${e['text'] ?? ''}', speed, sound, s.number('mix.type_vol', 0.5) * s.number('mix.master', 1)),
+    );
+  }
+  return out;
+}
+
+/// The typing sounds as a stereo WAV [seconds] long: a sound for each letter (not for spaces) when it is typed, and no
+/// more than 25 a second.
+Uint8List renderTyping(List<TypeBurst> bursts, double seconds, {int rate = synthRate}) {
+  final n = (math.min(seconds, synthMost) * rate).round();
+  final mono = Float32List(n);
+  final rand = math.Random(11);
+  for (final b in bursts) {
+    final every = math.max(1, (b.speed / 25).ceil());
+    var typed = 0;
+    for (var i = 0; i < b.text.length; i++) {
+      final c = b.text.codeUnitAt(i);
+      if (c <= 32) continue;
+      if (typed++ % every != 0) continue;
+      final at = ((b.t + i / b.speed) * rate).round();
+      if (at >= n) break;
+      _stamp(mono, at, b.sound, c, b.level * 0.5, rate, rand);
+    }
+  }
+  final out = Int16List(n * 2);
+  for (var i = 0; i < n; i++) {
+    final v = _s16(mono[i] * 32767);
+    out[i * 2] = v;
+    out[i * 2 + 1] = v;
+  }
+  return wavOf(out, rate);
+}
+
+/// One letter's sound put into [buf] at sample [at]: like the Vessel's, but made up on the spot.
+void _stamp(Float32List buf, int at, String sound, int code, double gain, int rate, math.Random rand) {
+  final (ms, voice) = switch (sound) {
+    'tick' => (8, (double t, int i) => (math.sin(2 * math.pi * 3200 * t) * 0.6 + (rand.nextDouble() * 2 - 1) * 0.4)),
+    'click' => (10, (double t, int i) => (rand.nextDouble() * 2 - 1) * 0.9),
+    'scan' => (45, (double t, int i) => math.sin(2 * math.pi * (800 * t + 17000 * t * t))),
+    'pulse' => (60, (double t, int i) => math.sin(2 * math.pi * 90 * t)),
+    'fm' => (70, (double t, int i) => math.sin(2 * math.pi * 1200 * t + 3 * math.sin(2 * math.pi * 300 * t))),
+    _ => (40, (double t, int i) => math.sin(2 * math.pi * (600 + (code % 24) * 40) * t)), // blip
+  };
+  final len = rate * ms ~/ 1000;
+  for (var i = 0; i < len && at + i < buf.length; i++) {
+    final t = i / rate;
+    buf[at + i] += voice(t, i) * math.exp(-5 * i / len) * gain;
+  }
+}
+
+int _s16(double v) => v.isNaN ? 0 : v.clamp(-32768.0, 32767.0).round();
+
+/// 16-bit stereo samples as a WAV file's bytes.
+Uint8List wavOf(Int16List stereo, int rate) {
+  final data = stereo.lengthInBytes;
+  final b = ByteData(44 + data);
+  void text(int at, String s) {
+    for (var i = 0; i < s.length; i++) {
+      b.setUint8(at + i, s.codeUnitAt(i));
+    }
+  }
+
+  text(0, 'RIFF');
+  b.setUint32(4, 36 + data, Endian.little);
+  text(8, 'WAVEfmt ');
+  b.setUint32(16, 16, Endian.little);
+  b.setUint16(20, 1, Endian.little); // PCM
+  b.setUint16(22, 2, Endian.little); // two channels
+  b.setUint32(24, rate, Endian.little);
+  b.setUint32(28, rate * 4, Endian.little);
+  b.setUint16(32, 4, Endian.little);
+  b.setUint16(34, 16, Endian.little);
+  text(36, 'data');
+  b.setUint32(40, data, Endian.little);
+  final bytes = b.buffer.asUint8List();
+  bytes.setRange(44, 44 + data, stereo.buffer.asUint8List(stereo.offsetInBytes, data));
+  return bytes;
+}
