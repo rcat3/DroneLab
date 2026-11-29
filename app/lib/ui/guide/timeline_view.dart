@@ -74,6 +74,13 @@ class TimelineView extends StatelessWidget {
   final void Function(int clip, DragKind kind, double seconds, int tracks) onDrag;
   final VoidCallback onDragEnd;
 
+  /// The picture whose transition (the overlap with the one before) is selected, an index into [ClipDoc.clips].
+  final int? selectedTransition;
+  final void Function(int clip) onSelectTransition;
+
+  /// A right click on a transition.
+  final void Function(int clip, Offset at) onTransitionMenu;
+
   /// Zoom by [factor] with the time at [dx] pixels in staying where it is (Ctrl and the wheel).
   final void Function(double factor, double dx) onZoom;
 
@@ -90,6 +97,9 @@ class TimelineView extends StatelessWidget {
     required this.onDrag,
     required this.onDragEnd,
     required this.onZoom,
+    this.selectedTransition,
+    required this.onSelectTransition,
+    required this.onTransitionMenu,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -143,6 +153,7 @@ class TimelineView extends StatelessWidget {
                           _ruler(width),
                           for (var i = 0; i < rows; i++) _rowBackground(i, width),
                           for (var i = 0; i < doc.clips.length; i++) _clip(i, length),
+                          for (var i = 0; i < doc.clips.length; i++) ..._transition(i),
                           Positioned(
                             left: t * zoom - 6,
                             top: 0,
@@ -241,6 +252,86 @@ class TimelineView extends StatelessWidget {
     );
   }
 
+  /// The transition into picture [i]: where it overlaps the one before. A click selects it, a right click offers
+  /// what to change, and its two edges drag (the left one moves where [i] starts, the right one where the earlier
+  /// picture ends), which makes it longer or shorter.
+  List<Widget> _transition(int i) {
+    final b = doc.clips[i];
+    final t = doc.transitionAt(b);
+    if (t == null) return const [];
+    final dissolve = b.transition == 'dissolve';
+    final sel = selectedTransition == i;
+    final w = math.max(t.length * zoom, 14.0);
+    final h = timelineRowHeight - 8;
+    final from = doc.clips.indexOf(t.from);
+    return [
+      Positioned(
+        left: b.start * zoom,
+        top: timelineRowHeight * b.track + timelineRulerHeight + 4,
+        width: w,
+        height: h,
+        child: Tooltip(
+          message:
+              '${dissolve ? 'Dissolve' : 'Fade'}, ${clock(t.length)}\nClick to change it, drag an edge to resize it',
+          waitDuration: const Duration(milliseconds: 600),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onSelectTransition(i),
+            onSecondaryTapDown: (d) => onTransitionMenu(i, d.globalPosition),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: (dissolve ? const Color(0xFFFF9F43) : const Color(0xFF2B2B3A)).withValues(alpha: 0.82),
+                      borderRadius: BorderRadius.circular(3),
+                      border: Border.all(color: sel ? Colors.white : Colors.black45, width: sel ? 2 : 1),
+                    ),
+                    child: CustomPaint(painter: _TransitionPainter(dissolve)),
+                  ),
+                ),
+                if (w >= 24) ...[
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 6,
+                    child: _DragZone(
+                      cursor: SystemMouseCursors.resizeLeftRight,
+                      onStart: () {
+                        onSelectTransition(i);
+                        onDragStart(i, DragKind.trimStart);
+                      },
+                      onUpdate: (d) => onDrag(i, DragKind.trimStart, d.dx / zoom, 0),
+                      onEnd: onDragEnd,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 6,
+                    child: _DragZone(
+                      cursor: SystemMouseCursors.resizeLeftRight,
+                      onStart: () {
+                        onSelectTransition(i);
+                        onDragStart(from, DragKind.trimEnd);
+                      },
+                      onUpdate: (d) => onDrag(from, DragKind.trimEnd, d.dx / zoom, 0),
+                      onEnd: onDragEnd,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
   Widget _clip(int i, double length) {
     final c = doc.clips[i];
     final point = c.length == 0;
@@ -248,7 +339,8 @@ class TimelineView extends StatelessWidget {
     final w = point ? 14.0 : math.max(((c.length ?? math.max(length - c.start, 1)) * zoom), 8.0);
     final sel = i == selected;
     final color = clipColor(c.kind);
-    final fi = c.fadeIn, fo = c.canFadeOut ? c.fadeOut : null;
+    final overlap = doc.transitionAt(c) != null;
+    final fi = overlap ? null : c.fadeIn, fo = c.canFadeOut ? c.fadeOut : null;
     final fiW = ((fi ?? 0) * zoom).clamp(0.0, w).toDouble();
     final foW = ((fo ?? 0) * zoom).clamp(0.0, w).toDouble();
     final trim = !point && w >= 24;
@@ -364,6 +456,43 @@ class TimelineView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The X (or the pinch, for a fade through black) between two pictures that overlap, drawn over both.
+class _TransitionPainter extends CustomPainter {
+  final bool dissolve;
+  _TransitionPainter(this.dissolve);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = Colors.white.withValues(alpha: 0.9)
+      ..strokeWidth = 1.4
+      ..style = PaintingStyle.stroke;
+    final w = size.width, h = size.height;
+    if (dissolve) {
+      canvas.drawLine(Offset.zero, Offset(w, h), line);
+      canvas.drawLine(Offset(0, h), Offset(w, 0), line);
+    } else {
+      canvas.drawPath(
+        Path()
+          ..moveTo(0, 0)
+          ..lineTo(w / 2, h / 2)
+          ..lineTo(0, h),
+        line,
+      );
+      canvas.drawPath(
+        Path()
+          ..moveTo(w, 0)
+          ..lineTo(w / 2, h / 2)
+          ..lineTo(w, h),
+        line,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TransitionPainter o) => o.dissolve != dissolve;
 }
 
 /// Something dragged with the mouse: it keeps where the drag began, so it still knows when the timeline around it

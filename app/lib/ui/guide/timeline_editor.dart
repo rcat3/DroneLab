@@ -29,7 +29,7 @@ import 'timeline_view.dart';
 import 'timeline_preview.dart';
 import 'timeline_util.dart';
 
-export 'timeline_preview.dart' show PreviewView, VideoPane, SoundBank;
+export 'timeline_preview.dart' show PreviewView, VideoPane, SoundBank, PreRoll;
 export 'timeline_util.dart' show mediaKindOf, cueSummary;
 
 /// The editor's start: a recording to open, or a new one from nothing.
@@ -119,6 +119,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// The selected clip (an index into [ClipDoc.clips]).
   int? _sel;
+
+  /// The picture whose transition is selected (an index into [ClipDoc.clips]).
+  int? _selT;
   double _zoom = 40; // pixels a second
   bool _dirty = false;
   bool _saving = false;
@@ -127,6 +130,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   // A drag in progress: the clip as it was and the whole recording as it was (for undo)
   Clip? _dragOrig;
+  int? _dragIndex;
   String? _dragBefore;
   final _scroll = ScrollController();
 
@@ -247,9 +251,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _redo.clear();
     setState(() {
       change();
+      clips.normalizeTransitions();
       doc = clips.toTimeline();
       _dirty = true;
       if (_sel != null && _sel! >= clips.clips.length) _sel = null;
+      _keepTransition();
     });
   }
 
@@ -260,6 +266,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       clips = ClipDoc.parse(from.removeLast());
       doc = clips.toTimeline();
       _sel = null;
+      _selT = null;
       _version++;
       _dirty = true;
     });
@@ -357,6 +364,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   Widget _inspectorPanel() {
+    if (_selT != null && _selT! < clips.clips.length) return _transitionInspector(_selT!);
     final c = _clip;
     if (c == null) {
       return const Center(
@@ -823,7 +831,20 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   void _dragStart(int i, DragKind kind) {
     _dragBefore = clips.toText();
     _dragOrig = clips.clips[i].copy();
-    setState(() => _sel = i);
+    _dragIndex = i;
+    // dragging the edge of a picture in the selected transition keeps it selected
+    final t = _selT;
+    final keep =
+        t != null &&
+        t < clips.clips.length &&
+        (kind == DragKind.trimStart || kind == DragKind.trimEnd) &&
+        (i == t || identical(clips.transitionAt(clips.clips[t])?.from, clips.clips[i]));
+    setState(() {
+      if (!keep) {
+        _sel = i;
+        _selT = null;
+      }
+    });
   }
 
   void _drag(int i, DragKind kind, double dt, int dTracks) {
@@ -875,13 +896,15 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   void _dragEnd() {
-    final i = _sel, before = _dragBefore;
+    final i = _dragIndex, before = _dragBefore;
+    _dragIndex = null;
     _dragOrig = null;
     _dragBefore = null;
     if (i == null || before == null || i >= clips.clips.length) return;
     final c = clips.clips[i];
     final left = clips.tracks[c.track];
     _settle(c);
+    clips.normalizeTransitions();
     final gone = clips.tracks.indexOf(left);
     if (gone >= 0 && !clips.clips.any((o) => o.track == gone) && clips.tracksOf(left.kind).length > 1) {
       clips.removeTrack(gone);
@@ -894,19 +917,34 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         _dirty = true;
       }
       doc = clips.toTimeline();
+      _keepTransition();
       _version++;
     });
   }
 
-  /// A clip dropped on top of another on its track goes to a track of its kind with room, or to a new one.
+  /// A clip dropped on top of another on its track goes to a track of its kind with room, or to a new one. A picture
+  /// may overlap its neighbours there (one before it and one after it) as a transition.
   void _settle(Clip c) {
-    bool clash(int track) => clips.clips.any((o) {
-      if (identical(o, c) || o.track != track) return false;
-      final ae = o.end ?? double.infinity, be = c.end ?? double.infinity;
-      final ao = math.max(ae - o.start, 0.01), bo = math.max(be - c.start, 0.01);
-      return o.start < c.start + (be.isInfinite ? 1e9 : bo) - 1e-3 &&
-          c.start < o.start + (ae.isInfinite ? 1e9 : ao) - 1e-3;
-    });
+    bool clash(int track) {
+      var before = 0, after = 0;
+      for (final o in clips.clips) {
+        if (identical(o, c) || o.track != track) continue;
+        final ae = o.end ?? double.infinity, be = c.end ?? double.infinity;
+        final overlap =
+            o.start < c.start + math.max(be - c.start, 0.01) - 1e-3 &&
+            c.start < o.start + math.max(ae - o.start, 0.01) - 1e-3;
+        if (!overlap) continue;
+        if (ClipDoc.isTransition(o, c)) {
+          before++;
+        } else if (ClipDoc.isTransition(c, o)) {
+          after++;
+        } else {
+          return true;
+        }
+      }
+      return before > 1 || after > 1;
+    }
+
     if (!clash(c.track)) return;
     final mine = clips.tracksOf(c.kind)..sort((a, b) => (a - c.track).abs().compareTo((b - c.track).abs()));
     for (final t in mine) {
@@ -916,6 +954,100 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       }
     }
     c.track = clips.addTrack(c.kind);
+  }
+
+  /// Forgets the selected transition if it's gone (the pictures no longer overlap, or the clip is).
+  void _keepTransition() {
+    final i = _selT;
+    if (i != null && (i >= clips.clips.length || clips.transitionAt(clips.clips[i]) == null)) _selT = null;
+  }
+
+  Future<void> _transitionMenu(int i, Offset at) async {
+    setState(() {
+      _selT = i;
+      _sel = null;
+    });
+    final pick = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: const [
+        PopupMenuItem(value: 'dissolve', child: Text('Dissolve')),
+        PopupMenuItem(value: 'fade', child: Text('Fade through black')),
+        PopupMenuItem(value: 'length', child: Text('Set the length…')),
+        PopupMenuDivider(),
+        PopupMenuItem(value: 'remove', child: Text('Remove the transition')),
+      ],
+    );
+    if (pick == null || !mounted || i >= clips.clips.length) return;
+    final b = clips.clips[i];
+    switch (pick) {
+      case 'remove':
+        _edit(() => clips.removeTransition(b));
+      case 'length':
+        final t = clips.transitionAt(b);
+        final r = await _ask('Transition length', ['Seconds'], [t?.length ?? 1], 'Set it');
+        if (r != null && mounted) _edit(() => clips.setTransition(b, length: r[0]));
+      default:
+        _edit(() => clips.setTransition(b, effect: pick));
+    }
+  }
+
+  Widget _transitionInspector(int i) {
+    final b = clips.clips[i];
+    final t = clips.transitionAt(b);
+    if (t == null) return const SizedBox.shrink();
+    final label = '${b.transition}';
+    return ListView(
+      key: ValueKey('transition-${identityHashCode(b)}-$_version'),
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text('Transition', style: TextStyle(color: Kc.muted, fontSize: 12)),
+        Text(
+          'From ${cueSummary(t.from.cue)}\nto ${cueSummary(b.cue)}',
+          style: const TextStyle(fontSize: 14),
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: label == 'fade' ? 'fade' : 'dissolve',
+          decoration: const InputDecoration(labelText: 'How it goes'),
+          items: const [
+            DropdownMenuItem(value: 'dissolve', child: Text('Dissolve (one picture into the other)')),
+            DropdownMenuItem(value: 'fade', child: Text('Fade through black')),
+          ],
+          onChanged: (x) {
+            if (x != null) _edit(() => clips.setTransition(b, effect: x));
+          },
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          initialValue: '${t.length}',
+          decoration: const InputDecoration(labelText: 'Lasts (seconds)'),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+          onChanged: (v) {
+            final n = double.tryParse(v);
+            if (n != null && n >= 0.1) _edit(() => clips.setTransition(b, length: n));
+          },
+        ),
+        const Padding(
+          padding: EdgeInsets.only(top: 4, bottom: 12),
+          child: Text(
+            'It lasts as long as the two pictures overlap: drag the edges of the transition on the timeline, or the edges of either picture.',
+            style: TextStyle(color: Kc.dim, fontSize: 12),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => _edit(() => clips.removeTransition(b)),
+            icon: const Icon(Icons.close, size: 18),
+            label: const Text('Remove the transition'),
+          ),
+        ),
+      ],
+    );
   }
 
   void _splitHere() {
@@ -1017,7 +1149,16 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           t: _t,
           zoom: _zoom,
           scroll: _scroll,
-          onSelect: (i) => setState(() => _sel = i),
+          onSelect: (i) => setState(() {
+            _sel = i;
+            _selT = null;
+          }),
+          selectedTransition: _selT,
+          onSelectTransition: (i) => setState(() {
+            _selT = i;
+            _sel = null;
+          }),
+          onTransitionMenu: _transitionMenu,
           onSeek: _seek,
           onDragStart: _dragStart,
           onDrag: _drag,
@@ -1115,6 +1256,25 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   );
 
   // --------------------------------------------------------------------- preview
+  /// The videos that start in the next few seconds, to be got ready.
+  List<PreRoll> _preload() {
+    final out = <PreRoll>[];
+    for (final c in clips.clips) {
+      final src = c.cue['source'];
+      if (c.kind != ClipKind.visual || src is! Map || src['kind'] != 'file') continue;
+      if (c.start <= _t || c.start > _t + 4) continue;
+      out.add(
+        PreRoll(
+          '${src['file']}',
+          ((src['from_s'] as num?) ?? 0).toDouble(),
+          loop: src['loop'] == true,
+          layout: '${src['layout'] ?? 'mono'}',
+        ),
+      );
+    }
+    return out;
+  }
+
   Widget _previewPanel() {
     final st = previewAt(doc, _t);
     final length = doc.length;
@@ -1132,6 +1292,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                 playing: _playing,
                 video: _videoFile,
                 volume: _sound ? 1 : 0,
+                preload: _preload(),
               ),
             ),
           ),

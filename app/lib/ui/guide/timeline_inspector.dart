@@ -77,16 +77,38 @@ class Inspector extends StatelessWidget {
     if (k == 'source' && v is Map) return _source(e, Map<String, dynamic>.from(v));
     if (k == 'transition' && v is Map) {
       final tr = Map<String, dynamic>.from(v);
+      final over = doc.transitionAt(clip);
       return [
-        _choice('Change by', '${tr['effect'] ?? 'cut'}', const [
-          'cut',
-          'fade',
-          'dissolve',
-        ], (x) => onEdit(() => e[k] = {...tr, 'effect': x})),
-        _field('Change takes (seconds)', '${tr['s'] ?? 0}', (x) {
-          final n = double.tryParse(x);
-          if (n != null && n >= 0 && n <= 60) onEdit(() => e[k] = {...tr, 's': n});
-        }),
+        _choice(
+          over == null ? 'Change by' : 'Transition',
+          '${tr['effect'] ?? 'cut'}',
+          over == null ? const ['cut', 'fade', 'dissolve'] : const ['dissolve', 'fade', 'cut'],
+          (x) => onEdit(() {
+            if (over != null && x == 'cut') {
+              doc.removeTransition(clip);
+            } else if (over != null) {
+              doc.setTransition(clip, effect: x);
+            } else {
+              e[k] = {...tr, 'effect': x};
+            }
+          }),
+          labels: over == null
+              ? const {}
+              : const {'dissolve': 'Dissolve', 'fade': 'Fade through black', 'cut': 'None (a cut)'},
+        ),
+        if (over == null)
+          _field('Change takes (seconds)', '${tr['s'] ?? 0}', (x) {
+            final n = double.tryParse(x);
+            if (n != null && n >= 0 && n <= 60) onEdit(() => e[k] = {...tr, 'effect': tr['effect'], 's': n});
+          })
+        else
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Lasts as long as this overlaps the picture before it. Drag the edges of the transition on the timeline, or click it.',
+              style: TextStyle(color: Kc.dim, fontSize: 12),
+            ),
+          ),
       ];
     }
     if (k == 'v' && e['type'] == 'toys' && v is String) return _toys(e, v);
@@ -157,7 +179,9 @@ class Inspector extends StatelessWidget {
         onEdit(() {
           e['v'] = ToyCue.set(c.mask, c.levels, speed: c.speed, react: c.react, hash: entry.pattern.hash).encode();
           if (!doc.parts.any((p) => ToyParts.partOf(p) == entry.pattern.hashHex)) {
-            doc.parts.addAll([for (final c in ToyParts.cuesFor(entry.pattern, 0)) {...c}..remove('t')]);
+            doc.parts.addAll([
+              for (final c in ToyParts.cuesFor(entry.pattern, 0)) {...c}..remove('t'),
+            ]);
           }
         });
       } else {

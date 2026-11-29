@@ -82,6 +82,8 @@ void main() {
               onDrag: (_, _, _, _) {},
               onDragEnd: () {},
               onZoom: (_, _) {},
+              onSelectTransition: (_) {},
+              onTransitionMenu: (_, _) {},
             ),
           ),
         ),
@@ -182,6 +184,58 @@ void main() {
       await t.sendKeyEvent(LogicalKeyboardKey.keyS);
       await t.pump();
       expect(wordsBar(), findsNWidgets(2));
+      await leave(t);
+    });
+
+    Future<void> openPictures(WidgetTester t, String effect) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(
+            g: _Guide(),
+            source: null,
+            doc: TimelineDoc.parse(
+              '{"events":[{"t":0,"type":"picture","source":{"kind":"color","rgb":255},"transition":{"effect":"cut","s":0}},'
+              '{"t":5,"type":"picture","source":{"kind":"color","rgb":65280},"transition":{"effect":"$effect","s":${effect == 'cut' ? 0 : 2}}},'
+              '{"t":10,"type":"end"}]}',
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+    }
+
+    Finder transition() =>
+        find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith(RegExp('Dissolve|Fade')));
+
+    testWidgets('an overlap of two pictures is a transition you can click, change and remove', (t) async {
+      await openPictures(t, 'dissolve');
+      expect(transition(), findsOneWidget);
+      expect(t.getSize(transition()).width, closeTo(80, 1)); // 2 s at 40 px
+      await t.tap(transition());
+      await t.pump();
+      expect(find.text('Remove the transition'), findsOneWidget);
+      expect(find.text('Lasts (seconds)'), findsOneWidget);
+      await t.tap(find.text('Remove the transition'));
+      await t.pump();
+      expect(transition(), findsNothing);
+      await leave(t);
+    });
+
+    testWidgets('pushing one picture into the next makes a transition, with undo', (t) async {
+      await openPictures(t, 'cut');
+      expect(transition(), findsNothing);
+      // the second picture is the one starting at 5 s; take it by its body and push it 1 s back into the first
+      final second = find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith('0:05.0'));
+      expect(second, findsOneWidget);
+      await t.drag(second, const Offset(-40, 0));
+      await t.pump();
+      expect(transition(), findsOneWidget);
+      expect(t.getSize(transition()).width, closeTo(40, 1));
+      await t.tap(find.byTooltip('Undo'));
+      await t.pump();
+      expect(transition(), findsNothing);
       await leave(t);
     });
   });

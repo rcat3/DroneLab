@@ -448,4 +448,81 @@ void main() {
     expect(music.cue['fade_s'], 4);
     expect(music.canFadeOut, isFalse); // it has no end
   });
+
+  group('a transition is two pictures overlapping', () {
+    ClipDoc two([String effect = 'dissolve', double s = 2]) => ClipDoc.fromTimeline(
+      _d([
+        _pic(0, {'kind': 'color', 'rgb': 1}),
+        _pic(5, {'kind': 'color', 'rgb': 2}, effect, s),
+        {'t': 12, 'type': 'end'},
+      ]),
+    );
+
+    test('the earlier picture runs on under the later one for as long as the transition lasts', () {
+      final c = two();
+      final a = c.clips[0], b = c.clips[1];
+      expect(a.length, 7); // 0 to 5, and the 2 s the dissolve takes
+      expect(c.tracksOf(ClipKind.visual).length, 1);
+      expect(a.track, b.track);
+      expect(c.transitionAt(b)!.length, 2);
+      expect(c.transitionAt(a), isNull);
+      // and the cues come out as they went in
+      final back = c.toTimeline().events.where((e) => e['type'] == 'picture').toList();
+      expect(back.map((e) => [e['t'], e['transition']['effect'], e['transition']['s']]), [
+        [0, 'cut', 0],
+        [5, 'dissolve', 2],
+      ]);
+    });
+
+    test('moving the later picture earlier makes the transition longer, and a cut has none', () {
+      final c = two();
+      c.clips[1].start = 4;
+      expect(c.transitionAt(c.clips[1])!.length, 3);
+      expect(c.toTimeline().events.where((e) => e['type'] == 'picture').last['transition']['s'], 3);
+      final cut = two('cut', 0);
+      expect(cut.clips[0].length, 5);
+      expect(cut.transitionAt(cut.clips[1]), isNull);
+    });
+
+    test('setting the length moves the end of the earlier picture; removing it makes a cut', () {
+      final c = two();
+      c.setTransition(c.clips[1], length: 3.5, effect: 'fade');
+      expect(c.clips[0].length, 8.5);
+      var e = c.toTimeline().events.where((e) => e['type'] == 'picture').last;
+      expect(e['transition'], {'effect': 'fade', 's': 3.5});
+      c.removeTransition(c.clips[1]);
+      expect(c.clips[0].length, 5);
+      expect(c.transitionAt(c.clips[1]), isNull);
+      e = c.toTimeline().events.where((e) => e['type'] == 'picture').last;
+      expect(e['transition']['effect'], 'cut');
+    });
+
+    test('pictures pushed into each other become a dissolve; one inside another is not a transition', () {
+      final c = two('cut', 0);
+      c.clips[1].start = 4; // pushed into the first
+      c.normalizeTransitions();
+      expect(c.clips[1].transition, 'dissolve');
+      expect(c.clips[1].cue['transition']['s'], 1);
+      final nested = Clip(ClipKind.visual, c.clips[0].track, 1, 2, _pic(0, {'kind': 'black'})..remove('t'));
+      expect(ClipDoc.isTransition(c.clips[0], nested), isFalse); // it ends before the first does
+      expect(ClipDoc.isTransition(nested, c.clips[0]), isFalse); // the first starts before it
+    });
+
+    test('a dissolve between two videos holds the first where it had got to', () {
+      final d = _d([
+        _pic(0, {'kind': 'file', 'file': 'media/a.mp4', 'from_s': 0.0}),
+        _pic(6, {'kind': 'file', 'file': 'media/b.mp4', 'from_s': 5.0}, 'dissolve', 2),
+        {'t': 12, 'type': 'end'},
+      ]);
+      final c = ClipDoc.fromTimeline(d);
+      final back = c.toTimeline();
+      for (var t = 0.0; t <= 12; t += 0.5) {
+        expect(_look(back, t), _look(d, t), reason: '$t');
+      }
+      final mid = previewAt(back, 7);
+      expect(mid.under!.source['file'], 'media/a.mp4');
+      expect(mid.under!.videoAt, 6); // held, not back at 0
+      expect(mid.picture!.source['file'], 'media/b.mp4');
+    });
+  });
 }
