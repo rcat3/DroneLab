@@ -441,5 +441,59 @@ void main() {
       );
       await leave(t);
     });
+
+    testWidgets('clicking another clip while looking at a clip\'s source moves the source to it', (t) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final dir = Directory.systemTemp.createTempSync('follow');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final bytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      final files = <EditedMedia>[];
+      for (final n in ['a', 'b']) {
+        final f = File('${dir.path}/$n.png')..writeAsBytesSync(bytes);
+        files.add((await t.runAsync(() => EditedMedia.fromFile('media/$n.png', f.path)))!);
+      }
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(
+            g: _Guide(),
+            source: null,
+            initialFiles: files,
+            doc: TimelineDoc.parse(
+              '{"events":[{"t":0,"type":"picture","source":{"kind":"image","file":"media/a.png","layout":"mono"},"transition":{"effect":"cut","s":0}},'
+              '{"t":3,"type":"words","layer":0,"text":"No file here","fade":0},'
+              '{"t":6,"type":"picture","source":{"kind":"image","file":"media/b.png","layout":"mono"},"transition":{"effect":"cut","s":0}},'
+              '{"t":10,"type":"end"}]}',
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      Finder clipAt(String start) => find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').startsWith(start));
+      await t.tap(clipAt('0:00.0'));
+      await t.pump();
+      await t.tap(find.text('Source'));
+      await t.pump();
+      expect(find.text('Source: a.png'), findsOneWidget);
+      await t.tap(clipAt('0:06.0'));
+      await t.pump();
+      expect(find.text('Source: b.png'), findsOneWidget);
+      // a clip with no file leaves the source where it was
+      await t.tap(clipAt('0:03.0'));
+      await t.pump();
+      expect(find.text('Source: b.png'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('the transport is centred under the preview, and the time is off to the side', (t) async {
+      await open(t);
+      final preview = t.getRect(find.byType(SegmentedButton<bool>).last);
+      final play = t.getCenter(find.byIcon(Icons.play_arrow));
+      expect(play.dx, closeTo(preview.center.dx, 1));
+      expect(t.getCenter(find.byType(TimeField)).dx, lessThan(preview.left + preview.width / 3));
+      await leave(t);
+    });
   });
 }

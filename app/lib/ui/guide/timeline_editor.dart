@@ -25,6 +25,7 @@ import '../../comm/hivesight_trim.dart';
 import '../theme.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
+import 'eye_box.dart';
 import 'timeline_inspector.dart';
 import 'timeline_view.dart';
 import 'timeline_preview.dart';
@@ -93,9 +94,12 @@ class _DropItem {
   /// For a file taken from the source monitor: where in it the marked part starts and how long it is (null: the
   /// start, the whole of it).
   final double? from, length;
+
+  /// For a file taken from the source monitor: how it is laid out for the two eyes (null: guess from its shape).
+  final String? layout;
   final String? template;
-  const _DropItem.media(this.file, this.as, {this.from, this.length}) : template = null;
-  const _DropItem.cue(this.template) : file = null, as = null, from = null, length = null;
+  const _DropItem.media(this.file, this.as, {this.from, this.length, this.layout}) : template = null;
+  const _DropItem.cue(this.template) : file = null, as = null, from = null, length = null, layout = null;
 }
 
 /// A kind of clip (or a cue for the clip that is playing) the Cues list offers.
@@ -171,6 +175,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// The clip (an index into [ClipDoc.clips]) the source was opened from, so the marks can be put back on it.
   int? _srcClip;
+
+  /// Whether the eye layout of the file being looked at was picked by hand (so it is not guessed again).
+  bool _layoutChosen = false;
   double? _endOrig;
   final _stills = <String, Uint8List>{};
   final _askedArt = <String>{};
@@ -371,7 +378,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (d.template != null) {
       _addTemplate(d.template!, at: at, track: row);
     } else {
-      _addMedia(d.file!, d.as!, at: at, track: row, from: d.from, length: d.length);
+      _addMedia(d.file!, d.as!, at: at, track: row, from: d.from, length: d.length, layout: d.layout);
     }
   }
 
@@ -388,7 +395,21 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _pause();
     _wantArt(name, kind);
     _srcClip = null;
-    _src.show(name, kind, kind == 'image' ? null : _probe.infoNow(name)?.duration);
+    _layoutChosen = false;
+    final info = _probe.infoNow(name);
+    _src.show(
+      name,
+      kind,
+      kind == 'image' ? null : info?.duration,
+      eyes: kind == 'video' && info != null ? guessLayout(info.aspect) : 'mono',
+    );
+    if (kind == 'image') {
+      _mediaBytes(name).then(decodeStill).then((img) {
+        if (mounted && _src.file == name && !_layoutChosen && _srcClip == null) {
+          _src.setLayout(guessLayout(img.width / img.height));
+        }
+      }, onError: (_) {});
+    }
   }
 
   /// Looks at the whole of the file the selected clip plays, with the marks where the clip takes its part.
@@ -399,7 +420,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _pause();
     _wantArt(f.$1, f.$2);
     _srcClip = _sel;
+    _layoutChosen = true;
     final from = _fromOf(c);
+    final shown = c.cue['source'];
     _src.show(
       f.$1,
       f.$2,
@@ -407,6 +430,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       at: f.$2 == 'image' ? 0 : from,
       start: f.$2 == 'image' || from <= 0 ? null : from,
       stop: f.$2 == 'image' || c.length == null ? null : from + c.length!,
+      eyes: shown is Map ? '${shown['layout'] ?? 'mono'}' : 'mono',
     );
   }
 
@@ -432,7 +456,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _edit(() {
       final src = c.cue['source'];
       if (src is Map) {
-        c.cue['source'] = {...src, 'from_s': _round3(part.from)};
+        c.cue['source'] = {...src, 'from_s': _round3(part.from), 'layout': _src.layout};
       } else {
         c.cue['from_s'] = _round3(part.from);
       }
@@ -455,7 +479,14 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (f == null) return;
     final part = _src.part;
     final at = _t;
-    _addMedia(f, _src.kind == 'sound' ? 'music' : _src.kind, at: at, from: part.from, length: part.length);
+    _addMedia(
+      f,
+      _src.kind == 'sound' ? 'music' : _src.kind,
+      at: at,
+      from: part.from,
+      length: part.length,
+      layout: _src.layout,
+    );
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('Added at ${clock(at)}'), duration: const Duration(seconds: 2)));
@@ -804,7 +835,15 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// A picture, video or sound from the recording's files, at the playhead. [as] is image, video, music or voice.
   /// A video or sound comes in as long as its file is, once that is known.
-  Future<void> _addMedia(String name, String as, {double? at, int? track, double? from, double? length}) async {
+  Future<void> _addMedia(
+    String name,
+    String as, {
+    double? at,
+    int? track,
+    double? from,
+    double? length,
+    String? layout,
+  }) async {
     at ??= _t;
     final start = from ?? 0.0;
     double? whole;
@@ -816,6 +855,20 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       }
       if (!mounted) return;
     }
+    // how it is laid out for the two eyes: as said, or guessed from the file's shape
+    if (layout == null && as == 'video') {
+      final info = _probe.infoNow(name);
+      layout = info == null ? 'mono' : guessLayout(info.aspect);
+    }
+    if (layout == null && as == 'image') {
+      try {
+        final img = await decodeStill(await _mediaBytes(name));
+        layout = guessLayout(img.width / img.height);
+      } catch (_) {
+        layout = 'mono';
+      }
+      if (!mounted) return;
+    }
     // how long it lasts: the marked part, or what's left of the file
     final len = length ?? (whole == null ? null : math.max(0.1, whole - start));
     switch (as) {
@@ -824,7 +877,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           ClipKind.visual,
           {
             'type': 'picture',
-            'source': {'kind': 'image', 'file': name, 'layout': 'mono'},
+            'source': {'kind': 'image', 'file': name, 'layout': layout ?? 'mono'},
             'transition': {'effect': 'fade', 's': 2.0},
           },
           5,
@@ -836,7 +889,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           ClipKind.visual,
           {
             'type': 'picture',
-            'source': {'kind': 'file', 'file': name, 'layout': 'mono', 'from_s': _round3(start)},
+            'source': {'kind': 'file', 'file': name, 'layout': layout ?? 'mono', 'from_s': _round3(start)},
             'transition': {'effect': 'fade', 's': 2.0},
           },
           len ?? 10,
@@ -1200,12 +1253,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         t < clips.clips.length &&
         (kind == DragKind.trimStart || kind == DragKind.trimEnd) &&
         (i == t || identical(clips.transitionAt(clips.clips[t])?.from, clips.clips[i]));
-    setState(() {
-      if (!keep) {
-        _sel = i;
-        _selT = null;
-      }
-    });
+    if (!keep) {
+      _selectClip(i);
+    }
   }
 
   void _drag(int i, DragKind kind, double dt, int dTracks) {
@@ -1318,6 +1368,17 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       }
     }
     c.track = clips.addTrack(c.kind);
+  }
+
+  /// Selects a clip. If the source monitor was opened from a clip, it moves to this one (when it plays a file).
+  void _selectClip(int? i) {
+    setState(() {
+      _sel = i;
+      _selT = null;
+    });
+    if (i != null && _inSource && _srcClip != null && i < clips.clips.length && _fileOf(clips.clips[i]) != null) {
+      _viewSourceOfClip();
+    }
   }
 
   /// Forgets the selected transition if it's gone (the pictures no longer overlap, or the clip is).
@@ -1555,10 +1616,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           t: _t,
           zoom: _zoom,
           scroll: _scroll,
-          onSelect: (i) => setState(() {
-            _sel = i;
-            _selT = null;
-          }),
+          onSelect: _selectClip,
           selectedTransition: _selT,
           onSelectTransition: (i) => setState(() {
             _selT = i;
@@ -1721,7 +1779,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     return LayoutBuilder(
       builder: (context, box) {
         // The picture takes what the controls leave: they are always in reach, and it is never bigger than 16:9 across
-        final reserve = inSource ? 280.0 : 210.0;
+        final reserve = inSource ? 312.0 : 210.0;
         final pictureH = (box.maxHeight - 24 - reserve)
             .clamp(110.0, math.max(110.0, (box.maxWidth - 24) * 9 / 16))
             .toDouble();
@@ -1769,6 +1827,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                                 _src.kind == 'sound' ? 'music' : _src.kind,
                                 from: part.from,
                                 length: part.length,
+                                layout: _src.layout,
                               ),
                               dragAnchorStrategy: pointerDragAnchorStrategy,
                               feedback: _dragChip(
@@ -1803,6 +1862,32 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                 const SizedBox(height: 8),
               Row(
                 children: [
+                  // the time to one side, the transport in the middle, the sound switch to the other side
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (canPlay)
+                            TimeField(
+                              key: ValueKey(inSource),
+                              seconds: now,
+                              onSubmit: (v) => inSource ? _src.seek(v) : _seek(v, pastEnd: true),
+                            )
+                          else
+                            const Text('–'),
+                          Flexible(
+                            child: Text(
+                              ' / ${total <= 0 && inSource ? '…' : clock(total)}',
+                              style: const TextStyle(color: Kc.muted),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'Go to the start',
                     icon: const Icon(Icons.skip_previous),
@@ -1832,31 +1917,49 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                     visualDensity: VisualDensity.compact,
                     onPressed: canPlay ? () => _tSeek(total) : null,
                   ),
-                  const SizedBox(width: 8),
-                  if (canPlay)
-                    TimeField(
-                      key: ValueKey(inSource),
-                      seconds: now,
-                      onSubmit: (v) => inSource ? _src.seek(v) : _seek(v, pastEnd: true),
-                    )
-                  else
-                    const Text('–'),
                   Expanded(
-                    child: Text(
-                      ' / ${total <= 0 && inSource ? '…' : clock(total)}',
-                      style: const TextStyle(color: Kc.muted),
-                      overflow: TextOverflow.ellipsis,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        tooltip: _sound ? 'Sound on in the preview' : 'Sound off in the preview',
+                        icon: Icon(_sound ? Icons.volume_up_outlined : Icons.volume_off_outlined),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => setState(() => _sound = !_sound),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: _sound ? 'Sound on in the preview' : 'Sound off in the preview',
-                    icon: Icon(_sound ? Icons.volume_up_outlined : Icons.volume_off_outlined),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _sound = !_sound),
                   ),
                 ],
               ),
               if (inSource) ...[
+                if (_src.kind != 'sound')
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        const Text('Eyes: ', style: TextStyle(color: Kc.muted)),
+                        Expanded(
+                          child: DropdownButton<String>(
+                            value: _src.layout,
+                            isExpanded: true,
+                            isDense: true,
+                            underline: const SizedBox.shrink(),
+                            items: [
+                              for (final e in eyeLayouts.entries)
+                                DropdownMenuItem(
+                                  value: e.key,
+                                  child: Text(e.value, overflow: TextOverflow.ellipsis),
+                                ),
+                            ],
+                            onChanged: (v) {
+                              if (v == null) return;
+                              _layoutChosen = true;
+                              _src.setLayout(v);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (_src.hasClock)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 4),
@@ -1909,7 +2012,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
               ] else ...[
                 SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
                 const Text(
-                  'One eye, flat. Toys are listed, never sent. The light pulse is never flashed here.',
+                  'Shows the left eye. A picture made for two eyes (side by side, top and bottom) shows its left part. Toys are listed, never sent. The light pulse is never flashed here.',
                   style: TextStyle(color: Kc.dim, fontSize: 12),
                 ),
                 if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),

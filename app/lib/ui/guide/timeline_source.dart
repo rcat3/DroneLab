@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import '../../comm/hivesight_media_probe.dart';
 import '../../comm/hivesight_preview_state.dart';
 import '../theme.dart';
+import 'eye_box.dart';
 import 'timeline_preview.dart';
 import 'timeline_util.dart';
 
@@ -19,6 +20,9 @@ class SourceMonitor extends ChangeNotifier {
   /// 'image', 'video' or 'sound'.
   String? file;
   String kind = 'video';
+
+  /// How the picture is laid out for the two eyes (see eye_box.dart): what a clip made from it will say.
+  String layout = 'mono';
 
   /// How long it is (null: not known yet).
   double? duration;
@@ -39,8 +43,9 @@ class SourceMonitor extends ChangeNotifier {
   double get end => duration ?? 0;
 
   /// Looks at [name] from the start, or at [at] with the marks where they are given.
-  void show(String name, String what, double? length, {double? at, double? start, double? stop}) {
+  void show(String name, String what, double? length, {double? at, double? start, double? stop, String eyes = 'mono'}) {
     _stop();
+    layout = eyes;
     file = name;
     kind = what;
     duration = length;
@@ -54,6 +59,12 @@ class SourceMonitor extends ChangeNotifier {
     _stop();
     if (file == null) return;
     file = null;
+    notifyListeners();
+  }
+
+  void setLayout(String l) {
+    if (l == layout) return;
+    layout = l;
     notifyListeners();
   }
 
@@ -167,9 +178,8 @@ class SourceView extends StatelessWidget {
       child: switch (monitor.kind) {
         'image' => FutureBuilder<Uint8List>(
           future: bytes(f),
-          builder: (_, snap) => snap.hasData
-              ? Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true)
-              : const SizedBox.expand(),
+          builder: (_, snap) =>
+              snap.hasData ? StillEye(bytes: snap.data!, layout: monitor.layout) : const SizedBox.expand(),
         ),
         'video' => VideoPane(
           key: ValueKey('source:$f'),
@@ -177,6 +187,7 @@ class SourceView extends StatelessWidget {
           at: monitor.t,
           playing: monitor.playing,
           volume: volume,
+          layout: monitor.layout,
           card: Center(
             child: Text(f.split('/').last, style: const TextStyle(color: Kc.muted)),
           ),
@@ -226,7 +237,7 @@ class _SoundPainter extends CustomPainter {
         ..color = const Color(0xFF9B7FD6)
         ..strokeWidth = 1.5;
       for (var x = 0.0; x < size.width; x += 2) {
-        final v = (w.peak(x / size.width * d, (x + 2) / size.width * d) / w.maxPeak).clamp(0.0, 1.0);
+        final v = Waveform.level(w.peak(x / size.width * d, (x + 2) / size.width * d));
         final h = math.max(0.5, v * (mid - 10));
         canvas.drawLine(Offset(x, mid - h), Offset(x, mid + h), paint);
       }
