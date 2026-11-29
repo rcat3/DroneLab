@@ -239,10 +239,14 @@ class ClipDoc {
   }
 
   /// Puts a new clip on a track with room for it. Returns it.
-  Clip place(ClipKind kind, double start, double? length, Map<String, dynamic> cue, {double fadeOut = 0}) {
+  ///
+  /// With [track] (one of its kind) it goes on that track whether or not there is room: the caller sorts out any
+  /// overlap (a picture overlapping the one before it is a transition).
+  Clip place(ClipKind kind, double start, double? length, Map<String, dynamic> cue, {double fadeOut = 0, int? track}) {
+    final onIt = track != null && track >= 0 && track < tracks.length && tracks[track].kind == kind;
     final c = Clip(
       kind,
-      trackFor(kind, start, length),
+      onIt ? track : trackFor(kind, start, length),
       _r(start),
       length == null ? null : _r(length),
       cue,
