@@ -652,6 +652,8 @@ def main():
     author_test.run(check)
     import preview_test
     preview_test.run(check)
+    import export_test
+    export_test.run(check)
     import assets_test
     assets_test.run(check)
     import jobs_test

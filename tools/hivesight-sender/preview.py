@@ -308,7 +308,8 @@ def state_at(timeline: dict, t: float) -> dict:
             continue
         mix = values["mix.voice_vol"] if x.track == "voice" else values["mix.media_vol"]
         sounds.append({"track": x.track, "file": x.file, "at": round(max(0.0, x.position(t)), 2),
-                       "volume": round(x.gain * env * float(mix) * float(values["mix.master"]), 3), "held": x.held_at is not None})
+                       "volume": round(x.gain * env * float(mix) * float(values["mix.master"]), 3), "held": x.held_at is not None,
+                       "id": id(x), "pos": x.position(t), "gain": x.gain * env * float(mix) * float(values["mix.master"])})
     return {"t": t, "values": values, "words": shown_words, "picture": shown, "under": under, "sounds": sounds,
             "toys": toys, "toy_levels": toy_levels, "toy_pattern": toy_pattern, "ended": ended, "gliding": gliding}
 
@@ -379,12 +380,13 @@ def layout_aspect(layout: str, w: int, h: int) -> float:
     return {"sbs": w * 0.5 / h, "tb": w / (h * 0.5)}.get(layout, w / h)
 
 
-def eye_box(layout: str, w: int, h: int) -> tuple[int, int, int, int]:
-    """The left eye's part of the file, as a crop box."""
+def eye_box(layout: str, w: int, h: int, eye: str = "left") -> tuple[int, int, int, int]:
+    """One eye's part of the file, as a crop box."""
+    right = eye == "right"
     if layout in ("sbs", "hsbs"):
-        return (0, 0, w // 2, h)
+        return (w // 2, 0, w // 2 * 2, h) if right else (0, 0, w // 2, h)
     if layout in ("tb", "htb"):
-        return (0, 0, w, h // 2)
+        return (0, h // 2, w, h // 2 * 2) if right else (0, 0, w, h // 2)
     return (0, 0, w, h)
 
 
@@ -392,22 +394,25 @@ class Renderer:
     """Draws one eye of a recording. [media] maps a cue's file name (media/x.png) to where the file is."""
 
     def __init__(self, media: dict[str, Path | str], size: tuple[int, int] = (640, 576),
-                 video_frame: Callable[[Path, float], "Image.Image | None"] | None = None):
+                 video_frame: Callable[[Path, float], "Image.Image | None"] | None = None,
+                 field_half_h: float = FIELD_HALF_H, eye: str = "left"):
         if not HAVE_DRAWING:
             raise RuntimeError("drawing needs numpy and PIL (pip install numpy pillow)")
         self.media = {k: Path(v) for k, v in media.items()}
         self.w, self.h = size
+        self.field = field_half_h      # the eye's half height in tan units: smaller shows less, so everything is bigger
+        self.eye = eye                 # which eye of a stereo picture (left, right) this draws
         self.video_frame = video_frame or ffmpeg_frame
         self._stills: dict[str, Image.Image] = {}
         self._durations: dict[Path, float] = {}
         self._fonts: dict[tuple, Any] = {}
         yy, xx = np.mgrid[0:self.h, 0:self.w].astype(np.float32)
-        self.qx = (xx + 0.5 - self.w / 2) / (self.h / 2) * FIELD_HALF_H
-        self.qy = -(yy + 0.5 - self.h / 2) / (self.h / 2) * FIELD_HALF_H
+        self.qx = (xx + 0.5 - self.w / 2) / (self.h / 2) * self.field
+        self.qy = -(yy + 0.5 - self.h / 2) / (self.h / 2) * self.field
 
     @property
     def px_per_unit(self) -> float:
-        return self.h / 2 / FIELD_HALF_H
+        return self.h / 2 / self.field
 
     # ---- one picture
     def _picture(self, p: dict, values: dict, notes: list[str], frozen: bool):
@@ -474,13 +479,13 @@ class Renderer:
         """Where a canvas pixel falls in the picture's rect: u = ux*Xc + u0 and v_down = uy*Yc + v0, with
         Xc, Yc the pixel's centre (what PIL's affine transform takes)."""
         half_w, half_h = IMAGE_HALF_H * aspect, IMAGE_HALF_H
-        s = FIELD_HALF_H / (self.h / 2)          # tan units per pixel
+        s = self.field / (self.h / 2)          # tan units per pixel
         ux, uy = s / (2 * half_w), s / (2 * half_h)
         return ux, uy, -self.w / 2 * s / (2 * half_w) + 0.5, -self.h / 2 * s / (2 * half_h) + 0.5
 
     def _video(self, frame: "Image.Image", layout: str):
         w, h = frame.size
-        region = frame.crop(eye_box(layout, w, h))
+        region = frame.crop(eye_box(layout, w, h, self.eye))
         aspect = layout_aspect(layout, w, h)
         ux, uy, u0, v0 = self._rect_uv(aspect)
         rw, rh = region.size
@@ -488,7 +493,7 @@ class Renderer:
 
     def _still(self, img: "Image.Image", layout: str, fit: str, zoom: float, px: float, py: float):
         w, h = img.size
-        region = img.crop(eye_box(layout, w, h))
+        region = img.crop(eye_box(layout, w, h, self.eye))
         rw, rh = region.size
         aspect = layout_aspect(layout, w, h)
         ux, uy, u0, v0 = self._rect_uv(aspect)
@@ -574,7 +579,7 @@ class Renderer:
             c = c * (1 - amount) + (col * s[..., None]) * amount
         if v["photic.on"]:
             notes.append("the light pulse is on here; it is never drawn in a preview")
-        edge = np.hypot(self.qx, self.qy) / FIELD_HALF_H
+        edge = np.hypot(self.qx, self.qy) / self.field
         c = c * (1.0 - float(v["fx.vignette"]) * _smooth(0.55, 1.05, edge))[..., None]
         c = np.clip(c, 0, 1) * float(np.clip(v["fx.fade"], 0, 1))
         img = Image.fromarray((c * 255 + 0.5).astype(np.uint8), "RGB")
