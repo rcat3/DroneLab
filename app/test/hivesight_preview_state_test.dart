@@ -98,4 +98,13 @@ void main() {
     );
     expect(previewAt(d, 1).sounds.single.volume, closeTo(0.5, 1e-9));
   });
+
+  test('toy channels keep their levels until a stop', () {
+    final d = _d(
+      '{"t":1,"type":"toys","v":"QQEEZAAAAA=="},{"t":2,"type":"toys","v":"QQIJZAAAAA=="},{"t":3,"type":"toys","v":"QA=="}',
+    );
+    expect(previewAt(d, 0.5).toyLevels, [0, 0, 0, 0, 0, 0]);
+    expect(previewAt(d, 2.5).toyLevels, [4, 9, 0, 0, 0, 0]);
+    expect(previewAt(d, 3.5).toyLevels, [0, 0, 0, 0, 0, 0]);
+  });
 }

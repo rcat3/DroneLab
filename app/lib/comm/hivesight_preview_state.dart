@@ -5,6 +5,7 @@
 library;
 
 import 'hivesight_timeline.dart';
+import 'hivesight_toy_cue.dart';
 
 /// The defaults of the settings the preview draws (the Vessel's, for the same names).
 const previewDefaults = <String, Object>{
@@ -92,8 +93,22 @@ class PreviewState {
   final PreviewPicture? picture;
   final List<PreviewSound> sounds;
   final bool toys;
+
+  /// Where each toy channel (V1 first) has been left by the toys cues, 0 to 20, and the pattern last set.
+  final List<int> toyLevels;
+  final String? toyPattern;
   final bool ended;
-  const PreviewState(this.t, this.values, this.words, this.picture, this.sounds, this.toys, this.ended);
+  const PreviewState(
+    this.t,
+    this.values,
+    this.words,
+    this.picture,
+    this.sounds,
+    this.toys,
+    this.toyLevels,
+    this.toyPattern,
+    this.ended,
+  );
 
   /// The files of the music and voice that are on (a music fading out as another comes in still counts).
   String? get music => sounds.where((x) => x.track == 'music').map((x) => x.file).lastOrNull;
@@ -119,6 +134,8 @@ PreviewState previewAt(TimelineDoc doc, double t) {
   final snds = <_Snd>[];
   _Snd? music, voice;
   var toys = false, ended = false;
+  final toyLevels = List.filled(6, 0);
+  String? toyPattern;
   double? videoPausedAt;
   var videoOffset = 0.0; // seconds of video not played (held or jumped)
   double? videoStart;
@@ -234,6 +251,16 @@ PreviewState previewAt(TimelineDoc doc, double t) {
         }
       case 'toys':
         toys = true;
+        final c = ToyCue.parse('${e['v']}');
+        if (c.kind == ToyKind.stop) {
+          toyLevels.fillRange(0, 6, 0);
+          toyPattern = null;
+        } else if (c.kind == ToyKind.set) {
+          for (var i = 0; i < 6; i++) {
+            if (c.mask & (1 << i) != 0) toyLevels[i] = c.levels[i];
+          }
+          toyPattern = c.custom ? 'a custom pattern' : c.builtIn;
+        }
       case 'end':
         ended = true;
     }
@@ -290,7 +317,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       PreviewSound(x.track, x.file, x.id, x.position(t).clamp(0.0, 1e9), x.gain * env * level, x.heldAt != null),
     );
   }
-  return PreviewState(t, values, shown, shownPicture, sounds, toys, ended);
+  return PreviewState(t, values, shown, shownPicture, sounds, toys, toyLevels, toyPattern, ended);
 }
 
 class _Words {
