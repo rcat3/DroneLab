@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import ssl
 import subprocess
 import tempfile
@@ -21,11 +22,21 @@ class FakeHost:
                       "photic": {"on": False, "sync": True, "hz": 10.0}, "beats": {"beat_hz": 6.0},
                       "view": {"zoom": 1.0}, "media": {"file": ""}}
         self.on_air = None
+        self.facts = {"session": True, "camera": False, "private": False, "on_air": {"kind": "black"}, "to": None}
+        self.jpeg: bytes | None = b"\xff\xd8fake\xff\xd9"
+        self.jpeg_max = []
         self.toys_sent: list[tuple[str, str]] = []
         self.changes = 0
 
     def session_on(self):
         return True
+
+    def preview_facts(self):
+        return dict(self.facts)
+
+    async def preview_jpeg(self, max_bytes):
+        self.jpeg_max.append(max_bytes)
+        return self.jpeg
 
     def vessels(self):
         return [{"id": "v1", "name": "Vessel", "toys": None}]
@@ -195,6 +206,48 @@ async def _run(check):
         await asyncio.sleep(0.2)
         code, r = await post({"type": "set", "path": "mix.master", "value": 1})
         check("and the allowance comes back", code == 200 and len(seen) == n + 1, str(r))
+
+        # ---- the preview
+        pt, _ = store.create("Looks", [*api.DEFAULT_SCOPES, "preview"])
+        pauth = {"Authorization": f"Bearer {pt}"}
+        pct, _ = store.create("LooksCam", [*api.DEFAULT_SCOPES, "preview", "camera"])
+        pcauth = {"Authorization": f"Bearer {pct}"}
+
+        async def look(headers):
+            async with http.get(base + "/api/preview", headers=headers) as r:
+                body = await r.read()
+                return r.status, r.content_type, body, r.headers.get("X-HiveSight-Shows", "")
+
+        check("a new token can't look", "preview" not in api.DEFAULT_SCOPES, "")
+        code, _, body, _ = await look(auth)
+        check("a token without preview is refused", code == 403 and b"preview" in body, str(code))
+        code, ctype, body, shows = await look(pauth)
+        check("a token with it gets a JPEG, small, saying what's on air",
+              code == 200 and ctype == "image/jpeg" and body.startswith(b"\xff\xd8")
+              and json.loads(shows)["on_air"] == {"kind": "black"} and host.jpeg_max[-1] == api.LIMITS["preview_max_bytes"],
+              f"{code} {ctype} {shows}")
+        host.facts["session"] = False
+        code, _, body, _ = await look(pauth)
+        check("no session: says so", code == 409 and b"no session" in body, str(body))
+        host.facts["session"] = True
+        host.jpeg = None
+        code, _, body, _ = await look(pauth)
+        check("no picture yet: says so", code == 409 and b"no picture" in body, str(body))
+        host.jpeg = b"\xff\xd8fake\xff\xd9"
+        host.facts.update(camera=True, on_air={"kind": "camera"})
+        code, _, body, _ = await look(pauth)
+        check("the camera on air isn't shown without the camera scope", code == 403 and b"camera" in body, str(body))
+        code, _, body, _ = await look(pcauth)
+        check("it is with it", code == 200, str(code))
+        host.facts.update(camera=False, private=True, on_air=None)
+        code, _, body, _ = await look(pcauth)
+        check("a file from outside the media folder isn't shown", code == 403 and b"outside" in body, str(body))
+        host.facts.update(private=False, on_air={"kind": "black"})
+        rt, _ = store.create("Rapid", ["preview"])
+        codes = [(await look({"Authorization": f"Bearer {rt}"}))[0] for _ in range(api.LIMITS["preview_burst"] + 2)]
+        check("looks are rate limited", 429 in codes and codes[0] == 200, str(codes))
+        code, _, body, _ = await look(pcauth)
+        check("each token has its own allowance", code == 200, str(code))
 
         # ---- WebSocket: drop, hold, resume
         async def connect(headers=auth):

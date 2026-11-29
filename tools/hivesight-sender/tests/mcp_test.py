@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import json
 
@@ -45,8 +46,8 @@ DESCRIBE = {"commands": [
 
 def run(check):
     t = mcp.tools_for(DESCRIBE)
-    check("mcp: a tool for each command, and the three read-only ones",
-          sorted(t) == ["get_state", "get_status", "resume", "set", "take", "toys", "words"], sorted(t))
+    check("mcp: a tool for each command, and the read-only ones",
+          sorted(t) == ["get_preview", "get_state", "get_status", "resume", "set", "take", "toys", "words"], sorted(t))
     s = t["set"]["inputSchema"]
     check("mcp: required fields and schedulable cues get at/in",
           s["required"] == ["path", "value"] and "at" in s["properties"] and "in" in s["properties"]
@@ -96,6 +97,18 @@ def run(check):
     check("mcp: the stdio loop answers each request and skips the rest",
           [r["id"] for r in replies] == [1, 2], replies)
 
+    check("mcp: get_preview only with the preview scope",
+          "get_preview" in mcp.tools_for(DESCRIBE, ["words", "preview"])
+          and "get_preview" not in mcp.tools_for(DESCRIBE, ["words"]), "")
+    g.preview = lambda: b"\xff\xd8jpeg"
+    g.last_preview = {"on_air": {"kind": "black"}}
+    r = mcp.call_tool(g, mcp.tools_for(DESCRIBE, ["preview"]), "get_preview", {})
+    img, txt = r["content"]
+    check("mcp: get_preview answers with an image the model can see, and says what it shows",
+          not r["isError"] and img["type"] == "image" and img["mimeType"] == "image/jpeg"
+          and base64.b64decode(img["data"]) == b"\xff\xd8jpeg" and "picture only" in txt["text"]
+          and "black" in txt["text"], r)
+
     asyncio.run(_live(check))
 
 
@@ -115,6 +128,7 @@ async def _live(check):
     from pathlib import Path
     store = api.TokenStore(Path(tempfile.mkdtemp(prefix="mcptest")) / "tokens.json")
     token, _ = store.create("Director", ["settings"])
+    ptoken, _ = store.create("Eyes", ["settings", "preview"])
     svc = api.ApiService(host, d, store, port=0)
     await svc.set_mode("local")
     url = f"127.0.0.1:{svc._ports['local']}"            # noqa: SLF001
@@ -127,7 +141,16 @@ async def _live(check):
             status = json.loads(mcp.call_tool(g, tools, "get_status", {})["content"][0]["text"])
             return tools, ok, bad, status
 
+    def look():
+        with client.Guide(url, token=ptoken) as g:
+            tools = mcp.tools_for(g.describe(), g.hello.get("scopes"))
+            return tools, mcp.call_tool(g, tools, "get_preview", {})
+
     tools, ok, bad, status = await asyncio.get_running_loop().run_in_executor(None, work)
+    ptools, shot = await asyncio.get_running_loop().run_in_executor(None, look)
+    check("mcp live: a token with preview is offered it, and gets the picture",
+          "get_preview" in ptools and shot["content"][0]["type"] == "image"
+          and base64.b64decode(shot["content"][0]["data"]).startswith(b"\xff\xd8"), shot["content"][0]["type"])
     check("mcp live: tools follow the token's scopes", sorted(tools) == ["get_state", "get_status", "resume", "set"],
           sorted(tools))
     check("mcp live: a call reaches the dispatcher", not ok["isError"] and seen and seen[0]["path"] == "fx.fade", ok)

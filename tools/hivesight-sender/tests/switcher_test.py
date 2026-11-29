@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import wave
@@ -431,6 +432,35 @@ async def scenario(check, d: Path):
         check("the tracks crossfade", False, f"no usable sound: {e}")
 
 
+def test_program_jpeg(check):
+    """The look at the program that the Guide API offers: a JPEG of the newest picture, 1280x360."""
+    import io
+
+    import gi
+    gi.require_version("Gst", "1.0")
+    from gi.repository import Gst
+    from PIL import Image
+    sys.path.insert(0, str(SENDER))
+    import switcher
+    Gst.init(None)
+    pipe = Gst.parse_launch(switcher.program_desc("videoconvert ! fakesink sync=false", 0))
+    sw = switcher.Switcher.__new__(switcher.Switcher)
+    sw.snap = pipe.get_by_name("psnap")
+    check("the program pipeline builds with its tap", sw.snap is not None, "")
+    pipe.set_state(Gst.State.PLAYING)
+    try:
+        jpeg = sw.program_jpeg(150000, 3.0)
+        im = Image.open(io.BytesIO(jpeg)) if jpeg else None
+        check("the program's newest picture comes back as a 1280x360 JPEG",
+              im is not None and im.size == (switcher.W // 2, switcher.H // 2), f"{im and im.size}")
+        small = sw.program_jpeg(1500, 3.0)
+        check("a size limit makes it less sharp, not bigger", small is not None and len(small) < len(jpeg), "")
+    finally:
+        pipe.set_state(Gst.State.NULL)
+    sw.snap = None
+    check("not bound: no picture", sw.program_jpeg(150000) is None, "")
+
+
 def run(check):
     for mod in ("gi", "PIL", "aiohttp"):
         try:
@@ -438,6 +468,7 @@ def run(check):
         except ImportError:
             check("switcher tests", False, f"{mod} missing")
             return
+    test_program_jpeg(check)
     d = Path(tempfile.mkdtemp(prefix="hivesight-switcher-"))
     try:
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(d / "k.pem"),

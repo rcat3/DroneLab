@@ -20,6 +20,9 @@ ahead. Leaving the `with` says goodbye. A script that dies without it has
 dropped: the session fades out and its toys stop until the Guide (or the same
 token, with `g.resume()`) brings it back.
 
+`g.preview("now.jpg")` returns (and saves) a JPEG of the picture being sent, for a token with
+the `preview` scope.
+
 Over the network use the address and the certificate's fingerprint the Guide
 shows: Guide("https://192.168.1.5:8766", token=..., fingerprint="ab12...").
 
@@ -28,6 +31,7 @@ for the options):
 
     hivesight describe
     hivesight state
+    hivesight preview now.jpg          # the picture being sent (needs the preview scope)
     hivesight set fx.fade 0.5
     hivesight cue words layer=0 text="Hello" size=60
     hivesight run timeline.json        # a list of cues, each with at/in
@@ -42,6 +46,7 @@ import json
 import os
 import sys
 import threading
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -76,6 +81,7 @@ class Guide:
             self._ssl = aiohttp.Fingerprint(bytes.fromhex(fingerprint.replace(":", "")))
         self.status: dict = {}              # what the Guide last said: clock, session, vessels, on_air, held
         self.hello: dict = {}
+        self.last_preview: dict = {}        # what the last preview showed: {"on_air": spec, "to": spec}
         self.held = False                   # you dropped before: `resume()` or send a new state
         self.on_status = None               # called with each status
         self._commands: dict[str, dict] = {}
@@ -190,6 +196,27 @@ class Guide:
         self.held = self.held and not ok
         return ok
 
+    async def _preview(self) -> tuple[bytes, dict]:
+        async with self._session.get(self.http + "/api/preview", ssl=self._ssl,
+                                     headers={"Authorization": f"Bearer {self.token}"}) as r:
+            if r.status != 200:
+                try:
+                    why = (await r.json()).get("error", "")
+                except Exception:
+                    why = ""
+                raise CueRefused(why or f"the Guide said {r.status}")
+            return await r.read(), json.loads(r.headers.get("X-HiveSight-Shows", "{}"))
+
+    def preview(self, path: str | None = None) -> bytes:
+        """A JPEG of the picture being sent to the Vessels (the picture only: their spiral, words and
+        light pulse are drawn on it later). Needs the `preview` scope; raises CueRefused with the
+        Guide's reason otherwise (no session, camera on air without `camera`, too many looks).
+        Saved to [path] if given. `last_preview` says what it shows."""
+        jpeg, self.last_preview = self._run(self._preview())
+        if path:
+            Path(path).write_bytes(jpeg)
+        return jpeg
+
     @property
     def vessels(self) -> list[dict]:
         return self.status.get("vessels", [])
@@ -229,6 +256,8 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("describe", help="the commands and their fields")
     sub.add_parser("state", help="the settings tree and status")
+    p = sub.add_parser("preview", help="save a JPEG of the picture being sent (needs the preview scope)")
+    p.add_argument("file")
     p = sub.add_parser("set", help="set one setting")
     p.add_argument("path")
     p.add_argument("value")
@@ -246,6 +275,9 @@ def main(argv=None) -> int:
                 print(json.dumps(g.describe()["commands"], indent=1))
             elif a.cmd == "state":
                 print(json.dumps({"state": g.state(), "status": g.status}, indent=1))
+            elif a.cmd == "preview":
+                n = len(g.preview(a.file))
+                print(f"{a.file}: {n} bytes, {json.dumps(g.last_preview)}")
             elif a.cmd == "set":
                 g.set(a.path, _value(a.value))
             elif a.cmd == "cue":

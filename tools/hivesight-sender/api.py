@@ -44,7 +44,7 @@ log = logging.getLogger("hivesight.api")
 
 MODES = ("off", "local", "network")
 
-# What a token may be given. `light_pulse` is the only one a new token doesn't have.
+# What a token may be given. `camera`, `light_pulse` and `preview` aren't given to a new token.
 SCOPES = {
     "settings": "change settings (sound mix, effects, spiral, beats...)",
     "words": "show and clear words",
@@ -53,6 +53,7 @@ SCOPES = {
     "toys": "send toy commands to Vessels (their own Permissions still apply)",
     "camera": "put the Guide’s camera on air (Vessels see what it sees)",
     "light_pulse": "colour pulsing of the picture (never faster than the limit)",
+    "preview": "look at the picture being sent (a camera only if it also has camera)",
 }
 DEFAULT_SCOPES = ("settings", "words", "picture", "music", "toys")
 
@@ -63,6 +64,9 @@ LIMITS = {
     "photic_max_hz": 3.0,       # the fastest light pulse a script may make
     "pending_per_client": 2000,  # cues one client may have waiting (`at`, `in`)
     "max_body": 262144,         # bytes of a request
+    "preview_per_s": 2.0,       # looks at the picture a second, on average
+    "preview_burst": 4,         # ... and in a burst
+    "preview_max_bytes": 150000,  # the biggest picture sent back (1280x360 JPEG)
 }
 
 # What a script can't change: the Vessel's calibration, what it mirrors back, the encoder
@@ -190,6 +194,7 @@ class ApiService:
         self.held: dict[str, dict] = {}
         self.toys_last: dict[str, dict[str, str]] = {}      # token id -> vessel id -> last toy command
         self._buckets: dict[str, tuple[float, float]] = {}
+        self._looks: dict[str, tuple[float, float]] = {}    # token id -> (look budget, when)
         self._visual: collections.deque = collections.deque()
         self._fails: dict[str, list[float]] = {}
         self._runner: web.AppRunner | None = None
@@ -231,6 +236,7 @@ class ApiService:
         app.router.add_post("/api/cue", self._post_cue)
         app.router.add_get("/api/state", self._get_state)
         app.router.add_get("/api/describe", self._get_describe)
+        app.router.add_get("/api/preview", self._get_preview)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
         self._runner = runner
@@ -518,6 +524,42 @@ class ApiService:
 
     async def _get_describe(self, request):
         return web.json_response(self.describe())
+
+    def _look_allowed(self, token_id: str) -> bool:
+        """A budget of looks per token, apart from the cues'."""
+        now = self._now()
+        level, t = self._looks.get(token_id, (float(LIMITS["preview_burst"]), now))
+        level = min(float(LIMITS["preview_burst"]), level + (now - t) * LIMITS["preview_per_s"])
+        self._looks[token_id] = (level if level < 1 else level - 1, now)
+        return level >= 1
+
+    async def _get_preview(self, request):
+        """A JPEG of the picture being sent to the Vessels: the picture only, before their
+        spiral, words and light pulse are drawn on it. Read only, and it shows nothing the
+        token couldn't have put on air itself (the camera needs its own scope too)."""
+        rec = request["token"]
+
+        def no(status: int, error: str):
+            return web.json_response({"ok": False, "error": error}, status=status)
+
+        if "preview" not in rec["scopes"]:
+            return no(403, "this client may not use preview")
+        if not self._look_allowed(rec["id"]):
+            return no(429, f"too many looks (over {LIMITS['preview_per_s']:g} a second)")
+        facts = self.host.preview_facts()
+        if not facts["session"]:
+            return no(409, "no session is on, so no picture is being sent")
+        if facts["camera"] and "camera" not in rec["scopes"]:
+            return no(403, "the camera is on air, and this client may not use camera")
+        if facts["private"]:
+            return no(403, "a file the Guide chose from outside the media folder is on air; scripts can't see it")
+        jpeg = await self.host.preview_jpeg(LIMITS["preview_max_bytes"])
+        if jpeg is None:
+            return no(409, "no picture yet (the stream is starting)")
+        note = json.dumps({"on_air": facts["on_air"], "to": facts["to"]})
+        return web.Response(body=jpeg, content_type="image/jpeg", headers={
+            "X-HiveSight-Shows": note,
+            "Cache-Control": "no-store"})
 
     async def _post_cue(self, request):
         rec = request["token"]

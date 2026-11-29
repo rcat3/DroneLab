@@ -789,6 +789,22 @@ class Sender:
     def session_on(self) -> bool:
         return self.session_token is not None
 
+    def preview_facts(self) -> dict:
+        """What the Guide API needs to know before it shows the program: whether the picture is
+        being sent, whether the camera is in it, whether a file the Guide chose from outside the
+        media folder is (a script couldn't have put that on air), and what is on air."""
+        sw = self.switcher
+        srcs = sw.program_sources()
+        private = any(s.kind in ("file", "image") and s.ident.startswith(("/", "~")) for s in srcs)
+        cur, trans = sw.on_air, sw.trans
+        facts = {"session": self.session_on(), "camera": any(s.kind == "camera" for s in srcs), "private": private,
+                 "on_air": None if private or cur is None else cur.spec(),
+                 "to": None if private or trans is None else trans["src"].spec()}
+        return facts
+
+    async def preview_jpeg(self, max_bytes: int) -> bytes | None:
+        return await asyncio.get_running_loop().run_in_executor(None, self.switcher.program_jpeg, max_bytes)
+
     def vessels(self) -> list[dict]:
         return [{"id": i["id"], "name": i.get("name", ""), "toys": i.get("toys")}
                 for i in self.clients.values() if i.get("role") == "vessel"]

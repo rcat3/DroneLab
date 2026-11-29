@@ -4,11 +4,12 @@
 An AI client (Claude Code, Claude Desktop, ...) starts it over stdio. It
 connects to the Guide with a token, like `hivesight_client`, and offers one tool
 for each command the token may use, made from the Guide's own `describe()`,
-plus three read-only/resume tools:
+plus these read-only/resume tools:
 
     get_state    the settings tree
     get_status   the clock, whether a session is on, the Vessels and what is on air
     resume       after a drop, bring the session back up
+    get_preview  the picture being sent, as an image (only for a token with the preview scope)
 
 The environment names the Guide (the same as the `hivesight` command):
 
@@ -24,6 +25,7 @@ comes back as a tool error with the Guide's reason, so the AI can adjust.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -32,7 +34,7 @@ from typing import Any, Callable
 PROTOCOL = "2025-06-18"
 JSON_TYPES = {"string": "string", "int": "integer", "number": "number", "bool": "boolean",
               "object": "object", "array": "array"}
-META = ("get_state", "get_status", "resume")
+META = ("get_state", "get_status", "resume", "get_preview")
 
 
 def param_schema(p: dict) -> dict:
@@ -80,6 +82,12 @@ def tools_for(describe: dict, scopes: list[str] | None = None) -> dict[str, dict
                       ("resume", "After this token was dropped: fade the session back up and put the toys back as "
                                  "they were.")):
         out.setdefault(name, {"name": name, "description": doc, "inputSchema": empty})
+    if "preview" in (scopes if scopes is not None else ["preview"]):
+        out["get_preview"] = {"name": "get_preview", "inputSchema": empty, "description": (
+            "Look at the picture being sent to the Vessels now, as an image (read only). It is the picture "
+            "only: the Vessels draw the spiral, words and light pulse over it, so read those from get_state. "
+            "Refused with a reason when no session is on, or when the camera is on air and this token "
+            "may not use camera.")}
     return out
 
 
@@ -97,6 +105,13 @@ def call_tool(guide: Any, tools: dict[str, dict], name: str, args: dict) -> dict
             return _text(guide.state())
         if name == "get_status":
             return _text({k: v for k, v in guide.status.items() if k != "type"})
+        if name == "get_preview":
+            jpeg = guide.preview()
+            note = json.dumps(getattr(guide, "last_preview", {}))
+            return {"content": [{"type": "image", "data": base64.b64encode(jpeg).decode(), "mimeType": "image/jpeg"},
+                                {"type": "text", "text": "The picture only, as sent to the Vessels (before their spiral, "
+                                                         f"words and light pulse). On air: {note}"}],
+                    "isError": False}
         if name == "resume":
             return _text("resumed" if guide.resume() else "nothing to resume", False)
         res = guide.cue({**args, "type": name})
