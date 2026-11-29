@@ -5,12 +5,12 @@
 #
 # For each release, firmware.yml calls it with the release's tag: the app
 # carries the release's firmware (bundled by firmware.yml), and the two
-# tarballs are attached to the release. On a pull request that touches the
-# app, or run by hand, it's built without the firmware, and the tarballs are
-# the run's artifacts. Run by hand with a release and its Firmware run, it's
-# built from the branch it's run on, with the firmware that run built for the
-# app, and attached to that release: for a release whose own Linux build
-# failed.
+# tarballs are attached to the release. On a pull request (tests.yml calls it
+# for each one, as one of the checks a merge waits for) or run by hand, it's
+# built without the firmware, and the tarballs are the run's artifacts. Run by
+# hand with a release and its Firmware run, it's built from the branch it's
+# run on, with the firmware that run built for the app, and attached to that
+# release: for a release whose own Linux build failed.
 
 name: Linux app
 
@@ -30,13 +30,6 @@ on:
         description: "That release's Firmware run (its id), for the firmware it built for the app"
         type: string
         default: ''
-  pull_request:
-    paths:
-      - 'app/**'
-      - 'third_party/**'
-      - 'core/**'
-      - 'platforms/host/**'
-      - '.github/workflows/linux.yml'
 
 permissions:
   contents: write     # to attach the tarballs to the release
