@@ -49,3 +49,16 @@ String formatBytes(int b) => b < 1 << 20
     : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
 
 String clock(double s) => '${s ~/ 60}:${(s % 60).toStringAsFixed(1).padLeft(4, '0')}';
+
+/// A time somebody typed ("1:05.5", "65.5", "1:02:03") as seconds, or null if it isn't one.
+double? parseClock(String text) {
+  final parts = text.trim().split(':');
+  if (parts.isEmpty || parts.length > 3 || parts.any((p) => p.isEmpty)) return null;
+  var total = 0.0;
+  for (final p in parts) {
+    final v = double.tryParse(p);
+    if (v == null || v < 0) return null;
+    total = total * 60 + v;
+  }
+  return total;
+}

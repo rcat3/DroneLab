@@ -89,9 +89,13 @@ Future<void> openInEditor(BuildContext context, HiveSightGuide g, String path) a
 class _DropItem {
   final String? file;
   final String? as;
+
+  /// For a file taken from the source monitor: where in it the marked part starts and how long it is (null: the
+  /// start, the whole of it).
+  final double? from, length;
   final String? template;
-  const _DropItem.media(this.file, this.as) : template = null;
-  const _DropItem.cue(this.template) : file = null, as = null;
+  const _DropItem.media(this.file, this.as, {this.from, this.length}) : template = null;
+  const _DropItem.cue(this.template) : file = null, as = null, from = null, length = null;
 }
 
 /// A kind of clip (or a cue for the clip that is playing) the Cues list offers.
@@ -115,12 +119,16 @@ class TimelineEditorPage extends StatefulWidget {
 
   /// Files to start with in a recording that has none yet (a new one).
   final List<EditedMedia> initialFiles;
+
+  /// What is known about the files already (null: a new one finds out as it goes).
+  final MediaProbe? probe;
   const TimelineEditorPage({
     super.key,
     required this.g,
     required this.source,
     required this.doc,
     this.initialFiles = const [],
+    this.probe,
   });
 
   @override
@@ -156,10 +164,14 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _scroll = ScrollController();
 
   /// What ffmpeg says about the files: how long they are, frames of the videos, the shape of the sounds.
-  final _probe = MediaProbe();
+  late final _probe = widget.probe ?? MediaProbe();
 
   /// The source monitor: a file picked in the media panel, shown in the preview's place.
   final _src = SourceMonitor();
+
+  /// The clip (an index into [ClipDoc.clips]) the source was opened from, so the marks can be put back on it.
+  int? _srcClip;
+  double? _endOrig;
   final _stills = <String, Uint8List>{};
   final _askedArt = <String>{};
 
@@ -211,7 +223,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _probe.removeListener(_onProbe);
     _src.removeListener(_onProbe);
     _src.dispose();
-    _probe.dispose();
+    if (widget.probe == null) _probe.dispose();
     _timer?.cancel();
     _scroll.dispose();
     _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
@@ -245,8 +257,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (mounted) setState(() => _playing = false);
   }
 
-  void _seek(double t) {
-    final at = t.clamp(0.0, doc.length).toDouble();
+  /// Moves the playhead. Past the end of the recording only if [pastEnd] (the ruler and a typed time can put it there,
+  /// to put a clip after the end).
+  void _seek(double t, {bool pastEnd = false}) {
+    final at = t.clamp(0.0, pastEnd ? doc.length + 3600 : doc.length).toDouble();
     setState(() => _t = at);
     if (_playing) {
       _playFrom = at;
@@ -342,11 +356,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       return tpl?.kind == null ? null : (kind: tpl!.kind!, length: math.max(tpl.length ?? 5, 1.0));
     }
     final dur = _probe.infoNow(d.file!)?.duration;
+    final len = d.length ?? (dur == null ? null : math.max(0.1, dur - (d.from ?? 0)));
     return switch (d.as) {
       'image' => (kind: ClipKind.visual, length: 5.0),
-      'video' => (kind: ClipKind.visual, length: dur ?? 10),
-      'voice' => (kind: ClipKind.voice, length: dur ?? 10),
-      _ => (kind: ClipKind.music, length: dur ?? 20),
+      'video' => (kind: ClipKind.visual, length: len ?? 10),
+      'voice' => (kind: ClipKind.voice, length: len ?? 10),
+      _ => (kind: ClipKind.music, length: len ?? 20),
     };
   }
 
@@ -356,7 +371,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (d.template != null) {
       _addTemplate(d.template!, at: at, track: row);
     } else {
-      _addMedia(d.file!, d.as!, at: at, track: row);
+      _addMedia(d.file!, d.as!, at: at, track: row, from: d.from, length: d.length);
     }
   }
 
@@ -372,11 +387,67 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   void _viewSource(String name, String kind) {
     _pause();
     _wantArt(name, kind);
+    _srcClip = null;
     _src.show(name, kind, kind == 'image' ? null : _probe.infoNow(name)?.duration);
   }
 
+  /// Looks at the whole of the file the selected clip plays, with the marks where the clip takes its part.
+  void _viewSourceOfClip() {
+    final c = _clip;
+    final f = c == null ? null : _fileOf(c);
+    if (c == null || f == null) return;
+    _pause();
+    _wantArt(f.$1, f.$2);
+    _srcClip = _sel;
+    final from = _fromOf(c);
+    _src.show(
+      f.$1,
+      f.$2,
+      f.$2 == 'image' ? null : _probe.infoNow(f.$1)?.duration,
+      at: f.$2 == 'image' ? 0 : from,
+      start: f.$2 == 'image' || from <= 0 ? null : from,
+      stop: f.$2 == 'image' || c.length == null ? null : from + c.length!,
+    );
+  }
+
+  /// Whether the preview can be flipped to the source: something is being looked at, or the selected clip has a file.
+  bool get _canViewSource {
+    final c = _clip;
+    return _inSource || (c != null && _fileOf(c) != null);
+  }
+
+  /// The clip the source was opened from, if it is still the one that plays this file.
+  Clip? get _sourceClip {
+    final i = _srcClip, f = _src.file;
+    if (i == null || f == null || i >= clips.clips.length) return null;
+    final c = clips.clips[i];
+    return _fileOf(c)?.$1 == f ? c : null;
+  }
+
+  /// Puts the marked part back on the clip the source was opened from: where it starts in the file, and how long.
+  void _applyMarks() {
+    final c = _sourceClip;
+    if (c == null) return;
+    final part = _src.part;
+    _edit(() {
+      final src = c.cue['source'];
+      if (src is Map) {
+        c.cue['source'] = {...src, 'from_s': _round3(part.from)};
+      } else {
+        c.cue['from_s'] = _round3(part.from);
+      }
+      // a voice has no end of its own; the others last as long as the part
+      if (c.kind != ClipKind.voice && part.length != null) c.length = _round3(part.length!);
+      if (c.length != null && c.fadeOut > c.length!) c.fadeOut = c.length!;
+    });
+    setState(() => _version++);
+  }
+
   /// Back to the timeline in the preview.
-  void _viewTimeline() => _src.close();
+  void _viewTimeline() {
+    _srcClip = null;
+    _src.close();
+  }
 
   /// The file being looked at, as a clip at the playhead: all of it, or the part between the marks.
   void _addFromSource() {
@@ -384,38 +455,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (f == null) return;
     final part = _src.part;
     final at = _t;
-    switch (_src.kind) {
-      case 'image':
-        _addClip(
-          ClipKind.visual,
-          {
-            'type': 'picture',
-            'source': {'kind': 'image', 'file': f, 'layout': 'mono'},
-            'transition': {'effect': 'fade', 's': 2.0},
-          },
-          5,
-          at: at,
-        );
-      case 'video':
-        _addClip(
-          ClipKind.visual,
-          {
-            'type': 'picture',
-            'source': {'kind': 'file', 'file': f, 'layout': 'mono', 'from_s': _round3(part.from)},
-            'transition': {'effect': 'fade', 's': 2.0},
-          },
-          part.length ?? 10,
-          at: at,
-        );
-      default:
-        _addClip(
-          ClipKind.music,
-          {'type': 'audio', 'track': 'music', 'file': f, 'from_s': _round3(part.from), 'gain': 0.5, 'fade_s': 2.0},
-          part.length ?? 20,
-          fadeOut: math.min(2, (part.length ?? 20) / 2),
-          at: at,
-        );
-    }
+    _addMedia(f, _src.kind == 'sound' ? 'music' : _src.kind, at: at, from: part.from, length: part.length);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('Added at ${clock(at)}'), duration: const Duration(seconds: 2)));
@@ -764,17 +804,20 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// A picture, video or sound from the recording's files, at the playhead. [as] is image, video, music or voice.
   /// A video or sound comes in as long as its file is, once that is known.
-  Future<void> _addMedia(String name, String as, {double? at, int? track}) async {
+  Future<void> _addMedia(String name, String as, {double? at, int? track, double? from, double? length}) async {
     at ??= _t;
-    double? length;
-    if (as != 'image') {
+    final start = from ?? 0.0;
+    double? whole;
+    if (as != 'image' && length == null) {
       try {
-        length = (await _probe.info(name, await _videoFile(name)))?.duration;
+        whole = (await _probe.info(name, await _videoFile(name)))?.duration;
       } catch (_) {
-        length = null;
+        whole = null;
       }
       if (!mounted) return;
     }
+    // how long it lasts: the marked part, or what's left of the file
+    final len = length ?? (whole == null ? null : math.max(0.1, whole - start));
     switch (as) {
       case 'image':
         _addClip(
@@ -793,10 +836,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           ClipKind.visual,
           {
             'type': 'picture',
-            'source': {'kind': 'file', 'file': name, 'layout': 'mono', 'from_s': 0.0},
+            'source': {'kind': 'file', 'file': name, 'layout': 'mono', 'from_s': _round3(start)},
             'transition': {'effect': 'fade', 's': 2.0},
           },
-          length ?? 10,
+          len ?? 10,
           at: at,
           track: track,
         );
@@ -804,9 +847,16 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         final music = as != 'voice';
         _addClip(
           music ? ClipKind.music : ClipKind.voice,
-          {'type': 'audio', 'track': as, 'file': name, 'from_s': 0.0, 'gain': 0.5, 'fade_s': music ? 2.0 : 0.0},
-          music ? (length ?? 20) : null,
-          fadeOut: music ? math.min(2, (length ?? 20) / 2) : 0,
+          {
+            'type': 'audio',
+            'track': as,
+            'file': name,
+            'from_s': _round3(start),
+            'gain': 0.5,
+            'fade_s': music ? 2.0 : 0.0,
+          },
+          music ? (len ?? 20) : null,
+          fadeOut: music ? math.min(2, (len ?? 20) / 2) : 0,
           at: at,
           track: track,
         );
@@ -1364,6 +1414,42 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     );
   }
 
+  void _endStart() {
+    _dragBefore = clips.toText();
+    _endOrig = clips.length;
+  }
+
+  void _endDrag(double dt) {
+    final o = _endOrig;
+    if (o == null) return;
+    final floor = clips.contentEnd;
+    final to = math.max(floor, _snapTo(o + dt, -1));
+    // right at the last clip's finish is no choice at all: the end goes with the clips
+    clips.end = (to - floor).abs() < 0.05 ? null : _round3(to);
+    setState(() => doc = clips.toTimeline());
+  }
+
+  void _endEnd() {
+    final before = _dragBefore;
+    _endOrig = null;
+    _dragBefore = null;
+    if (before == null || clips.toText() == before) return;
+    setState(() {
+      _undo.add(before);
+      if (_undo.length > 100) _undo.removeAt(0);
+      _redo.clear();
+      _dirty = true;
+      doc = clips.toTimeline();
+    });
+  }
+
+  Future<void> _setEnd() async {
+    final r = await _ask('End of the recording', ['Seconds'], [doc.length], 'Set it');
+    if (r == null || !mounted) return;
+    final floor = clips.contentEnd;
+    _edit(() => clips.end = r[0] <= floor + 0.05 ? null : _round3(r[0]));
+  }
+
   void _splitHere() {
     final c = _clip;
     if (c == null) return;
@@ -1430,9 +1516,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     }
     if (k == LogicalKeyboardKey.space) {
       if (_inSource || doc.length > 0) _tPlay();
-    } else if (_inSource && k == LogicalKeyboardKey.keyI) {
+    } else if (_inSource && (k == LogicalKeyboardKey.keyI || k == LogicalKeyboardKey.bracketLeft)) {
       _src.markHere(start: true);
-    } else if (_inSource && k == LogicalKeyboardKey.keyO) {
+    } else if (_inSource && (k == LogicalKeyboardKey.keyO || k == LogicalKeyboardKey.bracketRight)) {
       _src.markHere(start: false);
     } else if (_inSource && k == LogicalKeyboardKey.escape) {
       _viewTimeline();
@@ -1483,9 +1569,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           naturalLength: _remaining,
           dropInfo: _dropInfo,
           onDrop: _onDrop,
+          onEndStart: _endStart,
+          onEndDrag: _endDrag,
+          onEndEnd: _endEnd,
           onSeek: (t) {
             if (_inSource) _viewTimeline();
-            _seek(t);
+            _seek(t, pastEnd: true);
           },
           onDragStart: _dragStart,
           onDrag: _drag,
@@ -1545,11 +1634,15 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           tooltip: 'More',
           onSelected: (v) => switch (v) {
             'end' => _trimHere(),
+            'setend' => _setEnd(),
+            'followend' => _edit(() => clips.end = null),
             'cut' => _cutOut(),
             _ => _shift(),
           },
           itemBuilder: (_) => const [
-            PopupMenuItem(value: 'end', child: Text('End the recording at the playhead')),
+            PopupMenuItem(value: 'end', child: Text('End the recording at the playhead (cuts what is after)')),
+            PopupMenuItem(value: 'setend', child: Text('Set the end of the recording…')),
+            PopupMenuItem(value: 'followend', child: Text('End where the last clip does')),
             PopupMenuItem(value: 'cut', child: Text('Cut out a stretch…')),
             PopupMenuItem(value: 'room', child: Text('Make room…')),
           ],
@@ -1602,152 +1695,241 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     return out;
   }
 
+  static final _compact = ButtonStyle(
+    visualDensity: VisualDensity.compact,
+    padding: WidgetStateProperty.all(const EdgeInsets.symmetric(horizontal: 10)),
+  );
+
   Widget _previewPanel() {
     final st = previewAt(doc, _t);
     final length = doc.length;
     final inSource = _inSource;
     final canPlay = inSource ? _src.hasClock : length > 0;
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: ListView(
-        children: [
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            segments: [
-              const ButtonSegment(
-                value: false,
-                label: Text('Timeline'),
-                icon: Icon(Icons.movie_filter_outlined, size: 16),
-              ),
-              ButtonSegment(
-                value: true,
-                enabled: inSource,
-                label: Text(
-                  inSource ? 'Source: ${_src.file!.split('/').last}' : 'Source',
-                  overflow: TextOverflow.ellipsis,
-                ),
-                icon: const Icon(Icons.perm_media_outlined, size: 16),
-              ),
-            ],
-            selected: {inSource},
-            onSelectionChanged: (v) {
-              if (!v.first) _viewTimeline();
-            },
-          ),
-          const SizedBox(height: 8),
-          AspectRatio(
-            aspectRatio: 16 / 9,
-            child: ClipRect(
-              child: inSource
-                  ? SourceView(
-                      monitor: _src,
-                      bytes: _mediaBytes,
-                      video: _videoFile,
-                      wave: _probe.waveformNow(_src.file!),
-                      volume: _sound ? 1 : 0,
-                    )
-                  : PreviewView(
-                      st: st,
-                      bytes: _mediaBytes,
-                      playing: _playing,
-                      video: _videoFile,
-                      volume: _sound ? 1 : 0,
-                      preload: _preload(),
-                    ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+    final now = inSource ? _src.t : _t;
+    final total = inSource ? _src.end : length;
+    final part = _src.part;
+    final name = inSource ? _src.file!.split('/').last : '';
+    final sourceView = inSource
+        ? SourceView(
+            monitor: _src,
+            bytes: _mediaBytes,
+            video: _videoFile,
+            wave: _probe.waveformNow(_src.file!),
+            volume: _sound ? 1 : 0,
+          )
+        : null;
+    return LayoutBuilder(
+      builder: (context, box) {
+        // The picture takes what the controls leave: they are always in reach, and it is never bigger than 16:9 across
+        final reserve = inSource ? 280.0 : 210.0;
+        final pictureH = (box.maxHeight - 24 - reserve)
+            .clamp(110.0, math.max(110.0, (box.maxWidth - 24) * 9 / 16))
+            .toDouble();
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: ListView(
             children: [
-              IconButton(
-                tooltip: 'Go to the start',
-                icon: const Icon(Icons.skip_previous),
-                onPressed: canPlay ? () => _tSeek(0) : null,
-              ),
-              IconButton(
-                tooltip: 'Back 5 seconds',
-                icon: const Icon(Icons.replay_5),
-                onPressed: canPlay ? () => _tSkip(-5) : null,
-              ),
-              IconButton.filled(
-                tooltip: _tPlaying ? 'Pause' : 'Play',
-                iconSize: 30,
-                icon: Icon(_tPlaying ? Icons.pause : Icons.play_arrow),
-                onPressed: canPlay ? _tPlay : null,
-              ),
-              IconButton(
-                tooltip: 'Forward 5 seconds',
-                icon: const Icon(Icons.forward_5),
-                onPressed: canPlay ? () => _tSkip(5) : null,
-              ),
-              IconButton(
-                tooltip: 'Go to the end',
-                icon: const Icon(Icons.skip_next),
-                onPressed: canPlay ? () => _tSeek(inSource ? _src.end : length) : null,
-              ),
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  inSource ? sourceTimes(_src) : '${clock(_t)} / ${clock(length)}',
-                  style: const TextStyle(color: Kc.muted),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              IconButton(
-                tooltip: _sound ? 'Sound on in the preview' : 'Sound off in the preview',
-                icon: Icon(_sound ? Icons.volume_up_outlined : Icons.volume_off_outlined),
-                onPressed: () => setState(() => _sound = !_sound),
-              ),
-            ],
-          ),
-          if (inSource) ...[
-            if (_src.hasClock)
-              Slider(value: _src.t.clamp(0.0, _src.end), max: _src.end, onChanged: (v) => _src.seek(v)),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                if (_src.hasClock) ...[
-                  OutlinedButton(onPressed: () => _src.markHere(start: true), child: const Text('Mark in (I)')),
-                  OutlinedButton(onPressed: () => _src.markHere(start: false), child: const Text('Mark out (O)')),
-                  if (_src.markIn != null || _src.markOut != null)
-                    TextButton(onPressed: _src.clearMarks, child: const Text('Clear marks')),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                segments: [
+                  const ButtonSegment(
+                    value: false,
+                    label: Text('Timeline'),
+                    icon: Icon(Icons.movie_filter_outlined, size: 16),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    enabled: _canViewSource,
+                    label: Text(inSource ? 'Source: $name' : 'Source', overflow: TextOverflow.ellipsis),
+                    icon: const Icon(Icons.perm_media_outlined, size: 16),
+                  ),
                 ],
-                FilledButton.icon(
-                  onPressed: _addFromSource,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: Text('Add at the playhead (${clock(_t)})'),
-                ),
-              ],
-            ),
-          ] else
-            SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
-          if (!inSource) ...[
-            const Text(
-              'One eye, flat. Toys are listed, never sent. The light pulse is never flashed here.',
-              style: TextStyle(color: Kc.dim, fontSize: 12),
-            ),
-            if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),
-            if (st.music != null) Text('Music: ${st.music}', style: const TextStyle(color: Kc.muted)),
-            if (st.voice != null) Text('Voice: ${st.voice}', style: const TextStyle(color: Kc.muted)),
-            if (st.toys)
-              Text(
-                st.toyLevels.every((l) => l == 0)
-                    ? 'Toys: stopped'
-                    : 'Toys: ${[for (var i = 0; i < 6; i++)
-                            if (st.toyLevels[i] > 0) 'V${i + 1} ${st.toyLevels[i]}'].join(', ')}'
-                          '${st.toyPattern == null ? '' : ' (${st.toyPattern})'}',
-                style: const TextStyle(color: Kc.muted),
+                selected: {inSource},
+                onSelectionChanged: (v) {
+                  if (v.first) {
+                    if (!inSource) _viewSourceOfClip();
+                  } else {
+                    _viewTimeline();
+                  }
+                },
               ),
-            if (st.ended) const Text('The recording has ended', style: TextStyle(color: Kc.muted)),
-          ],
-        ],
-      ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: pictureH,
+                child: Center(
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: ClipRect(
+                      child: inSource
+                          // what is shown can be dragged onto the timeline: the clip it makes is the marked part
+                          ? Draggable<_DropItem>(
+                              data: _DropItem.media(
+                                _src.file,
+                                _src.kind == 'sound' ? 'music' : _src.kind,
+                                from: part.from,
+                                length: part.length,
+                              ),
+                              dragAnchorStrategy: pointerDragAnchorStrategy,
+                              feedback: _dragChip(
+                                Icons.movie_outlined,
+                                _src.hasClock
+                                    ? '$name  ${clock(part.from)}${part.length == null ? '' : ' for ${clock(part.length!)}'}'
+                                    : name,
+                              ),
+                              child: sourceView!,
+                            )
+                          : PreviewView(
+                              st: st,
+                              bytes: _mediaBytes,
+                              playing: _playing,
+                              video: _videoFile,
+                              volume: _sound ? 1 : 0,
+                              preload: _preload(),
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              if (canPlay)
+                MarkedSlider(
+                  value: now,
+                  max: total,
+                  markIn: inSource ? _src.markIn : null,
+                  markOut: inSource ? _src.markOut : null,
+                  onChanged: _tSeek,
+                )
+              else
+                const SizedBox(height: 8),
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Go to the start',
+                    icon: const Icon(Icons.skip_previous),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: canPlay ? () => _tSeek(0) : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Back 5 seconds',
+                    icon: const Icon(Icons.replay_5),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: canPlay ? () => _tSkip(-5) : null,
+                  ),
+                  IconButton.filled(
+                    tooltip: _tPlaying ? 'Pause' : 'Play',
+                    icon: Icon(_tPlaying ? Icons.pause : Icons.play_arrow),
+                    onPressed: canPlay ? _tPlay : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Forward 5 seconds',
+                    icon: const Icon(Icons.forward_5),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: canPlay ? () => _tSkip(5) : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Go to the end',
+                    icon: const Icon(Icons.skip_next),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: canPlay ? () => _tSeek(total) : null,
+                  ),
+                  const SizedBox(width: 8),
+                  if (canPlay)
+                    TimeField(
+                      key: ValueKey(inSource),
+                      seconds: now,
+                      onSubmit: (v) => inSource ? _src.seek(v) : _seek(v, pastEnd: true),
+                    )
+                  else
+                    const Text('–'),
+                  Expanded(
+                    child: Text(
+                      ' / ${total <= 0 && inSource ? '…' : clock(total)}',
+                      style: const TextStyle(color: Kc.muted),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: _sound ? 'Sound on in the preview' : 'Sound off in the preview',
+                    icon: Icon(_sound ? Icons.volume_up_outlined : Icons.volume_off_outlined),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => setState(() => _sound = !_sound),
+                  ),
+                ],
+              ),
+              if (inSource) ...[
+                if (_src.hasClock)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      'Marked: ${clock(part.from)}${part.length == null ? '' : ' for ${clock(part.length!)}'}'
+                      '${_src.markIn == null && _src.markOut == null ? ' (all of it)' : ''}',
+                      style: const TextStyle(color: Kc.muted),
+                    ),
+                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    if (_src.hasClock) ...[
+                      OutlinedButton(
+                        style: _compact,
+                        onPressed: () => _src.markHere(start: true),
+                        child: const Text('Mark in  ['),
+                      ),
+                      OutlinedButton(
+                        style: _compact,
+                        onPressed: () => _src.markHere(start: false),
+                        child: const Text('Mark out  ]'),
+                      ),
+                      if (_src.markIn != null || _src.markOut != null)
+                        TextButton(style: _compact, onPressed: _src.clearMarks, child: const Text('Clear marks')),
+                    ],
+                    if (_sourceClip != null)
+                      FilledButton.tonalIcon(
+                        style: _compact,
+                        onPressed: _applyMarks,
+                        icon: const Icon(Icons.content_cut, size: 18),
+                        label: const Text('Use this part in the clip'),
+                      ),
+                    FilledButton.icon(
+                      style: _compact,
+                      onPressed: _addFromSource,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text('Add at ${clock(_t)}'),
+                    ),
+                  ],
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text(
+                    'Drag the picture onto a track to add the marked part there.',
+                    style: TextStyle(color: Kc.dim, fontSize: 12),
+                  ),
+                ),
+              ] else ...[
+                SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
+                const Text(
+                  'One eye, flat. Toys are listed, never sent. The light pulse is never flashed here.',
+                  style: TextStyle(color: Kc.dim, fontSize: 12),
+                ),
+                if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),
+                if (st.music != null) Text('Music: ${st.music}', style: const TextStyle(color: Kc.muted)),
+                if (st.voice != null) Text('Voice: ${st.voice}', style: const TextStyle(color: Kc.muted)),
+                if (st.toys)
+                  Text(
+                    st.toyLevels.every((l) => l == 0)
+                        ? 'Toys: stopped'
+                        : 'Toys: ${[for (var i = 0; i < 6; i++)
+                                if (st.toyLevels[i] > 0) 'V${i + 1} ${st.toyLevels[i]}'].join(', ')}'
+                              '${st.toyPattern == null ? '' : ' (${st.toyPattern})'}',
+                    style: const TextStyle(color: Kc.muted),
+                  ),
+                if (st.ended) const Text('The recording has ended', style: TextStyle(color: Kc.muted)),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 

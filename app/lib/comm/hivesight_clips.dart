@@ -138,7 +138,7 @@ class ClipDoc {
   /// Cues the editor has no clip for, kept as they were (with their times).
   final List<Map<String, dynamic>> others;
 
-  /// Where the recording ends (null: no `end` cue).
+  /// Where the recording is set to end at the least (null: when the last clip does). The `end` cue is always made.
   double? end;
 
   ClipDoc(
@@ -178,8 +178,12 @@ class ClipDoc {
   factory ClipDoc.parse(String text) => ClipDoc.fromJson(jsonDecode(text) as Map<String, dynamic>);
   ClipDoc copy() => ClipDoc.parse(toText());
 
-  /// Where everything has finished: the end cue, or the last clip's end.
-  double get length => end ?? _horizon;
+  /// Where the recording ends: the explicit [end] if there is one, but never before the last clip finishes, so a
+  /// clip added past the end carries the recording on with it.
+  double get length => math.max(end ?? 0, _horizon);
+
+  /// Where the last clip finishes (a clip with no end of its own counts as where it starts).
+  double get contentEnd => _horizon;
 
   double get _horizon {
     var h = 0.0;
@@ -565,6 +569,8 @@ class ClipDoc {
       end: end,
     );
     doc._layOut();
+    // an end that is just where the last clip finishes isn't a choice: it goes with the clips
+    if (end != null && (end - doc.contentEnd).abs() < 0.05) doc.end = null;
     return doc;
   }
 
@@ -737,7 +743,7 @@ class ClipDoc {
     for (final e in others) {
       put(_t(e), 1, {...e}..remove('t'));
     }
-    if (end != null) put(end!, 3, {'type': 'end'});
+    put(length, 3, {'type': 'end'});
 
     ops.sort();
     return TimelineDoc(Map<String, dynamic>.from(_clone(start) as Map), [for (final o in ops) o.event]);
