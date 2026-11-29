@@ -163,7 +163,7 @@ the cues the way the Vessel's player does: settings from their defaults and the 
 where they were, words by layer with their fades, a picture change out through black and in, a video's place
 through pauses and jumps. It draws one eye: colours, stills, the spiral and the words; a video is played (muted) by
 `VideoPane` with the `fvp` backend of `video_player` (libmdk, registered on first use on Linux, Windows and macOS; the
-video is copied out of the recording to a temporary file, removed on leaving), and sound and toys are listed, not played. The light pulse is never flashed.
+video is copied out of the recording to a temporary file, removed on leaving), and toys are listed, not played. The light pulse is never flashed.
 
 A recording can also be made from nothing (the pencil menu, "Make a new recording"): it starts on black with an
 end at 10 seconds. "Pictures, videos and sound…" adds files from disk (a picture, a video or sound the phone plays,
@@ -173,7 +173,15 @@ cues for holding, letting go and jumping a video or the music. The inspector giv
 transition as choices (file, layout, start, loop, colour; cut, fade or dissolve) rather than as text. Files no
 cue uses are left out when it is saved, and the list says which those are.
 
-Not in the editor yet: playing sound in the preview, toys cues, and use on a tablet.
+"Add a cue → Built-in logo…" adds one of the sender's built-in videos (the logos, from `hivesight-sender/builtin`,
+found beside the Guide's sender) as a looping picture, the way a recording made live keeps them.
+
+The preview plays sound: music and voice by `SoundBank` (a player each, from `previewAt`'s `sounds`: where each is in its
+file, how loud with the cue's gain, its fades, a crossfade out of the last music, and the recording's `mix.media_vol`,
+`mix.voice_vol` and `mix.master`; held and jumped by the sound cues), and a video's own sound at `mix.media_vol` as its
+picture fades. The speaker button in the preview turns it off. Panning and the Vessel's voice effects aren't heard.
+
+Not in the editor yet: toys cues, and use on a tablet.
 
 ## Not built yet
 

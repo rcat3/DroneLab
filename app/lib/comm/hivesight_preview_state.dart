@@ -42,6 +42,47 @@ class PreviewPicture {
   const PreviewPicture(this.source, this.alpha, this.videoAt, [this.held = false]);
 }
 
+/// A sound that is on at a moment: where it is in its file, how loud (the cue's gain, its fades and the
+/// recording's mix settings), and whether a cue holds it.
+class PreviewSound {
+  final String track;
+  final String file;
+
+  /// Names it between moments: the same sound keeps its [id] while it plays.
+  final String id;
+  final double at;
+  final double volume;
+  final bool held;
+  const PreviewSound(this.track, this.file, this.id, this.at, this.volume, this.held);
+}
+
+class _Snd {
+  final String track, file;
+  final double start, from, gain, fadeIn;
+  double offset = 0; // seconds of the file not played (held or jumped)
+  double? heldAt; // where it is in the file while held
+  double? stopAt;
+  double stopFade = 0;
+  double? outAt; // pushed off by another: when, and over how long
+  double outFade = 0;
+  _Snd(this.track, this.file, this.start, this.from, this.gain, this.fadeIn);
+
+  String get id => '$track@$start:$file';
+
+  double position(double t) => heldAt ?? from + (t - start - offset);
+
+  /// 0 to 1 of the cue's gain; 0 once it has faded out for good.
+  double envelope(double t) {
+    var v = fadeIn <= 0 ? 1.0 : ((t - start) / fadeIn).clamp(0.0, 1.0);
+    if (stopAt != null) v = v < _out(t, stopAt!, stopFade) ? v : _out(t, stopAt!, stopFade);
+    if (outAt != null) v = v < _out(t, outAt!, outFade) ? v : _out(t, outAt!, outFade);
+    return v;
+  }
+
+  static double _out(double t, double at, double fade) =>
+      fade <= 0 ? (t >= at ? 0.0 : 1.0) : 1 - ((t - at) / fade).clamp(0.0, 1.0);
+}
+
 class PreviewState {
   final double t;
   final Map<String, Object> values;
@@ -49,10 +90,14 @@ class PreviewState {
 
   /// The picture showing (null: black).
   final PreviewPicture? picture;
-  final String? music, voice;
+  final List<PreviewSound> sounds;
   final bool toys;
   final bool ended;
-  const PreviewState(this.t, this.values, this.words, this.picture, this.music, this.voice, this.toys, this.ended);
+  const PreviewState(this.t, this.values, this.words, this.picture, this.sounds, this.toys, this.ended);
+
+  /// The files of the music and voice that are on (a music fading out as another comes in still counts).
+  String? get music => sounds.where((x) => x.track == 'music').map((x) => x.file).lastOrNull;
+  String? get voice => sounds.where((x) => x.track == 'voice').map((x) => x.file).lastOrNull;
 
   double number(String path, [double or = 0]) => (values[path] as num?)?.toDouble() ?? or;
   bool flag(String path) => values[path] == true || (values[path] is num && (values[path] as num) != 0);
@@ -71,7 +116,8 @@ PreviewState previewAt(TimelineDoc doc, double t) {
   final ramps = <String, (double, double, double, double)>{};
   final words = <int, _Words>{};
   Map<String, dynamic>? picture, before;
-  String? music, voice;
+  final snds = <_Snd>[];
+  _Snd? music, voice;
   var toys = false, ended = false;
   double? videoPausedAt;
   var videoOffset = 0.0; // seconds of video not played (held or jumped)
@@ -137,7 +183,8 @@ PreviewState previewAt(TimelineDoc doc, double t) {
         if (src?['kind'] == 'file') {
           final now = videoPausedAt ?? (et - (videoStart ?? et) - videoOffset);
           if (e['seek'] is num) {
-            videoOffset = (et - (videoStart ?? et)) - (e['seek'] as num).toDouble() + ((src?['from_s'] as num?)?.toDouble() ?? 0);
+            videoOffset =
+                (et - (videoStart ?? et)) - (e['seek'] as num).toDouble() + ((src?['from_s'] as num?)?.toDouble() ?? 0);
             if (videoPausedAt != null) videoPausedAt = (e['seek'] as num).toDouble();
           } else if (e['paused'] == true && videoPausedAt == null) {
             videoPausedAt = now;
@@ -147,13 +194,44 @@ PreviewState previewAt(TimelineDoc doc, double t) {
           }
         }
       case 'audio':
-        if (e['track'] == 'voice') {
-          voice = '${e['file']}';
+        final voiceTrack = e['track'] == 'voice';
+        final old = voiceTrack ? voice : music;
+        final fade = ((e['fade_s'] as num?) ?? 0).toDouble();
+        if (old != null && !voiceTrack) {
+          old.outAt = et;
+          old.outFade = fade;
+        }
+        final snd = _Snd(
+          voiceTrack ? 'voice' : 'music',
+          '${e['file']}',
+          et,
+          ((e['from_s'] as num?) ?? 0).toDouble(),
+          ((e['gain'] as num?) ?? 1).toDouble(),
+          fade,
+        );
+        snds.add(snd);
+        if (voiceTrack) {
+          voice = snd;
         } else {
-          music = '${e['file']}';
+          music = snd;
         }
       case 'audio_stop':
+        music?.stopAt = et;
+        music?.stopFade = ((e['fade_s'] as num?) ?? 0).toDouble();
         music = null;
+      case 'audio_ctl':
+        final c = e['track'] == 'voice' ? voice : music;
+        if (c != null) {
+          if (e['seek'] is num) {
+            c.offset = (et - c.start) - ((e['seek'] as num).toDouble() - c.from);
+            if (c.heldAt != null) c.heldAt = (e['seek'] as num).toDouble();
+          } else if (e['paused'] == true && c.heldAt == null) {
+            c.heldAt = c.position(et);
+          } else if (e['paused'] == false && c.heldAt != null) {
+            c.offset = (et - c.start) - (c.heldAt! - c.from);
+            c.heldAt = null;
+          }
+        }
       case 'toys':
         toys = true;
       case 'end':
@@ -201,7 +279,18 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       shownPicture = PreviewPicture(src, a, at, videoPausedAt != null);
     }
   }
-  return PreviewState(t, values, shown, shownPicture, music, voice, toys, ended);
+  final sounds = <PreviewSound>[];
+  for (final x in snds) {
+    final env = x.envelope(t);
+    if (env <= 0 && (x.stopAt != null || x.outAt != null) && t >= (x.stopAt ?? x.outAt!)) continue;
+    final mix = x.track == 'voice' ? values['mix.voice_vol'] : values['mix.media_vol'];
+    final master = (values['mix.master'] as num?)?.toDouble() ?? 1.0;
+    final level = ((mix as num?)?.toDouble() ?? (x.track == 'voice' ? 0.9 : 1.0)) * master;
+    sounds.add(
+      PreviewSound(x.track, x.file, x.id, x.position(t).clamp(0.0, 1e9), x.gain * env * level, x.heldAt != null),
+    );
+  }
+  return PreviewState(t, values, shown, shownPicture, sounds, toys, ended);
 }
 
 class _Words {

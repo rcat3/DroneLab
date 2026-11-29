@@ -69,4 +69,33 @@ void main() {
     final e = previewAt(d, 5);
     expect([e.music, e.ended], [null, true]);
   });
+
+  test('music fades in, crossfades into the next, holds and jumps, and stops with a fade', () {
+    final d = _d(
+      '{"t":0,"type":"audio","track":"music","file":"media/a.ogg","gain":0.5,"fade_s":4},'
+      '{"t":6,"type":"audio","track":"music","file":"media/b.ogg","gain":1,"fade_s":2},'
+      '{"t":10,"type":"audio_ctl","track":"music","paused":true},{"t":12,"type":"audio_ctl","track":"music","paused":false},'
+      '{"t":14,"type":"audio_ctl","track":"music","seek":1},{"t":16,"type":"audio_stop","track":"music","fade_s":2}',
+    );
+    expect(previewAt(d, 2).sounds.single.volume, closeTo(0.25, 1e-9));
+    expect(previewAt(d, 2).sounds.single.at, closeTo(2, 1e-9));
+    final x = previewAt(d, 7).sounds; // a on its way out, b coming in
+    expect(x.map((s) => s.file), ['media/a.ogg', 'media/b.ogg']);
+    expect(x[0].volume, closeTo(0.25, 1e-9));
+    expect(x[1].volume, closeTo(0.5, 1e-9));
+    expect(previewAt(d, 9).sounds.single.file, 'media/b.ogg');
+    expect(previewAt(d, 11).sounds.single.held, isTrue);
+    expect(previewAt(d, 11).sounds.single.at, closeTo(4, 1e-9));
+    expect(previewAt(d, 13).sounds.single.at, closeTo(5, 1e-9));
+    expect(previewAt(d, 15).sounds.single.at, closeTo(2, 1e-9));
+    expect(previewAt(d, 17).sounds.single.volume, closeTo(0.5, 1e-9));
+    expect(previewAt(d, 19).sounds, isEmpty);
+  });
+
+  test('the recording\'s mix sets the loudness', () {
+    final d = _d(
+      '{"t":0,"type":"audio","track":"voice","file":"media/v.ogg"},{"t":0,"type":"set","path":"mix.voice_vol","value":0.5}',
+    );
+    expect(previewAt(d, 1).sounds.single.volume, closeTo(0.5, 1e-9));
+  });
 }

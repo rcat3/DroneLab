@@ -98,7 +98,9 @@ String cueSummary(Map<String, dynamic> e) {
       final k => '${k == 'file' ? 'Video' : 'Picture'} ${(e['source'] as Map?)?['file'] ?? ''}'.trim(),
     },
     'video' =>
-      e['paused'] == null ? 'Video: jump to ${fmt(e['seek'])} s' : (e['paused'] == true ? 'Video: pause' : 'Video: play'),
+      e['paused'] == null
+          ? 'Video: jump to ${fmt(e['seek'])} s'
+          : (e['paused'] == true ? 'Video: pause' : 'Video: play'),
     'audio' => 'Start ${e['track']}: ${e['file']}',
     'audio_stop' => 'Stop ${e['track']}',
     'audio_ctl' =>
@@ -143,6 +145,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   // The preview: where it is in the recording, and whether it's running
   double _t = 0;
   bool _playing = false;
+  bool _sound = true;
   Timer? _timer;
   final _clockWatch = Stopwatch();
   double _playFrom = 0;
@@ -430,7 +433,57 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     'The end': {'type': 'end'},
   };
 
+  /// The sender's built-in videos (logos turning), found beside the Guide's sender.
+  static List<({String label, String path})> builtInVideos() {
+    final script = HiveSightGuide.script;
+    if (script == null) return const [];
+    final dir = Directory('${File(script).parent.path}${Platform.pathSeparator}builtin');
+    if (!dir.existsSync()) return const [];
+    const labels = {'katcorp': 'KatCorp logo', 'dronelab': 'DroneLab logo', 'katmark': 'KatCorp mark'};
+    final out = [
+      for (final f in dir.listSync().whereType<File>())
+        if (mediaKindOf(f.path) == 'video')
+          (label: labels[f.uri.pathSegments.last.split('.').first] ?? f.uri.pathSegments.last, path: f.path),
+    ]..sort((a, b) => a.label.compareTo(b.label));
+    return out;
+  }
+
+  Future<void> _addBuiltIn() async {
+    final all = builtInVideos();
+    if (all.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text("This Guide hasn't got its built-in videos")));
+      return;
+    }
+    final pick = await showDialog<({String label, String path})>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Built in'),
+        children: [for (final b in all) SimpleDialogOption(onPressed: () => Navigator.pop(d, b), child: Text(b.label))],
+      ),
+    );
+    if (pick == null || !mounted) return;
+    final base = pick.path.split(Platform.pathSeparator).last;
+    final name = 'media/$base';
+    setState(() => _saving = true);
+    try {
+      _files[name] ??= await EditedMedia.fromFile(name, pick.path);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+    final cue = {
+      'type': 'picture',
+      'source': {'kind': 'file', 'file': name, 'layout': 'sbs', 'from_s': 0.0, 'loop': true},
+      'transition': {'effect': 'fade', 's': 2.0},
+      't': _sel == null ? doc.length : _at,
+    };
+    late int at;
+    _edit(() => at = doc.add(cue));
+    setState(() => _sel = at);
+  }
+
   static const _fromMedia = {
+    'Built-in logo…': 'builtin',
     'Picture from a file…': 'image',
     'Video…': 'video',
     'Music…': 'music',
@@ -443,6 +496,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   Future<void> _addFromMedia(String label) async {
     final kind = _fromMedia[label]!;
+    if (kind == 'builtin') return _addBuiltIn();
     var name = await _pickFile(kind);
     if (name == null || !mounted) return;
     final cue = switch (kind) {
@@ -835,11 +889,22 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         AspectRatio(
           aspectRatio: 16 / 9,
           child: ClipRect(
-            child: PreviewView(st: st, bytes: _mediaBytes, playing: _playing, video: _videoFile),
+            child: PreviewView(
+              st: st,
+              bytes: _mediaBytes,
+              playing: _playing,
+              video: _videoFile,
+              volume: _sound ? 1 : 0,
+            ),
           ),
         ),
         Row(
           children: [
+            IconButton(
+              tooltip: _sound ? 'Sound on in the preview' : 'Sound off in the preview',
+              icon: Icon(_sound ? Icons.volume_up_outlined : Icons.volume_off_outlined),
+              onPressed: () => setState(() => _sound = !_sound),
+            ),
             IconButton(
               tooltip: _playing ? 'Pause' : 'Play the preview',
               icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
@@ -855,9 +920,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             Text('${_clock(_t)} / ${_clock(length)}', style: const TextStyle(color: Kc.muted, fontSize: 12)),
           ],
         ),
+        SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
         const Text(
-          'One eye, flat. Words, spiral, colours, pictures and videos are drawn (the video without its sound), and sound and '
-          'toys are only listed. The light pulse is never flashed here.',
+          'One eye, flat. Words, spiral, colours, pictures and videos are drawn, and sound is played (music, voice and '
+          "the video's own, at the levels the recording sets); toys are only listed. The light pulse is never flashed here.",
           style: TextStyle(color: Kc.dim, fontSize: 12),
         ),
         const SizedBox(height: 8),
@@ -1136,7 +1202,17 @@ class PreviewView extends StatelessWidget {
   /// Whether the preview is running, and where a video's file is (null: videos are only a card).
   final bool playing;
   final Future<String> Function(String)? video;
-  const PreviewView({super.key, required this.st, required this.bytes, this.playing = false, this.video});
+
+  /// How loud a video's own sound is (0: muted); the recording's mix and the picture's fade scale it.
+  final double volume;
+  const PreviewView({
+    super.key,
+    required this.st,
+    required this.bytes,
+    this.playing = false,
+    this.video,
+    this.volume = 0,
+  });
 
   Widget _videoCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
     color: const Color(0xFF14202C),
@@ -1177,6 +1253,9 @@ class PreviewView extends StatelessWidget {
                       file: video!('${src['file']}'),
                       at: p!.videoAt,
                       playing: playing && !p.held,
+                      loop: src['loop'] == true,
+                      layout: '${src['layout'] ?? 'mono'}',
+                      volume: volume * st.number('mix.master', 1) * st.number('mix.media_vol', 1) * p.alpha,
                       card: _videoCard(src, p),
                     ),
             _ => const SizedBox.expand(),
@@ -1272,10 +1351,26 @@ class VideoPane extends StatefulWidget {
   final Future<String> file;
   final double at;
   final bool playing;
+  final double volume;
+
+  /// A video that goes round again when it ends.
+  final bool loop;
+
+  /// How it's laid out for the two eyes: one eye's half is shown.
+  final String layout;
 
   /// Shown while the video is being got ready, or if it can't be played.
   final Widget card;
-  const VideoPane({super.key, required this.file, required this.at, required this.playing, required this.card});
+  const VideoPane({
+    super.key,
+    required this.file,
+    required this.at,
+    required this.playing,
+    this.volume = 0,
+    this.loop = false,
+    this.layout = 'mono',
+    required this.card,
+  });
 
   @override
   State<VideoPane> createState() => _VideoPaneState();
@@ -1304,7 +1399,7 @@ class _VideoPaneState extends State<VideoPane> {
       }
       final c = VideoPlayerController.file(File(await widget.file));
       await c.initialize();
-      await c.setVolume(0);
+      await c.setVolume(widget.volume.clamp(0.0, 1.0));
       if (!mounted) {
         await c.dispose();
         return;
@@ -1325,7 +1420,11 @@ class _VideoPaneState extends State<VideoPane> {
   void _sync({bool force = false}) {
     final c = _c;
     if (c == null) return;
-    final want = Duration(milliseconds: (widget.at * 1000).round());
+    c.setVolume(widget.volume.clamp(0.0, 1.0));
+    var at = widget.at;
+    final len = c.value.duration.inMilliseconds / 1000;
+    if (widget.loop && len > 0) at = at % len;
+    final want = Duration(milliseconds: (at * 1000).round());
     final drift = (c.value.position - want).inMilliseconds.abs();
     if (widget.playing) {
       if (force || drift > 400 || !_running) c.seekTo(want);
@@ -1351,8 +1450,123 @@ class _VideoPaneState extends State<VideoPane> {
     return ColoredBox(
       color: Colors.black,
       child: Center(
-        child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+        child: switch (widget.layout) {
+          'sbs' || 'hsbs' => AspectRatio(
+            aspectRatio: c.value.aspectRatio / 2,
+            child: ClipRect(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 0.5,
+                child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+              ),
+            ),
+          ),
+          'tb' || 'htb' => AspectRatio(
+            aspectRatio: c.value.aspectRatio * 2,
+            child: ClipRect(
+              child: Align(
+                alignment: Alignment.topCenter,
+                heightFactor: 0.5,
+                child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+              ),
+            ),
+          ),
+          _ => AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
+        },
       ),
     );
   }
+}
+
+/// The sounds of the moment, played: one player for each, opened when it first comes in and let go
+/// when it is over. Held to where the preview is, as the video is.
+class SoundBank extends StatefulWidget {
+  final List<PreviewSound> sounds;
+  final bool playing;
+  final Future<String> Function(String) file;
+  const SoundBank({super.key, required this.sounds, required this.playing, required this.file});
+
+  @override
+  State<SoundBank> createState() => _SoundBankState();
+}
+
+class _SoundBankState extends State<SoundBank> {
+  final _players = <String, VideoPlayerController?>{}; // null: being opened
+  final _running = <String>{};
+  final _broken = <String>{};
+
+  @override
+  void didUpdateWidget(SoundBank old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  Future<void> _open(PreviewSound s) async {
+    _players[s.id] = null;
+    try {
+      if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+        fvp.registerWith(
+          options: {
+            'platforms': ['linux', 'windows', 'macos'],
+          },
+        );
+        _fvpReady = true;
+      }
+      final c = VideoPlayerController.file(File(await widget.file(s.file)));
+      await c.initialize();
+      if (!mounted || !_players.containsKey(s.id)) {
+        await c.dispose();
+        return;
+      }
+      _players[s.id] = c;
+      _sync(force: true);
+    } catch (_) {
+      _players.remove(s.id);
+      _broken.add(s.id);
+    }
+  }
+
+  void _sync({bool force = false}) {
+    final ids = {for (final s in widget.sounds) s.id};
+    for (final id in _players.keys.where((id) => !ids.contains(id)).toList()) {
+      _players.remove(id)?.dispose();
+      _running.remove(id);
+    }
+    for (final s in widget.sounds) {
+      if (_broken.contains(s.id)) continue;
+      if (!_players.containsKey(s.id)) {
+        _open(s);
+        continue;
+      }
+      final c = _players[s.id];
+      if (c == null) continue;
+      c.setVolume(s.volume.clamp(0.0, 1.0));
+      final go = widget.playing && !s.held;
+      if (go) {
+        final drift = (c.value.position.inMilliseconds / 1000 - s.at).abs();
+        if (force || !_running.contains(s.id) || drift > 0.4) c.seekTo(Duration(milliseconds: (s.at * 1000).round()));
+        if (!_running.contains(s.id)) c.play();
+        _running.add(s.id);
+      } else if (_running.remove(s.id)) {
+        c.pause();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _players.values) {
+      c?.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
