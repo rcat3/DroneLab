@@ -4,7 +4,7 @@ A recording is a script, not a video, so this plays it offline: every frame is d
 distortion), the sound is mixed by `exportaudio.Mixer`, and ffmpeg encodes the two. What it can't make: toys, the light
 pulse (off unless asked for, and then only noted), and what preview.py doesn't draw (see its header).
 
-    python3 export.py RECORDING.hivesight OUT.mp4 [--eye left|right] [--size 1280x720] [--fps 30] [--frame vessel|picture]
+    python3 export.py RECORDING.hivesight OUT.mp4 [--eye left|right|both] [--layout sbs|hsbs|tb|htb] [--size 1280x720] [--fps 30] [--frame vessel|picture]
                       [--to S] [--jobs N]
 
 `field` chooses how much the frame shows: "picture" (the default) is cropped to the picture, so it fills the frame and
@@ -33,6 +33,7 @@ import authoring
 import exportaudio
 import preview
 import recording
+import stereo3d
 
 PICTURE_HALF_H = preview.IMAGE_HALF_H        # what a picture at zoom 1 half fills: the frame's half height in "picture" mode
 
@@ -106,15 +107,39 @@ def extract(recording_path: Path, into: Path) -> tuple[dict, dict[str, Path]]:
     return timeline, media
 
 
+def frame_size(size: tuple[int, int], eye: str, layout: str) -> tuple[int, int]:
+    """The video's size: [size] is one eye's. Half layouts squeeze each eye to half the width (or height) so the file stays [size]."""
+    w, h = size
+    if eye != "both":
+        return size
+    return {"sbs": (w * 2, h), "hsbs": (w, h), "tb": (w, h * 2), "htb": (w, h)}[layout]
+
+
+def join_eyes(imgs: list["Image.Image"], layout: str) -> "Image.Image":
+    left, right = imgs
+    w, h = left.size
+    if layout in ("hsbs", "htb"):
+        w2, h2 = (w // 2, h) if layout == "hsbs" else (w, h // 2)
+        left, right = (i.resize((w2, h2), Image.Resampling.LANCZOS) for i in (left, right))
+        w, h = w2, h2
+    side = layout in ("sbs", "hsbs")
+    out = Image.new("RGB", (w * 2, h) if side else (w, h * 2))
+    out.paste(left, (0, 0))
+    out.paste(right, (w, 0) if side else (0, h))
+    return out
+
+
 def render_frames(timeline: dict, media: dict[str, Path], out_pipe, frames: range, *, size: tuple[int, int], fps: float, eye: str,
-                  field: float, photic: bool, progress: Callable[[int], None] | None = None):
+                  field: float, photic: bool, layout: str = "sbs", progress: Callable[[int], None] | None = None):
     """Draws [frames] (numbers at [fps]) and writes them to [out_pipe] as raw RGB."""
     video = VideoFrames(fps)
-    r = preview.Renderer(media, size, video_frame=video, field_half_h=field, eye=eye)
+    both = eye == "both"
+    eyes = ["left", "right"] if both else [eye]
+    rs = [preview.Renderer(media, size, video_frame=video, field_half_h=field, eye=e, stereo=both) for e in eyes]
     try:
         for i in frames:
-            img, _ = r.render(timeline, i / fps)
-            out_pipe.write(img.tobytes())
+            imgs = [r.render(timeline, i / fps)[0] for r in rs]
+            out_pipe.write(join_eyes(imgs, layout).tobytes() if both else imgs[0].tobytes())
             if progress:
                 progress(i)
     finally:
@@ -126,25 +151,27 @@ _DONE = None                    # frames each worker has drawn, shared by the fo
 
 def _chunk(args):
     """One worker: a stretch of the frames into its own MP4 (video only)."""
-    timeline, media, dest, frames, size, fps, eye, field, photic, slot = args
-    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{size[0]}x{size[1]}", "-r", str(fps), "-i", "-",
+    timeline, media, dest, frames, size, fps, eye, field, photic, layout, slot = args
+    enc = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "x".join(map(str, frame_size(size, eye, layout))), "-r", str(fps), "-i", "-",
                             "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-g", str(int(fps) * 2), str(dest)],
                            stdin=subprocess.PIPE)
     def tick(i):
         if _DONE is not None:
             _DONE[slot] = i - frames.start + 1
-    render_frames(timeline, media, enc.stdin, frames, size=size, fps=fps, eye=eye, field=field, photic=photic, progress=tick)
+    render_frames(timeline, media, enc.stdin, frames, size=size, fps=fps, eye=eye, field=field, photic=photic, layout=layout, progress=tick)
     enc.stdin.close()
     enc.wait()
     return enc.returncode
 
 
 def export(recording_path: str | Path, out_path: str | Path, *, eye: str = "left", size: tuple[int, int] = (1280, 720), fps: float = 30,
-           frame: str = "picture", end: float | None = None, jobs: int | None = None, photic: bool = False,
+           frame: str = "picture", layout: str = "sbs", end: float | None = None, jobs: int | None = None, photic: bool = False,
            progress: Callable[[str, float], None] | None = None) -> dict:
     """Makes the video. [progress] is called with (what it's doing, 0..1). Returns a small report."""
-    if eye not in ("left", "right"):
-        raise ValueError("eye is left or right")
+    if eye not in ("left", "right", "both"):
+        raise ValueError("eye is left, right or both")
+    if layout not in ("sbs", "hsbs", "tb", "htb"):
+        raise ValueError("layout is sbs, hsbs, tb or htb")
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg isn't installed")
     t0 = time.time()
@@ -179,7 +206,7 @@ def export(recording_path: str | Path, out_path: str | Path, *, eye: str = "left
         global _DONE
         _DONE = mp.get_context("fork").Array("i", len(parts), lock=False)
         with mp.get_context("fork").Pool(len(parts)) as pool:
-            res = pool.map_async(_chunk, [(shifted, media, d, p, size, fps, eye, field, photic, k) for k, (d, p) in enumerate(zip(dests, parts))])
+            res = pool.map_async(_chunk, [(shifted, media, d, p, size, fps, eye, field, photic, layout, k) for k, (d, p) in enumerate(zip(dests, parts))])
             while not res.ready():
                 res.wait(1.0)
                 say("Drawing", min(0.99, sum(_DONE) / n))
@@ -195,6 +222,8 @@ def export(recording_path: str | Path, out_path: str | Path, *, eye: str = "left
                            capture_output=True, text=True)
         if r.returncode != 0:
             raise RuntimeError(f"joining failed: {r.stderr.strip()[:300]}")
+        if eye == "both":
+            stereo3d.tag_stereo(part, "tb" if layout in ("tb", "htb") else "sbs")
         part.replace(out_path)
     say("Done", 1)
     return {"seconds": round(end, 2), "frames": n, "took_s": round(time.time() - t0, 1), "bytes": out_path.stat().st_size,
@@ -205,7 +234,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("recording")
     ap.add_argument("out")
-    ap.add_argument("--eye", default="left", choices=["left", "right"])
+    ap.add_argument("--eye", default="left", choices=["left", "right", "both"], help="both makes a stereo video")
+    ap.add_argument("--layout", default="sbs", choices=["sbs", "hsbs", "tb", "htb"], help="for both eyes: side by side, or top-bottom; h = squeezed to the size of one eye")
     ap.add_argument("--size", default="1280x720")
     ap.add_argument("--fps", type=float, default=30)
     ap.add_argument("--frame", default="picture", choices=["picture", "vessel"])
@@ -220,7 +250,7 @@ def main(argv=None):
             last[0], prog.q = what, int(x * 20)
             print(f"{what} {x * 100:.0f}%", file=sys.stderr, flush=True)
 
-    rep = export(a.recording, a.out, eye=a.eye, size=(w, h), fps=a.fps, frame=a.frame, end=a.end, jobs=a.jobs, progress=prog)
+    rep = export(a.recording, a.out, eye=a.eye, size=(w, h), fps=a.fps, frame=a.frame, layout=a.layout, end=a.end, jobs=a.jobs, progress=prog)
     print(rep)
 
 

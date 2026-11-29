@@ -27,6 +27,7 @@ import authoring
 from authoring import SETTINGS, toy_summary
 
 FIELD_HALF_H = 1.0          # the eye's half height in the renderer's tan-angle units (uEdge is about this)
+EYE_HALF = 0.08             # half the distance between the eyes in the words layer (Words.kt EYE_HALF)
 IMAGE_HALF_H = 0.7          # a picture at zoom 1 is 2 * this tall (StereoRenderer halfH)
 WORDS_WRAP = 1.3            # words wrap at this many units across
 WORDS_X, WORDS_Y = 0.5, 0.4
@@ -395,13 +396,15 @@ class Renderer:
 
     def __init__(self, media: dict[str, Path | str], size: tuple[int, int] = (640, 576),
                  video_frame: Callable[[Path, float], "Image.Image | None"] | None = None,
-                 field_half_h: float = FIELD_HALF_H, eye: str = "left"):
+                 field_half_h: float = FIELD_HALF_H, eye: str = "left", stereo: bool = False):
         if not HAVE_DRAWING:
             raise RuntimeError("drawing needs numpy and PIL (pip install numpy pillow)")
         self.media = {k: Path(v) for k, v in media.items()}
         self.w, self.h = size
         self.field = field_half_h      # the eye's half height in tan units: smaller shows less, so everything is bigger
         self.eye = eye                 # which eye of a stereo picture (left, right) this draws
+        self.stereo = stereo           # one of two eyes seen together: words get the Vessel's depth offset, fx.swap and fx.mono apply
+        self._pic_eye = eye
         self.video_frame = video_frame or ffmpeg_frame
         self._stills: dict[str, Image.Image] = {}
         self._durations: dict[Path, float] = {}
@@ -485,7 +488,7 @@ class Renderer:
 
     def _video(self, frame: "Image.Image", layout: str):
         w, h = frame.size
-        region = frame.crop(eye_box(layout, w, h, self.eye))
+        region = frame.crop(eye_box(layout, w, h, self._pic_eye))
         aspect = layout_aspect(layout, w, h)
         ux, uy, u0, v0 = self._rect_uv(aspect)
         rw, rh = region.size
@@ -493,7 +496,7 @@ class Renderer:
 
     def _still(self, img: "Image.Image", layout: str, fit: str, zoom: float, px: float, py: float):
         w, h = img.size
-        region = img.crop(eye_box(layout, w, h, self.eye))
+        region = img.crop(eye_box(layout, w, h, self._pic_eye))
         rw, rh = region.size
         aspect = layout_aspect(layout, w, h)
         ux, uy, u0, v0 = self._rect_uv(aspect)
@@ -549,6 +552,12 @@ class Renderer:
         st = state_at(timeline, t)
         v = st["values"]
         notes: list[str] = []
+        self._pic_eye = self.eye
+        if self.stereo:                # the Vessel's renderer: swap flips which half of a stereo picture an eye shows, mono shows the left to both
+            if v["fx.swap"]:
+                self._pic_eye = "right" if self.eye == "left" else "left"
+            if v["fx.mono"]:
+                self._pic_eye = "left"
         c = np.zeros((self.h, self.w, 3), np.float32)
         pic, under = st["picture"], st["under"]
         if pic:
@@ -636,6 +645,8 @@ class Renderer:
         cx = float(cue.get("x", 0)) * WORDS_X + ox
         cy = float(cue.get("y", 0)) * WORDS_Y + oy
         mid_x = self.w / 2 + cx * ppu
+        if self.stereo:                # the words' depth: the plane at 1/nearness, seen from eyes EYE_HALF either side, so the left eye sees it to the right
+            mid_x += (1 if self.eye == "left" else -1) * EYE_HALF * max(float(cue.get("depth", 0.0)), 0.01) * ppu
         mid_y = self.h / 2 - cy * ppu
         pad = px
         layer = Image.new("RGBA", (int(width + 2 * pad) + 2, int(height + 2 * pad) + 2), (0, 0, 0, 0))
