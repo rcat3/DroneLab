@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:dronelab/comm/hivesight_timeline.dart';
 import 'package:dronelab/comm/hivesight_toy_cue.dart';
+import 'package:dronelab/comm/patterns.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -27,5 +29,50 @@ void main() {
   test('what can not be read is kept as other', () {
     expect(ToyCue.parse('!!').kind, ToyKind.other);
     expect(ToyCue.parse(base64Encode([0x45, 1, 2])).kind, ToyKind.part);
+  });
+
+  group('custom patterns', () {
+    final p = VibePattern('Pulse', [
+      PatternBlock(100, 0, [0, 5, 10, 5]),
+    ]);
+
+    TimelineDoc doc(List<Map<String, dynamic>> e) => TimelineDoc({}, e);
+    Map<String, dynamic> set(double t, [int level = 6]) => {
+      't': t,
+      'type': 'toys',
+      'v': ToyCue.set(1, [level], hash: p.hash).encode(),
+    };
+
+    test('a set by hash round trips', () {
+      final c = ToyCue.parse(ToyCue.set(3, [6, 2], speed: 150, hash: p.hash).encode());
+      expect([c.kind, c.custom, c.mask, c.levels[1], c.speed], [ToyKind.set, true, 3, 2, 150]);
+      expect(c.hash, p.hash);
+      expect(c.hashHex, p.hashHex);
+    });
+
+    test('the parts go in before the set, once', () {
+      final s = set(5);
+      final d = doc([s]);
+      ToyParts.add(d, s, p);
+      expect(d.events.length, greaterThan(1));
+      expect(d.events.last, same(s));
+      expect(d.events.take(d.events.length - 1).every((e) => ToyParts.partOf(e) == p.hashHex && e['t'] == 5), true);
+      final n = d.events.length;
+      ToyParts.add(d, s, p);
+      expect(d.events.length, n);
+    });
+
+    test('tidy drops parts nothing sets and moves parts up with a cue moved ahead of them', () {
+      final s = set(5);
+      final d = doc([s]);
+      ToyParts.add(d, s, p);
+      d.move(d.events.indexOf(s), 2); // the set goes ahead of its parts
+      ToyParts.tidy(d);
+      expect(d.events.last, same(s));
+      expect(d.events.take(d.events.length - 1).every((e) => ToyParts.partOf(e) != null && e['t'] == 2.0), true);
+      d.events.remove(s);
+      ToyParts.tidy(d);
+      expect(d.events, isEmpty);
+    });
   });
 }

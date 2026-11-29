@@ -215,10 +215,14 @@ picture fades. The speaker button in the preview turns it off. Panning and the V
 Toys cues are made as a channel list (`ToyCue`, `lib/comm/hivesight_toy_cue.dart`, tested): "Toys: set levels" has a
 box and a 0 to 20 slider for each of V1 to V6, and optionally one of the built-in patterns with its speed; "Toys: stop"
 stops them all. The `v` it writes is the same others.h Vibe command the Guide sends live (`OthersCommand.setVibe`).
-A cue recorded live with a custom pattern is kept as it is. The preview lists where each channel has been left, and
-never sends anything: the Vessel's own permissions decide what is done on playback.
+The Pattern list also holds the app's pattern library (favourites first). A custom pattern is a set by hash
+(`ToyCue.hash`) with the pattern's parts (0x45 cues, `ToyParts.cuesFor`) just before it at the same time, as a
+recording made live has them; the player already sends every earlier part again after a jump. `ToyParts.tidy` runs
+after each edit: parts nothing sets are dropped, and parts that a moved cue has got ahead of move up to it. A pattern
+that has since left the library still plays (the recording carries it) and is listed by its hash. The preview lists
+where each channel has been left, and never sends anything: the Vessel's own permissions decide what is done on playback.
 
-Not in the editor yet: custom patterns from the library in a toys cue, and use on a tablet.
+Not in the editor yet: use on a tablet.
 
 ## Dissolve
 
