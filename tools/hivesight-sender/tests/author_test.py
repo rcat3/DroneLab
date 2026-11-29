@@ -1,0 +1,256 @@
+"""Offline authoring: the vocabulary, the checks on cues, toys, media, saving a signed file, and the MCP server over stdio."""
+from __future__ import annotations
+
+import ast
+import base64
+import io
+import json
+import tempfile
+import zipfile
+from pathlib import Path
+
+import authoring
+import hivesight_author_mcp as srv
+import recording
+from authoring import Draft, Options
+from recording import RecordingError
+
+
+def raises(fn, *a, **kw) -> str | None:
+    try:
+        fn(*a, **kw)
+    except RecordingError as e:
+        return str(e)
+    return None
+
+
+def run(check):
+    work = Path(tempfile.mkdtemp(prefix="authortest"))
+    media = work / "media"
+    (media / "sub").mkdir(parents=True)
+    (media / "still.png").write_bytes(b"\x89PNG not really")
+    (media / "film.mp4").write_bytes(b"film" * 1000)
+    (media / "tone.ogg").write_bytes(b"ogg!" * 100)
+    (media / "notes.txt").write_text("not media")
+    (work / "outside.png").write_bytes(b"x")
+    seed = bytes(range(32))
+    (work / "identity-seed").write_text(base64.b64encode(seed).decode())
+    (work / "shared_preferences.json").write_text(json.dumps({"flutter.username": "Hal"}))
+
+    def opts(**kw) -> Options:
+        o = Options(media_dirs=[media], builtin_dir=work / "nobuiltin", out_dir=work / "out",
+                    work_dir=work / "drafts", identity=work / "identity-seed", author_name="Hal")
+        for k, v in kw.items():
+            setattr(o, k, v)
+        return o
+
+    # ---- the vocabulary is the sender's
+    src = (Path(__file__).resolve().parent.parent / "hivesight_sender.py").read_text()
+    tree = ast.parse(src)
+    default_state = next(ast.literal_eval(n.value) for n in tree.body
+                         if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "DEFAULT_STATE")
+    expect, wrong = {}, []
+    for sec in recording.SETTING_SECTIONS:
+        for k, v in default_state[sec].items():
+            if f"{sec}.{k}" not in authoring.LIVE_ONLY:
+                expect[f"{sec}.{k}"] = v
+    for p, v in expect.items():
+        if p not in authoring.SETTINGS or authoring.SETTINGS[p]["default"] != v:
+            wrong.append(p)
+    wrong += [p for p in authoring.SETTINGS if p not in expect]
+    check("author: the settings table is the sender's defaults, section by section", not wrong, wrong)
+
+    # ---- settings
+    s = authoring.check_setting
+    check("author: a number is range-checked, a bool is a bool, a choice is one of its choices",
+          s("fx.fade", 0.5) == 0.5 and raises(s, "fx.fade", 2) and raises(s, "fx.invert", 1)
+          and raises(s, "beats.source", "red") and s("beats.source", "pink") == "pink"
+          and raises(s, "spiral.arms", 2.5) and s("spiral.arms", 4) == 4, "")
+    check("author: a colour is a whole number or #rrggbb", s("color.rgb", "#102030") == 0x102030
+          and s("color.rgb", 255) == 255 and raises(s, "color.rgb", "blue") and raises(s, "color.rgb", -1), "")
+    check("author: a setting a recording can't set says which ones it can", "spiral" in (raises(s, "spiral.nope", 1) or "")
+          and raises(s, "view.k1", 1) and raises(s, "mix.jitter_ms", 40), raises(s, "spiral.nope", 1))
+
+    # ---- cues
+    d = Draft("t", opts(), "Test")
+    at = d.add_events([{"t": 5, "type": "set", "path": "fx.fade", "value": 0},
+                       {"t": 1, "type": "ramp", "path": "fx.fade", "to": 1, "s": 4},
+                       {"t": 5, "type": "words", "layer": 0, "text": "Hello", "mode": "breathe", "color": "#ff0000"}])
+    check("author: cues are kept in time order, equal times in the order given",
+          [e["t"] for e in d.events] == [1, 5, 5] and d.events[1]["type"] == "set" and d.events[2]["type"] == "words"
+          and at == [1, 0, 2], (at, d.events))
+    n = len(d.events)
+    err = raises(d.add_events, [{"t": 6, "type": "set", "path": "fx.fade", "value": 0.2},
+                                {"t": 7, "type": "set", "path": "fx.fade", "value": 9}])
+    check("author: one wrong cue stops the batch and is named", err and "cue 2 of 2" in err and len(d.events) == n, err)
+    for what, cue, word in [
+        ("an unknown type", {"t": 1, "type": "explode"}, "unknown cue type"),
+        ("a missing time", {"type": "end"}, "t is"),
+        ("a stray field", {"t": 1, "type": "set", "path": "fx.fade", "value": 1, "when": 3}, "no field 'when'"),
+        ("a ramp of a bool", {"t": 1, "type": "ramp", "path": "fx.invert", "to": 1, "s": 2}, "can't glide"),
+        ("a ramp too short", {"t": 1, "type": "ramp", "path": "fx.fade", "to": 1, "s": 0.001}, "seconds"),
+        ("a words layer", {"t": 1, "type": "words", "layer": 8, "text": "x"}, "layer"),
+        ("a words font", {"t": 1, "type": "words", "layer": 0, "text": "x", "font": "comic"}, "font"),
+        ("a words size", {"t": 1, "type": "words", "layer": 0, "text": "x", "size": 3}, "size"),
+        ("a words field", {"t": 1, "type": "words", "layer": 0, "text": "x", "sparkle": 1}, "sparkle"),
+        ("a picture file not added", {"t": 1, "type": "picture", "source": {"kind": "image", "file": "a.png"}}, "add_media"),
+        ("a picture kind", {"t": 1, "type": "picture", "source": {"kind": "hologram"}}, "source kind"),
+        ("a transition", {"t": 1, "type": "picture", "source": {"kind": "black"}, "transition": {"effect": "wipe"}}, "transition"),
+        ("a video with both", {"t": 1, "type": "video", "paused": True, "seek": 1}, "one of them"),
+        ("a toy level", {"t": 1, "type": "toys", "levels": [21]}, "0 to 20"),
+        ("a toy pattern", {"t": 1, "type": "toys", "levels": [5], "pattern": "Tsunami"}, "Wave"),
+        ("a toy channel", {"t": 1, "type": "toys", "levels": {"V7": 5}}, "V1 to V6"),
+    ]:
+        e = raises(d.add_events, [cue])
+        check(f"author: {what} is refused with the reason", bool(e) and word in e, e)
+
+    # ---- toys: the same bytes the Guide makes (OthersCommand.setVibe)
+    tc = authoring.toy_command
+    check("author: toys levels make the Vibe set command", base64.b64decode(tc({"levels": [8, 8]}))
+          == bytes([0x41, 0x03, 8, 8, 100, 0, 0, 0]), base64.b64decode(tc({"levels": [8, 8]})).hex())
+    check("author: a named channel and a pattern", base64.b64decode(tc({"levels": {"V2": 12}, "pattern": "wave", "speed": 150}))
+          == bytes([0x41, 0x02, 12, 150, 0, 0, 1]) + b"Wave", "")
+    check("author: stop is one byte 0x40", base64.b64decode(tc({"stop": True})) == b"\x40", "")
+    check("author: toy_summary reads them back", authoring.toy_summary(tc({"levels": [3, 0, 7]}))
+          == {"kind": "set", "levels": {"V1": 3, "V2": 0, "V3": 7}}
+          and authoring.toy_summary(tc({"stop": True})) == {"kind": "stop"}
+          and authoring.toy_summary(tc({"levels": [4], "pattern": "Surge"}))["pattern"] == "Surge", "")
+    d2 = Draft("toys", opts(toys=False))
+    check("author: toys can be switched off", "switched off" in (raises(d2.add_events, [{"t": 1, "type": "toys", "levels": [5]}]) or ""), "")
+
+    # ---- the light pulse: off unless allowed, then held to 3 Hz
+    d3 = Draft("p", opts())
+    check("author: photic is refused by default, in cues and in the start state",
+          "switched off" in (raises(d3.add_events, [{"t": 1, "type": "set", "path": "photic.on", "value": True}]) or "")
+          and "switched off" in (raises(d3.add_events, [{"t": 1, "type": "ramp", "path": "photic.depth", "to": 1, "s": 2}]) or "")
+          and "switched off" in (raises(d3.set_start, {"photic.on": True}) or ""), "")
+    d4 = Draft("p2", opts(light_pulse=True))
+    d4.add_events([{"t": 1, "type": "set", "path": "photic.on", "value": True}])
+    errs, _ = d4.problems()
+    check("author: with the pulse allowed, one that follows a fast beat is an error", any("Hz" in e for e in errs), errs)
+    d4.add_events([{"t": 0.5, "type": "set", "path": "beats.beat_hz", "value": 2}])
+    errs, _ = d4.problems()
+    check("author: ... and fine once the beat is slow", not errs, errs)
+    d4.add_events([{"t": 3, "type": "ramp", "path": "beats.beat_hz", "to": 8, "s": 5}])
+    errs, _ = d4.problems()
+    check("author: ... but a ramp up past the limit is caught at its end", any("8 Hz" in e for e in errs), errs)
+
+    # ---- strobing by settings
+    d5 = Draft("s", opts())
+    d5.add_events([{"t": 1 + i * 0.1, "type": "set", "path": "fx.brightness", "value": 0.4 if i % 2 else -0.4} for i in range(8)])
+    errs, _ = d5.problems()
+    check("author: the look changing more than 6 times a second is an error", any("times in one second" in e for e in errs), errs)
+
+    # ---- media
+    dm = Draft("m", opts())
+    lib = authoring.Library(dm.o)
+    names = [m["file"] for m in lib.listing()]
+    check("author: the library lists pictures, videos and sounds, not other files",
+          sorted(names) == ["film.mp4", "still.png", "tone.ogg"], names)
+    check("author: a name outside the library is refused: absolute, up a folder, or not media",
+          all(raises(dm.add_media, f) for f in (str(work / "outside.png"), "../outside.png", "notes.txt", "nothere.png", "")), "")
+    (media / "link.png").symlink_to(work / "outside.png")
+    check("author: a link out of the library is refused", bool(raises(dm.add_media, "link.png")), "")
+    info = dm.add_media("still.png")
+    dm.add_media("film.mp4", "my film.mp4")
+    dm.add_media("tone.ogg")
+    check("author: add_media names it under media/", info["name"] == "media/still.png" and "media/my film.mp4" in dm.media, info)
+    check("author: a picture's file must be the right kind",
+          "not video" in (raises(dm.add_events, [{"t": 1, "type": "picture", "source": {"kind": "file", "file": "still.png"}}]) or "")
+          and "not sound" in (raises(dm.add_events, [{"t": 1, "type": "audio", "track": "music", "file": "still.png"}]) or ""), "")
+
+    # ---- a whole recording, saved and read back
+    dm.set_start({"fx.fade": 0, "beats.on": True})
+    dm.add_events([
+        {"t": 0, "type": "picture", "source": {"kind": "image", "file": "still.png", "layout": "mono"}},
+        {"t": 1, "type": "ramp", "path": "fx.fade", "to": 1, "s": 3},
+        {"t": 4, "type": "picture", "source": {"kind": "file", "file": "my film.mp4", "layout": "sbs", "loop": True},
+         "transition": {"effect": "dissolve", "s": 2}},
+        {"t": 5, "type": "audio", "track": "music", "file": "media/tone.ogg", "gain": 0.5, "fade_s": 2},
+        {"t": 6, "type": "words", "layer": 1, "text": "Let go"},
+        {"t": 8, "type": "toys", "levels": [6]},
+        {"t": 12, "type": "toys", "stop": True},
+        {"t": 14, "type": "end"}])
+    dm.set_info(description="A test.")
+    summ = dm.summary()
+    check("author: a good draft validates, with its features and length",
+          not summ["errors"] and summ["length_s"] == 14 and {"toys", "words", "video", "images", "music"} <= set(summ["features"]),
+          summ)
+    st = dm.state_at(2.0)
+    check("author: state_at glides a ramp and shows the picture", st["settings_changed_from_default"].get("fx.fade") == 0.3333
+          and st["picture"]["kind"] == "image" and st["gliding"] == ["fx.fade"], st)
+    st = dm.state_at(9.0)
+    check("author: state_at shows words, music and toys", st["words"] == {"1": "Let go"} and st["music"]["file"] == "media/tone.ogg"
+          and st["toys"]["levels"] == {"V1": 6} and st["picture"]["kind"] == "file", st)
+    saved = dm.save()
+    path = Path(saved["path"])
+    manifest, timeline = recording.verify(path)
+    check("author: save writes a file that verifies, signed by the identity's key",
+          path.suffix == ".hivesight" and manifest["author"]["key"] == recording.key_hex(authoring.load_key(work / "identity-seed"))
+          and manifest["author"]["name"] == "Hal", manifest["author"])
+    check("author: it is marked as made by hand, with nothing saying otherwise",
+          manifest["origin"] == "hand" and "claude" not in json.dumps(manifest).lower() and "ai" not in manifest["author"]["name"].lower(), manifest["origin"])
+    with zipfile.ZipFile(path) as z:
+        kinds = {i.filename: i.compress_type for i in z.infolist()}
+        film = z.read("media/my film.mp4")
+    check("author: the media comes in stored, whole and under media/, only what is used",
+          set(kinds) == {"manifest.json", "manifest.sig", "timeline.json", "media/still.png", "media/my film.mp4", "media/tone.ogg"}
+          and set(kinds.values()) == {0} and film == b"film" * 1000 and timeline["events"][-1]["type"] == "end", sorted(kinds))
+    again = dm.save()
+    check("author: saving again never overwrites", again["path"] != saved["path"] and Path(saved["path"]).exists(), again["path"])
+    lonely = Draft("lonely", opts(), "No End")
+    lonely.add_events([{"t": 0, "type": "set", "path": "fx.fade", "value": 1}, {"t": 2, "type": "ramp", "path": "spiral.amount", "to": 1, "s": 5}])
+    out = lonely.save()
+    check("author: save adds the end where the last cue finishes", recording.verify(out["path"])[1]["events"][-1] == {"t": 7.0, "type": "end"}, out)
+    check("author: saving with no key says so", "identity" in (raises(Draft("k", opts(identity=work / "nokey")).save) or ""), "")
+
+    # ---- drafts survive a restart
+    back = Draft.load("m", opts())
+    check("author: a draft is kept on disk and comes back whole", back.events == dm.events and back.media == dm.media
+          and back.start == dm.start and back.title == dm.title and "m" in Draft.names(opts()), "")
+
+    # ---- recording.build streams files (no behaviour change)
+    big = work / "big.bin"
+    big.write_bytes(b"0123456789" * 300000)
+    p2 = work / "stream.hivesight"
+    m2 = recording.build(p2, title="s", author=authoring.load_key(work / "identity-seed"), author_name="x",
+                         timeline={"start": {}, "events": [{"t": 0, "type": "end"}]},
+                         media={"media/big.bin": big, "media/small.bin": b"abc"})
+    with zipfile.ZipFile(p2) as z:
+        got = z.read("media/big.bin")
+    check("author: recording.build takes a file as a file and the hash still matches",
+          got == big.read_bytes() and m2["files"]["media/big.bin"]["size"] == 3000000
+          and recording.verify(p2)[0]["files"]["media/small.bin"]["size"] == 3, "")
+
+    # ---- the MCP server over stdio
+    a = srv.Author(opts())
+    lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+             {"jsonrpc": "2.0", "method": "notifications/initialized"},
+             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "add_events", "arguments": {"events": []}}},
+             {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "new_draft", "arguments": {"name": "viaMcp", "title": "Via MCP"}}},
+             {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "add_events", "arguments": {"events": [
+                 {"t": 0, "type": "set", "path": "fx.fade", "value": 1}, {"t": 3, "type": "end"}]}}},
+             {"jsonrpc": "2.0", "id": 6, "method": "tools/call", "params": {"name": "save", "arguments": {}}},
+             {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "reference", "arguments": {}}}]
+    outp = io.StringIO()
+    srv.serve(a, io.StringIO("\n".join(json.dumps(x) for x in lines)), outp)
+    rep = {r["id"]: r for r in map(json.loads, outp.getvalue().splitlines())}
+    check("author mcp: it answers each request and skips notifications", sorted(rep) == [1, 2, 3, 4, 5, 6, 7], sorted(rep))
+    tools = {t["name"] for t in rep[2]["result"]["tools"]}
+    check("author mcp: it offers the authoring tools, none that touch a live session",
+          {"reference", "new_draft", "add_events", "add_media", "state_at", "validate", "save"} <= tools
+          and not tools & {"set", "take", "toys", "get_preview"}, sorted(tools))
+    check("author mcp: a cue call with no draft is a tool error with a reason",
+          rep[3]["result"]["isError"] and "new_draft" in rep[3]["result"]["content"][0]["text"], rep[3])
+    check("author mcp: a draft is made, filled and saved through the tools",
+          not rep[4]["result"]["isError"] and not rep[5]["result"]["isError"] and not rep[6]["result"]["isError"]
+          and Path(json.loads(rep[6]["result"]["content"][0]["text"])["path"]).name == "Via MCP.hivesight", rep[6])
+    ref = rep[7]["result"]["content"][0]["text"]
+    check("author mcp: the reference lists the cues and settings and what is allowed",
+          "words_append" in ref and "spiral.amount" in ref and "light pulse (photic.*): OFF" in ref and "toys: allowed" in ref, ref[:80])
+    on = srv.reference(opts(light_pulse=True, toys=False))
+    check("author mcp: the reference says when toys are off and the pulse is on",
+          "toys: OFF" in on and "photic.*): allowed" in on, "")
+    bad = srv.handle({"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "add_events", "arguments": {"events": [{"t": 1, "type": "set", "path": "x.y", "value": 1}]}}}, a)
+    check("author mcp: a refused cue is a tool error with the reason", bad["result"]["isError"] and "x.y" in bad["result"]["content"][0]["text"], bad)

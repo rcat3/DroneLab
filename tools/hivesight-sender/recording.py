@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import time
 import zipfile
 from pathlib import Path
@@ -153,15 +154,23 @@ def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, time
     check_timeline(timeline)
     timeline_bytes = json.dumps(timeline, separators=(",", ":"), ensure_ascii=False).encode()
     files = {"timeline.json": {"kind": "timeline", "size": len(timeline_bytes), "sha256": _hash(timeline_bytes)}}
-    payloads: dict[str, bytes | Path] = {}
+    payloads: dict[str, bytes | str | Path] = {}
     for name, src in (media or {}).items():
         if not name.startswith("media/") or ".." in name:
             raise RecordingError(f"{name}: media files live under media/")
+        # A file is read in pieces (a video can be gigabytes), never held whole
         h = hashlib.sha256()
-        data = src if isinstance(src, bytes) else Path(src).read_bytes()
-        h.update(data)
-        files[name] = {"kind": "media", "size": len(data), "sha256": h.hexdigest()}
-        payloads[name] = data
+        if isinstance(src, bytes):
+            h.update(src)
+            size = len(src)
+        else:
+            size = 0
+            with open(src, "rb") as f:
+                while chunk := f.read(1 << 20):
+                    h.update(chunk)
+                    size += len(chunk)
+        files[name] = {"kind": "media", "size": size, "sha256": h.hexdigest()}
+        payloads[name] = src
     features = features_of(timeline)
     manifest = {
         "format": FORMAT,
@@ -181,8 +190,12 @@ def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, time
         z.writestr("manifest.json", manifest_bytes)
         z.writestr("manifest.sig", sig)
         z.writestr("timeline.json", timeline_bytes)
-        for name, data in payloads.items():
-            z.writestr(name, data)
+        for name, src in payloads.items():
+            if isinstance(src, bytes):
+                z.writestr(name, src)
+            else:
+                with open(src, "rb") as f, z.open(zipfile.ZipInfo(name), "w", force_zip64=True) as out:
+                    shutil.copyfileobj(f, out, 1 << 20)
     return manifest
 
 

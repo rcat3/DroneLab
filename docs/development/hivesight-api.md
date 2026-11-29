@@ -5,6 +5,8 @@ Guide page does, through the sender's [cue dispatcher](hivesight-dispatcher.md),
 so a recording is a log of cues and a script is a recording being written live
 (and a recorded run of a script is marked `scripted`).
 
+To make a recording from nothing, with no session at all, see [the authoring server](hivesight-authoring.md).
+
 Code: `tools/hivesight-sender/api.py` (service, tokens, limits),
 `hivesight_client.py` (Python client and the `hivesight` command), `hivesight_mcp.py` (MCP server, below),
 `tests/api_test.py`, `tests/mcp_test.py`; examples in [hivesight-examples.md](hivesight-examples.md). The Guide's side is `app/lib/comm/hivesight_api.dart` and

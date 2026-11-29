@@ -1,0 +1,841 @@
+"""Putting a HiveSight recording together offline: no session, no Vessel, no clock.
+
+A `Draft` is a timeline being built (a start state, timed events, and the media
+files they point at). Everything an AI or a script adds is checked as it goes
+in, with a reason in words it can act on; `Draft.save` signs the recording with
+the Guide's own key (the same person, the same file as one made in the Guide's
+editor: `origin` is `hand`) and checks the file it wrote.
+
+Nothing here needs GStreamer or the network, so the tests run anywhere. The
+server that offers it to an AI is `hivesight_author_mcp.py`. The format is in
+docs/development/hivesight-recordings.md, and this is what that server's
+`reference` tool says.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+import recording
+from recording import EVENT_TYPES, LAYOUTS, TRANSITIONS, RecordingError
+
+# ---------------------------------------------------------------- the vocabulary
+# What a recording may set (path -> kind, default, range or choices). The sections
+# and defaults follow the sender's DEFAULT_STATE (a test checks it), the ranges the
+# Guide page's sliders. Left out on purpose: the live-only knobs (mix.jitter_ms, fx.delay_ms).
+def _n(default, lo, hi, doc=""):
+    return {"kind": "number", "default": default, "min": lo, "max": hi, "doc": doc}
+
+
+def _i(default, lo, hi, doc=""):
+    return {"kind": "integer", "default": default, "min": lo, "max": hi, "doc": doc}
+
+
+def _b(default, doc=""):
+    return {"kind": "bool", "default": default, "doc": doc}
+
+
+def _c(default, choices, doc=""):
+    return {"kind": "choice", "default": default, "choices": list(choices), "doc": doc}
+
+
+SETTINGS: dict[str, dict] = {
+    "mix.master": _n(1.0, 0, 1, "overall sound level"),
+    "mix.voice_vol": _n(0.9, 0, 1.5, "the recorded voice track"),
+    "mix.voice_pan": _n(0.0, -1, 1, "voice left (-1) to right (1)"),
+    "mix.autopan_hz": _n(0.0, 0, 2, "voice swinging left and right"),
+    "mix.beats_vol": _n(0.25, 0, 1, "binaural beats level"),
+    "mix.noise_vol": _n(0.0, 0, 1, "pink noise level"),
+    "mix.media_vol": _n(1.0, 0, 1.5, "video and music level"),
+    "mix.type_vol": _n(0.5, 0, 1, "the sound of words being typed"),
+    "beats.on": _b(False, "binaural beats on"),
+    "beats.source": _c("tone", ("tone", "pink", "white"), "made of tones or noise"),
+    "beats.carrier_hz": _n(200.0, 60, 600, "pitch the beat rides on"),
+    "beats.beat_hz": _n(6.0, 0.5, 40, "the beat frequency"),
+    "beats.glide_s": _n(4.0, 0, 30, "seconds a change of beat takes"),
+    "beats.noise_bw": _n(1500.0, 100, 6000, "noise width, for noise beats"),
+    "fx.fade": _n(1.0, 0, 1, "the whole picture's level: 0 is black, 1 is full"),
+    "fx.fade_s": _n(1.5, 0, 10, "seconds a fade of the picture takes"),
+    "fx.screen": _n(0.0, 0, 1, "screen brightness"),
+    "fx.swap": _b(False, "swap the eyes"),
+    "fx.mirror": _b(False),
+    "fx.rotate180": _b(False),
+    "fx.mono": _b(False, "left eye only"),
+    "fx.brightness": _n(0.0, -0.5, 0.5, "picture lift"),
+    "fx.contrast": _n(1.0, 0, 2),
+    "fx.saturation": _n(1.0, 0, 2),
+    "fx.tint_r": _n(1.0, 0, 1.5),
+    "fx.tint_g": _n(1.0, 0, 1.5),
+    "fx.tint_b": _n(1.0, 0, 1.5),
+    "fx.invert": _b(False),
+    "fx.vignette": _n(0.35, 0, 1),
+    "spiral.amount": _n(0.0, 0, 1, "how strong the spiral is (0 is off)"),
+    "spiral.speed": _n(0.25, -2, 2, "turns a second"),
+    "spiral.arms": _i(3, 1, 12),
+    "spiral.twist": _n(6.0, -20, 20),
+    "spiral.sharp": _n(0.5, 0, 1),
+    "spiral.hue": _n(0.0, 0, 1),
+    "spiral.sat": _n(0.0, 0, 1, "0 is white"),
+    "spiral.zoom_hz": _n(0.0, -2, 2, "zoom flow"),
+    "photic.on": _b(False, "LIGHT PULSE: off unless the server allows it"),
+    "photic.sync": _b(True, "follow beats.beat_hz"),
+    "photic.hz": _n(10.0, 0.5, 30),
+    "photic.depth": _n(0.5, 0, 1),
+    "photic.amount": _n(0.3, 0, 1),
+    "photic.hue": _n(0.6, 0, 1),
+    "photic.sat": _n(0.8, 0, 1),
+    "photic.hue_cycle_s": _n(0.0, 0, 120),
+    "photic.alternate": _b(False),
+    "image.layout": _c("mono", LAYOUTS, "how a still is laid out for the eyes"),
+    "image.fit": _c("fit", ("fit", "fill", "stretch")),
+    "image.zoom": _n(1.0, 0.2, 8),
+    "image.x": _n(0.0, -1, 1),
+    "image.y": _n(0.0, -1, 1),
+    "color.rgb": {"kind": "color", "default": 0x202020, "doc": "the colour picture: 0xRRGGBB, or \"#rrggbb\""},
+}
+LIVE_ONLY = ("mix.jitter_ms", "fx.delay_ms")
+
+WORD_LAYERS = 8
+WORD_FONTS = ("sans", "serif", "mono", "cursive", "casual", "condensed")
+WORD_MODES = ("still", "breathe", "drift", "pulse", "spiral", "orbit", "approach", "tumble", "sway")
+WORD_DISTORT = ("none", "wave", "ripple", "wobble", "glitch")
+WORD_NUM = {"size": (0.01, 0.4), "opacity": (0, 1), "fade": (0, 120), "speed": (0, 4), "depth": (0, 1),
+            "x": (-1, 1), "y": (-1, 1), "yaw": (-180, 180), "pitch": (-180, 180), "roll": (-180, 180),
+            "dist_amount": (0, 1), "dist_freq": (0, 1), "dist_speed": (0, 4), "type_speed": (2, 120)}
+WORD_BOOL = ("bold", "italic", "underline", "outline", "crt", "cursor", "typing", "update")
+WORD_FIELDS = {"layer", "text", "font", "color", "mode", "distort", "type_sound", *WORD_NUM, *WORD_BOOL}
+
+BUILTIN_PATTERNS = ("Wave", "Pulse", "Heartbeat", "Climb", "Surge", "Wander")   # patterns.dart
+TOY_CHANNELS = 6
+TOY_TOP = 20
+VIBE_STOP, VIBE_SET, PATTERN_NONE, PATTERN_BUILTIN = 0x40, 0x41, 0, 1
+
+IMAGE_EXTS = {"png", "jpg", "jpeg", "webp", "gif", "bmp"}
+VIDEO_EXTS = {"mp4", "m4v", "mov", "mkv", "webm", "3gp"}
+SOUND_EXTS = {"ogg", "opus", "mp3", "m4a", "aac", "wav", "flac"}
+
+# What a script is held to when it drives a live session (api.LIMITS), held to here too
+VISUAL_PREFIXES = ("fx.", "spiral.", "color.", "image.", "photic.")
+VISUAL_PER_S = 6
+PHOTIC_MAX_HZ = 3.0
+RAMP_MIN_S, RAMP_MAX_S = 0.05, 3600
+MAX_EVENTS = 20000
+
+
+def media_kind(name: str) -> str | None:
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return "image" if ext in IMAGE_EXTS else "video" if ext in VIDEO_EXTS else "sound" if ext in SOUND_EXTS else None
+
+
+def _num(v: Any) -> float | None:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        return None
+    return float(v)
+
+
+def parse_color(v: Any) -> int | None:
+    if isinstance(v, str) and re.fullmatch(r"#?[0-9a-fA-F]{6}", v):
+        return int(v.lstrip("#"), 16)
+    n = _num(v)
+    return int(n) if n is not None and n == int(n) and 0 <= n <= 0xFFFFFF else None
+
+
+def check_setting(path: str, value: Any) -> Any:
+    """The value as a recording keeps it, or RecordingError saying what is wrong."""
+    spec = SETTINGS.get(path)
+    if spec is None:
+        near = [p for p in SETTINGS if p.split(".")[0] == path.split(".")[0]]
+        hint = f" (settings in {path.split('.')[0]}: {', '.join(p.split('.')[1] for p in near)})" if near else ""
+        raise RecordingError(f"{path!r} isn't a setting a recording can set{hint}")
+    kind = spec["kind"]
+    if kind == "bool":
+        if not isinstance(value, bool):
+            raise RecordingError(f"{path} is true or false")
+        return value
+    if kind == "choice":
+        if value not in spec["choices"]:
+            raise RecordingError(f"{path} is one of {', '.join(spec['choices'])}")
+        return value
+    if kind == "color":
+        c = parse_color(value)
+        if c is None:
+            raise RecordingError(f"{path} is a colour: a whole number up to 16777215 or \"#rrggbb\"")
+        return c
+    n = _num(value)
+    if n is None or not spec["min"] <= n <= spec["max"]:
+        raise RecordingError(f"{path} is a number from {spec['min']:g} to {spec['max']:g}")
+    if kind == "integer":
+        if n != int(n):
+            raise RecordingError(f"{path} is a whole number")
+        return int(n)
+    return round(n, 4)
+
+
+# ---------------------------------------------------------------- toys
+def toy_command(e: dict) -> str:
+    """The base64 others.h Vibe command for a friendly toys cue (`stop`, or `levels`, `pattern`,
+    `speed`), the way the Guide's own sliders make it."""
+    if e.get("stop"):
+        return base64.b64encode(bytes([VIBE_STOP])).decode()
+    levels = e.get("levels")
+    if isinstance(levels, dict):
+        by = {}
+        for k, v in levels.items():
+            m = re.fullmatch(r"[Vv]?([1-6])", str(k))
+            if not m:
+                raise RecordingError(f"toys levels name channels V1 to V6, not {k!r}")
+            by[int(m.group(1)) - 1] = v
+    elif isinstance(levels, list) and 0 < len(levels) <= TOY_CHANNELS:
+        by = dict(enumerate(levels))
+    else:
+        raise RecordingError("a toys cue needs `levels` (a list for V1.. or {\"V1\": 10}), or `stop`: true, or `v`")
+    mask, body = 0, []
+    for c in sorted(by):
+        n = _num(by[c])
+        if n is None or n != int(n) or not 0 <= n <= TOY_TOP:
+            raise RecordingError(f"a toy level is a whole number from 0 to {TOY_TOP}")
+        mask |= 1 << c
+        body.append(int(n))
+    speed = _num(e.get("speed", 100))
+    if speed is None or not 25 <= speed <= 300:
+        raise RecordingError("a toys pattern's speed is 25 to 300 (percent)")
+    speed = int(speed)
+    pattern = e.get("pattern")
+    out = [VIBE_SET, mask, *body, speed & 0xFF, speed >> 8, 0]
+    if pattern is None:
+        out.append(PATTERN_NONE)
+    else:
+        by_name = {p.lower(): p for p in BUILTIN_PATTERNS}
+        name = by_name.get(str(pattern).lower())
+        if name is None:
+            raise RecordingError(f"toys pattern is one of {', '.join(BUILTIN_PATTERNS)}")
+        out += [PATTERN_BUILTIN, *name.encode()]
+    return base64.b64encode(bytes(out)).decode()
+
+
+def toy_summary(v: str) -> dict:
+    """What a toys cue's `v` says, for listings."""
+    try:
+        b = base64.b64decode(v)
+    except Exception:
+        return {"kind": "unreadable"}
+    if not b:
+        return {"kind": "unreadable"}
+    if b[0] == VIBE_STOP:
+        return {"kind": "stop"}
+    if b[0] != VIBE_SET or len(b) < 2:
+        return {"kind": "other"}
+    mask, at, levels = b[1], 2, {}
+    for c in range(TOY_CHANNELS):
+        if mask & (1 << c):
+            if at >= len(b):
+                return {"kind": "other"}
+            levels[f"V{c + 1}"] = b[at]
+            at += 1
+    out: dict[str, Any] = {"kind": "set", "levels": levels}
+    if at + 3 < len(b) and b[at + 3] == PATTERN_BUILTIN:
+        out["pattern"] = b[at + 4:].decode(errors="replace")
+        out["speed"] = b[at] | (b[at + 1] << 8)
+    return out
+
+
+# ---------------------------------------------------------------- options
+@dataclass
+class Options:
+    """What the server allows and where things are. `from_env` reads the environment."""
+    light_pulse: bool = False                 # photic.* in a recording: off unless asked for
+    toys: bool = True
+    media_dirs: list[Path] = field(default_factory=list)
+    builtin_dir: Path | None = None
+    out_dir: Path = field(default_factory=lambda: Path.home() / "Documents" / "HiveSight")
+    work_dir: Path = field(default_factory=lambda: Path.home() / ".local" / "share" / "hivesight-author")
+    identity: Path = field(default_factory=lambda: Path.home() / ".local" / "share" / "io.github.rcat3.dronelab" / "identity-seed")
+    author_name: str = ""
+
+    @classmethod
+    def from_env(cls, env=os.environ) -> "Options":
+        o = cls()
+        o.light_pulse = env.get("HIVESIGHT_LIGHT_PULSE", "0").lower() in ("1", "true", "yes", "on")
+        o.toys = env.get("HIVESIGHT_TOYS", "1").lower() not in ("0", "false", "no", "off")
+        o.media_dirs = [Path(p).expanduser() for p in env.get("HIVESIGHT_MEDIA", "~/Documents/HiveSight/media").split(os.pathsep) if p]
+        o.builtin_dir = Path(__file__).resolve().parent / "builtin"
+        for var, attr in (("HIVESIGHT_OUT", "out_dir"), ("HIVESIGHT_AUTHOR_DIR", "work_dir"),
+                          ("HIVESIGHT_IDENTITY", "identity")):
+            if env.get(var):
+                setattr(o, attr, Path(env[var]).expanduser())
+        o.author_name = env.get("HIVESIGHT_AUTHOR_NAME") or guide_name(o.identity)
+        return o
+
+
+def guide_name(identity: Path) -> str:
+    """The name the Guide signs with (its Setup username), from the app's settings file beside the
+    identity seed. Empty if it can't be found."""
+    try:
+        prefs = json.loads((Path(identity).parent / "shared_preferences.json").read_text())
+        return str(prefs.get("flutter.username") or "")
+    except (OSError, ValueError):
+        return ""
+
+
+def load_key(path: Path) -> Ed25519PrivateKey:
+    """The Guide's identity: the 32-byte seed the app keeps (base64) makes the Ed25519 key."""
+    try:
+        seed = base64.b64decode(Path(path).read_text().strip())
+    except (OSError, ValueError) as e:
+        raise RecordingError(f"can't read the Guide's identity at {path} ({e}); set HIVESIGHT_IDENTITY") from e
+    if len(seed) != 32:
+        raise RecordingError(f"{path} isn't an identity seed")
+    return Ed25519PrivateKey.from_private_bytes(seed)
+
+
+def probe(path: Path) -> dict:
+    """Length, size and the like from ffprobe, if it's there (nothing otherwise)."""
+    if not shutil.which("ffprobe"):
+        return {}
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=width,height",
+                              "-of", "json", str(path)], capture_output=True, text=True, timeout=20).stdout
+        j = json.loads(out or "{}")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {}
+    res: dict[str, Any] = {}
+    try:
+        res["duration_s"] = round(float(j["format"]["duration"]), 2)
+    except (KeyError, TypeError, ValueError):
+        pass
+    for s in j.get("streams", []):
+        if "width" in s:
+            res["width"], res["height"] = s["width"], s["height"]
+            break
+    return res
+
+
+# ---------------------------------------------------------------- the library of media files
+class Library:
+    """The files an author may bring in: the media folder(s) and the built-in videos, by name."""
+
+    def __init__(self, o: Options):
+        self.o = o
+
+    def roots(self) -> list[tuple[str, Path]]:
+        out = [(f"{d}", d) for d in self.o.media_dirs if d.is_dir()]
+        if self.o.builtin_dir and self.o.builtin_dir.is_dir():
+            out.append(("builtin", self.o.builtin_dir))
+        return out
+
+    def listing(self) -> list[dict]:
+        out = []
+        for label, root in self.roots():
+            for p in sorted(root.rglob("*"), key=lambda p: str(p).lower()):
+                if p.is_file() and not p.name.startswith(".") and media_kind(p.name):
+                    rel = p.relative_to(root).as_posix()
+                    out.append({"file": f"builtin/{rel}" if label == "builtin" else rel, "kind": media_kind(p.name),
+                                "size": p.stat().st_size})
+        return out
+
+    def resolve(self, name: str) -> Path:
+        """A file named as the listing names it. Never outside the folders, never absolute."""
+        if not isinstance(name, str) or not name or name.startswith(("/", "\\")) or ".." in Path(name).parts \
+                or re.match(r"^[A-Za-z]:", name):
+            raise RecordingError(f"{name!r} isn't a name in the media library (see list_library)")
+        candidates = []
+        if name.startswith("builtin/") and self.o.builtin_dir:
+            candidates.append(self.o.builtin_dir / name[len("builtin/"):])
+        candidates += [d / name for d in self.o.media_dirs]
+        for c in candidates:
+            try:
+                real = c.resolve()
+            except OSError:
+                continue
+            roots = [d.resolve() for d in self.o.media_dirs] + ([self.o.builtin_dir.resolve()] if self.o.builtin_dir else [])
+            if real.is_file() and any(real.is_relative_to(r) for r in roots):
+                if not media_kind(real.name):
+                    raise RecordingError(f"{name} isn't a picture, video or sound the phone can play")
+                return real
+        raise RecordingError(f"{name!r} isn't in the media library (see list_library)")
+
+
+# ---------------------------------------------------------------- state at a time
+def defaults() -> dict[str, Any]:
+    return {p: s["default"] for p, s in SETTINGS.items()}
+
+
+def replay(timeline: dict, t: float) -> dict:
+    """What a recording is showing and doing at [t]: settings (a ramp part way gliding), the words
+    on each layer, the picture, the music, the toys. Words and sound ignore fades and
+    crossfades; the Vessel does those."""
+    values = defaults()
+    for sec, kv in (timeline.get("start") or {}).items():
+        for k, v in kv.items():
+            if f"{sec}.{k}" in values:
+                values[f"{sec}.{k}"] = v
+    ramps: dict[str, tuple[float, float, float, float]] = {}
+    words: dict[int, str] = {}
+    picture: Any = {"kind": "black"}
+    music: Any = None
+    voice: Any = None
+    toys: Any = None
+    paused = False
+    for e in timeline.get("events", []):
+        et = e["t"]
+        if et > t:
+            break
+        ty = e["type"]
+        if ty == "set":
+            ramps.pop(e["path"], None)
+            values[e["path"]] = e["value"]
+        elif ty == "ramp":
+            cur = values[e["path"]]
+            if e["path"] in ramps:
+                a, b, st, d = ramps[e["path"]]
+                cur = a + (b - a) * min(1.0, max(0.0, (et - st) / d))
+            ramps[e["path"]] = (float(cur), float(e["to"]), et, float(e["s"]))
+            values[e["path"]] = float(cur)
+        elif ty == "words":
+            words[e["layer"]] = e.get("text", "")
+        elif ty == "words_append":
+            if e["layer"] in words:
+                words[e["layer"]] += ("\n" if e.get("newline", True) else "") + e["text"]
+        elif ty == "words_clear":
+            for n in (e.get("layers") or list(words)):
+                words.pop(n, None)
+        elif ty == "picture":
+            picture = {**e["source"], "since": et}
+            paused = False
+        elif ty == "video":
+            if "paused" in e:
+                paused = e["paused"]
+        elif ty == "audio":
+            if e["track"] == "music":
+                music = {"file": e["file"], "since": et}
+            else:
+                voice = {"file": e["file"], "since": et}
+        elif ty == "audio_stop":
+            music = None
+        elif ty == "toys":
+            toys = toy_summary(e["v"])
+    for p, (a, b, st, d) in ramps.items():
+        values[p] = round(a + (b - a) * min(1.0, max(0.0, (t - st) / d)), 4)
+    changed = {p: v for p, v in values.items() if v != SETTINGS[p]["default"]}
+    out = {"t": t, "settings_changed_from_default": changed, "words": {str(k): v for k, v in sorted(words.items())},
+           "picture": picture, "video_held": paused, "music": music, "voice": voice, "toys": toys,
+           "gliding": sorted(p for p, (a, b, st, d) in ramps.items() if st + d > t)}
+    return out
+
+
+# ---------------------------------------------------------------- the draft
+class Draft:
+    def __init__(self, name: str, o: Options, title: str = "", description: str = ""):
+        self.name, self.o = name, o
+        self.title, self.description = title or name, description
+        self.start: dict[str, dict[str, Any]] = {}
+        self.events: list[dict] = []
+        self.media: dict[str, str] = {}      # "media/x.mp4" -> the file it comes from
+        self.lib = Library(o)
+
+    # ---- keeping a draft between runs
+    def path(self) -> Path:
+        return self.o.work_dir / f"{re.sub(r'[^A-Za-z0-9._-]', '_', self.name)}.draft.json"
+
+    def keep(self) -> None:
+        self.o.work_dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.path().with_suffix(".part")
+        tmp.write_text(json.dumps({"title": self.title, "description": self.description, "start": self.start,
+                                   "events": self.events, "media": self.media}, indent=1))
+        tmp.replace(self.path())
+
+    @classmethod
+    def load(cls, name: str, o: Options) -> "Draft":
+        d = cls(name, o)
+        j = json.loads(d.path().read_text())
+        d.title, d.description = j["title"], j.get("description", "")
+        d.start, d.events, d.media = j["start"], j["events"], j.get("media", {})
+        return d
+
+    @staticmethod
+    def names(o: Options) -> list[str]:
+        return sorted(p.name[:-len(".draft.json")] for p in o.work_dir.glob("*.draft.json")) if o.work_dir.is_dir() else []
+
+    # ---- the pieces
+    def set_info(self, title: str | None = None, description: str | None = None) -> None:
+        if title is not None:
+            if not isinstance(title, str) or not title.strip() or len(title) > 120:
+                raise RecordingError("the title is some words, up to 120 characters")
+            self.title = title.strip()
+        if description is not None:
+            if not isinstance(description, str) or len(description) > recording.MAX_DESCRIPTION:
+                raise RecordingError(f"the description is text up to {recording.MAX_DESCRIPTION} characters")
+            self.description = description
+        self.keep()
+
+    def gate(self, path: str) -> None:
+        if path.startswith("photic.") and not self.o.light_pulse:
+            raise RecordingError("the light pulse is switched off on this server (photic.* can't be used)")
+
+    def set_start(self, values: dict) -> dict:
+        if not isinstance(values, dict):
+            raise RecordingError("values is {section.key: value}")
+        new: dict[str, dict] = {s: dict(kv) for s, kv in self.start.items()}
+        for path, v in values.items():
+            self.gate(path)
+            sec, _, key = path.partition(".")
+            new.setdefault(sec, {})[key] = check_setting(path, v)
+        self.start = new
+        self.keep()
+        return self.start
+
+    def add_media(self, file: str, name: str | None = None) -> dict:
+        src = self.lib.resolve(file)
+        base = re.sub(r"[^A-Za-z0-9._ -]", "_", name or src.name)
+        if not media_kind(base):
+            raise RecordingError(f"{base!r} needs the extension of what it is (.mp4, .png, .ogg ...)")
+        key = f"media/{base}"
+        if key in self.media and self.media[key] != str(src):
+            raise RecordingError(f"{key} is already another file; give this one a name")
+        self.media[key] = str(src)
+        self.keep()
+        return {"name": key, "kind": media_kind(base), "size": src.stat().st_size, **probe(src)}
+
+    def media_name(self, ref: Any, kinds: tuple[str, ...]) -> str:
+        """A cue's file: the name add_media gave (with or without media/)."""
+        if not isinstance(ref, str):
+            raise RecordingError("a file is the name add_media gave")
+        key = ref if ref.startswith("media/") else f"media/{ref}"
+        if key not in self.media:
+            raise RecordingError(f"{ref!r} hasn't been added: add_media first ({', '.join(self.media) or 'none yet'})")
+        if media_kind(key) not in kinds:
+            raise RecordingError(f"{key} is {media_kind(key)}, not {' or '.join(kinds)}")
+        return key
+
+    # ---- events
+    def normalise(self, e: Any) -> dict:
+        if not isinstance(e, dict):
+            raise RecordingError("a cue is an object")
+        e = dict(e)
+        ty = e.get("type")
+        if ty not in EVENT_TYPES:
+            raise RecordingError(f"unknown cue type {ty!r}; types are {', '.join(EVENT_TYPES)}")
+        t = _num(e.get("t"))
+        if t is None or t < 0 or t > 86400:
+            raise RecordingError("t is the time in seconds (0 or more)")
+        e["t"] = round(t, 3)
+        check = getattr(self, f"_check_{ty}", None)
+        if check:
+            check(e)
+        return e
+
+    def _check_set(self, e):
+        self.gate(str(e.get("path")))
+        e["value"] = check_setting(str(e.get("path")), e.get("value"))
+        self._only(e, ("t", "type", "path", "value"))
+
+    def _check_ramp(self, e):
+        path = str(e.get("path"))
+        self.gate(path)
+        spec = SETTINGS.get(path)
+        if spec is None:
+            check_setting(path, 0)          # says what it can't be
+        if spec["kind"] not in ("number", "integer"):
+            raise RecordingError(f"{path} isn't a number setting, so it can't glide")
+        e["to"] = check_setting(path, e.get("to"))
+        s = _num(e.get("s"))
+        if s is None or not RAMP_MIN_S <= s <= RAMP_MAX_S:
+            raise RecordingError(f"a ramp's s (seconds) is {RAMP_MIN_S} to {RAMP_MAX_S}")
+        e["s"] = round(s, 3)
+        self._only(e, ("t", "type", "path", "to", "s"))
+
+    def _check_words(self, e):
+        if not isinstance(e.get("layer"), int) or isinstance(e["layer"], bool) or not 0 <= e["layer"] < WORD_LAYERS:
+            raise RecordingError(f"words layer is 0 to {WORD_LAYERS - 1}")
+        if not isinstance(e.get("text", ""), str) or len(e.get("text", "")) > 600:
+            raise RecordingError("words text is up to 600 characters")
+        self._only(e, WORD_FIELDS | {"t", "type"})
+        for k, (lo, hi) in WORD_NUM.items():
+            if k in e:
+                n = _num(e[k])
+                if n is None or not lo <= n <= hi:
+                    raise RecordingError(f"words {k} is {lo:g} to {hi:g}")
+        for k in WORD_BOOL:
+            if k in e and not isinstance(e[k], bool):
+                raise RecordingError(f"words {k} is true or false")
+        for k, ok in (("font", WORD_FONTS), ("mode", WORD_MODES), ("distort", WORD_DISTORT)):
+            if k in e and e[k] not in ok:
+                raise RecordingError(f"words {k} is one of {', '.join(ok)}")
+        if "color" in e and parse_color(e["color"]) is None:
+            raise RecordingError("words color is \"#rrggbb\"")
+        if isinstance(e.get("color"), (int, float)):
+            e["color"] = f"#{int(e['color']):06x}"
+
+    def _check_words_append(self, e):
+        if not isinstance(e.get("layer"), int) or isinstance(e["layer"], bool) or not 0 <= e["layer"] < WORD_LAYERS:
+            raise RecordingError(f"words_append layer is 0 to {WORD_LAYERS - 1}")
+        if not isinstance(e.get("text"), str) or not 0 < len(e["text"]) <= 600:
+            raise RecordingError("words_append text is 1 to 600 characters")
+        p = _num(e.get("pause", 2.0))
+        if p is None or not 0 <= p <= 600:
+            raise RecordingError("words_append pause is 0 to 600 seconds")
+        if "newline" in e and not isinstance(e["newline"], bool):
+            raise RecordingError("words_append newline is true or false")
+        self._only(e, ("t", "type", "layer", "text", "pause", "newline"))
+
+    def _check_words_clear(self, e):
+        if "layers" in e and not (isinstance(e["layers"], list) and all(
+                isinstance(n, int) and 0 <= n < WORD_LAYERS for n in e["layers"])):
+            raise RecordingError("words_clear layers is a list of layer numbers (leave it out for all)")
+        f = _num(e.get("fade", 1.0))
+        if f is None or not 0 <= f <= 120:
+            raise RecordingError("words_clear fade is 0 to 120 seconds")
+        self._only(e, ("t", "type", "layers", "fade"))
+
+    def _check_picture(self, e):
+        src = e.get("source")
+        if not isinstance(src, dict):
+            raise RecordingError("a picture has a source: {kind: black|color|image|file, ...}")
+        src = dict(src)
+        kind = src.get("kind")
+        if kind == "black":
+            self._only(src, ("kind",), "picture source")
+        elif kind == "color":
+            c = parse_color(src.get("rgb"))
+            if c is None:
+                raise RecordingError("a colour picture has rgb: \"#rrggbb\" or a whole number")
+            src["rgb"] = c
+            self._only(src, ("kind", "rgb"), "picture source")
+        elif kind in ("image", "file"):
+            src["file"] = self.media_name(src.get("file"), ("image",) if kind == "image" else ("video",))
+            if src.setdefault("layout", "mono") not in LAYOUTS:
+                raise RecordingError(f"layout is one of {', '.join(LAYOUTS)}")
+            allowed = ["kind", "file", "layout"] + (["from_s", "loop"] if kind == "file" else [])
+            self._only(src, allowed, "picture source")
+            if kind == "file":
+                fs = _num(src.get("from_s", 0))
+                if fs is None or fs < 0:
+                    raise RecordingError("from_s is seconds into the video (0 or more)")
+                if "loop" in src and not isinstance(src["loop"], bool):
+                    raise RecordingError("loop is true or false")
+        else:
+            raise RecordingError("a picture source kind is black, color, image or file (a video)")
+        e["source"] = src
+        tr = dict(e.get("transition") or {})
+        eff = tr.get("effect", "cut")
+        s = _num(tr.get("s", 0))
+        if eff not in TRANSITIONS or s is None or not 0 <= s <= 60:
+            raise RecordingError(f"transition is {{effect: {'|'.join(TRANSITIONS)}, s: 0 to 60}}")
+        e["transition"] = {"effect": eff, "s": round(s, 3)}
+        self._only(e, ("t", "type", "source", "transition"))
+
+    def _check_audio(self, e):
+        if e.get("track") not in recording.AUDIO_TRACKS:
+            raise RecordingError("audio track is music or voice")
+        e["file"] = self.media_name(e.get("file"), ("sound",))
+        for k, lo, hi, d in (("from_s", 0, 86400, 0), ("gain", 0, 1.5, 1.0), ("fade_s", 0, 120, 0)):
+            n = _num(e.get(k, d))
+            if n is None or not lo <= n <= hi:
+                raise RecordingError(f"audio {k} is {lo:g} to {hi:g}")
+        self._only(e, ("t", "type", "track", "file", "from_s", "gain", "fade_s"))
+
+    def _check_audio_stop(self, e):
+        if e.get("track") != "music":
+            raise RecordingError("audio_stop track is music")
+        f = _num(e.get("fade_s", 0))
+        if f is None or not 0 <= f <= 120:
+            raise RecordingError("audio_stop fade_s is 0 to 120")
+        self._only(e, ("t", "type", "track", "fade_s"))
+
+    def _check_audio_ctl(self, e):
+        if e.get("track") != "music":
+            raise RecordingError("audio_ctl track is music")
+        self._control(e)
+
+    def _check_video(self, e):
+        self._control(e)
+
+    def _control(self, e):
+        has_p, has_s = "paused" in e, "seek" in e
+        if has_p == has_s:
+            raise RecordingError(f"{e['type']} has paused (true/false) or seek (seconds), one of them")
+        if has_p and not isinstance(e["paused"], bool):
+            raise RecordingError("paused is true or false")
+        if has_s and (_num(e["seek"]) is None or e["seek"] < 0):
+            raise RecordingError("seek is seconds (0 or more)")
+        self._only(e, ("t", "type", "track", "paused", "seek"))
+
+    def _check_toys(self, e):
+        if not self.o.toys:
+            raise RecordingError("toys are switched off on this server")
+        if "v" in e and not any(k in e for k in ("levels", "stop", "pattern", "speed")):
+            if not isinstance(e["v"], str) or not 0 < len(e["v"]) <= 400:
+                raise RecordingError("toys v is a base64 command up to 400 characters")
+            self._only(e, ("t", "type", "v"))
+            return
+        e["v"] = toy_command(e)
+        for k in ("levels", "stop", "pattern", "speed"):
+            e.pop(k, None)
+        self._only(e, ("t", "type", "v"))
+
+    def _check_end(self, e):
+        self._only(e, ("t", "type"))
+
+    @staticmethod
+    def _only(e: dict, allowed, what: str = "cue"):
+        extra = sorted(set(e) - set(allowed))
+        if extra:
+            raise RecordingError(f"{what} has no field {extra[0]!r} (it has {', '.join(sorted(allowed))})")
+
+    def add_events(self, events: list) -> list[int]:
+        """All of [events] go in (kept in time order, same-time ones in the order given), or none do.
+        Returns where each landed."""
+        if not isinstance(events, list) or not events:
+            raise RecordingError("events is a list of cues")
+        if len(self.events) + len(events) > MAX_EVENTS:
+            raise RecordingError(f"a recording holds up to {MAX_EVENTS} cues")
+        added = []
+        for n, e in enumerate(events):
+            try:
+                added.append(self.normalise(e))
+            except RecordingError as err:
+                raise RecordingError(f"cue {n + 1} of {len(events)}: {err}") from None
+        new = list(self.events)
+        for e in added:
+            i = len(new)
+            while i > 0 and new[i - 1]["t"] > e["t"]:
+                i -= 1
+            new.insert(i, e)
+        self.events = new
+        self.keep()
+        return [next(i for i, x in enumerate(new) if x is e) for e in added]
+
+    def remove_events(self, indexes: list[int] | None = None, from_t: float | None = None,
+                      to_t: float | None = None) -> int:
+        if indexes is not None:
+            bad = [i for i in indexes if not isinstance(i, int) or not 0 <= i < len(self.events)]
+            if bad:
+                raise RecordingError(f"no cue at {bad[0]} (there are {len(self.events)}, counted from 0)")
+            gone = set(indexes)
+        elif from_t is not None and to_t is not None:
+            gone = {i for i, e in enumerate(self.events) if from_t <= e["t"] < to_t}
+        else:
+            raise RecordingError("say which: indexes, or from_t and to_t")
+        self.events = [e for i, e in enumerate(self.events) if i not in gone]
+        self.keep()
+        return len(gone)
+
+    def list_events(self, from_t: float | None = None, to_t: float | None = None) -> list[dict]:
+        return [{"index": i, **e} for i, e in enumerate(self.events)
+                if (from_t is None or e["t"] >= from_t) and (to_t is None or e["t"] < to_t)]
+
+    # ---- checking the whole
+    def timeline(self) -> dict:
+        return {"format": recording.FORMAT, "start": self.start, "events": self.events}
+
+    def problems(self) -> tuple[list[str], list[str]]:
+        """(things that stop it being saved, things worth a second look)."""
+        errors: list[str] = []
+        warn: list[str] = []
+        tl = self.timeline()
+        try:
+            recording.check_timeline(tl)
+        except RecordingError as e:
+            errors.append(str(e))
+        # the look can't change faster than a live script's may (no strobing by settings), and the
+        # light pulse stays under its limit
+        times = [e["t"] for e in self.events if e["type"] in ("set", "ramp") and e["path"].startswith(VISUAL_PREFIXES)]
+        for i, a in enumerate(times):
+            n = sum(1 for b in times[i:] if b < a + 1.0)
+            if n > VISUAL_PER_S:
+                errors.append(f"the picture's look changes {n} times in one second at {a:g} s "
+                              f"(at most {VISUAL_PER_S}); use a ramp for a smooth change")
+                break
+        errors += self._photic_problems()
+        for i, e in enumerate(self.events):
+            if e["type"] == "toys" and not self.o.toys:
+                errors.append(f"cue {i}: toys are switched off on this server")
+        used = {e["source"].get("file") for e in self.events if e["type"] == "picture"} | \
+               {e.get("file") for e in self.events if e["type"] == "audio"}
+        for name in self.media:
+            if name not in used:
+                warn.append(f"{name} is added but no cue uses it (it is left out of the file)")
+        if not any(e["type"] == "end" for e in self.events):
+            warn.append("no `end` cue: save ends it where the last cue finishes")
+        elif self.events[-1]["type"] != "end":
+            warn.append("cues come after the `end` cue; the recording stops at the end")
+        if not any(e["type"] == "picture" for e in self.events):
+            warn.append("no picture cue: the picture stays black (the words and effects draw over it)")
+        toys_on = False
+        for e in self.events:
+            if e["type"] == "toys":
+                toys_on = toy_summary(e["v"]).get("kind") != "stop"
+        if toys_on:
+            warn.append("the toys are left running at the end (the Vessel stops them when it ends, but add a stop cue)")
+        return errors, warn
+
+    def _photic_problems(self) -> list[str]:
+        if not self.o.light_pulse:
+            bad = [p for p in [f"{s}.{k}" for s, kv in self.start.items() for k in kv] if p.startswith("photic.")]
+            return [f"{bad[0]}: the light pulse is switched off on this server"] if bad else []
+        vals = {"photic.on": False, "photic.sync": True, "photic.hz": 10.0, "beats.beat_hz": 6.0}
+        for s, kv in self.start.items():
+            for k, v in kv.items():
+                vals[f"{s}.{k}"] = v
+        steps = [(0.0, None, None)] + [(e["t"], e["path"], e["value"] if e["type"] == "set" else e["to"])
+                                       for e in self.events if e["type"] in ("set", "ramp")]
+        for t, path, v in steps:
+            if path in vals:
+                vals[path] = v
+            if vals["photic.on"]:
+                hz = vals["beats.beat_hz"] if vals["photic.sync"] else vals["photic.hz"]
+                if hz > PHOTIC_MAX_HZ:
+                    what = "beats.beat_hz (the pulse follows it)" if vals["photic.sync"] else "photic.hz"
+                    return [f"at {t:g} s the light pulse would run at {hz:g} Hz through {what}; "
+                            f"it is held to {PHOTIC_MAX_HZ:g} Hz"]
+        return []
+
+    def summary(self) -> dict:
+        tl = self.timeline()
+        errors, warn = self.problems()
+        return {"draft": self.name, "title": self.title, "cues": len(self.events),
+                "length_s": round(recording.length_of(tl), 3), "features": recording.features_of(tl),
+                "media": sorted(self.media), "errors": errors, "warnings": warn}
+
+    # ---- looking
+    def state_at(self, t: float) -> dict:
+        return replay(self.timeline(), t)
+
+    # ---- the file
+    def save(self, filename: str | None = None) -> dict:
+        errors, warn = self.problems()
+        if errors:
+            raise RecordingError("not saved: " + "; ".join(errors))
+        if not any(e["type"] == "end" for e in self.events):
+            self.events.append({"t": round(recording.length_of(self.timeline()), 3), "type": "end"})
+            self.keep()
+        tl = self.timeline()
+        used = {e["source"].get("file") for e in self.events if e["type"] == "picture"} | \
+               {e.get("file") for e in self.events if e["type"] == "audio"}
+        key = load_key(self.o.identity)
+        self.o.out_dir.mkdir(parents=True, exist_ok=True)
+        stem = re.sub(r"\s+", " ", re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", filename or self.title)).strip()[:80] or "Recording"
+        path, n = self.o.out_dir / f"{stem}.hivesight", 1
+        while path.exists():               # never over another file
+            n += 1
+            path = self.o.out_dir / f"{stem} {n}.hivesight"
+        part = path.with_suffix(".part")
+        manifest = recording.build(
+            part, title=self.title, author=key, author_name=self.o.author_name or "Guide", timeline=tl,
+            description=self.description, origin="hand",
+            media={name: Path(src) for name, src in self.media.items() if name in used})
+        recording.verify(part)
+        part.replace(path)
+        return {"path": str(path), "title": self.title, "length_s": manifest["length_s"],
+                "features": manifest["features"], "media": sorted(m for m in manifest["files"] if m.startswith("media/")),
+                "warnings": warn}
