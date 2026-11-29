@@ -73,6 +73,7 @@ LIMITS = {
 DENIED_PATHS = ("view.", "preview.", "video.", "stream.", "media.file", "media.source")
 VISUAL_PATHS = ("fx.", "spiral.", "color.", "image.", "photic.")
 PHOTIC_KEYS = ("photic.on", "photic.sync", "photic.hz", "beats.beat_hz")
+TOY_RAMP_STEP_S = 0.3        # the Guide's own sliders send every 300 ms
 STOP_TOYS = base64.b64encode(bytes([0x40])).decode()   # others.h vibeStop
 AUTH_FAILS = 10          # wrong tokens from one address in a minute before it is turned away a minute
 TOKEN_NAME_MAX = 40
@@ -193,6 +194,7 @@ class ApiService:
         self.conns: dict[str, Conn] = {}
         self.held: dict[str, dict] = {}
         self.toys_last: dict[str, dict[str, str]] = {}      # token id -> vessel id -> last toy command
+        self._toy_ramps: dict[tuple[str, str], asyncio.Task] = {}   # (token id, vessel id) -> resume ramp
         self._buckets: dict[str, tuple[float, float]] = {}
         self._looks: dict[str, tuple[float, float]] = {}    # token id -> (look budget, when)
         self._visual: collections.deque = collections.deque()
@@ -262,6 +264,7 @@ class ApiService:
             await c.ws.close(code=4004, message=b"scripts are off")
         self.conns.clear()
         self.held.clear()
+        self._stop_toy_ramps()
         self.dispatcher.cancel_all("api")
         self.host.cancel_ramps("api")
         self._ports.clear()
@@ -399,6 +402,7 @@ class ApiService:
             return
         mine = self.toys_last.setdefault(rec["id"], {})
         to, v = str(cue.get("to", "")), cue.get("v", "")
+        self._stop_toy_ramp(rec["id"], to)      # the script's own command takes over
         try:
             stop = base64.b64decode(v)[:1] == bytes([0x40])
         except ValueError:
@@ -435,6 +439,7 @@ class ApiService:
         st = self.host.state
         saved = {"fx.fade": st["fx"]["fade"], "mix.master": st["mix"]["master"]}
         toys = dict(self.toys_last.get(conn.token_id, {}))
+        self._stop_toy_ramps(conn.token_id)
         self.dispatcher.cancel_origin(self.origin_of(rec).label())
         self.host.cancel_ramps(self.origin_of(rec).label())
         await self.host.set_state("fx.fade", 0.0)
@@ -456,14 +461,67 @@ class ApiService:
         for path, value in h["saved"].items():
             await self.host.set_state(path, value)
         if rec and "toys" in rec["scopes"]:
+            secs = max(float(self.host.state.get("fx", {}).get("fade_s", 1.5)), 0.5)
             for to, v in h["toys"].items():
-                await self.host.send_toys(to, v)
+                self._stop_toy_ramp(token_id, to)
+                self._toy_ramps[(token_id, to)] = asyncio.ensure_future(self._toy_ramp(token_id, to, v, secs))
         await self.host.changed()
         return True
+
+    # A resumed Vibe command comes back over the picture's fade rather than all at once: the sender
+    # sends it with every level scaled up from 0, a step only when a rounded level changes, never
+    # faster than TOY_RAMP_STEP_S. The command's other bytes (speed, pattern, a custom pattern's
+    # hash) stay as they were, so patterns are scaled the same way (a level is how high one goes).
+    # What it can't read goes out whole at the end. The script's own toy command to that Vessel,
+    # a new drop, discard, revoke and Scripts off end it.
+    def _stop_toy_ramp(self, token_id: str, to: str) -> None:
+        t = self._toy_ramps.pop((token_id, to), None)
+        if t:
+            t.cancel()
+
+    def _stop_toy_ramps(self, token_id: str | None = None) -> None:
+        for key in [k for k in self._toy_ramps if token_id is None or k[0] == token_id]:
+            self._toy_ramps.pop(key).cancel()
+
+    @staticmethod
+    def scaled_vibe(v: str, k: float) -> str | None:
+        """A Vibe set command (base64) with its levels times [k], or None if it isn't one we can read."""
+        try:
+            b = bytearray(base64.b64decode(v))
+        except ValueError:
+            return None
+        if len(b) < 2 or b[0] != 0x41:
+            return None
+        n = bin(b[1] & 0x3F).count("1")
+        if len(b) < 2 + n + 3:
+            return None
+        for i in range(2, 2 + n):
+            b[i] = min(b[i], int(b[i] * k + 0.5))
+        return base64.b64encode(bytes(b)).decode()
+
+    async def _toy_ramp(self, token_id: str, to: str, v: str, secs: float) -> None:
+        me = asyncio.current_task()
+        try:
+            if self.scaled_vibe(v, 1.0) is not None:
+                t0, last = self._now(), None
+                while True:
+                    k = min(1.0, (self._now() - t0) / secs)
+                    step = self.scaled_vibe(v, k)
+                    if step != last and k < 1.0:
+                        await self.host.send_toys(to, step)
+                        last = step
+                    if k >= 1.0:
+                        break
+                    await asyncio.sleep(TOY_RAMP_STEP_S)
+            await self.host.send_toys(to, v)
+        finally:
+            if self._toy_ramps.get((token_id, to)) is me:
+                del self._toy_ramps[(token_id, to)]
 
     async def discard(self, token_id: str) -> bool:
         """Leave it as it is: faded out, with nothing to resume."""
         ok = self.held.pop(token_id, None) is not None
+        self._stop_toy_ramps(token_id)
         if ok:
             self.toys_last.pop(token_id, None)
             await self.host.changed()
@@ -485,6 +543,7 @@ class ApiService:
         await self.disconnect(token_id)
         self.held.pop(token_id, None)
         self.toys_last.pop(token_id, None)
+        self._stop_toy_ramps(token_id)
         if rec:
             self.dispatcher.cancel_origin(self.origin_of(rec).label())
             self.host.cancel_ramps(self.origin_of(rec).label())
