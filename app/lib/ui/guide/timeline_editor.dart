@@ -4,7 +4,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:isolate';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -1507,10 +1506,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     final text = doc.toText();
     final seconds = doc.length;
     try {
-      final bytes = await Isolate.run(() {
-        final d = TimelineDoc.parse(text);
-        return kind == 'beats' ? renderBeats(beatPoints(d, seconds), seconds) : renderTyping(typeBursts(d), seconds);
-      });
+      final bytes = await renderInBackground(kind, text, seconds);
       final dir = _videoDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
       final file = File('${dir.path}${Platform.pathSeparator}${name.replaceAll(':', '-')}.wav');
       await file.writeAsBytes(bytes);

@@ -7,6 +7,7 @@ import 'package:dronelab/ui/guide/timeline_source.dart';
 // ignore_for_file: depend_on_referenced_packages
 import 'package:dronelab/comm/comm_controller.dart';
 import 'package:dronelab/comm/hivesight_clips.dart';
+import 'package:dronelab/comm/hivesight_effects.dart';
 import 'package:dronelab/comm/hivesight_guide.dart';
 import 'package:dronelab/comm/hivesight_media_probe.dart';
 import 'package:dronelab/comm/hivesight_synth.dart';
@@ -773,6 +774,8 @@ void main() {
         t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Types itself out, letter by letter')).value,
         isTrue,
       );
+      expect(find.widgetWithText(ChoiceChip, 'Data tick'), findsOneWidget); // and it types with a sound
+      expect(t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Data tick')).selected, isTrue);
       await t.tap(find.widgetWithText(ChoiceChip, 'Effects'));
       await t.pump();
       expect(
@@ -874,6 +877,49 @@ void main() {
       await t.tap(find.byTooltip('Undo'));
       await t.pump();
       expect(bar(0x0000FF), findsWidgets);
+      await leave(t);
+    });
+
+    testWidgets('playing a recording with binaural beats and typing sounds hands both to the sound players', (t) async {
+      VideoPane.enabled = false; // there is no player library in a test
+      addTearDown(() => VideoPane.enabled = true);
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final c = ClipDoc.fromTimeline(
+        TimelineDoc.parse(
+          '{"events":[{"t":0,"type":"picture","source":{"kind":"black"},"transition":{"effect":"cut","s":0}},'
+          '{"t":1,"type":"words","layer":0,"text":"Hello there","fade":0,"typing":true,"type_speed":10,"type_sound":"blip"},'
+          '{"t":20,"type":"end"}]}',
+        ),
+      );
+      c.clips.add(
+        Clip(ClipKind.effect, c.tracksOf(ClipKind.effect).first, 2, 10, {
+          'type': 'effect',
+          'effect': 'beats',
+          'params': effectDef('beats')!.starts,
+        }),
+      );
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(g: _Guide(), source: null, doc: c.toTimeline()),
+        ),
+      );
+      await t.pump();
+      Set<String> ids() => t.widget<SoundBank>(find.byType(SoundBank)).sounds.map((s) => s.id).toSet();
+      expect(ids(), isEmpty); // nothing plays until the timeline does
+      await t.sendKeyEvent(LogicalKeyboardKey.space);
+      // they are made on another isolate, on the real clock: give them time, a little at a time
+      for (var i = 0; i < 40 && ids().length < 2; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await t.pump(const Duration(milliseconds: 40));
+      }
+      expect(ids(), {'synth:beats', 'synth:typing'});
+      // and not when the sound is switched off in the preview
+      await t.tap(find.byTooltip('Sound on in the preview'));
+      await t.pump();
+      expect(ids(), isEmpty);
+      await t.sendKeyEvent(LogicalKeyboardKey.space); // pause
+      await t.pump();
       await leave(t);
     });
   });
