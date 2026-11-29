@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:fvp/fvp.dart' as fvp;
@@ -20,9 +21,11 @@ import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_toy_cue.dart';
+import '../../comm/hivesight_trim.dart';
 import '../../comm/patterns.dart' show builtInPatterns;
 import '../../comm/board_protocol.dart' show OthersCommand;
 import '../theme.dart';
+import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
 
 /// The editor's start: a recording to open, or a new one from nothing.
@@ -53,9 +56,15 @@ Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool 
     ],
   );
   if (file == null || !context.mounted) return;
+  await openInEditor(context, g, file.path);
+}
+
+/// Opens the recording at [path] in the editor.
+Future<void> openInEditor(BuildContext context, HiveSightGuide g, String path) async {
+  final nav = Navigator.of(context);
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final r = await Recording.open(file.path);
+    final r = await Recording.open(path);
     final doc = TimelineDoc.parse(await r.timelineText());
     await nav.push(
       MaterialPageRoute<void>(
@@ -138,6 +147,9 @@ class TimelineEditorPage extends StatefulWidget {
 
 class _TimelineEditorPageState extends State<TimelineEditorPage> {
   late TimelineDoc doc = widget.doc;
+
+  /// The recording being edited: where it was last kept (saving over it, or trimming, moves what the editor reads from).
+  late Recording? _source = widget.source;
   final _undo = <String>[];
   final _redo = <String>[];
   int? _sel;
@@ -157,9 +169,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   Directory? _videoDir;
 
   /// The files the recording holds or has been given, by name inside it.
-  late final Map<String, EditedMedia> _files = {
-    for (final m in widget.source?.mediaFiles ?? <EditedMedia>[]) m.name: m,
-  };
+  late final Map<String, EditedMedia> _files = {for (final m in _source?.mediaFiles ?? <EditedMedia>[]) m.name: m};
 
   @override
   void dispose() {
@@ -294,9 +304,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            widget.source == null
-                ? 'New recording'
-                : 'Edit: ${widget.source!.title.isEmpty ? 'Untitled' : widget.source!.title}',
+            _source == null ? 'New recording' : 'Edit: ${_source!.title.isEmpty ? 'Untitled' : _source!.title}',
           ),
           actions: [
             IconButton(
@@ -960,76 +968,166 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   // ------------------------------------------------------------------------ save
   Future<void> _save() async {
-    final title = TextEditingController(
-      text: widget.source == null ? 'New recording' : '${widget.source!.title} (edited)',
-    );
-    final about = TextEditingController(text: widget.source?.description ?? '');
+    final src = _source;
+    final me = widget.g.comm.identity;
+    if (me == null) return;
+    final mine = src != null && listEquals(me.publicKey, src.authorKey);
+    final hasVideo = _files.keys.any((n) => mediaKindOf(n) == 'video');
+    final title = TextEditingController(text: src == null ? 'New recording' : '${src.title} (edited)');
+    final about = TextEditingController(text: src?.description ?? '');
     final folder = await recordingsFolder();
     if (!mounted) return;
+    var over = false, trim = false;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (d) => AlertDialog(
-        title: const Text('Save the edited recording'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: title,
-                decoration: const InputDecoration(labelText: 'Title'),
-                maxLength: 80,
+      builder: (d) => StatefulBuilder(
+        builder: (d, setState) => AlertDialog(
+          title: const Text('Save the edited recording'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: title,
+                    decoration: const InputDecoration(labelText: 'Title'),
+                    maxLength: 80,
+                  ),
+                  TextField(
+                    controller: about,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                    minLines: 2,
+                    maxLines: 5,
+                    maxLength: maxRecordingDescription,
+                  ),
+                  if (src != null)
+                    RadioGroup<bool>(
+                      groupValue: over,
+                      onChanged: (v) => setState(() => over = v ?? over),
+                      child: Column(
+                        children: [
+                          const RadioListTile<bool>(
+                            value: false,
+                            title: Text('Save as a new file'),
+                            subtitle: Text('The original stays as it is.'),
+                          ),
+                          RadioListTile<bool>(
+                            value: true,
+                            enabled: mine,
+                            title: const Text('Save over the original'),
+                            subtitle: Text(
+                              mine
+                                  ? 'The original is replaced.'
+                                  : "It's someone else's recording: it can only be saved as yours, as a new file.",
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (hasVideo && canTrimVideos)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: trim,
+                      onChanged: (v) => setState(() => trim = v ?? trim),
+                      title: const Text('Cut each video down to the part used'),
+                      subtitle: const Text(
+                        "Makes the file much smaller, without re-encoding. The videos can't be made longer afterwards.",
+                      ),
+                    ),
+                  Text(
+                    'Signed with your key, so it will say it is yours. It goes in $folder.',
+                    style: const TextStyle(color: Kc.muted),
+                  ),
+                ],
               ),
-              TextField(
-                controller: about,
-                decoration: const InputDecoration(labelText: 'Description'),
-                minLines: 2,
-                maxLines: 5,
-                maxLength: maxRecordingDescription,
-              ),
-              Text(
-                'Signed with your key, so it will say it is yours. It goes in $folder.',
-                style: const TextStyle(color: Kc.muted),
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
-        ],
       ),
     );
     final t = title.text.trim(), a = about.text.trim();
     title.dispose();
     about.dispose();
     if (ok != true || t.isEmpty || !mounted) return;
-    final me = widget.g.comm.identity;
-    if (me == null) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
+    TrimOutcome? cut;
     try {
-      final base = t.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_');
-      var path = '$folder${Platform.pathSeparator}$base.hivesight', n = 2;
-      while (await File(path).exists()) {
-        path = '$folder${Platform.pathSeparator}$base $n.hivesight';
-        n++;
+      var text = doc.toText();
+      var files = _files.values.toList();
+      if (trim) {
+        cut = await runWithProgress(
+          context,
+          'Trimming',
+          (report) => trimVideos(timelineText: text, files: files, progress: report),
+        );
+        if (cut == null) {
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Nothing to trim: the videos are mostly used, or loop. Saved whole.')),
+          );
+        } else {
+          text = cut.timeline;
+          files = cut.files;
+        }
       }
-      final length = await writeEditedRecording(
-        path,
-        me: me,
-        authorName: widget.g.comm.server.username,
-        title: t,
-        description: a,
-        timelineText: doc.toText(),
-        media: _files.values.toList(),
-      );
+      final String path;
+      if (over && mine) {
+        path = src.path;
+      } else {
+        final base = t.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_');
+        var candidate = '$folder${Platform.pathSeparator}$base.hivesight', n = 2;
+        while (await File(candidate).exists()) {
+          candidate = '$folder${Platform.pathSeparator}$base $n.hivesight';
+          n++;
+        }
+        path = candidate;
+      }
+      if (!mounted) return;
+      final length = await runWithProgress(context, 'Saving', (report) async {
+        report('Writing the recording', null);
+        return writeEditedRecording(
+          path,
+          me: me,
+          authorName: widget.g.comm.server.username,
+          title: t,
+          description: a,
+          timelineText: text,
+          media: files,
+        );
+      });
       _dirty = false;
-      messenger.showSnackBar(SnackBar(content: Text('Kept ${_clock(length)} as $path')));
+      final saved = cut == null ? null : 'Trimmed videos from ${_bytes(cut.before)} to ${_bytes(cut.after)}. ';
+      messenger.showSnackBar(SnackBar(content: Text('${saved ?? ''}Kept ${_clock(length)} as $path')));
+      if (over || cut != null) {
+        // What the editor reads its videos and pictures from has changed (or been cut): carry on from the file kept
+        final r = await Recording.open(path);
+        if (!mounted) return;
+        setState(() {
+          _source = r;
+          if (cut != null) {
+            doc = TimelineDoc.parse(text);
+            _undo.clear();
+            _redo.clear();
+          }
+          _files
+            ..clear()
+            ..addEntries([for (final m in r.mediaFiles) MapEntry(m.name, m)]);
+          _images.clear();
+          _videos.clear();
+        });
+      }
     } on FileSystemException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Couldn't save it: ${e.osError?.message ?? e.message}")));
+    } on RecordingException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Couldn't save it: $e")));
     } finally {
+      await cut?.dispose();
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -1335,6 +1433,11 @@ class PreviewView extends StatelessWidget {
           };
           return under ? w : Opacity(opacity: p.alpha.clamp(0.0, 1.0), child: w);
         }
+
+        final under = st.under;
+        final Widget picture = p == null
+            ? const SizedBox.expand()
+            : Stack(fit: StackFit.expand, children: [if (under != null) one(under, under: true), one(p)]);
         final amount = st.number('spiral.amount');
         return ColoredBox(
           color: Colors.black,
@@ -1433,11 +1536,6 @@ class VideoPane extends StatefulWidget {
   final String layout;
 
   /// Shown while the video is being got ready, or if it can't be played.
-
-        final under = st.under;
-        final Widget picture = p == null
-            ? const SizedBox.expand()
-            : Stack(fit: StackFit.expand, children: [if (under != null) one(under, under: true), one(p)]);
   final Widget card;
   const VideoPane({
     super.key,

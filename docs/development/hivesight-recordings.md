@@ -165,6 +165,15 @@ dialog says so. The download streams into a `.part` file in the recordings folde
 anything play: playing is still the usual consent. `test/hivesight_share_test.dart` runs a share and a
 download in-process, including ranges, altered files and servers with no ranges.
 
+## The recordings manager
+
+The pencil menu's "My recordings…" (`ui/guide/recordings_manager.dart`) lists the `.hivesight` files in the
+recordings folder (title, length, size, date, who made it, what it uses; one that can't be read says why).
+Each has: open in the editor, share with a code, title and description, trim videos, show in the folder,
+delete. Changing the title or description writes the recording again (`writeEditedRecording`, keeping its
+media, origin and creation time) and signs it with the Guide's key, so it's only for the Guide's own
+recordings; the id in the manifest follows the title, so the Vessels see a changed recording as a new one.
+
 ## The timeline editor
 
 In the desktop Guide, the pencil button in the top bar opens a recording (`lib/ui/guide/timeline_editor.dart`).

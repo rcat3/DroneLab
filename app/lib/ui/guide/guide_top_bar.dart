@@ -10,6 +10,7 @@ import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_invite.dart';
 import '../theme.dart';
 import 'guide_layout.dart';
+import 'recordings_manager.dart';
 import 'scripts_dialog.dart';
 import 'timeline_editor.dart';
 
@@ -135,13 +136,15 @@ class GuideTopBar extends StatelessWidget {
         const SizedBox(width: 4),
         IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
         IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
-        PopupMenuButton<bool>(
-          tooltip: 'Edit or make a recording',
+        PopupMenuButton<String>(
+          tooltip: 'Recordings: manage, edit or make one',
           icon: const Icon(Icons.edit_note),
-          onSelected: (create) => startEditor(context, g, create: create),
+          onSelected: (v) =>
+              v == 'manage' ? showRecordingsManager(context, g) : startEditor(context, g, create: v == 'new'),
           itemBuilder: (_) => const [
-            PopupMenuItem(value: false, child: Text('Open a recording to edit…')),
-            PopupMenuItem(value: true, child: Text('Make a new recording')),
+            PopupMenuItem(value: 'manage', child: Text('My recordings…')),
+            PopupMenuItem(value: 'open', child: Text('Open a recording to edit…')),
+            PopupMenuItem(value: 'new', child: Text('Make a new recording')),
           ],
         ),
         const SizedBox(width: 4),
