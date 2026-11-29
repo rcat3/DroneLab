@@ -119,6 +119,7 @@
 #define MSG_RECORD          0x0A    // both ways: start or stop recording, and what's recorded
 #define RECORD_SPEAKER      0x01    // the speaker's voice effect, not the comm voice
 #define RECORD_SPEAKER_ONLY 0x04    // not recording: the speaker's effect held at the preset, for the phone's mic
+#define RECORD_DRY          0x08    // the microphone with no effect (COMM_VERSION 26)
 #define MSG_LEVEL           0x1C    // both ways: the phone wants the voice's level, and the level
 #define LEVEL_EVERY_MS      100
 #define LEVEL_FOR_MS        5000    // sent for this long after the phone asks
@@ -130,6 +131,8 @@
 #define MSG_FAVOURITES      0x19    // from the phone: the wearer's favourite patterns, in pieces
 #define MSG_PICTURE         0x1A    // both ways: a picture for the screen, in pieces, and the ack
 #define MSG_SENT_SOUND      0x1B    // both ways: a sound for the speaker, in pieces, and the ack, as a picture's
+#define MSG_HOLD            0x1F    // from the phone: HiveMind voice held (1) or not (0), for HiveSight
+#define MSG_TOY_LEASE       0x1E    // from the phone: stop the toys if this isn't sent again within these seconds (0: no lease)
 #define MSG_STORAGE         0x1D    // both ways: a picture or sound to save to the SD card, in pieces, and the ack
 #define STORAGE_ABORT       0x08    // in 0x1D: give up on the file, deleting what's there of it
 #define PICTURE_START       0x01
@@ -260,6 +263,7 @@ static target_t target;
 static volatile uint32_t target_seq;
 static volatile uint32_t refused_ms;            // when talking was last refused, 0 for never
 static volatile bool recording;     // the phone's recording what's said, and nothing goes anywhere else
+static volatile bool held;          // HiveMind voice held (MSG_HOLD): nothing talks but a recording
 static uint32_t beep_seen;          // speaker_beep_count(), by the microphone's task
 static uint32_t beep_pos = UINT32_MAX;  // samples since the speaker made it, UINT32_MAX while there's none
 static uint32_t direct_peers_ms;
@@ -536,6 +540,13 @@ static void send_talked(uint8_t what, uint8_t flags)
 
 static bool talking(void)
 {
+    // Held for a HiveSight session: the button, voice mode, the screen and the
+    // phone's talk say nothing, on the server or direct comms; a recording (the
+    // Guide's dry microphone) goes on
+    if (held)
+    {
+        return recording;
+    }
     return recording || phone_talk ||
            (!phone_mic && (screen_talk || talk_button_held() || (mode == COMM_VOICE && voice_heard)));
 }
@@ -1558,15 +1569,17 @@ static bool hold_preset(int preset)
 
 /* Start or stop recording: the speaker's effect, or the comm channel's;
  * or, given a preset (>= 0), that one, on the speaker's effect for as long
- * as it records, the wearer's own coming back after. */
-static void set_recording(bool on, bool speaker, bool beep, int preset)
+ * as it records, the wearer's own coming back after; or dry, the
+ * microphone with no effect (the speaker as it was). */
+static void set_recording(bool on, bool speaker, bool beep, int preset, bool dry)
 {
     if (on != recording)
     {
         printf("comm: recording %s\n", on ? "on" : "off");
     }
     bool given = hold_preset(on ? preset : -1);
-    voice_fx_listen_to_speaker(on && (speaker || given));
+    voice_fx_listen_to_speaker(on && !dry && (speaker || given));
+    voice_fx_listen_dry(on && dry);
     recording = on;
     if (on && beep)
     {
@@ -1579,11 +1592,12 @@ static void forget_phone(void)
     updater_app_cancel();   // an update from it that hasn't finished
     storage_save_abort();   // and a file for the card
     phone_talk = false;     // so a phone that's gone doesn't leave it talking
+    held = false;           // nor held quiet
     phone_mic = false;      // and the board's own mic talks again
     phone_mic_sending = false;
     if (recording)
     {
-        set_recording(false, false, false, -1);     // nor recording
+        set_recording(false, false, false, -1, false);  // nor recording
     }
     app_os[0] = '\0';
     app_version[0] = '\0';
@@ -2242,6 +2256,15 @@ void comm_poll(uint32_t now_ms)
             // The phone's mic records: the speaker's effect to match, alone
             hold_preset(msg[1] != 0 && len >= 4 ? msg[3] : -1);
         }
+        else if (msg[0] == MSG_HOLD && len >= 2)
+        {
+            held = msg[1] != 0;
+            printf("comm: HiveMind voice %s\n", held ? "held" : "let go");
+        }
+        else if (msg[0] == MSG_TOY_LEASE && len >= 2)
+        {
+            others_lease(msg[1]);
+        }
         else if (msg[0] == MSG_LEVEL && len >= 2)
         {
             level_until = msg[1] ? rcat_hal_millis() + LEVEL_FOR_MS : 0;
@@ -2249,7 +2272,7 @@ void comm_poll(uint32_t now_ms)
         else if (msg[0] == MSG_RECORD && len >= 3)
         {
             set_recording(msg[1] != 0, (msg[2] & RECORD_SPEAKER) != 0, (msg[2] & RECORD_BEEP) != 0,
-                          len >= 4 ? msg[3] : -1);
+                          len >= 4 ? msg[3] : -1, (msg[2] & RECORD_DRY) != 0);
         }
     }
     merge_hearing();

@@ -20,6 +20,46 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
+
+// The window's size and the room the screen has, and a way to resize it: the Guide asks for a bigger window when
+// it opens (dronelab/window).
+static void window_method_call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer user_data) {
+  GtkWindow* window = GTK_WINDOW(user_data);
+  const gchar* name = fl_method_call_get_name(call);
+  g_autoptr(FlMethodResponse) response = nullptr;
+  if (g_strcmp0(name, "info") == 0) {
+    gint width = 0, height = 0;
+    gtk_window_get_size(window, &width, &height);
+    GdkRectangle area = {0, 0, 0, 0};
+    GdkDisplay* display = gtk_widget_get_display(GTK_WIDGET(window));
+    GdkWindow* gdk_window = gtk_widget_get_window(GTK_WIDGET(window));
+    GdkMonitor* monitor = nullptr;
+    if (display != nullptr) {
+      monitor = gdk_window != nullptr ? gdk_display_get_monitor_at_window(display, gdk_window)
+                                      : gdk_display_get_primary_monitor(display);
+    }
+    if (monitor != nullptr) gdk_monitor_get_workarea(monitor, &area);
+    g_autoptr(FlValue) result = fl_value_new_map();
+    fl_value_set_string_take(result, "width", fl_value_new_int(width));
+    fl_value_set_string_take(result, "height", fl_value_new_int(height));
+    fl_value_set_string_take(result, "roomWidth", fl_value_new_int(area.width));
+    fl_value_set_string_take(result, "roomHeight", fl_value_new_int(area.height));
+    fl_value_set_string_take(result, "maximized", fl_value_new_bool(gtk_window_is_maximized(window)));
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (g_strcmp0(name, "resize") == 0) {
+    FlValue* args = fl_method_call_get_args(call);
+    FlValue* width = args == nullptr ? nullptr : fl_value_lookup_string(args, "width");
+    FlValue* height = args == nullptr ? nullptr : fl_value_lookup_string(args, "height");
+    if (width != nullptr && height != nullptr && !gtk_window_is_maximized(window)) {
+      gtk_window_resize(window, (gint)fl_value_get_int(width), (gint)fl_value_get_int(height));
+    }
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else {
+    response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
+  }
+  fl_method_call_respond(call, response, nullptr);
+}
+
 // Implements GApplication::activate.
 static void my_application_activate(GApplication* application) {
   MyApplication* self = MY_APPLICATION(application);
@@ -93,6 +133,11 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+
+  g_autoptr(FlStandardMethodCodec) window_codec = fl_standard_method_codec_new();
+  FlMethodChannel* window_channel = fl_method_channel_new(
+      fl_engine_get_binary_messenger(fl_view_get_engine(view)), "dronelab/window", FL_METHOD_CODEC(window_codec));
+  fl_method_channel_set_method_call_handler(window_channel, window_method_call_cb, window, nullptr);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

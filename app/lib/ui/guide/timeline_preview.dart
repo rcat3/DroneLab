@@ -1,0 +1,572 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:fvp/fvp.dart' as fvp;
+import 'package:video_player/video_player.dart';
+
+import '../../comm/hivesight_preview_state.dart';
+import '../../comm/hivesight_words.dart' show WordsLook;
+import '../theme.dart';
+import 'eye_box.dart';
+import 'timeline_util.dart';
+
+Color _rgb(Object? v, [Color or = Colors.black]) => v is num ? Color(0xFF000000 | (v.toInt() & 0xFFFFFF)) : or;
+
+Color _hex(Object? v) {
+  final m = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch('$v');
+  return m == null ? Colors.white : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
+}
+
+/// A video that is about to come in: where in it it will start.
+class PreRoll {
+  final String file;
+  final double at;
+  final bool loop;
+  final String layout;
+  const PreRoll(this.file, this.at, {this.loop = false, this.layout = 'mono'});
+}
+
+/// One eye of the recording at a moment: what the picture, spiral and words look like.
+class PreviewView extends StatelessWidget {
+  final PreviewState st;
+  final Future<Uint8List> Function(String) bytes;
+
+  /// Whether the preview is running, and where a video's file is (null: videos are only a card).
+  final bool playing;
+  final Future<String> Function(String)? video;
+
+  /// How loud a video's own sound is (0: muted); the recording's mix and the picture's fade scale it.
+  final double volume;
+
+  /// Videos that are about to come in: opened (and held at their first frame) out of sight, so they are ready.
+  final List<PreRoll> preload;
+  const PreviewView({
+    super.key,
+    required this.st,
+    required this.bytes,
+    this.playing = false,
+    this.video,
+    this.volume = 0,
+    this.preload = const [],
+  });
+
+  /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a cursor
+  /// if it has one (solid while it types, then blinking), and a glow for terminal text. All of it is laid out from
+  /// the start, with what is not typed yet (and the cursor when it blinks off) clear, so the words stay where they
+  /// are as they appear. Motion and distortion aren't drawn.
+  Widget _words(PreviewWords w, double t, double h) {
+    final look = WordsLook.fromJson(w.cue);
+    final since = math.max(0.0, t - w.at);
+    final text = w.text;
+    final typed = look.typing ? math.min(text.length, (since * look.typeSpeed).floor()) : text.length;
+    final typingNow = look.typing && typed < text.length;
+    final color = _hex(w.cue['color']);
+    final glow = look.crt || look.outline;
+    const hidden = TextStyle(color: Colors.transparent, shadows: [], decoration: TextDecoration.none);
+    final cursorOn = typingNow || (since * 2).floor().isEven;
+    return Align(
+      alignment: Alignment(look.x, -look.y),
+      child: Opacity(
+        opacity: w.alpha.clamp(0.0, 1.0),
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: text.substring(0, typed)),
+              if (look.cursor) TextSpan(text: '\u2588', style: cursorOn ? null : hidden),
+              TextSpan(text: text.substring(typed), style: hidden),
+            ],
+          ),
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: color,
+            fontSize: (look.size * h).clamp(6.0, h),
+            fontWeight: look.bold ? FontWeight.bold : FontWeight.normal,
+            fontStyle: look.italic ? FontStyle.italic : FontStyle.normal,
+            decoration: look.underline ? TextDecoration.underline : TextDecoration.none,
+            decorationColor: color,
+            fontFamily: switch (look.font) {
+              'serif' => 'serif',
+              'mono' => 'monospace',
+              'cursive' => 'cursive',
+              'casual' => 'cursive',
+              _ => null,
+            },
+            letterSpacing: look.font == 'condensed' ? -1.5 : null,
+            shadows: glow ? [Shadow(color: color.withValues(alpha: 0.8), blurRadius: look.crt ? 10 : 3)] : null,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _videoCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
+    color: const Color(0xFF14202C),
+    child: Center(
+      child: Text(
+        '${'${src['file']}'.split('/').last}\n${clock(p.videoAt)} in',
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Kc.muted),
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final h = box.maxHeight;
+        final p = st.picture;
+        // One picture: a colour, a still or a video. The one going out under a dissolve doesn't play or sound.
+        // A video's pane is known by its file, wherever it is in the stack, so it stays open as the video goes from
+        // coming in, to showing, to going out under another (and isn't loaded again each time). The same file twice
+        // is told apart by its place.
+        final seen = <String, int>{};
+        Key keyFor(String file) => ValueKey('$file#${seen[file] = (seen[file] ?? -1) + 1}');
+        Widget one(PreviewPicture p, {bool under = false}) {
+          final src = p.source;
+          Key? key;
+          final w = switch (src['kind']) {
+            'color' => ColoredBox(
+              color: _rgb(!under && st.number('color.rgb') != 0 ? st.number('color.rgb') : src['rgb']),
+            ),
+            'image' => FutureBuilder<Uint8List>(
+              future: bytes('${src['file']}'),
+              builder: (_, snap) => snap.hasData
+                  ? Transform.scale(
+                      scale: under ? 1 : st.number('image.zoom', 1),
+                      child: StillEye(bytes: snap.data!, layout: '${src['layout'] ?? 'mono'}'),
+                    )
+                  : const SizedBox.expand(),
+            ),
+            'file' =>
+              video == null
+                  ? _videoCard(src, p)
+                  : VideoPane(
+                      file: video!('${src['file']}'),
+                      at: p.videoAt,
+                      playing: playing && !p.held && !under,
+                      loop: src['loop'] == true,
+                      layout: '${src['layout'] ?? 'mono'}',
+                      volume: under ? 0 : volume * st.number('mix.master', 1) * st.number('mix.media_vol', 1) * p.alpha,
+                      card: _videoCard(src, p),
+                    ),
+            _ => const SizedBox.expand(),
+          };
+          if (src['kind'] == 'file') key = keyFor('${src['file']}');
+          return Opacity(key: key, opacity: under ? 1 : p.alpha.clamp(0.0, 1.0), child: w);
+        }
+
+        final under = st.under;
+        final shownFiles = {
+          for (final x in [st.picture, under])
+            if (x != null && x.source['kind'] == 'file') '${x.source['file']}',
+        };
+        // Built in the order they stack: what's getting ready (out of sight), what's going out, what's showing
+        final ready = [
+          for (final r in preload)
+            if (video != null && !shownFiles.contains(r.file))
+              Opacity(
+                key: keyFor(r.file),
+                opacity: 0,
+                child: VideoPane(
+                  file: video!(r.file),
+                  at: r.at,
+                  playing: false,
+                  loop: r.loop,
+                  layout: r.layout,
+                  card: const SizedBox.expand(),
+                ),
+              ),
+        ];
+        final Widget picture = Stack(
+          fit: StackFit.expand,
+          children: [...ready, if (under != null) one(under, under: true), if (p != null) one(p)],
+        );
+        final amount = st.number('spiral.amount');
+        return ColoredBox(
+          color: Colors.black,
+          child: Opacity(
+            opacity: st.number('fx.fade', 1).clamp(0.0, 1.0),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                picture,
+                if (amount > 0)
+                  CustomPaint(
+                    painter: _SpiralPainter(
+                      amount.clamp(0.0, 1.0),
+                      st.number('spiral.arms', 3).round().clamp(1, 12),
+                      st.number('spiral.speed', 0.25),
+                      st.t,
+                    ),
+                  ),
+                for (final w in st.words)
+                  if (w.alpha > 0) _words(w, st.t, h),
+                if (st.ended)
+                  const Center(
+                    child: Text('End of Recording', style: TextStyle(color: Kc.muted)),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SpiralPainter extends CustomPainter {
+  final double amount, speed, t;
+  final int arms;
+  _SpiralPainter(this.amount, this.arms, this.speed, this.t);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    final r = size.shortestSide * 0.7;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.shortestSide * 0.03
+      ..color = Kc.pink.withValues(alpha: amount * 0.8);
+    for (var a = 0; a < arms; a++) {
+      final path = Path();
+      for (var i = 0; i <= 120; i++) {
+        final u = i / 120;
+        final ang = a * 2 * math.pi / arms + u * 3 * math.pi - t * speed * 2 * math.pi;
+        final o = c + Offset(math.cos(ang), math.sin(ang)) * (u * r);
+        i == 0 ? path.moveTo(o.dx, o.dy) : path.lineTo(o.dx, o.dy);
+      }
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SpiralPainter o) => true;
+}
+
+var _fvpReady = false;
+
+/// Whether a sound or video that is playing has to be put in place again. Where it should have got to is worked out
+/// from where it was last put ([anchorAt], [elapsed] seconds ago, null: never); it is put again if the playhead jumped
+/// from that, or the player (which says where it is only a couple of times a second, so a little behind) has really
+/// drifted, going round [loop] seconds if it loops.
+bool needsSeek({
+  required double target,
+  required double? anchorAt,
+  required double elapsed,
+  required double reported,
+  double? loop,
+}) {
+  if (anchorAt == null) return true;
+  if ((target - (anchorAt + elapsed)).abs() > 0.3) return true;
+  var drift = (reported - target).abs();
+  if (loop != null && loop > 0) {
+    final wrapped = drift % loop;
+    drift = math.min(wrapped, loop - wrapped);
+  }
+  return drift > 1.5;
+}
+
+/// A video in the preview: copied out of the recording, opened, and held to where the preview is
+/// (played while it plays, put at its place when it is held or moved). Muted: sound isn't previewed.
+class VideoPane extends StatefulWidget {
+  /// Whether videos are opened at all (tests turn it off: they have no video library to load).
+  @visibleForTesting
+  static bool enabled = true;
+
+  final Future<String> file;
+  final double at;
+  final bool playing;
+  final double volume;
+
+  /// A video that goes round again when it ends.
+  final bool loop;
+
+  /// How it's laid out for the two eyes: one eye's half is shown.
+  final String layout;
+
+  /// Shown while the video is being got ready, or if it can't be played.
+  final Widget card;
+  const VideoPane({
+    super.key,
+    required this.file,
+    required this.at,
+    required this.playing,
+    this.volume = 0,
+    this.loop = false,
+    this.layout = 'mono',
+    required this.card,
+  });
+
+  @override
+  State<VideoPane> createState() => _VideoPaneState();
+}
+
+class _VideoPaneState extends State<VideoPane> {
+  _SafePlayer? _p;
+  bool _failed = false;
+  bool _running = false;
+  (double, Stopwatch)? _anchor;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  Future<void> _open() async {
+    if (!VideoPane.enabled) {
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
+    try {
+      if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+        fvp.registerWith(
+          options: {
+            'platforms': ['linux', 'windows', 'macos'],
+            // Software decoding: the preview is small, and a graphics card's decoder (NVDEC) left threads
+            // alive that crashed the driver when the app quit
+            'video.decoders': ['FFmpeg'],
+          },
+        );
+        _fvpReady = true;
+      }
+      final c = VideoPlayerController.file(File(await widget.file));
+      await c.initialize();
+      await c.setLooping(widget.loop);
+      final p = _SafePlayer(c);
+      if (!mounted) {
+        p.dispose();
+        return;
+      }
+      setState(() => _p = p);
+      _sync(force: true);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  void didUpdateWidget(VideoPane old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync({bool force = false}) {
+    final p = _p;
+    if (p == null) return;
+    final c = p.c;
+    p.volume(widget.volume.clamp(0.0, 1.0));
+    var at = widget.at;
+    final len = c.value.duration.inMilliseconds / 1000;
+    if (widget.loop && len > 0) at = at % len;
+    final want = Duration(milliseconds: (at * 1000).round());
+    if (widget.playing) {
+      // Where it should have got to is worked out from where it was last put (the player only says where it is a couple
+      // of times a second, and a seek is seen and heard): it is put again if the playhead jumped or it has really drifted
+      final resync =
+          force ||
+          !_running ||
+          needsSeek(
+            target: widget.at,
+            anchorAt: _anchor?.$1,
+            elapsed: (_anchor?.$2.elapsedMilliseconds ?? 0) / 1000,
+            reported: c.value.position.inMilliseconds / 1000,
+            loop: widget.loop && len > 0 ? len : null,
+          );
+      if (resync) {
+        p.seek(want, force: true);
+        _anchor = (widget.at, Stopwatch()..start());
+      }
+      if (!_running) p.play();
+      _running = true;
+    } else {
+      if (_running) p.pause();
+      _running = false;
+      _anchor = null;
+      p.seek(want);
+    }
+  }
+
+  @override
+  void dispose() {
+    _p?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _p?.c;
+    if (_failed) return widget.card;
+    if (c == null) return const ColoredBox(color: Colors.black);
+    return ColoredBox(
+      color: Colors.black,
+      child: Center(
+        child: EyeBox(layout: widget.layout, aspect: c.value.aspectRatio, child: VideoPlayer(c)),
+      ),
+    );
+  }
+}
+
+/// The sounds of the moment, played: one player for each, opened when it first comes in and let go
+/// when it is over. Held to where the preview is, as the video is.
+class SoundBank extends StatefulWidget {
+  final List<PreviewSound> sounds;
+  final bool playing;
+  final Future<String> Function(String) file;
+  const SoundBank({super.key, required this.sounds, required this.playing, required this.file});
+
+  @override
+  State<SoundBank> createState() => _SoundBankState();
+}
+
+class _SoundBankState extends State<SoundBank> {
+  final _players = <String, _SafePlayer?>{}; // null: being opened
+  final _running = <String>{};
+  final _broken = <String>{};
+
+  /// Where each sound was last put and when (by our own clock): how far it should have got is worked out from that,
+  /// because the player only says where it is a couple of times a second and a seek into a steady tone is heard.
+  final _anchor = <String, (double, Stopwatch)>{};
+
+  @override
+  void didUpdateWidget(SoundBank old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  Future<void> _open(PreviewSound s) async {
+    if (!VideoPane.enabled) {
+      _broken.add(s.id); // (tests have no player library)
+      return;
+    }
+    _players[s.id] = null;
+    try {
+      if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
+        fvp.registerWith(
+          options: {
+            'platforms': ['linux', 'windows', 'macos'],
+            // Software decoding: the preview is small, and a graphics card's decoder (NVDEC) left threads
+            // alive that crashed the driver when the app quit
+            'video.decoders': ['FFmpeg'],
+          },
+        );
+        _fvpReady = true;
+      }
+      final c = VideoPlayerController.file(File(await widget.file(s.file)));
+      await c.initialize();
+      final p = _SafePlayer(c);
+      if (!mounted || !_players.containsKey(s.id)) {
+        p.dispose();
+        return;
+      }
+      _players[s.id] = p;
+      _sync(force: true);
+    } catch (_) {
+      _players.remove(s.id);
+      _broken.add(s.id);
+    }
+  }
+
+  void _sync({bool force = false}) {
+    final ids = {for (final s in widget.sounds) s.id};
+    for (final id in _players.keys.where((id) => !ids.contains(id)).toList()) {
+      _players.remove(id)?.dispose();
+      _running.remove(id);
+      _anchor.remove(id);
+    }
+    for (final s in widget.sounds) {
+      if (_broken.contains(s.id)) continue;
+      if (!_players.containsKey(s.id)) {
+        _open(s);
+        continue;
+      }
+      final p = _players[s.id];
+      if (p == null) continue;
+      p.volume(s.volume.clamp(0.0, 1.0));
+      final go = widget.playing && !s.held;
+      if (go) {
+        final anchor = _anchor[s.id];
+        final resync =
+            force ||
+            !_running.contains(s.id) ||
+            needsSeek(
+              target: s.at,
+              anchorAt: anchor?.$1,
+              elapsed: (anchor?.$2.elapsedMilliseconds ?? 0) / 1000,
+              reported: p.c.value.position.inMilliseconds / 1000,
+            );
+        if (resync) {
+          p.seek(Duration(milliseconds: (s.at * 1000).round()), force: true);
+          _anchor[s.id] = (s.at, Stopwatch()..start());
+        }
+        if (!_running.contains(s.id)) p.play();
+        _running.add(s.id);
+      } else if (_running.remove(s.id)) {
+        p.pause();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final p in _players.values) {
+      p?.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+/// A player used carefully: the video backend is native, and a seek or volume call every frame, or a
+/// player let go with a call still pending, can bring it down. So a seek isn't sent while one is on its
+/// way or for a place it was just sent to, a level only when it changes, and nothing after it's let go.
+class _SafePlayer {
+  final VideoPlayerController c;
+  bool _gone = false;
+  bool _seeking = false;
+  Duration? _last;
+  double _level = -1;
+  _SafePlayer(this.c);
+
+  void volume(double v) {
+    if (_gone || (v - _level).abs() < 0.01) return;
+    _level = v;
+    c.setVolume(v).catchError((_) {});
+  }
+
+  void seek(Duration to, {bool force = false}) {
+    if (_gone || _seeking) return;
+    if (!force && _last != null && (to - _last!).inMilliseconds.abs() < 30) return;
+    _last = to;
+    _seeking = true;
+    c.seekTo(to).catchError((_) {}).whenComplete(() => _seeking = false);
+  }
+
+  void play() {
+    if (!_gone) c.play().catchError((_) {});
+  }
+
+  void pause() {
+    if (!_gone) c.pause().catchError((_) {});
+  }
+
+  /// Lets it go once what was asked of it has had time to finish.
+  void dispose() {
+    if (_gone) return;
+    _gone = true;
+    c.pause().catchError((_) {});
+    Future<void>.delayed(const Duration(milliseconds: 250), () => c.dispose().catchError((_) {}));
+  }
+}
