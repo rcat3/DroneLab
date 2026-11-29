@@ -206,13 +206,15 @@ def doc_shots(board, out):
     # Better with a device connected (on the Devices page, or the remote)
     if board.api("GET", "/api/state")["devices"]:
         board.api("POST", "/api/level?d=0&m=0&v=8")
-    take("lovense_control", "Lovense", 0)
-    take("lovense_devices", "Lovense", 1)
+    toys = dict(info["features"])["Toys"]
+    take("toy_visualizer", "Toys", toys.index("Toy Visualizer"))
+    take("lovense_control", "Toys", toys.index("Control"))
+    take("lovense_devices", "Toys", toys.index("Devices"))
     board.api("POST", "/api/play?d=-1&p=0")
-    take("lovense_patterns", "Lovense", 2)
+    take("lovense_patterns", "Toys", toys.index("Patterns"))
     board.api("POST", "/api/stop")
     board.api("POST", "/api/react?m=1")
-    take("lovense_react", "Lovense", 3)
+    take("lovense_react", "Toys", toys.index("React"))
     board.api("POST", "/api/stop")
     settings = info["features"][-1][1]
     # Not the Brightness page: it shows the board's MAC address, which is
