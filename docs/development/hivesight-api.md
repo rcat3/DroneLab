@@ -45,6 +45,9 @@ scopes:
 - `music`: the `music_*` commands
 - `toys`: `toys`, at full range (the Vessel's own Permissions apply)
 - `light_pulse`: `photic.*`. Not in a new token's defaults.
+- `preview`: `GET /api/preview`, a look at the picture being sent. Read only, and
+  not in a new token's defaults. A camera on air is shown only to a token that
+  also has `camera`.
 
 Everything with no scope (the session, kick, recording, scenes, the camera, the
 API's own controls) is the Guide page's alone.
@@ -61,6 +64,8 @@ them at its time, through `Dispatcher.run_guards`):
 - a light pulse never above 3 Hz (it follows `beats.beat_hz` when `photic.sync`
   is on, so a beat that would push it past 3 Hz is refused whatever the scope)
 - 2000 cues waiting per client
+- `preview`: 2 looks a second per token, in bursts of 4 (apart from the cue
+  rate), and a picture of at most 150000 bytes
 
 ## Ramps
 
@@ -80,6 +85,20 @@ All JSON, all with the token.
 - `GET /api/describe`: the commands a script may use, with fields and scopes,
   the scopes and the limits.
 - `GET /api/state`: `{state, status}`, the settings tree and the status.
+- `GET /api/preview`: a JPEG (1280x360, both eyes side by side) of the picture
+  being sent to the Vessels now, with `X-HiveSight-Shows: {"on_air": spec, "to": spec}`
+  saying what it is (`to` is set during a transition). It is the picture only:
+  the Vessels draw the spiral, words and light pulse over it, so those are read
+  from `state`. Needs the `preview` scope. Refused (JSON `{ok, error}`): 403
+  without the scope, with the camera on air and no `camera` scope, or with a file
+  the Guide chose from outside the media folder on air (a script couldn't have
+  put that there); 409 when no session is on or no picture has come yet; 429
+  over the limit. Where it comes from: `program_desc` tees the compositor's
+  output into an appsink (`psnap`) that keeps only the newest picture, so while
+  streaming the cost is one buffer reference a frame, and the JPEG is made
+  (`Switcher.program_jpeg`, in an executor thread) only when someone asks, less
+  sharp if it would pass the size limit. The cue previews the Guide shows
+  (binary 0x02) are a different thing: the cued source, not the program.
 - `POST /api/cue`: one cue, or `{"cues": [up to 500]}`; the answer is
   `{ok, error}` (or `{results: [...]}`), status 422 when any was refused.
   A cue may carry `at` (session clock, seconds) or `in` (from now).
@@ -126,7 +145,9 @@ any of them is), each with its fields as a JSON Schema (type, range, enum, lengt
 required; `at` and `in` on the commands that can be scheduled; extra fields
 allowed where the command takes them, like `words`). Three more are always
 there: `get_state`, `get_status` (clock, session, Vessels, on air, held) and
-`resume`. Because the list follows the scopes, a token without `camera` or
+`resume`; and `get_preview` for a token with the `preview` scope, which returns
+the picture as MCP image content (`image/jpeg`) with a line of text saying it is
+the picture only and what is on air. Because the list follows the scopes, a token without `camera` or
 `light_pulse` simply gives the AI no way to ask for them, and the limits (rate,
 picture changes, 3 Hz) still hold: a refused cue is a tool error carrying the
 Guide's reason. A new command in the dispatcher shows up as a tool with no change
@@ -142,5 +163,4 @@ mapping, protocol messages, and calls through a real `ApiService`).
 
 ## Not yet
 
-Previews (`GET /api/preview`: a JPEG of the picture, so an AI can see what it
-made; it would want its own scope, off by default) and a toys ramp on resume.
+A toys ramp on resume.

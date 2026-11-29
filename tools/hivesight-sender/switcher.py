@@ -100,7 +100,10 @@ def program_desc(encoder_chain: str, dscp: int, latency_ms: int = 60) -> str:
     return (
         f"compositor name=comp background=black latency={latency_ms * 1000000} "
         "sink_0::zorder=0 sink_1::zorder=1 sink_2::zorder=2 sink_1::alpha=0 sink_2::alpha=0 ! "
-        f"{PROGRAM_CAPS} ! {encoder_chain} "
+        f"{PROGRAM_CAPS} ! tee name=ptee ! queue max-size-buffers=2 leaky=downstream ! {encoder_chain} "
+        # A look at the program for the Guide API: keeps only the newest picture, does nothing until asked
+        "ptee. ! queue max-size-buffers=1 leaky=downstream ! "
+        "appsink name=psnap sync=false max-buffers=1 drop=true emit-signals=false "
         f"videotestsrc is-live=true pattern=black ! {PROGRAM_CAPS} ! comp.sink_0 "
         + deck.format(n=0, k=1) + " " + deck.format(n=1, k=2)
     )
@@ -551,10 +554,12 @@ class Switcher:
         self.resume: dict[str, float] = {}      # where each video was when it went off air
         self.pv: Source | None = None   # the source being looked at before it goes on
         self.on_preview = lambda jpeg: None
+        self.snap = None                # the appsink that keeps the program's newest picture
 
     # ---- the program pipeline ----
     def bind(self, pipeline):
         comp = pipeline.get_by_name("comp")
+        self.snap = pipeline.get_by_name("psnap")
         for s in self.slots:
             s.appsrc = pipeline.get_by_name(f"s{s.idx}")
             s.pad = comp.get_static_pad(f"sink_{s.idx + 1}")
@@ -600,6 +605,37 @@ class Switcher:
         if src is self.pv and src.kind == "file":
             src.set_paused(True)
         return False
+
+    # ---- a look at the program ----
+    PROGRAM_JPEG_STEP = 2               # every 2nd pixel: 1280x360, both eyes
+    PROGRAM_JPEG_QUALITIES = (70, 55, 40)
+
+    def program_jpeg(self, max_bytes: int, timeout_s: float = 0.4) -> bytes | None:
+        """The picture being sent right now, as a JPEG of at most [max_bytes] (less
+        sharp if it has to be), or None when none comes (no session, so no stream).
+        Blocks up to [timeout_s]: call it off the event loop."""
+        snap = self.snap
+        if snap is None:
+            return None
+        sample = snap.emit("try-pull-sample", int(timeout_s * Gst.SECOND))
+        if sample is None:
+            return None
+        buf = sample.get_buffer()
+        ok, info = buf.map(Gst.MapFlags.READ)
+        if not ok:
+            return None
+        try:
+            for q in self.PROGRAM_JPEG_QUALITIES:
+                jpeg = stills.i420_to_jpeg(info.data, W, H, step=self.PROGRAM_JPEG_STEP, quality=q)
+                if len(jpeg) <= max_bytes:
+                    break
+            return jpeg
+        finally:
+            buf.unmap(info)
+
+    def program_sources(self) -> list[Source]:
+        """Every source that is, or is being mixed, into the picture (two during a transition)."""
+        return [s.source for s in self.slots if s.source is not None]
 
     # ---- what's on ----
     @property
