@@ -1464,6 +1464,9 @@ class _VideoPaneState extends State<VideoPane> {
         fvp.registerWith(
           options: {
             'platforms': ['linux', 'windows', 'macos'],
+            // Software decoding: the preview is small, and a graphics card's decoder (NVDEC) left threads
+            // alive that crashed the driver when the app quit
+            'video.decoders': ['FFmpeg'],
           },
         );
         _fvpReady = true;
@@ -1592,6 +1595,9 @@ class _SoundBankState extends State<SoundBank> {
         fvp.registerWith(
           options: {
             'platforms': ['linux', 'windows', 'macos'],
+            // Software decoding: the preview is small, and a graphics card's decoder (NVDEC) left threads
+            // alive that crashed the driver when the app quit
+            'video.decoders': ['FFmpeg'],
           },
         );
         _fvpReady = true;
