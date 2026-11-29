@@ -33,6 +33,18 @@ class PictureFlowTest {
         assertEquals(1f, r.mix, 0f)
     }
 
+    @Test fun dissolveWaitsForThePictureThenMixesAcrossWithoutAnyDip() {
+        val log = ArrayList<String>()
+        var ready: (() -> Unit)? = null
+        PictureFlow.dissolve(3.0, { r -> log.add("prepare"); ready = r },
+            { from, to, s, done -> log.add("ramp $from->$to ${s}s"); done() }, { log.add("finish") })
+        // the old picture stays on while the new one isn't there: nothing mixes yet
+        assertEquals(listOf("prepare"), log)
+        ready!!.invoke()
+        // the whole time is the mix (a fade would be two halves through black), then the new one takes over
+        assertEquals(listOf("prepare", "ramp 0.0->1.0 3.0s", "finish"), log)
+    }
+
     @Test fun awaitFindsAtOnce() {
         var got: String? = null
         PictureFlow.await({ "s" }, { error("no need to wait") }, { got = it }, { error("no") })

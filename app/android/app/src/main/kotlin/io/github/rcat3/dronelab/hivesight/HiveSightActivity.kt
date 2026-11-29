@@ -105,7 +105,7 @@ class HiveSightActivity : Activity() {
                 j.keys().asSequence().associateWith { k -> j.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } }
             }.getOrDefault(emptyMap())
             if (zip != null && ranges.isNotEmpty()) {
-                pictures = Pictures(renderer, { decoder.surface }, java.io.File(zip), ranges,
+                pictures = Pictures(renderer, { renderer.surfaceOf(it) }, java.io.File(zip), ranges,
                     audio = { if (::audio.isInitialized) audio else null })
                 sounds = Sounds({ if (::audio.isInitialized) audio else null }, java.io.File(zip), ranges)
             }
