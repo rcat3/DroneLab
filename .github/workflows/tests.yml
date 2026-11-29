@@ -43,6 +43,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: ffmpeg, for the tests that make a test video
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Flutter
         run: |
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
@@ -63,10 +67,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: What the sender needs
+      - name: What the sender needs, and gst-launch for the tests' test streams
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential openssl \
+          sudo apt-get install -y --no-install-recommends build-essential openssl gstreamer1.0-tools \
               $(/usr/bin/python3 tools/hivesight-sender/check_setup.py --packages)
       - name: Build the voice effects
         run: sh tools/hivesight-sender/build_fx.sh
