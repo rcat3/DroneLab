@@ -56,15 +56,8 @@ class Clip {
   /// Words, music and toys: how long the last part of the clip fades out, seconds (0: a cut).
   double fadeOut;
 
-  Clip(
-    this.kind,
-    this.track,
-    this.start,
-    this.length,
-    this.cue, {
-    List<Map<String, dynamic>>? subs,
-    this.fadeOut = 0,
-  }) : subs = subs ?? [];
+  Clip(this.kind, this.track, this.start, this.length, this.cue, {List<Map<String, dynamic>>? subs, this.fadeOut = 0})
+    : subs = subs ?? [];
 
   double? get end => length == null ? null : start + length!;
 
@@ -86,10 +79,7 @@ class Clip {
     (j['start'] as num).toDouble(),
     (j['length'] as num?)?.toDouble(),
     _clone(j['cue']) as Map<String, dynamic>,
-    subs: [
-      for (final s in (j['subs'] as List?) ?? const [])
-        _clone(s) as Map<String, dynamic>,
-    ],
+    subs: [for (final s in (j['subs'] as List?) ?? const []) _clone(s) as Map<String, dynamic>],
     fadeOut: ((j['fadeOut'] as num?) ?? 0).toDouble(),
   );
 }
@@ -143,27 +133,16 @@ class ClipDoc {
     _clone(j['start']) as Map<String, dynamic>,
     [
       for (final t in j['tracks'] as List)
-        Track(
-          ClipKind.values.byName((t as Map)['kind'] as String),
-          layer: (t['layer'] as num).toInt(),
-        ),
+        Track(ClipKind.values.byName((t as Map)['kind'] as String), layer: (t['layer'] as num).toInt()),
     ],
-    [
-      for (final c in j['clips'] as List)
-        Clip.fromJson(Map<String, dynamic>.from(c as Map)),
-    ],
-    parts: [
-      for (final p in j['parts'] as List) _clone(p) as Map<String, dynamic>,
-    ],
-    others: [
-      for (final p in j['others'] as List) _clone(p) as Map<String, dynamic>,
-    ],
+    [for (final c in j['clips'] as List) Clip.fromJson(Map<String, dynamic>.from(c as Map))],
+    parts: [for (final p in j['parts'] as List) _clone(p) as Map<String, dynamic>],
+    others: [for (final p in j['others'] as List) _clone(p) as Map<String, dynamic>],
     end: (j['end'] as num?)?.toDouble(),
   );
 
   String toText() => jsonEncode(toJson());
-  factory ClipDoc.parse(String text) =>
-      ClipDoc.fromJson(jsonDecode(text) as Map<String, dynamic>);
+  factory ClipDoc.parse(String text) => ClipDoc.fromJson(jsonDecode(text) as Map<String, dynamic>);
   ClipDoc copy() => ClipDoc.parse(toText());
 
   /// Where everything has finished: the end cue, or the last clip's end.
@@ -196,12 +175,8 @@ class ClipDoc {
     final words = <int, Clip>{};
     final owner = List<Clip?>.filled(OthersCommand.vibeChannels, null);
 
-    Map<String, dynamic> cueOf(Map<String, dynamic> e) =>
-        (_clone(e) as Map<String, dynamic>)..remove('t');
-    Map<String, dynamic> sub(Map<String, dynamic> e, Clip c) => {
-      ...cueOf(e),
-      't': _r(_t(e) - c.start),
-    };
+    Map<String, dynamic> cueOf(Map<String, dynamic> e) => (_clone(e) as Map<String, dynamic>)..remove('t');
+    Map<String, dynamic> sub(Map<String, dynamic> e, Clip c) => {...cueOf(e), 't': _r(_t(e) - c.start)};
     Clip add(ClipKind k, Map<String, dynamic> e, [double? length]) {
       final c = Clip(k, 0, _t(e), length, cueOf(e));
       clips.add(c);
@@ -236,8 +211,7 @@ class ClipDoc {
           if (pic != null) pic.length = _r(t - pic.start);
           pic = add(ClipKind.visual, e);
         case 'video':
-          if (pic != null && (pic.cue['source'] as Map?)?['kind'] == 'file')
-            pic.subs.add(sub(e, pic));
+          if (pic != null && (pic.cue['source'] as Map?)?['kind'] == 'file') pic.subs.add(sub(e, pic));
         case 'audio':
           final fade = ((e['fade_s'] as num?) ?? 0).toDouble();
           if (e['track'] == 'voice') {
@@ -281,10 +255,7 @@ class ClipDoc {
                 if (c.mask & (1 << i) == 0) continue;
                 final prev = owner[i];
                 owner[i] = n;
-                if (prev != null &&
-                    !owner.contains(prev) &&
-                    prev.length == null)
-                  prev.length = _r(t - prev.start);
+                if (prev != null && !owner.contains(prev) && prev.length == null) prev.length = _r(t - prev.start);
               }
             }
           } else {
@@ -310,12 +281,7 @@ class ClipDoc {
 
   /// A zero set or a stop at [t] on the channels in [mask]: the clips holding them let go. A clip that
   /// keeps other channels carries on as a second clip with just those.
-  static void _release(
-    List<Clip?> owner,
-    int mask,
-    double t,
-    List<Clip> clips,
-  ) {
+  static void _release(List<Clip?> owner, int mask, double t, List<Clip> clips) {
     final seen = <Clip>{};
     for (var i = 0; i < owner.length; i++) {
       final c = owner[i];
@@ -352,17 +318,9 @@ class ClipDoc {
   /// Gives every clip a track: one for each layer of words, otherwise the first one it fits on.
   void _layOut() {
     final horizon = _horizon;
-    const order = [
-      ClipKind.look,
-      ClipKind.visual,
-      ClipKind.words,
-      ClipKind.music,
-      ClipKind.voice,
-      ClipKind.toys,
-    ];
+    const order = [ClipKind.look, ClipKind.visual, ClipKind.words, ClipKind.music, ClipKind.voice, ClipKind.toys];
     for (final k in order) {
-      final mine = clips.where((c) => c.kind == k).toList()
-        ..sort((a, b) => a.start.compareTo(b.start));
+      final mine = clips.where((c) => c.kind == k).toList()..sort((a, b) => a.start.compareTo(b.start));
       if (k == ClipKind.words) {
         final layers = {for (final c in mine) _layerOf(c.cue)}.toList()..sort();
         if (layers.isEmpty) layers.add(0);
@@ -378,9 +336,7 @@ class ClipDoc {
       final base = tracks.length;
       final lanes = <double>[]; // when each lane is free
       for (final c in mine) {
-        var lane = k == ClipKind.voice
-            ? 0
-            : lanes.indexWhere((free) => free <= c.start + _eps);
+        var lane = k == ClipKind.voice ? 0 : lanes.indexWhere((free) => free <= c.start + _eps);
         if (lane < 0) {
           lane = lanes.length;
         }
@@ -401,31 +357,20 @@ class ClipDoc {
   TimelineDoc toTimeline() {
     final ops = <_Op>[];
     var seq = 0;
-    void put(double t, int order, Map<String, dynamic> e) =>
-        ops.add(_Op(_r(t), order, seq++, {...e, 't': _r(t)}));
+    void put(double t, int order, Map<String, dynamic> e) => ops.add(_Op(_r(t), order, seq++, {...e, 't': _r(t)}));
     final horizon = length;
-    double endOf(Clip c) =>
-        c.length == null ? double.infinity : c.start + c.length!;
+    double endOf(Clip c) => c.length == null ? double.infinity : c.start + c.length!;
     // by start; clips that start together keep the order they have in the list
     List<Clip> of(ClipKind k) {
       final mine = [
         for (var i = 0; i < clips.length; i++)
           if (clips[i].kind == k) (i, clips[i]),
       ];
-      mine.sort(
-        (a, b) => a.$2.start != b.$2.start
-            ? a.$2.start.compareTo(b.$2.start)
-            : a.$1.compareTo(b.$1),
-      );
+      mine.sort((a, b) => a.$2.start != b.$2.start ? a.$2.start.compareTo(b.$2.start) : a.$1.compareTo(b.$1));
       return [for (final m in mine) m.$2];
     }
 
-    void subsOf(
-      Clip c, {
-      double from = double.negativeInfinity,
-      double to = double.infinity,
-      bool incl = true,
-    }) {
+    void subsOf(Clip c, {double from = double.negativeInfinity, double to = double.infinity, bool incl = true}) {
       for (final s in c.subs) {
         final at = c.start + (s['t'] as num).toDouble();
         if (at < to - _eps && (incl ? at >= from - _eps : at > from + _eps)) {
@@ -438,8 +383,7 @@ class ClipDoc {
     for (final c in of(ClipKind.look)) {
       put(c.start, 1, {
         ...c.cue,
-        if (c.cue['type'] == 'ramp')
-          's': _r(c.length ?? ((c.cue['s'] as num?) ?? 0).toDouble()),
+        if (c.cue['type'] == 'ramp') 's': _r(c.length ?? ((c.cue['s'] as num?) ?? 0).toDouble()),
       });
     }
 
@@ -461,22 +405,14 @@ class ClipDoc {
       if (c.length == null) continue;
       final end = c.start + c.length!;
       final taken = words.any(
-        (o) =>
-            !identical(o, c) &&
-            tracks[o.track].layer == layer &&
-            o.start > c.start &&
-            o.start <= end + _eps,
+        (o) => !identical(o, c) && tracks[o.track].layer == layer && o.start > c.start && o.start <= end + _eps,
       );
       if (taken) continue;
       final fade = math.min(c.fadeOut, c.length!);
       clears.putIfAbsent((_r(end - fade), _r(fade)), () => []).add(layer);
     }
     clears.forEach((k, layers) {
-      put(k.$1, 0, {
-        'type': 'words_clear',
-        'fade': k.$2,
-        'layers': layers..sort(),
-      });
+      put(k.$1, 0, {'type': 'words_clear', 'fade': k.$2, 'layers': layers..sort()});
     });
 
     // music: one at a time; overlap is the crossfade
@@ -485,9 +421,7 @@ class ClipDoc {
       final c = music[i];
       final prev = i == 0 ? null : music[i - 1];
       var fadeIn = ((c.cue['fade_s'] as num?) ?? 0).toDouble();
-      if (prev != null &&
-          prev.length != null &&
-          c.start < prev.start + prev.length! - _eps) {
+      if (prev != null && prev.length != null && c.start < prev.start + prev.length! - _eps) {
         fadeIn = prev.start + prev.length! - c.start;
       }
       put(c.start, 1, {...c.cue, 'fade_s': _r(fadeIn)});
@@ -496,15 +430,10 @@ class ClipDoc {
       if (c.length == null) continue;
       final end = c.start + c.length!;
       final crossed = next != null && next.start < end - _eps;
-      final touching =
-          next != null && (next.start - end).abs() <= _eps && c.fadeOut == 0;
+      final touching = next != null && (next.start - end).abs() <= _eps && c.fadeOut == 0;
       if (crossed || touching) continue;
       final fade = math.min(c.fadeOut, c.length!);
-      put(end - fade, 0, {
-        'type': 'audio_stop',
-        'track': 'music',
-        'fade_s': _r(fade),
-      });
+      put(end - fade, 0, {'type': 'audio_stop', 'track': 'music', 'fade_s': _r(fade)});
     }
 
     for (final c in of(ClipKind.voice)) {
@@ -520,9 +449,7 @@ class ClipDoc {
     if (end != null) put(end!, 3, {'type': 'end'});
 
     ops.sort();
-    return TimelineDoc(Map<String, dynamic>.from(_clone(start) as Map), [
-      for (final o in ops) o.event,
-    ]);
+    return TimelineDoc(Map<String, dynamic>.from(_clone(start) as Map), [for (final o in ops) o.event]);
   }
 
   void _visuals(
@@ -531,8 +458,7 @@ class ClipDoc {
     void Function(double, int, Map<String, dynamic>) put,
     void Function(Clip, {double from, double to, bool incl}) subsOf,
   ) {
-    double endOf(Clip c) =>
-        c.length == null ? double.infinity : c.start + c.length!;
+    double endOf(Clip c) => c.length == null ? double.infinity : c.start + c.length!;
     final cs = [
       for (final c in vis)
         if (endOf(c) - c.start > _eps) c,
@@ -545,10 +471,7 @@ class ClipDoc {
       Clip? best;
       for (final c in cs) {
         if (c.start > a + _eps || endOf(c) < b - _eps) continue;
-        if (best == null ||
-            c.track < best.track ||
-            (c.track == best.track && c.start >= best.start))
-          best = c;
+        if (best == null || c.track < best.track || (c.track == best.track && c.start >= best.start)) best = c;
       }
       return best;
     }
@@ -579,9 +502,7 @@ class ClipDoc {
       shown = true;
       if ((a - c.start).abs() <= _eps) {
         put(a, 1, c.cue);
-        if (c.cue['source'] is Map &&
-            (c.cue['source'] as Map)['kind'] == 'file')
-          subsOf(c, from: a, to: b);
+        if (c.cue['source'] is Map && (c.cue['source'] as Map)['kind'] == 'file') subsOf(c, from: a, to: b);
         continue;
       }
       // coming back after something above it: from where it has got to, with no transition
@@ -603,8 +524,7 @@ class ClipDoc {
   /// Where a video clip has got to at [t] (seconds in its file), and whether it is held, the way the
   /// preview and the player follow its pause and jump cues.
   static ({double pos, bool held}) _videoAt(Clip c, double t) {
-    final from =
-        (((c.cue['source'] as Map?)?['from_s']) as num?)?.toDouble() ?? 0;
+    final from = (((c.cue['source'] as Map?)?['from_s']) as num?)?.toDouble() ?? 0;
     final elapsed = t - c.start;
     var offset = 0.0;
     double? paused;
@@ -627,10 +547,7 @@ class ClipDoc {
     return (pos: math.max(0.0, from + now), held: paused != null);
   }
 
-  void _toys(
-    List<Clip> toys,
-    void Function(double, int, Map<String, dynamic>) put,
-  ) {
+  void _toys(List<Clip> toys, void Function(double, int, Map<String, dynamic>) put) {
     // Last to start owns a channel. Starts before steps before ends at the same moment, so a clip that
     // takes the channels over at the moment another ends isn't cut off in between.
     final ops = <(double, int, int, Clip)>[];
@@ -640,8 +557,7 @@ class ClipDoc {
       ops.add((c.start, 0, n++, c));
       if (c.length == null) continue;
       final cue = ToyCue.parse('${c.cue['v']}');
-      final plain =
-          cue.kind == ToyKind.set && !cue.custom && cue.builtIn == null;
+      final plain = cue.kind == ToyKind.set && !cue.custom && cue.builtIn == null;
       final fo = math.min(c.fadeOut, c.length!);
       if (plain && fo > _eps) {
         final steps = math.max(1, (fo / toyFadeStep).round());
@@ -683,27 +599,12 @@ class ClipDoc {
         for (var i = 0; i < owner.length; i++) {
           if (identical(owner[i], c)) owner[i] = null;
         }
-        put(
-          t,
-          1,
-          owner.every((o) => o == null)
-              ? toyCue(const ToyCue.stop())
-              : toyCue(ToyCue.set(mine, const [])),
-        );
+        put(t, 1, owner.every((o) => o == null) ? toyCue(const ToyCue.stop()) : toyCue(ToyCue.set(mine, const [])));
       } else {
-        final steps = math.max(
-          1,
-          (math.min(c.fadeOut, c.length!) / toyFadeStep).round(),
-        );
+        final steps = math.max(1, (math.min(c.fadeOut, c.length!) / toyFadeStep).round());
         final k = order - 1;
-        final levels = [
-          for (final l in cue.levels) (l * (1 - k / steps)).round(),
-        ];
-        put(
-          t,
-          1,
-          toyCue(ToyCue.set(mine, levels, speed: cue.speed, react: cue.react)),
-        );
+        final levels = [for (final l in cue.levels) (l * (1 - k / steps)).round()];
+        put(t, 1, toyCue(ToyCue.set(mine, levels, speed: cue.speed, react: cue.react)));
       }
     }
   }

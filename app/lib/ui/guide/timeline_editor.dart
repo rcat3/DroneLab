@@ -12,8 +12,6 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:fvp/fvp.dart' as fvp;
-import 'package:video_player/video_player.dart';
 
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_preview_state.dart';
@@ -22,11 +20,15 @@ import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_toy_cue.dart';
 import '../../comm/hivesight_trim.dart';
-import '../../comm/patterns.dart' show PatternLibrary, builtInPatterns;
-import '../../comm/board_protocol.dart' show OthersCommand;
 import '../theme.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
+import 'timeline_inspector.dart';
+import 'timeline_preview.dart';
+import 'timeline_util.dart';
+
+export 'timeline_preview.dart' show PreviewView, VideoPane, SoundBank;
+export 'timeline_util.dart' show mediaKindOf, cueSummary;
 
 /// The editor's start: a recording to open, or a new one from nothing.
 Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool create}) async {
@@ -78,15 +80,6 @@ Future<void> openInEditor(BuildContext context, HiveSightGuide g, String path) a
   }
 }
 
-/// What a media file is, by its name: 'image', 'video' or 'sound' (null: not one the Vessel plays).
-String? mediaKindOf(String name) {
-  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
-  if (const ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].contains(ext)) return 'image';
-  if (const ['mp4', 'm4v', 'mov', 'mkv', 'webm', '3gp'].contains(ext)) return 'video';
-  if (const ['ogg', 'opus', 'mp3', 'm4a', 'aac', 'wav', 'flac'].contains(ext)) return 'sound';
-  return null;
-}
-
 const _lanes = <String, List<String>>{
   'Look': ['set', 'ramp'],
   'Pictures': ['picture', 'video'],
@@ -94,44 +87,6 @@ const _lanes = <String, List<String>>{
   'Sound': ['audio', 'audio_stop', 'audio_ctl'],
   'Toys': ['toys'],
 };
-
-/// Words for [e], one line.
-String cueSummary(Map<String, dynamic> e) {
-  String fmt(Object? v) => v is num ? (v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(2)) : '$v';
-  return switch (e['type']) {
-    'set' => '${e['path']} = ${fmt(e['value'])}',
-    'ramp' => '${e['path']} to ${fmt(e['to'])} over ${fmt(e['s'])} s',
-    'words' => 'Words: "${e['text']}"',
-    'words_append' => 'More words: "${e['text']}"',
-    'words_clear' => 'Clear the words',
-    'picture' => switch ((e['source'] as Map?)?['kind']) {
-      'color' => 'Colour',
-      'black' => 'Black',
-      final k => '${k == 'file' ? 'Video' : 'Picture'} ${(e['source'] as Map?)?['file'] ?? ''}'.trim(),
-    },
-    'video' =>
-      e['paused'] == null
-          ? 'Video: jump to ${fmt(e['seek'])} s'
-          : (e['paused'] == true ? 'Video: pause' : 'Video: play'),
-    'audio' => 'Start ${e['track']}: ${e['file']}',
-    'audio_stop' => 'Stop ${e['track']}',
-    'audio_ctl' =>
-      (e['paused'] == null
-          ? 'Jump ${e['track']} to ${fmt(e['seek'])} s'
-          : '${e['paused'] == true ? 'Pause' : 'Resume'} ${e['track']}'),
-    'toys' => ToyCue.parse('${e['v']}').summary,
-    'end' => 'The end',
-    final t => '$t',
-  };
-}
-
-String _bytes(int b) => b < 1 << 20
-    ? '${(b / 1024).ceil()} KB'
-    : b < 1 << 30
-    ? '${(b / (1 << 20)).toStringAsFixed(1)} MB'
-    : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
-
-String _clock(double s) => '${s ~/ 60}:${(s % 60).toStringAsFixed(1).padLeft(4, '0')}';
 
 class TimelineEditorPage extends StatefulWidget {
   final HiveSightGuide g;
@@ -354,7 +309,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                         ? const Center(
                             child: Text('Select a cue', style: TextStyle(color: Kc.muted)),
                           )
-                        : _Inspector(
+                        : Inspector(
                             key: ValueKey('$_sel-${doc.events.length}-${_undo.length}'),
                             doc: doc,
                             index: _sel!,
@@ -421,7 +376,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           width: 160,
           child: Slider(value: _zoom, min: 8, max: 200, onChanged: (v) => setState(() => _zoom = v)),
         ),
-        Text('${_clock(doc.length)} long', style: const TextStyle(color: Kc.muted)),
+        Text('${clock(doc.length)} long', style: const TextStyle(color: Kc.muted)),
       ],
     ),
   );
@@ -655,7 +610,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                             dense: true,
                             title: Text(m.name.split('/').last, overflow: TextOverflow.ellipsis),
                             subtitle: Text(
-                              '${_bytes(m.size)} · ${used.contains(m.name) ? 'used' : 'not used: left out when saved'}',
+                              '${formatBytes(m.size)} · ${used.contains(m.name) ? 'used' : 'not used: left out when saved'}',
                             ),
                             trailing: used.contains(m.name)
                                 ? null
@@ -844,7 +799,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       height: row - 8,
       width: isEnd ? 4 : (ramp * _zoom < 14 ? 14 : ramp * _zoom),
       child: Tooltip(
-        message: '${_clock(t)}  ${cueSummary(e)}',
+        message: '${clock(t)}  ${cueSummary(e)}',
         child: GestureDetector(
           onTap: () => setState(() => _sel = i),
           onHorizontalDragStart: (_) => setState(() => _sel = i),
@@ -886,7 +841,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         selectedTileColor: Kc.raised,
         leading: SizedBox(
           width: 56,
-          child: Text(_clock(TimelineDoc.timeOf(e)), style: const TextStyle(color: Kc.muted)),
+          child: Text(clock(TimelineDoc.timeOf(e)), style: const TextStyle(color: Kc.muted)),
         ),
         title: Text(cueSummary(e), maxLines: 1, overflow: TextOverflow.ellipsis),
         onTap: () => setState(() => _sel = i),
@@ -936,7 +891,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                 onChanged: _seek,
               ),
             ),
-            Text('${_clock(_t)} / ${_clock(length)}', style: const TextStyle(color: Kc.muted, fontSize: 12)),
+            Text('${clock(_t)} / ${clock(length)}', style: const TextStyle(color: Kc.muted, fontSize: 12)),
           ],
         ),
         SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
@@ -1106,8 +1061,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         );
       });
       _dirty = false;
-      final saved = cut == null ? null : 'Trimmed videos from ${_bytes(cut.before)} to ${_bytes(cut.after)}. ';
-      messenger.showSnackBar(SnackBar(content: Text('${saved ?? ''}Kept ${_clock(length)} as $path')));
+      final saved = cut == null
+          ? null
+          : 'Trimmed videos from ${formatBytes(cut.before)} to ${formatBytes(cut.after)}. ';
+      messenger.showSnackBar(SnackBar(content: Text('${saved ?? ''}Kept ${clock(length)} as $path')));
       if (over || cut != null) {
         // What the editor reads its videos and pictures from has changed (or been cut): carry on from the file kept
         final r = await Recording.open(path);
@@ -1134,698 +1091,5 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       await cut?.dispose();
       if (mounted) setState(() => _saving = false);
     }
-  }
-}
-
-/// The fields of one cue: its time and each of its settings, changed as typed.
-class _Inspector extends StatelessWidget {
-  final TimelineDoc doc;
-  final int index;
-  final Set<String> media;
-  final void Function(void Function()) onEdit;
-  const _Inspector({super.key, required this.doc, required this.index, required this.media, required this.onEdit});
-
-  @override
-  Widget build(BuildContext context) {
-    final e = doc.events[index];
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(cueSummary(e), style: const TextStyle(fontSize: 16)),
-        const SizedBox(height: 8),
-        _field('Time (seconds)', '${e['t']}', (v) {
-          final t = double.tryParse(v);
-          if (t != null && t >= 0 && t != TimelineDoc.timeOf(e)) onEdit(() => doc.move(index, t));
-        }),
-        for (final k in e.keys.where((k) => k != 't' && k != 'type')) ..._fieldsFor(e, k),
-      ],
-    );
-  }
-
-  List<Widget> _fieldsFor(Map<String, dynamic> e, String k) {
-    final v = e[k];
-    if (k == 'source' && v is Map) return _source(e, Map<String, dynamic>.from(v));
-    if (k == 'transition' && v is Map) {
-      final tr = Map<String, dynamic>.from(v);
-      return [
-        _choice('Change by', '${tr['effect'] ?? 'cut'}', const [
-          'cut',
-          'fade',
-          'dissolve',
-        ], (x) => onEdit(() => e[k] = {...tr, 'effect': x})),
-        _field('Change takes (seconds)', '${tr['s'] ?? 0}', (x) {
-          final n = double.tryParse(x);
-          if (n != null && n >= 0 && n <= 60) onEdit(() => e[k] = {...tr, 's': n});
-        }),
-      ];
-    }
-    if (k == 'v' && e['type'] == 'toys' && v is String) return _toys(e, v);
-    if (k == 'track' && v is String) {
-      return [
-        _choice('Track', v, const ['music', 'voice'], (x) => onEdit(() => e[k] = x)),
-      ];
-    }
-    if (k == 'file' && v is String) {
-      return [
-        _choice('File', v, {...media, v}.toList(), (x) => onEdit(() => e[k] = x)),
-      ];
-    }
-    return [
-      switch (e[k]) {
-        final bool b => SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(k),
-          value: b,
-          onChanged: (v) => onEdit(() => e[k] = v),
-        ),
-        final num n => _field(k, '$n', (v) {
-          final x = num.tryParse(v);
-          if (x != null && x != n) onEdit(() => e[k] = x);
-        }),
-        final String s => _field(k, s, (v) {
-          if (v != s) onEdit(() => e[k] = v);
-        }),
-        final other => _field(k, jsonEncode(other), (v) {
-          try {
-            final x = jsonDecode(v);
-            if (x is Map || x is List) onEdit(() => e[k] = x);
-          } on FormatException {
-            // not valid yet: wait
-          }
-        }, lines: 3),
-      },
-    ];
-  }
-
-  List<Widget> _toys(Map<String, dynamic> e, String v) {
-    final c = ToyCue.parse(v);
-    if (c.kind == ToyKind.stop) return [const Text('Stops every toy.', style: TextStyle(color: Kc.muted))];
-    if (c.kind != ToyKind.set) {
-      return [Text(c.summary, style: const TextStyle(color: Kc.muted))];
-    }
-    void put(ToyCue n) => onEdit(() => e['v'] = n.encode());
-    ToyCue with_({int? mask, List<int>? levels, int? speed, Object? pattern = _keep}) => ToyCue.set(
-      mask ?? c.mask,
-      levels ?? c.levels,
-      speed: speed ?? c.speed,
-      react: c.react,
-      builtIn: identical(pattern, _keep) ? c.builtIn : pattern as String?,
-      hash: identical(pattern, _keep) ? c.hash : null,
-    );
-    // The patterns to choose from: the built-in ones, then the library's (favourites first), and the one
-    // the cue has if the library doesn't.
-    final lib = PatternLibrary.instance;
-    final mine = [...?lib?.entries.where((x) => x.favourite), ...?lib?.entries.where((x) => !x.favourite)];
-    final labels = {for (final x in mine) 'lib:${x.hash}': x.pattern.name};
-    if (c.custom && !labels.containsKey('lib:${c.hashHex}')) {
-      labels['lib:${c.hashHex}'] = 'A pattern not in the library (${c.hashHex!.substring(0, 8)})';
-    }
-    void choose(String x) {
-      if (x.startsWith('lib:')) {
-        final entry = lib?.byHash(x.substring(4));
-        if (entry == null) return;
-        onEdit(() {
-          e['v'] = ToyCue.set(c.mask, c.levels, speed: c.speed, react: c.react, hash: entry.pattern.hash).encode();
-          ToyParts.add(doc, e, entry.pattern);
-        });
-      } else {
-        put(with_(pattern: x == 'None' ? null : x));
-      }
-    }
-
-    return [
-      const Text('Toy channels (V1 to V6, as the Vessel has their toys mapped)', style: TextStyle(color: Kc.muted)),
-      for (var i = 0; i < OthersCommand.vibeChannels; i++)
-        Row(
-          children: [
-            Checkbox(
-              value: c.mask & (1 << i) != 0,
-              onChanged: (x) => put(with_(mask: x == true ? c.mask | (1 << i) : c.mask & ~(1 << i))),
-            ),
-            SizedBox(width: 32, child: Text('V${i + 1}')),
-            Expanded(
-              child: Slider(
-                value: c.levels[i].toDouble(),
-                max: OthersCommand.levelTop.toDouble(),
-                divisions: OthersCommand.levelTop,
-                label: '${c.levels[i]}',
-                onChanged: c.mask & (1 << i) == 0 ? null : (x) => put(with_(levels: [...c.levels]..[i] = x.round())),
-              ),
-            ),
-            SizedBox(width: 24, child: Text('${c.levels[i]}')),
-          ],
-        ),
-      _choice(
-        'Pattern',
-        c.custom ? 'lib:${c.hashHex}' : (c.builtIn ?? 'None'),
-        ['None', ...builtInPatterns, ...labels.keys],
-        choose,
-        labels: labels,
-      ),
-      if (c.builtIn != null || c.custom)
-        _field('Pattern speed (25 to 300 %)', '${c.speed}', (x) {
-          final n = int.tryParse(x);
-          if (n != null && n >= 25 && n <= 300) put(with_(speed: n));
-        }),
-    ];
-  }
-
-  static const _keep = Object();
-
-  List<Widget> _source(Map<String, dynamic> e, Map<String, dynamic> src) {
-    void put(Map<String, dynamic> m) => onEdit(() => e['source'] = m);
-    final kind = '${src['kind']}';
-    return [
-      Text(switch (kind) {
-        'color' => 'A colour',
-        'black' => 'Black',
-        'image' => 'A picture',
-        _ => 'A video',
-      }, style: const TextStyle(color: Kc.muted)),
-      if (kind == 'color')
-        _field(
-          'Colour (#rrggbb)',
-          '#${(((src['rgb'] as num?) ?? 0).toInt() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
-          (x) {
-            final m = RegExp(r'^#?([0-9a-fA-F]{6})$').firstMatch(x.trim());
-            if (m != null) put({...src, 'rgb': int.parse(m.group(1)!, radix: 16)});
-          },
-        ),
-      if (kind == 'image' || kind == 'file') ...[
-        _choice('File', '${src['file']}', {...media, '${src['file']}'}.toList(), (x) => put({...src, 'file': x})),
-        _choice(
-          'Made for',
-          '${src['layout'] ?? 'mono'}',
-          const ['mono', 'sbs', 'hsbs', 'tb', 'htb'],
-          (x) => put({...src, 'layout': x}),
-          labels: const {
-            'mono': 'The same in both eyes',
-            'sbs': 'Side by side',
-            'hsbs': 'Half side by side',
-            'tb': 'Top and bottom',
-            'htb': 'Half top and bottom',
-          },
-        ),
-      ],
-      if (kind == 'file') ...[
-        _field('Start the video at (seconds in)', '${src['from_s'] ?? 0}', (x) {
-          final n = double.tryParse(x);
-          if (n != null && n >= 0) put({...src, 'from_s': n});
-        }),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Loop'),
-          value: src['loop'] == true,
-          onChanged: (x) => put({...src, 'loop': x}),
-        ),
-      ],
-    ];
-  }
-
-  Widget _choice(
-    String label,
-    String value,
-    List<String> options,
-    void Function(String) changed, {
-    Map<String, String> labels = const {},
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: DropdownButtonFormField<String>(
-      initialValue: options.contains(value) ? value : null,
-      decoration: InputDecoration(labelText: label),
-      isExpanded: true,
-      items: [
-        for (final o in options)
-          DropdownMenuItem(
-            value: o,
-            child: Text(labels[o] ?? o.split('/').last, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: (x) {
-        if (x != null && x != value) changed(x);
-      },
-    ),
-  );
-
-  Widget _field(String label, String value, void Function(String) changed, {int lines = 1}) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: TextFormField(
-      initialValue: value,
-      decoration: InputDecoration(labelText: label),
-      maxLines: lines,
-      onChanged: changed,
-      inputFormatters: lines == 1 && label.startsWith('Time')
-          ? [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))]
-          : null,
-    ),
-  );
-}
-
-Color _rgb(Object? v, [Color or = Colors.black]) => v is num ? Color(0xFF000000 | (v.toInt() & 0xFFFFFF)) : or;
-
-Color _hex(Object? v) {
-  final m = RegExp(r'^#([0-9a-fA-F]{6})$').firstMatch('$v');
-  return m == null ? Colors.white : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
-}
-
-/// One eye of the recording at a moment: what the picture, spiral and words look like.
-class PreviewView extends StatelessWidget {
-  final PreviewState st;
-  final Future<Uint8List> Function(String) bytes;
-
-  /// Whether the preview is running, and where a video's file is (null: videos are only a card).
-  final bool playing;
-  final Future<String> Function(String)? video;
-
-  /// How loud a video's own sound is (0: muted); the recording's mix and the picture's fade scale it.
-  final double volume;
-  const PreviewView({
-    super.key,
-    required this.st,
-    required this.bytes,
-    this.playing = false,
-    this.video,
-    this.volume = 0,
-  });
-
-  Widget _videoCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
-    color: const Color(0xFF14202C),
-    child: Center(
-      child: Text(
-        '${'${src['file']}'.split('/').last}\n${_clock(p.videoAt)} in',
-        textAlign: TextAlign.center,
-        style: const TextStyle(color: Kc.muted),
-      ),
-    ),
-  );
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final h = box.maxHeight;
-        final p = st.picture;
-        // One picture: a colour, a still or a video. The one going out under a dissolve doesn't play or sound.
-        Widget one(PreviewPicture p, {bool under = false}) {
-          final src = p.source;
-          final w = switch (src['kind']) {
-            'color' => ColoredBox(
-              color: _rgb(!under && st.number('color.rgb') != 0 ? st.number('color.rgb') : src['rgb']),
-            ),
-            'image' => FutureBuilder<Uint8List>(
-              future: bytes('${src['file']}'),
-              builder: (_, snap) => snap.hasData
-                  ? Transform.scale(
-                      scale: under ? 1 : st.number('image.zoom', 1),
-                      child: Image.memory(snap.data!, fit: BoxFit.contain, gaplessPlayback: true),
-                    )
-                  : const SizedBox.expand(),
-            ),
-            'file' =>
-              video == null
-                  ? _videoCard(src, p)
-                  : VideoPane(
-                      key: ValueKey('${under ? 'under:' : ''}${src['file']}'),
-                      file: video!('${src['file']}'),
-                      at: p.videoAt,
-                      playing: playing && !p.held && !under,
-                      loop: src['loop'] == true,
-                      layout: '${src['layout'] ?? 'mono'}',
-                      volume: under ? 0 : volume * st.number('mix.master', 1) * st.number('mix.media_vol', 1) * p.alpha,
-                      card: _videoCard(src, p),
-                    ),
-            _ => const SizedBox.expand(),
-          };
-          return under ? w : Opacity(opacity: p.alpha.clamp(0.0, 1.0), child: w);
-        }
-
-        final under = st.under;
-        final Widget picture = p == null
-            ? const SizedBox.expand()
-            : Stack(fit: StackFit.expand, children: [if (under != null) one(under, under: true), one(p)]);
-        final amount = st.number('spiral.amount');
-        return ColoredBox(
-          color: Colors.black,
-          child: Opacity(
-            opacity: st.number('fx.fade', 1).clamp(0.0, 1.0),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                picture,
-                if (amount > 0)
-                  CustomPaint(
-                    painter: _SpiralPainter(
-                      amount.clamp(0.0, 1.0),
-                      st.number('spiral.arms', 3).round().clamp(1, 12),
-                      st.number('spiral.speed', 0.25),
-                      st.t,
-                    ),
-                  ),
-                for (final w in st.words)
-                  if (w.alpha > 0)
-                    Align(
-                      alignment: Alignment(
-                        ((w.cue['x'] as num?) ?? 0).toDouble(),
-                        -((w.cue['y'] as num?) ?? 0).toDouble(),
-                      ),
-                      child: Opacity(
-                        opacity: w.alpha.clamp(0.0, 1.0),
-                        child: Text(
-                          w.text,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: _hex(w.cue['color']),
-                            fontSize: (((w.cue['size'] as num?) ?? 0.12).toDouble() * h).clamp(6.0, h),
-                            fontWeight: w.cue['bold'] == true ? FontWeight.bold : FontWeight.normal,
-                            fontStyle: w.cue['italic'] == true ? FontStyle.italic : FontStyle.normal,
-                          ),
-                        ),
-                      ),
-                    ),
-                if (st.ended)
-                  const Center(
-                    child: Text('End of Recording', style: TextStyle(color: Kc.muted)),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SpiralPainter extends CustomPainter {
-  final double amount, speed, t;
-  final int arms;
-  _SpiralPainter(this.amount, this.arms, this.speed, this.t);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.shortestSide * 0.7;
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.shortestSide * 0.03
-      ..color = Kc.pink.withValues(alpha: amount * 0.8);
-    for (var a = 0; a < arms; a++) {
-      final path = Path();
-      for (var i = 0; i <= 120; i++) {
-        final u = i / 120;
-        final ang = a * 2 * math.pi / arms + u * 3 * math.pi - t * speed * 2 * math.pi;
-        final o = c + Offset(math.cos(ang), math.sin(ang)) * (u * r);
-        i == 0 ? path.moveTo(o.dx, o.dy) : path.lineTo(o.dx, o.dy);
-      }
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SpiralPainter o) => true;
-}
-
-var _fvpReady = false;
-
-/// A video in the preview: copied out of the recording, opened, and held to where the preview is
-/// (played while it plays, put at its place when it is held or moved). Muted: sound isn't previewed.
-class VideoPane extends StatefulWidget {
-  final Future<String> file;
-  final double at;
-  final bool playing;
-  final double volume;
-
-  /// A video that goes round again when it ends.
-  final bool loop;
-
-  /// How it's laid out for the two eyes: one eye's half is shown.
-  final String layout;
-
-  /// Shown while the video is being got ready, or if it can't be played.
-  final Widget card;
-  const VideoPane({
-    super.key,
-    required this.file,
-    required this.at,
-    required this.playing,
-    this.volume = 0,
-    this.loop = false,
-    this.layout = 'mono',
-    required this.card,
-  });
-
-  @override
-  State<VideoPane> createState() => _VideoPaneState();
-}
-
-class _VideoPaneState extends State<VideoPane> {
-  _SafePlayer? _p;
-  bool _failed = false;
-  bool _running = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _open();
-  }
-
-  Future<void> _open() async {
-    try {
-      if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
-        fvp.registerWith(
-          options: {
-            'platforms': ['linux', 'windows', 'macos'],
-            // Software decoding: the preview is small, and a graphics card's decoder (NVDEC) left threads
-            // alive that crashed the driver when the app quit
-            'video.decoders': ['FFmpeg'],
-          },
-        );
-        _fvpReady = true;
-      }
-      final c = VideoPlayerController.file(File(await widget.file));
-      await c.initialize();
-      await c.setLooping(widget.loop);
-      final p = _SafePlayer(c);
-      if (!mounted) {
-        p.dispose();
-        return;
-      }
-      setState(() => _p = p);
-      _sync(force: true);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    }
-  }
-
-  @override
-  void didUpdateWidget(VideoPane old) {
-    super.didUpdateWidget(old);
-    _sync();
-  }
-
-  void _sync({bool force = false}) {
-    final p = _p;
-    if (p == null) return;
-    final c = p.c;
-    p.volume(widget.volume.clamp(0.0, 1.0));
-    var at = widget.at;
-    final len = c.value.duration.inMilliseconds / 1000;
-    if (widget.loop && len > 0) at = at % len;
-    final want = Duration(milliseconds: (at * 1000).round());
-    var drift = (c.value.position - want).inMilliseconds.abs();
-    if (widget.loop && len > 0) {
-      // Near the join the player and the preview can be either side of it
-      final round = (len * 1000).round();
-      if (round - drift < drift) drift = round - drift;
-    }
-    if (widget.playing) {
-      if (force || drift > 400 || !_running) p.seek(want, force: force || !_running);
-      if (!_running) p.play();
-      _running = true;
-    } else {
-      if (_running) p.pause();
-      _running = false;
-      p.seek(want);
-    }
-  }
-
-  @override
-  void dispose() {
-    _p?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = _p?.c;
-    if (_failed || c == null) return widget.card;
-    return ColoredBox(
-      color: Colors.black,
-      child: Center(
-        child: switch (widget.layout) {
-          'sbs' || 'hsbs' => AspectRatio(
-            aspectRatio: c.value.aspectRatio / 2,
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                widthFactor: 0.5,
-                child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-              ),
-            ),
-          ),
-          'tb' || 'htb' => AspectRatio(
-            aspectRatio: c.value.aspectRatio * 2,
-            child: ClipRect(
-              child: Align(
-                alignment: Alignment.topCenter,
-                heightFactor: 0.5,
-                child: AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-              ),
-            ),
-          ),
-          _ => AspectRatio(aspectRatio: c.value.aspectRatio, child: VideoPlayer(c)),
-        },
-      ),
-    );
-  }
-}
-
-/// The sounds of the moment, played: one player for each, opened when it first comes in and let go
-/// when it is over. Held to where the preview is, as the video is.
-class SoundBank extends StatefulWidget {
-  final List<PreviewSound> sounds;
-  final bool playing;
-  final Future<String> Function(String) file;
-  const SoundBank({super.key, required this.sounds, required this.playing, required this.file});
-
-  @override
-  State<SoundBank> createState() => _SoundBankState();
-}
-
-class _SoundBankState extends State<SoundBank> {
-  final _players = <String, _SafePlayer?>{}; // null: being opened
-  final _running = <String>{};
-  final _broken = <String>{};
-
-  @override
-  void didUpdateWidget(SoundBank old) {
-    super.didUpdateWidget(old);
-    _sync();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  Future<void> _open(PreviewSound s) async {
-    _players[s.id] = null;
-    try {
-      if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
-        fvp.registerWith(
-          options: {
-            'platforms': ['linux', 'windows', 'macos'],
-            // Software decoding: the preview is small, and a graphics card's decoder (NVDEC) left threads
-            // alive that crashed the driver when the app quit
-            'video.decoders': ['FFmpeg'],
-          },
-        );
-        _fvpReady = true;
-      }
-      final c = VideoPlayerController.file(File(await widget.file(s.file)));
-      await c.initialize();
-      final p = _SafePlayer(c);
-      if (!mounted || !_players.containsKey(s.id)) {
-        p.dispose();
-        return;
-      }
-      _players[s.id] = p;
-      _sync(force: true);
-    } catch (_) {
-      _players.remove(s.id);
-      _broken.add(s.id);
-    }
-  }
-
-  void _sync({bool force = false}) {
-    final ids = {for (final s in widget.sounds) s.id};
-    for (final id in _players.keys.where((id) => !ids.contains(id)).toList()) {
-      _players.remove(id)?.dispose();
-      _running.remove(id);
-    }
-    for (final s in widget.sounds) {
-      if (_broken.contains(s.id)) continue;
-      if (!_players.containsKey(s.id)) {
-        _open(s);
-        continue;
-      }
-      final p = _players[s.id];
-      if (p == null) continue;
-      p.volume(s.volume.clamp(0.0, 1.0));
-      final go = widget.playing && !s.held;
-      if (go) {
-        final drift = (p.c.value.position.inMilliseconds / 1000 - s.at).abs();
-        if (force || !_running.contains(s.id) || drift > 0.4) {
-          p.seek(Duration(milliseconds: (s.at * 1000).round()), force: force || !_running.contains(s.id));
-        }
-        if (!_running.contains(s.id)) p.play();
-        _running.add(s.id);
-      } else if (_running.remove(s.id)) {
-        p.pause();
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final p in _players.values) {
-      p?.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
-}
-
-/// A player used carefully: the video backend is native, and a seek or volume call every frame, or a
-/// player let go with a call still pending, can bring it down. So a seek isn't sent while one is on its
-/// way or for a place it was just sent to, a level only when it changes, and nothing after it's let go.
-class _SafePlayer {
-  final VideoPlayerController c;
-  bool _gone = false;
-  bool _seeking = false;
-  Duration? _last;
-  double _level = -1;
-  _SafePlayer(this.c);
-
-  void volume(double v) {
-    if (_gone || (v - _level).abs() < 0.01) return;
-    _level = v;
-    c.setVolume(v).catchError((_) {});
-  }
-
-  void seek(Duration to, {bool force = false}) {
-    if (_gone || _seeking) return;
-    if (!force && _last != null && (to - _last!).inMilliseconds.abs() < 30) return;
-    _last = to;
-    _seeking = true;
-    c.seekTo(to).catchError((_) {}).whenComplete(() => _seeking = false);
-  }
-
-  void play() {
-    if (!_gone) c.play().catchError((_) {});
-  }
-
-  void pause() {
-    if (!_gone) c.pause().catchError((_) {});
-  }
-
-  /// Lets it go once what was asked of it has had time to finish.
-  void dispose() {
-    if (_gone) return;
-    _gone = true;
-    c.pause().catchError((_) {});
-    Future<void>.delayed(const Duration(milliseconds: 250), () => c.dispose().catchError((_) {}));
   }
 }

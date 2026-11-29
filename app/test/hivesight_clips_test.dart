@@ -6,23 +6,13 @@ import 'package:dronelab/comm/hivesight_timeline.dart';
 import 'package:dronelab/comm/hivesight_toy_cue.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _toy(int mask, List<int> levels, {String? pattern}) =>
-    ToyCue.set(mask, levels, builtIn: pattern).encode();
+String _toy(int mask, List<int> levels, {String? pattern}) => ToyCue.set(mask, levels, builtIn: pattern).encode();
 final _stop = const ToyCue.stop().encode();
 
-TimelineDoc _d(
-  List<Map<String, dynamic>> events, [
-  Map<String, dynamic> start = const {},
-]) => TimelineDoc.parse(
-  jsonEncode({'format': 1, 'start': start, 'events': events}),
-);
+TimelineDoc _d(List<Map<String, dynamic>> events, [Map<String, dynamic> start = const {}]) =>
+    TimelineDoc.parse(jsonEncode({'format': 1, 'start': start, 'events': events}));
 
-Map<String, dynamic> _pic(
-  double t,
-  Map<String, dynamic> source, [
-  String effect = 'cut',
-  double s = 0,
-]) => {
+Map<String, dynamic> _pic(double t, Map<String, dynamic> source, [String effect = 'cut', double s = 0]) => {
   't': t,
   'type': 'picture',
   'source': source,
@@ -35,59 +25,30 @@ String _look(TimelineDoc d, double t) {
   String f(double v) => v.toStringAsFixed(3);
   final p = s.picture, u = s.under;
   return jsonEncode({
-    'values':
-        (s.values.entries
-            .map(
-              (e) =>
-                  '${e.key}=${e.value is double ? f(e.value as double) : e.value}',
-            )
-            .toList()
-          ..sort()),
+    'values': (s.values.entries.map((e) => '${e.key}=${e.value is double ? f(e.value as double) : e.value}').toList()
+      ..sort()),
     'words': [for (final w in s.words) '${w.layer}:${w.text}:${f(w.alpha)}'],
-    'picture': p == null
-        ? null
-        : '${jsonEncode(p.source)}@${f(p.videoAt)}*${f(p.alpha)}${p.held ? 'H' : ''}',
+    'picture': p == null ? null : '${jsonEncode(p.source)}@${f(p.videoAt)}*${f(p.alpha)}${p.held ? 'H' : ''}',
     'under': u == null ? null : '${jsonEncode(u.source)}@${f(u.videoAt)}',
-    'sounds': [
-      for (final x in s.sounds)
-        '${x.track}:${x.file}@${f(x.at)}*${f(x.volume)}${x.held ? 'H' : ''}',
-    ],
+    'sounds': [for (final x in s.sounds) '${x.track}:${x.file}@${f(x.at)}*${f(x.volume)}${x.held ? 'H' : ''}'],
     'toys': [s.toys, s.toyLevels, s.toyPattern],
     'ended': s.ended,
   });
 }
 
 /// [v] as JSON text with every number a double (a 1 and a 1.0 are the same here).
-String _norm(Object? v) => jsonEncode(
-  jsonDecode(jsonEncode(v), reviver: (k, x) => x is num ? x.toDouble() : x),
-);
+String _norm(Object? v) => jsonEncode(jsonDecode(jsonEncode(v), reviver: (k, x) => x is num ? x.toDouble() : x));
 
 /// The clip form of [d] flattened again looks the same all the way through.
 void _sameThrough(TimelineDoc d, {double step = 0.25}) {
   final back = ClipDoc.fromTimeline(d).toTimeline();
-  expect(
-    back.problems({
-      'media/a.mp4',
-      'media/b.png',
-      'media/m.ogg',
-      'media/n.ogg',
-      'media/v.ogg',
-    }),
-    isEmpty,
-  );
+  expect(back.problems({'media/a.mp4', 'media/b.png', 'media/m.ogg', 'media/n.ogg', 'media/v.ogg'}), isEmpty);
   for (var t = 0.0; t <= d.length + 2; t += step) {
-    expect(
-      _look(back, t),
-      _look(d, t),
-      reason: 'at $t s\n${d.toText()}\n${back.toText()}',
-    );
+    expect(_look(back, t), _look(d, t), reason: 'at $t s\n${d.toText()}\n${back.toText()}');
   }
   // and the clips of the flattened one are the same clips
   final again = ClipDoc.fromTimeline(back);
-  expect(
-    _norm(again.toJson()['clips']),
-    _norm(ClipDoc.fromTimeline(d).toJson()['clips']),
-  );
+  expect(_norm(again.toJson()['clips']), _norm(ClipDoc.fromTimeline(d).toJson()['clips']));
 }
 
 void main() {
@@ -107,55 +68,16 @@ void main() {
             'fade': 1,
             'layers': [0],
           },
-          _pic(
-            5,
-            {
-              'kind': 'file',
-              'file': 'media/a.mp4',
-              'layout': 'mono',
-              'from_s': 3.0,
-            },
-            'fade',
-            2,
-          ),
+          _pic(5, {'kind': 'file', 'file': 'media/a.mp4', 'layout': 'mono', 'from_s': 3.0}, 'fade', 2),
           {'t': 8, 'type': 'video', 'paused': true},
           {'t': 9, 'type': 'video', 'paused': false},
           {'t': 11, 'type': 'video', 'seek': 20.0},
-          {
-            't': 6,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/m.ogg',
-            'from_s': 0,
-            'gain': 0.5,
-            'fade_s': 2,
-          },
-          {
-            't': 12,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/n.ogg',
-            'from_s': 1,
-            'gain': 0.7,
-            'fade_s': 3,
-          },
+          {'t': 6, 'type': 'audio', 'track': 'music', 'file': 'media/m.ogg', 'from_s': 0, 'gain': 0.5, 'fade_s': 2},
+          {'t': 12, 'type': 'audio', 'track': 'music', 'file': 'media/n.ogg', 'from_s': 1, 'gain': 0.7, 'fade_s': 3},
           {'t': 13, 'type': 'audio_ctl', 'track': 'music', 'paused': true},
           {'t': 14, 'type': 'audio_ctl', 'track': 'music', 'paused': false},
-          {
-            't': 10,
-            'type': 'audio',
-            'track': 'voice',
-            'file': 'media/v.ogg',
-            'from_s': 0,
-            'gain': 1,
-            'fade_s': 0,
-          },
-          _pic(
-            15,
-            {'kind': 'image', 'file': 'media/b.png', 'layout': 'mono'},
-            'dissolve',
-            2,
-          ),
+          {'t': 10, 'type': 'audio', 'track': 'voice', 'file': 'media/v.ogg', 'from_s': 0, 'gain': 1, 'fade_s': 0},
+          _pic(15, {'kind': 'image', 'file': 'media/b.png', 'layout': 'mono'}, 'dissolve', 2),
           {'t': 18, 'type': 'audio_stop', 'track': 'music', 'fade_s': 2},
           _pic(19, {'kind': 'black'}, 'fade', 1),
           {'t': 20, 'type': 'end'},
@@ -188,127 +110,71 @@ void main() {
     expect(c.tracksOf(ClipKind.words).length, 2);
   });
 
-  test(
-    'music: stop with a fade, a crossfade, back to back, and one with no end',
-    () {
-      _sameThrough(
-        _d([
-          {
-            't': 0,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/m.ogg',
-            'fade_s': 1,
-            'gain': 1,
-            'from_s': 0,
-          },
-          {
-            't': 5,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/n.ogg',
-            'fade_s': 0,
-            'gain': 1,
-            'from_s': 0,
-          },
-          {'t': 8, 'type': 'audio_stop', 'track': 'music', 'fade_s': 0},
-          {
-            't': 9,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/m.ogg',
-            'fade_s': 2,
-            'gain': 1,
-            'from_s': 0,
-          },
-          {
-            't': 12,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/n.ogg',
-            'fade_s': 2,
-            'gain': 1,
-            'from_s': 0,
-          },
-          {'t': 16, 'type': 'end'},
-        ]),
-      );
-      final c = ClipDoc.fromTimeline(
-        _d([
-          {
-            't': 9,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/m.ogg',
-            'fade_s': 2,
-          },
-          {
-            't': 12,
-            'type': 'audio',
-            'track': 'music',
-            'file': 'media/n.ogg',
-            'fade_s': 2,
-          },
-          {'t': 20, 'type': 'audio_stop', 'fade_s': 4},
-        ]),
-      );
-      final m = c.clips.where((x) => x.kind == ClipKind.music).toList();
-      expect(m[0].length, 5); // 9 to 12, and the 2 s it takes to fade out
-      expect(m[1].length, 12); // 12 to 20, and its 4 s fade-out inside
-      expect(m[1].fadeOut, 4);
-      expect(m[0].track != m[1].track, isTrue); // they overlap
-    },
-  );
+  test('music: stop with a fade, a crossfade, back to back, and one with no end', () {
+    _sameThrough(
+      _d([
+        {'t': 0, 'type': 'audio', 'track': 'music', 'file': 'media/m.ogg', 'fade_s': 1, 'gain': 1, 'from_s': 0},
+        {'t': 5, 'type': 'audio', 'track': 'music', 'file': 'media/n.ogg', 'fade_s': 0, 'gain': 1, 'from_s': 0},
+        {'t': 8, 'type': 'audio_stop', 'track': 'music', 'fade_s': 0},
+        {'t': 9, 'type': 'audio', 'track': 'music', 'file': 'media/m.ogg', 'fade_s': 2, 'gain': 1, 'from_s': 0},
+        {'t': 12, 'type': 'audio', 'track': 'music', 'file': 'media/n.ogg', 'fade_s': 2, 'gain': 1, 'from_s': 0},
+        {'t': 16, 'type': 'end'},
+      ]),
+    );
+    final c = ClipDoc.fromTimeline(
+      _d([
+        {'t': 9, 'type': 'audio', 'track': 'music', 'file': 'media/m.ogg', 'fade_s': 2},
+        {'t': 12, 'type': 'audio', 'track': 'music', 'file': 'media/n.ogg', 'fade_s': 2},
+        {'t': 20, 'type': 'audio_stop', 'fade_s': 4},
+      ]),
+    );
+    final m = c.clips.where((x) => x.kind == ClipKind.music).toList();
+    expect(m[0].length, 5); // 9 to 12, and the 2 s it takes to fade out
+    expect(m[1].length, 12); // 12 to 20, and its 4 s fade-out inside
+    expect(m[1].fadeOut, 4);
+    expect(m[0].track != m[1].track, isTrue); // they overlap
+  });
 
-  test(
-    'video held and jumped, then covered and uncovered by another track',
-    () {
-      final d = _d([
-        _pic(0, {'kind': 'file', 'file': 'media/a.mp4', 'from_s': 10.0}),
-        {'t': 3, 'type': 'video', 'paused': true},
-        {'t': 5, 'type': 'video', 'paused': false},
-        {'t': 9, 'type': 'video', 'seek': 40.0},
-        {'t': 20, 'type': 'end'},
-      ]);
-      final c = ClipDoc.fromTimeline(d);
-      final v = c.clips.single;
-      expect(v.length, isNull);
-      // a picture on a second, upper track from 6 to 12
-      final up = Clip(
-        ClipKind.visual,
-        0,
-        6,
-        6,
-        _pic(0, {'kind': 'image', 'file': 'media/b.png'}, 'fade', 1)
-          ..remove('t'),
-      );
-      c.tracks.insert(
-        c.tracksOf(ClipKind.visual).first,
-        Track(ClipKind.visual),
-      );
-      for (final x in c.clips) {
-        if (x.kind == ClipKind.visual ||
-            x.track >= c.tracksOf(ClipKind.visual).first)
-          x.track++;
-      }
-      up.track = c.tracksOf(ClipKind.visual).first;
-      v.track = c.tracksOf(ClipKind.visual).last;
-      c.clips.add(up);
-      final back = c.toTimeline();
-      final pics = back.events.where((e) => e['type'] == 'picture').toList();
-      expect(pics.length, 3);
-      expect(pics[1]['source']['kind'], 'image');
-      expect(pics[1]['t'], 6);
-      // the video comes back at 12: played 0-3, held 3-5, played 5-9, jumped to 40 at 9, so at 12 it is at 43
-      expect(pics[2]['t'], 12);
-      expect(pics[2]['source']['from_s'], 43);
-      expect(pics[2]['transition']['effect'], 'cut');
-      expect(_look(back, 4), _look(d, 4)); // before it's covered, as it was
-      expect(_look(back, 8), contains('media/b.png'));
-      expect(previewAt(back, 13).picture!.videoAt, closeTo(44, 1e-9));
-      expect(previewAt(d, 13).picture!.videoAt, closeTo(44, 1e-9));
-    },
-  );
+  test('video held and jumped, then covered and uncovered by another track', () {
+    final d = _d([
+      _pic(0, {'kind': 'file', 'file': 'media/a.mp4', 'from_s': 10.0}),
+      {'t': 3, 'type': 'video', 'paused': true},
+      {'t': 5, 'type': 'video', 'paused': false},
+      {'t': 9, 'type': 'video', 'seek': 40.0},
+      {'t': 20, 'type': 'end'},
+    ]);
+    final c = ClipDoc.fromTimeline(d);
+    final v = c.clips.single;
+    expect(v.length, isNull);
+    // a picture on a second, upper track from 6 to 12
+    final up = Clip(
+      ClipKind.visual,
+      0,
+      6,
+      6,
+      _pic(0, {'kind': 'image', 'file': 'media/b.png'}, 'fade', 1)..remove('t'),
+    );
+    c.tracks.insert(c.tracksOf(ClipKind.visual).first, Track(ClipKind.visual));
+    for (final x in c.clips) {
+      if (x.kind == ClipKind.visual || x.track >= c.tracksOf(ClipKind.visual).first) x.track++;
+    }
+    up.track = c.tracksOf(ClipKind.visual).first;
+    v.track = c.tracksOf(ClipKind.visual).last;
+    c.clips.add(up);
+    final back = c.toTimeline();
+    final pics = back.events.where((e) => e['type'] == 'picture').toList();
+    expect(pics.length, 3);
+    expect(pics[1]['source']['kind'], 'image');
+    expect(pics[1]['t'], 6);
+    // the video comes back at 12: played 0-3, held 3-5, played 5-9, jumped to 40 at 9, so at 12 it is at 43
+    expect(pics[2]['t'], 12);
+    expect(pics[2]['source']['from_s'], 43);
+    expect(pics[2]['transition']['effect'], 'cut');
+    expect(_look(back, 4), _look(d, 4)); // before it's covered, as it was
+    expect(_look(back, 8), contains('media/b.png'));
+    expect(previewAt(back, 13).picture!.videoAt, closeTo(44, 1e-9));
+    expect(previewAt(d, 13).picture!.videoAt, closeTo(44, 1e-9));
+  });
 
   test('a gap on the picture track is black, and a clip that ends before the recording does shows black after', () {
     final d = _d([
@@ -327,47 +193,44 @@ void main() {
   });
 
   group('toys', () {
-    test(
-      'sets, a partial take-over, zero sets and stop come back the same',
-      () {
-        _sameThrough(
-          _d([
-            {
-              't': 1,
-              'type': 'toys',
-              'v': _toy(0x03, [5, 6, 0, 0, 0, 0]),
-            },
-            {
-              't': 3,
-              'type': 'toys',
-              'v': _toy(0x02, [0, 9, 0, 0, 0, 0]),
-            },
-            {
-              't': 5,
-              'type': 'toys',
-              'v': _toy(0x01, [0, 0, 0, 0, 0, 0]),
-            }, // let go of V1 only
-            {
-              't': 7,
-              'type': 'toys',
-              'v': _toy(0x04, [0, 0, 8, 0, 0, 0], pattern: 'Wave'),
-            },
-            {'t': 9, 'type': 'toys', 'v': _stop},
-            {
-              't': 12,
-              'type': 'toys',
-              'v': _toy(0x01, [3, 0, 0, 0, 0, 0]),
-            },
-            {
-              't': 13,
-              'type': 'toys',
-              'v': _toy(0x01, [4, 0, 0, 0, 0, 0]),
-            }, // takes over from itself
-            {'t': 15, 'type': 'end'},
-          ]),
-        );
-      },
-    );
+    test('sets, a partial take-over, zero sets and stop come back the same', () {
+      _sameThrough(
+        _d([
+          {
+            't': 1,
+            'type': 'toys',
+            'v': _toy(0x03, [5, 6, 0, 0, 0, 0]),
+          },
+          {
+            't': 3,
+            'type': 'toys',
+            'v': _toy(0x02, [0, 9, 0, 0, 0, 0]),
+          },
+          {
+            't': 5,
+            'type': 'toys',
+            'v': _toy(0x01, [0, 0, 0, 0, 0, 0]),
+          }, // let go of V1 only
+          {
+            't': 7,
+            'type': 'toys',
+            'v': _toy(0x04, [0, 0, 8, 0, 0, 0], pattern: 'Wave'),
+          },
+          {'t': 9, 'type': 'toys', 'v': _stop},
+          {
+            't': 12,
+            'type': 'toys',
+            'v': _toy(0x01, [3, 0, 0, 0, 0, 0]),
+          },
+          {
+            't': 13,
+            'type': 'toys',
+            'v': _toy(0x01, [4, 0, 0, 0, 0, 0]),
+          }, // takes over from itself
+          {'t': 15, 'type': 'end'},
+        ]),
+      );
+    });
 
     test('a stop and a zero set both end clips; two clips on different channels end one at a time', () {
       final c = ClipDoc.fromTimeline(
@@ -417,16 +280,10 @@ void main() {
       c.clips.single.fadeOut = 2;
       final ev = c.toTimeline().events;
       final levels = [
-        for (final e in ev)
-          ToyCue.parse(e['v']).kind == ToyKind.set
-              ? ToyCue.parse(e['v']).levels[0]
-              : 0,
+        for (final e in ev) ToyCue.parse(e['v']).kind == ToyKind.set ? ToyCue.parse(e['v']).levels[0] : 0,
       ];
       expect(levels, [8, 7, 6, 5, 4, 3, 2, 1, 0]);
-      expect(
-        [for (final e in ev) e['t']],
-        [0, 8.25, 8.5, 8.75, 9, 9.25, 9.5, 9.75, 10],
-      );
+      expect([for (final e in ev) e['t']], [0, 8.25, 8.5, 8.75, 9, 9.25, 9.5, 9.75, 10]);
       expect(ToyCue.parse(ev.last['v']).kind, ToyKind.stop);
     });
 
@@ -439,10 +296,7 @@ void main() {
         {'t': 6, 'type': 'toys', 'v': _stop},
       ]);
       final back = ClipDoc.fromTimeline(d).toTimeline();
-      expect(
-        back.events.map((e) => ToyParts.partOf(e) != null ? 'part' : 'cue'),
-        ['part', 'cue', 'cue'],
-      );
+      expect(back.events.map((e) => ToyParts.partOf(e) != null ? 'part' : 'cue'), ['part', 'cue', 'cue']);
     });
   });
 
@@ -455,30 +309,19 @@ void main() {
     ]);
     final c = ClipDoc.fromTimeline(d);
     expect(c.clips.map((x) => x.length), [0, 3, 3]);
-    expect(
-      c.tracksOf(ClipKind.look).length,
-      2,
-    ); // the second ramp overlaps the first
+    expect(c.tracksOf(ClipKind.look).length, 2); // the second ramp overlaps the first
     expect(c.others.single['type'], 'mystery');
     final again = ClipDoc.parse(c.toText());
     expect(again.toText(), c.toText());
     c.clips[1].length = 5;
-    expect(
-      c.toTimeline().events.firstWhere(
-        (e) => e['path'] == 'spiral.amount',
-      )['s'],
-      5,
-    );
+    expect(c.toTimeline().events.firstWhere((e) => e['path'] == 'spiral.amount')['s'], 5);
   });
 
-  test(
-    'every kind of clip gets at least one track, and words tracks are layers',
-    () {
-      final c = ClipDoc.fromTimeline(_d([]));
-      for (final k in ClipKind.values) {
-        expect(c.tracksOf(k), isNotEmpty, reason: '$k');
-      }
-      expect(c.toTimeline().events, isEmpty);
-    },
-  );
+  test('every kind of clip gets at least one track, and words tracks are layers', () {
+    final c = ClipDoc.fromTimeline(_d([]));
+    for (final k in ClipKind.values) {
+      expect(c.tracksOf(k), isNotEmpty, reason: '$k');
+    }
+    expect(c.toTimeline().events, isEmpty);
+  });
 }
