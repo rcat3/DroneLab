@@ -180,8 +180,8 @@ def run(check):
     check("author: state_at glides a ramp and shows the picture", st["settings_changed_from_default"].get("fx.fade") == 0.3333
           and st["picture"]["kind"] == "image" and st["gliding"] == ["fx.fade"], st)
     st = dm.state_at(9.0)
-    check("author: state_at shows words, music and toys", st["words"] == {"1": "Let go"} and st["music"]["file"] == "media/tone.ogg"
-          and st["toys"]["levels"] == {"V1": 6} and st["picture"]["kind"] == "file", st)
+    check("author: state_at shows words, music and toys", [w["text"] for w in st["words"]] == ["Let go"]
+          and st["sounds"][0]["file"] == "media/tone.ogg" and st["toys"]["levels"]["V1"] == 6 and st["picture"]["kind"] == "file", st)
     saved = dm.save()
     path = Path(saved["path"])
     manifest, timeline = recording.verify(path)

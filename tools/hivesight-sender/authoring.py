@@ -370,69 +370,6 @@ def defaults() -> dict[str, Any]:
     return {p: s["default"] for p, s in SETTINGS.items()}
 
 
-def replay(timeline: dict, t: float) -> dict:
-    """What a recording is showing and doing at [t]: settings (a ramp part way gliding), the words
-    on each layer, the picture, the music, the toys. Words and sound ignore fades and
-    crossfades; the Vessel does those."""
-    values = defaults()
-    for sec, kv in (timeline.get("start") or {}).items():
-        for k, v in kv.items():
-            if f"{sec}.{k}" in values:
-                values[f"{sec}.{k}"] = v
-    ramps: dict[str, tuple[float, float, float, float]] = {}
-    words: dict[int, str] = {}
-    picture: Any = {"kind": "black"}
-    music: Any = None
-    voice: Any = None
-    toys: Any = None
-    paused = False
-    for e in timeline.get("events", []):
-        et = e["t"]
-        if et > t:
-            break
-        ty = e["type"]
-        if ty == "set":
-            ramps.pop(e["path"], None)
-            values[e["path"]] = e["value"]
-        elif ty == "ramp":
-            cur = values[e["path"]]
-            if e["path"] in ramps:
-                a, b, st, d = ramps[e["path"]]
-                cur = a + (b - a) * min(1.0, max(0.0, (et - st) / d))
-            ramps[e["path"]] = (float(cur), float(e["to"]), et, float(e["s"]))
-            values[e["path"]] = float(cur)
-        elif ty == "words":
-            words[e["layer"]] = e.get("text", "")
-        elif ty == "words_append":
-            if e["layer"] in words:
-                words[e["layer"]] += ("\n" if e.get("newline", True) else "") + e["text"]
-        elif ty == "words_clear":
-            for n in (e.get("layers") or list(words)):
-                words.pop(n, None)
-        elif ty == "picture":
-            picture = {**e["source"], "since": et}
-            paused = False
-        elif ty == "video":
-            if "paused" in e:
-                paused = e["paused"]
-        elif ty == "audio":
-            if e["track"] == "music":
-                music = {"file": e["file"], "since": et}
-            else:
-                voice = {"file": e["file"], "since": et}
-        elif ty == "audio_stop":
-            music = None
-        elif ty == "toys":
-            toys = toy_summary(e["v"])
-    for p, (a, b, st, d) in ramps.items():
-        values[p] = round(a + (b - a) * min(1.0, max(0.0, (t - st) / d)), 4)
-    changed = {p: v for p, v in values.items() if v != SETTINGS[p]["default"]}
-    out = {"t": t, "settings_changed_from_default": changed, "words": {str(k): v for k, v in sorted(words.items())},
-           "picture": picture, "video_held": paused, "music": music, "voice": voice, "toys": toys,
-           "gliding": sorted(p for p, (a, b, st, d) in ramps.items() if st + d > t)}
-    return out
-
-
 # ---------------------------------------------------------------- the draft
 class Draft:
     def __init__(self, name: str, o: Options, title: str = "", description: str = ""):
@@ -809,7 +746,30 @@ class Draft:
 
     # ---- looking
     def state_at(self, t: float) -> dict:
-        return replay(self.timeline(), t)
+        import preview
+        return preview.summary(self.timeline(), t)
+
+    def preview(self, times: list[float], columns: int = 3) -> tuple[bytes, list[str]]:
+        """A picture (a JPEG: one frame, or a sheet of several with their times) and notes on what it can't show."""
+        import preview
+        if not times or len(times) > 12:
+            raise RecordingError("preview takes 1 to 12 times")
+        if any(_num(t) is None or t < 0 for t in times):
+            raise RecordingError("a time is seconds (0 or more)")
+        errors, _ = self.problems()
+        if errors:
+            raise RecordingError("fix these first: " + "; ".join(errors))
+        try:
+            r = preview.Renderer({k: Path(v) for k, v in self.media.items()})
+        except RuntimeError as e:
+            raise RecordingError(str(e)) from None
+        frames, notes = [], []
+        for t in times:
+            img, n = r.render(self.timeline(), float(t))
+            frames.append(img)
+            notes += [f"{t:g} s: {x}" for x in n]
+        out = frames[0] if len(frames) == 1 else preview.contact_sheet(frames, [f"{t:g} s" for t in times], columns)
+        return preview.jpeg(out), notes
 
     # ---- the file
     def save(self, filename: str | None = None) -> dict:
