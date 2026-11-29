@@ -378,7 +378,9 @@ class ApiService:
         except (KeyError, TypeError, ValueError):
             return "that isn't a value for the light pulse"
         if on and hz > LIMITS["photic_max_hz"]:
-            return f"light pulses are limited to {LIMITS['photic_max_hz']:g} Hz for scripts"
+            what = "the beat it follows (beats.beat_hz, as photic.sync is on)" if sync else "photic.hz"
+            return (f"light pulses are limited to {LIMITS['photic_max_hz']:g} Hz for scripts, and {what} "
+                    f"is {hz:g}")
         return None
 
     def _tap(self, event: dict) -> None:
