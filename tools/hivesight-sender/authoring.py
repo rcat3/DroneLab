@@ -261,6 +261,9 @@ class Options:
     work_dir: Path = field(default_factory=lambda: Path.home() / ".local" / "share" / "hivesight-author")
     identity: Path = field(default_factory=lambda: Path.home() / ".local" / "share" / "io.github.rcat3.dronelab" / "identity-seed")
     author_name: str = ""
+    tts: str = ""                             # a Wyoming Piper server: host:port ("" = no speech)
+    tts_voice: str = ""                       # its default voice ("" = the server's own)
+    generators: Path | None = None            # a file of generator commands (assets.py)
 
     @classmethod
     def from_env(cls, env=os.environ) -> "Options":
@@ -274,6 +277,9 @@ class Options:
             if env.get(var):
                 setattr(o, attr, Path(env[var]).expanduser())
         o.author_name = env.get("HIVESIGHT_AUTHOR_NAME") or guide_name(o.identity)
+        o.tts = env.get("HIVESIGHT_TTS", "")
+        o.tts_voice = env.get("HIVESIGHT_TTS_VOICE", "")
+        o.generators = Path(env["HIVESIGHT_GENERATORS"]).expanduser() if env.get("HIVESIGHT_GENERATORS") else None
         return o
 
 

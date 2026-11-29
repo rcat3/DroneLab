@@ -16,6 +16,9 @@ The environment (all optional):
     HIVESIGHT_AUTHOR_DIR    where drafts are kept between runs
     HIVESIGHT_IDENTITY      the Guide's identity seed (default: the Linux app's)
     HIVESIGHT_AUTHOR_NAME   the name it signs with (default: the Guide's username)
+    HIVESIGHT_TTS           a Piper server over Wyoming, host:port (no speech tools if unset)
+    HIVESIGHT_TTS_VOICE     its default voice (default: the server's own)
+    HIVESIGHT_GENERATORS    a JSON file of commands that make media (an image maker, a music maker...)
     HIVESIGHT_TOYS          1 (default) or 0: toys cues allowed
     HIVESIGHT_LIGHT_PULSE   0 (default) or 1: photic.* allowed (then held to 3 Hz)
 
@@ -30,8 +33,10 @@ import json
 import sys
 from typing import Any, Callable
 
+import assets
 import authoring
 import hivesight_mcp as base
+import speech
 from authoring import Draft, Options
 from recording import RecordingError
 
@@ -88,6 +93,35 @@ TOOLS: dict[str, tuple[str, dict]] = {
                 "what it left out and which words run past the edge.",
                 obj({"draft": DRAFT, "times": {"type": "array", "items": T, "maxItems": 12},
                      "from_t": T, "to_t": T, "count": {"type": "integer", "minimum": 2, "maximum": 12}})),
+    "list_voices": ("The speech server's voices (name, language, and speakers for voices that have several), and the "
+                    "default. Needs HIVESIGHT_TTS.", obj({"language": {"type": "string", "description": "e.g. en or en_GB"}})),
+    "make_speech": ("Speak text into a sound file with the speech server, into the library, and add it to the draft. "
+                    "The text is spoken a sentence at a time with a gap between (`[pause 2s]` in the text adds a longer "
+                    "one). Returns the file's length and when each sentence starts and ends, so words cues can be timed to the voice. "
+                    "Use it as a `voice` track: {type: audio, track: voice, file}. The same request again returns the file already made.",
+                    obj({"draft": DRAFT, "text": {"type": "string", "description": "what to say (up to 6000 characters)"},
+                         "voice": {"type": "string", "description": "a voice name from list_voices, or part of one (\"ryan\"); default if left out"},
+                         "speaker": {"type": "string", "description": "for voices with several speakers"},
+                         "speed": {"type": "number", "minimum": 0.5, "maximum": 2, "description": "1 normal, 0.85 slow"},
+                         "gap_s": {"type": "number", "minimum": 0, "maximum": 10, "description": "seconds between sentences (default 0.4)"},
+                         "name": {"type": "string", "description": "file name (default: made from the request)"},
+                         "add_to_draft": {"type": "boolean", "description": "default true"}}, ["text"])),
+    "make_asset": ("Make a simple picture, video or sound with no outside tools, into the library, and add it to the draft. "
+                   "kind is still:<solid|gradient|radial|noise|pattern|text_card>, video:<colorcycle|breathing> (loops that "
+                   "join up) or sound:<drone|noise|silence>; `reference` lists each one's params. A still or video may take "
+                   "layout: sbs to repeat the picture for both eyes. The same request again returns the file already made.",
+                   obj({"draft": DRAFT, "kind": {"type": "string"}, "params": {"type": "object"},
+                        "name": {"type": "string"}, "add_to_draft": {"type": "boolean"}}, ["kind"])),
+    "list_generators": ("The generators set up for this server (commands that make pictures, music... with their params).", obj({})),
+    "run_generator": ("Run one of the generators (see list_generators) with its params. The file goes in the library and is "
+                      "added to the draft.", obj({"draft": DRAFT, "generator": {"type": "string"}, "params": {"type": "object"},
+                                                  "name": {"type": "string"}, "add_to_draft": {"type": "boolean"}}, ["generator"])),
+    "describe_media": ("What a library file is: size, length, dimensions, a guess at its stereo layout, loudness of a sound, and "
+                       "how it was made if it was generated here (with a speech file's sentence timings).",
+                       obj({"file": {"type": "string", "description": "a name from list_library"}}, ["file"])),
+    "look_at_media": ("See a library file: a picture as it is (all of it, so a side-by-side layout shows), a video as a sheet of "
+                      "frames across it, a sound as its waveform.",
+                      obj({"file": {"type": "string"}, "frames": {"type": "integer", "minimum": 1, "maximum": 9}}, ["file"])),
     "validate": ("Check the whole draft: errors that stop it being saved, and warnings. Also its length and what it uses.",
                  obj({"draft": DRAFT})),
     "save": ("Check, sign (with the Guide's key) and write the recording, then read it back to make sure it opens. It "
@@ -151,6 +185,20 @@ def reference(o: Options) -> str:
         "the toys play, and their own limits apply.",
         "- end {t}: the recording is over.",
         "",
+        "## Media (pictures, videos, sound)",
+        "Files come from the library (`list_library`); `describe_media` says what one is and `look_at_media` shows it. "
+        "Make new ones, all into the library and (unless add_to_draft is false) added to the draft, then used by name:",
+        "- make_asset: simple ones with no outside tools. " + "; ".join(f"{k}: {v}" for k, v in assets.ASSET_DOC.items())
+        + ". Add `layout: sbs` to a still or video to repeat it for both eyes. Stills are 1920x1080 by default (width, height up to 3840x2160), "
+        "videos 1280x720 (up to 1920x1080), 24 fps.",
+        ("- make_speech: " + (f"a Piper voice, default {o.tts_voice or 'the one the server picks'}" if o.tts else "NOT set up here")
+         + ". Text is spoken a sentence at a time with `gap_s` between (default 0.4 s); `[pause 2s]` in the text adds a longer one. "
+           "It returns the file's length and each sentence's start and end, so time words cues to them (a words cue at the "
+           "sentence's start_s, cleared at its end_s) and start the voice with {type: audio, track: voice, file}. `voice` takes a "
+           "name from list_voices or part of one; `speed` 0.85 is slow. The voice follows mix.voice_vol (default 0.9)."),
+        ("- generators: " + (", ".join(assets.load_generators(o.generators)) if o.generators else "none set up")
+         + (" (list_generators, run_generator)" if o.generators else "")),
+        "",
         "## Settings (set, ramp, set_start)",
     ]
     for sec, items in sets.items():
@@ -192,6 +240,39 @@ class Author:
         self.o = o
         self.drafts: dict[str, Draft] = {}
         self.last: str | None = None
+        self._voices: speech.Voices | None = None
+        self._gens: dict[str, assets.Generator] | None = None
+
+    def voices(self) -> speech.Voices:
+        if not self.o.tts:
+            raise RecordingError("no speech server is set up (HIVESIGHT_TTS=host:port, a Piper server over Wyoming)")
+        if self._voices is None:
+            host, port = speech.parse_url(self.o.tts)
+            self._voices = speech.Voices(host, port, self.o.tts_voice)
+        return self._voices
+
+    def generators(self) -> dict[str, assets.Generator]:
+        if self._gens is None:
+            self._gens = assets.load_generators(self.o.generators)
+        return self._gens
+
+    def _draft_or_none(self, a: dict) -> Draft | None:
+        if a.get("add_to_draft") is False:
+            return None
+        try:
+            return self.get(a.get("draft"))
+        except RecordingError:
+            return None
+
+    def _added(self, a: dict, result: dict) -> dict:
+        """Adds a made file to the draft (unless asked not to) and says its name in the recording."""
+        d = self._draft_or_none(a)
+        if d is not None:
+            result["media"] = d.add_media(result["file"])["name"]
+            result["added_to_draft"] = d.name
+        else:
+            result["added_to_draft"] = None
+        return result
 
     def get(self, name: str | None) -> Draft:
         name = name or self.last
@@ -204,6 +285,27 @@ class Author:
                 raise RecordingError(f"no draft called {name!r} (list_drafts)") from None
         self.last = name
         return self.drafts[name]
+
+    def make_speech(self, a: dict) -> dict:
+        o = self.o
+        voices = self.voices()
+        text = a.get("text")
+        if not isinstance(text, str):
+            raise RecordingError("text is what to say")
+        speed, gap = float(a.get("speed", 1.0)), float(a.get("gap_s", 0.4))
+        voice, speaker = voices.resolve(a.get("voice"), a.get("speaker"))
+        key = assets.param_key("speech", {"text": text, "voice": voice, "speaker": speaker, "speed": speed, "gap": gap})
+        name = a.get("name")
+        if not name:                                       # the same request again: the file already made
+            cached = assets.generated_dir(o) / f"speech-{key}.ogg"
+            info = assets.read_info(cached) if cached.exists() else None
+            if info and "timings" in info:
+                return {"file": assets.rel(o, cached), "kind": "sound", "reused": True, "duration_s": info["duration_s"],
+                        "voice": info["voice"], "timings": info["timings"]}
+        path = assets.new_path(o, name or f"speech-{key}", "ogg", bool(name))
+        res = speech.speak(text, voices, path, voice, speaker, speed, gap)
+        assets.write_info(path, {"generator": "speech", "text": text, "speed": speed, "gap_s": gap, **res})
+        return {"file": assets.rel(o, path), "kind": "sound", **res}
 
     def call(self, tool: str, a: dict) -> Any:
         o = self.o
@@ -222,6 +324,21 @@ class Author:
             return [{"draft": n, "current": n == self.last} for n in Draft.names(o)]
         if tool == "list_library":
             return authoring.Library(o).listing()
+        if tool == "list_voices":
+            return self.voices().listing(a.get("language"))
+        if tool == "list_generators":
+            return assets.describe_generators(self.generators())
+        if tool == "describe_media":
+            return assets.describe_media(authoring.Library(o), a.get("file"))
+        if tool == "look_at_media":
+            data, text = assets.look_at_media(authoring.Library(o), a.get("file"), int(a.get("frames", 4)))
+            return {"image": data, "text": text}
+        if tool == "make_asset":
+            return self._added(a, assets.make_asset(o, a.get("kind", ""), a.get("params") or {}, a.get("name")))
+        if tool == "run_generator":
+            return self._added(a, assets.run_generator(o, self.generators(), a.get("generator", ""), a.get("params") or {}, a.get("name")))
+        if tool == "make_speech":
+            return self._added(a, self.make_speech(a))
         d = self.get(a.get("draft"))
         if tool == "set_info":
             d.set_info(a.get("title"), a.get("description"))
@@ -256,8 +373,18 @@ class Author:
         raise RecordingError(f"no tool {tool!r}")
 
 
-def tools_list() -> list[dict]:
-    return [{"name": n, "description": doc, "inputSchema": schema} for n, (doc, schema) in TOOLS.items()]
+def available(o: Options) -> list[str]:
+    """The tools this server offers: speech and generators only when they are set up."""
+    gone = set()
+    if not o.tts:
+        gone |= {"list_voices", "make_speech"}
+    if not o.generators:
+        gone |= {"list_generators", "run_generator"}
+    return [n for n in TOOLS if n not in gone]
+
+
+def tools_list(o: Options) -> list[dict]:
+    return [{"name": n, "description": TOOLS[n][0], "inputSchema": TOOLS[n][1]} for n in available(o)]
 
 
 def handle(msg: dict, author: Author) -> dict | None:
@@ -276,11 +403,11 @@ def handle(msg: dict, author: Author) -> dict | None:
     if method == "ping":
         return ok({})
     if method == "tools/list":
-        return ok({"tools": tools_list()})
+        return ok({"tools": tools_list(author.o)})
     if method == "tools/call":
         p = msg.get("params") or {}
         name = p.get("name", "")
-        if name not in TOOLS:
+        if name not in available(author.o):
             return ok(base._text(f"no tool {name!r}", True))
         try:
             res = author.call(name, p.get("arguments") or {})
@@ -316,7 +443,9 @@ def serve(author: Author, inp=sys.stdin, out=sys.stdout, log: Callable[[str], No
 def main() -> int:
     o = Options.from_env()
     print(f"hivesight-author: media {', '.join(map(str, o.media_dirs))}; toys {'on' if o.toys else 'off'}; "
-          f"light pulse {'on' if o.light_pulse else 'off'}; saving to {o.out_dir}", file=sys.stderr, flush=True)
+          f"light pulse {'on' if o.light_pulse else 'off'}; speech {o.tts or 'off'}"
+          f"{' (' + o.tts_voice + ')' if o.tts and o.tts_voice else ''}; "
+          f"generators {o.generators or 'none'}; saving to {o.out_dir}", file=sys.stderr, flush=True)
     try:
         serve(Author(o), log=lambda s: print(f"hivesight-author: {s}", file=sys.stderr, flush=True))
     except KeyboardInterrupt:
