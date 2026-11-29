@@ -17,6 +17,7 @@ import 'package:dronelab/ui/guide/timeline_view.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,6 +32,23 @@ class _Guide extends Fake implements HiveSightGuide {
 }
 
 void main() {
+  setUp(Inspector.forgetPanels);
+
+  /// Scrolls the Cues list with the mouse wheel (a drag on a cue would pick it up) until [label] shows.
+  Future<Finder> revealCue(WidgetTester t, String label) async {
+    final cue = find.widgetWithText(ListTile, label);
+    final at = t.getCenter(find.widgetWithText(ListTile, 'Spiral'));
+    final mouse = TestPointer(1, PointerDeviceKind.mouse);
+    await t.sendEventToBinding(mouse.hover(at));
+    for (var i = 0; i < 20 && cue.evaluate().isEmpty; i++) {
+      await t.sendEventToBinding(mouse.scroll(const Offset(0, 150)));
+      await t.pump();
+    }
+    return cue;
+  }
+
+  find.ancestor(of: find.widgetWithText(ListTile, 'Spiral'), matching: find.byType(Scrollable)).first;
+
   test('cue summaries read as words', () {
     expect(
       cueSummary({'type': 'ramp', 'path': 'spiral.amount', 'to': 0.8, 's': 4.0}),
@@ -61,6 +79,27 @@ void main() {
       ),
     );
     expect(find.text('Breathe'), findsOneWidget);
+  });
+
+  testWidgets('typed words appear a letter at a time, with a cursor that blinks', (t) async {
+    final doc = TimelineDoc.parse(
+      '{"events":[{"t":0,"type":"words","layer":0,"text":"Hello","fade":0,"typing":true,"type_speed":10,"cursor":true}]}',
+    );
+    Future<void> at(double s) => t.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 400,
+          height: 225,
+          child: PreviewView(st: previewAt(doc, s), bytes: (_) async => throw StateError('none')),
+        ),
+      ),
+    );
+    await at(0.35); // three letters, the cursor on
+    expect(find.text('Hel\u2588'), findsOneWidget);
+    await at(0.6); // six letters would be more than it has: all of it, and the cursor is off on this half second
+    expect(find.text('Hello '), findsOneWidget);
+    await at(1.2);
+    expect(find.text('Hello\u2588'), findsOneWidget);
   });
 
   testWidgets('the timeline shows a bar as long as the clip, selects it on a tap and scrubs on the ruler', (t) async {
@@ -143,6 +182,9 @@ void main() {
       await t.pump();
       expect(t.getTopLeft(words).dx - before, closeTo(80, 1.5));
       await t.tap(words);
+      await t.pump();
+      expect(find.text('What to show'), findsOneWidget); // a words clip opens on its words
+      await t.tap(find.text('Timing'));
       await t.pump();
       expect(find.text('Start (seconds)'), findsOneWidget);
       // one undo puts it back
@@ -253,13 +295,13 @@ void main() {
       await t.tap(find.text('Cues'));
       await t.pump();
       expect(wordsBar(), findsOneWidget); // the recording's own words
-      final words = find.text('Words').first;
+      final words = await revealCue(t, 'Words'); // (the list's, not the track's name)
       final g = await t.startGesture(t.getCenter(words));
       await g.moveBy(const Offset(30, 0));
       await g.moveBy(const Offset(30, 0));
       // over the words track (the third row) at 8 s: a left edge of 8 * 40 px
       final lane = t.getTopLeft(find.byType(TimelineView)) + const Offset(timelineLabelWidth, 0);
-      await g.moveTo(lane + const Offset(8 * 40, timelineRulerHeight + 2 * timelineRowHeight + 18));
+      await g.moveTo(lane + const Offset(8 * 40, timelineRulerHeight + 1 * timelineRowHeight + 18));
       await t.pump();
       await g.up();
       await t.pump();
@@ -325,7 +367,8 @@ void main() {
       await t.pump();
       await t.tap(find.text('Cues'));
       await t.pump();
-      await t.tap(find.text('Words').first);
+      final words = await revealCue(t, 'Words');
+      await t.tap(words);
       await t.pump();
       expect(find.text('0:16.0 long'), findsOneWidget);
       // and it plays to there
@@ -555,7 +598,7 @@ void main() {
       final view = t.getTopLeft(find.byType(TimelineView));
       final lane = view + const Offset(timelineLabelWidth, 0);
       // from below-left of the first words clip (2 s) to the right of the second (8 s), across the words row (row 2)
-      final y = timelineRulerHeight + 2 * timelineRowHeight;
+      final y = timelineRulerHeight + 1 * timelineRowHeight;
       final g = await t.startGesture(lane + Offset(1.5 * 40, y + 38));
       await g.moveBy(const Offset(30, -10));
       await g.moveTo(lane + Offset(8.5 * 40, y + 4));
@@ -595,10 +638,13 @@ void main() {
       await openThree(t);
       await t.tap(wordsClip('One'));
       await t.pump();
+      expect(find.text('What to show'), findsOneWidget);
+      await t.tap(find.text('Look'));
+      await t.pump();
       expect(find.text('Font'), findsOneWidget);
       expect(find.text('Size'), findsOneWidget);
       expect(find.text('12 %'), findsOneWidget);
-      final size = find.byWidgetPredicate((w) => w is Slider && w.min == 0.02 && w.max == 0.5);
+      final size = find.byWidgetPredicate((w) => w is Slider && w.min == 0.02 && w.max == 0.4);
       await t.ensureVisible(size); // the inspector scrolls
       await t.pump();
       await t.drag(size, const Offset(60, 0));
@@ -638,7 +684,7 @@ void main() {
         ),
       );
       await t.pump();
-      expect(find.text('Setting'), findsOneWidget);
+      expect(find.text('Setting'), findsNWidgets(2)); // the panel's name, and the list's
       expect(find.text('Goes to'), findsOneWidget);
       expect(find.text('0.50'), findsOneWidget);
       await leave(t);
@@ -659,6 +705,75 @@ void main() {
       await t.tap(find.byTooltip('Back one frame (,)'));
       await t.pump();
       expect(at(), 0); // and not before the start
+      await leave(t);
+    });
+
+    testWidgets('an effect is dropped from the Cues list onto the effects track and has settings of its own', (
+      t,
+    ) async {
+      await open(t);
+      await t.tap(find.text('Cues'));
+      await t.pump();
+      final spiral = find.widgetWithText(ListTile, 'Spiral');
+      final g = await t.startGesture(t.getCenter(spiral));
+      await g.moveBy(const Offset(30, 0));
+      await g.moveBy(const Offset(30, 0));
+      // the Effects track is the third row (picture, words, effects)
+      final lane = t.getTopLeft(find.byType(TimelineView)) + const Offset(timelineLabelWidth, 0);
+      await g.moveTo(lane + const Offset(3 * 40, timelineRulerHeight + 2 * timelineRowHeight + 18));
+      await t.pump();
+      await g.up();
+      await t.pump();
+      final clip = find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').contains('Spiral (60 %)'));
+      expect(clip, findsOneWidget);
+      expect(find.text('Effects'), findsWidgets); // the track's name
+      await t.tap(clip);
+      await t.pump();
+      expect(find.text('Strength'), findsOneWidget);
+      expect(find.text('Speed'), findsOneWidget);
+      await t.tap(find.text('Timing'));
+      await t.pump();
+      expect(find.text('Fades in over'), findsOneWidget);
+      expect(find.text('Fades out over'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('words have a panel for each part of how they look, and terminal text is one button', (t) async {
+      await openThree(t);
+      await t.tap(wordsClip('One'));
+      await t.pump();
+      for (final panel in ['Text', 'Look', 'Position', 'Motion', 'Effects', 'Typing', 'Timing']) {
+        expect(find.widgetWithText(ChoiceChip, panel), findsOneWidget, reason: panel);
+      }
+      await t.tap(find.text('Make it terminal text'));
+      await t.pump();
+      await t.tap(find.widgetWithText(ChoiceChip, 'Typing'));
+      await t.pump();
+      expect(t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Blinking cursor')).value, isTrue);
+      expect(
+        t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Types itself out, letter by letter')).value,
+        isTrue,
+      );
+      await t.tap(find.widgetWithText(ChoiceChip, 'Effects'));
+      await t.pump();
+      expect(
+        t.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'Terminal glow (glow and scanlines)')).value,
+        isTrue,
+      );
+      expect(find.text('Distortion'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('a toys clip fades in as well as out', (t) async {
+      await open(t);
+      await t.tap(find.text('Cues'));
+      await t.pump();
+      await t.tap(await revealCue(t, 'Toys: levels'));
+      await t.pump();
+      await t.tap(find.widgetWithText(ChoiceChip, 'Timing'));
+      await t.pump();
+      expect(find.textContaining('Fades in over'), findsOneWidget);
+      expect(find.textContaining('Fades out over'), findsOneWidget);
       await leave(t);
     });
   });

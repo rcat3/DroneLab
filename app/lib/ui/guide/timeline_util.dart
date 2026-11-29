@@ -1,6 +1,7 @@
 /// Small helpers the timeline editor's parts share.
 library;
 
+import '../../comm/hivesight_effects.dart';
 import '../../comm/hivesight_toy_cue.dart';
 
 /// What a media file is, by its name: 'image', 'video' or 'sound' (null: not one the Vessel plays).
@@ -36,6 +37,7 @@ String cueSummary(Map<String, dynamic> e) {
       (e['paused'] == null
           ? 'Jump ${e['track']} to ${fmt(e['seek'])} s'
           : '${e['paused'] == true ? 'Pause' : 'Resume'} ${e['track']}'),
+    'effect' => effectSummary(e),
     'toys' => ToyCue.parse('${e['v']}').summary,
     'end' => 'The end',
     final t => '$t',
@@ -61,4 +63,21 @@ double? parseClock(String text) {
     total = total * 60 + v;
   }
   return total;
+}
+
+/// An effect in a few words: "Spiral (60 %)", "Binaural beats 6 Hz".
+String effectSummary(Map<String, dynamic> e) {
+  final def = effectDef('${e['effect']}');
+  if (def == null) return 'Effect ${e['effect']}';
+  final params = (e['params'] as Map?) ?? const {};
+  double v(String key) => ((params[key] ?? def.param(key)?.start) as num?)?.toDouble() ?? 0;
+  String pct(double x) => '${(x * 100).round()} %';
+  return switch (def.id) {
+    'spiral' => '${def.label} (${pct(v('spiral.amount'))})',
+    'beats' => '${def.label} ${v('beats.beat_hz').toStringAsFixed(1)} Hz',
+    'photic' => '${def.label} (${pct(v('photic.amount'))})',
+    'dim' => 'Dim to ${pct(v('fx.fade'))}',
+    'zoom' => 'Zoom ×${v('image.zoom').toStringAsFixed(1)}',
+    _ => def.label,
+  };
 }

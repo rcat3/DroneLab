@@ -27,7 +27,10 @@ class PreviewWords {
 
   /// How visible: 0 to 1, with the fade in and out.
   final double alpha;
-  const PreviewWords(this.layer, this.cue, this.text, this.alpha);
+
+  /// When they came on (seconds into the recording), for typing and the cursor.
+  final double at;
+  const PreviewWords(this.layer, this.cue, this.text, this.alpha, [this.at = 0]);
 }
 
 class PreviewPicture {
@@ -294,7 +297,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       a = a < out ? a : out;
     }
     final opacity = ((w.cue['opacity'] as num?) ?? 1).toDouble();
-    shown.add(PreviewWords(entry.key, w.cue, w.text, a * opacity));
+    shown.add(PreviewWords(entry.key, w.cue, w.text, a * opacity, w.at));
   }
 
   PreviewPicture? shownPicture, underPicture;

@@ -1,20 +1,23 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart' hide Clip;
 import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_clips.dart';
+import '../../comm/hivesight_effects.dart';
 import '../../comm/hivesight_preview_state.dart' show previewDefaults;
 import '../../comm/hivesight_toy_cue.dart';
-import '../../comm/hivesight_words.dart' show wordsFonts, wordsModes;
+import '../../comm/hivesight_words.dart';
 import '../../comm/patterns.dart' show PatternLibrary, builtInPatterns;
 import '../../comm/board_protocol.dart' show OthersCommand;
 import '../theme.dart';
 import 'color_picker.dart';
 import 'timeline_util.dart';
 
-/// The fields of one clip: when it starts, how long it lasts and each of its settings, changed as typed.
-class Inspector extends StatelessWidget {
+/// The settings of one clip, in panels (chips across the top): what it is, how it looks, when it starts and how long it
+/// lasts. Changes are made as they are typed or dragged.
+class Inspector extends StatefulWidget {
   final ClipDoc doc;
   final Clip clip;
   final Set<String> media;
@@ -35,87 +38,163 @@ class Inspector extends StatelessWidget {
     required this.liveEnd,
   });
 
+  /// Forgets which panel was open for each kind of clip (every new clip opens on its first).
+  @visibleForTesting
+  static void forgetPanels() => _InspectorState._remembered.clear();
+
+  @override
+  State<Inspector> createState() => _InspectorState();
+}
+
+class _Panel {
+  final String label;
+  final List<Widget> Function() build;
+  const _Panel(this.label, this.build);
+}
+
+class _InspectorState extends State<Inspector> {
+  ClipDoc get doc => widget.doc;
+  Clip get clip => widget.clip;
+  Set<String> get media => widget.media;
+  void Function(void Function()) get onEdit => widget.onEdit;
+  void Function(void Function()) get live => widget.live;
+  VoidCallback get liveStart => widget.liveStart;
+  VoidCallback get liveEnd => widget.liveEnd;
+
+  /// Which panel was open for each kind of clip last (a new clip of that kind opens on it).
+  static final _remembered = <ClipKind, int>{};
+  late int _panel = _remembered[widget.clip.kind] ?? 0;
+
   static const _names = {
-    ClipKind.look: 'A setting',
+    ClipKind.look: 'A single setting',
     ClipKind.visual: 'Picture or video',
     ClipKind.words: 'Words',
+    ClipKind.effect: 'Effect',
     ClipKind.music: 'Music',
     ClipKind.voice: 'Voice',
     ClipKind.toys: 'Toys',
   };
 
+  /// The panels for this kind of clip. The last is always the timing.
+  List<_Panel> _panels(Map<String, dynamic> e) {
+    final timing = _Panel('Timing', () => _timing(e));
+    return switch (clip.kind) {
+      ClipKind.words => [
+        _Panel('Text', () => _wordsText(e)),
+        _Panel('Look', () => _wordsLook(e)),
+        _Panel('Position', () => _wordsSpace(e)),
+        _Panel('Motion', () => _wordsMotion(e)),
+        _Panel('Effects', () => _wordsEffects(e)),
+        _Panel('Typing', () => _wordsTyping(e)),
+        if (_rest(e).isNotEmpty) _Panel('More', () => _rest(e)),
+        timing,
+      ],
+      ClipKind.effect => [_Panel('Settings', () => _effect(e)), timing],
+      ClipKind.music || ClipKind.voice => [_Panel('Sound', () => _audio(e)), timing],
+      ClipKind.visual => [_Panel('Picture', () => _rest(e)), timing],
+      ClipKind.look => [_Panel('Setting', () => _look(e)), timing],
+      ClipKind.toys => [_Panel('Toys', () => _rest(e)), timing],
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final e = clip.cue;
-    final point = clip.kind == ClipKind.look && e['type'] == 'set';
-    final noEnd = clip.kind == ClipKind.voice; // the format can't stop a voice: it plays its file
-    final fades = clip.kind == ClipKind.words || clip.kind == ClipKind.music || clip.kind == ClipKind.toys;
+    final panels = _panels(e);
+    final shown = _panel.clamp(0, panels.length - 1);
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         Text(_names[clip.kind]!, style: const TextStyle(color: Kc.muted, fontSize: 12)),
         Text(cueSummary(e), style: const TextStyle(fontSize: 16), maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
-        _field('Start (seconds)', '${clip.start}', (v) {
-          final t = double.tryParse(v);
-          if (t != null && t >= 0 && t != clip.start) onEdit(() => clip.start = t);
-        }),
-        if (!point && !noEnd) ...[
-          if (clip.kind != ClipKind.look)
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Runs to the end of the recording'),
-              value: clip.length == null,
-              onChanged: (v) => onEdit(() => clip.length = v ? null : 5.0),
-            ),
-          if (clip.length != null)
-            _field('Lasts (seconds)', '${clip.length}', (v) {
-              final n = double.tryParse(v);
-              if (n != null && n > 0 && n != clip.length) onEdit(() => clip.length = n);
-            }),
-        ],
-        if (fades && clip.length != null)
-          _field(
-            clip.kind == ClipKind.toys ? 'Fade out over (seconds, 0 is a cut)' : 'Fades out over (seconds)',
-            '${clip.fadeOut}',
-            (v) {
-              final n = double.tryParse(v);
-              if (n != null && n >= 0 && n != clip.fadeOut) onEdit(() => clip.fadeOut = n);
-            },
-          ),
-        ..._kindFields(e),
-        ..._rest(e),
+        // a clip that is words puts its words first; every kind has a panel for when it starts and how long it lasts
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (var i = 0; i < panels.length; i++)
+              ChoiceChip(
+                label: Text(panels[i].label),
+                selected: i == shown,
+                onSelected: (_) => setState(() => _panel = _remembered[clip.kind] = i),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ...panels[shown].build(),
       ],
     );
   }
 
+  /// When the clip starts, how long it lasts, and its fades.
+  List<Widget> _timing(Map<String, dynamic> e) {
+    final point = clip.kind == ClipKind.look && e['type'] == 'set';
+    final noEnd = clip.kind == ClipKind.voice; // the format can't stop a voice: it plays its file
+    final len = clip.length;
+    final top = math.max(1.0, math.min(len ?? 30.0, 30.0));
+    String secs(double v) => v == 0 ? 'none' : '${v.toStringAsFixed(1)} s';
+    final inFade = clip.kind == ClipKind.visual ? null : clip.fadeIn;
+    final effectFades = clip.kind != ClipKind.effect || (effectDef('${e['effect']}')?.fades ?? false);
+    return [
+      _field('Start (seconds)', '${clip.start}', (v) {
+        final t = double.tryParse(v);
+        if (t != null && t >= 0 && t != clip.start) onEdit(() => clip.start = t);
+      }),
+      if (!point && !noEnd) ...[
+        if (clip.kind != ClipKind.look)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Runs to the end of the recording'),
+            value: clip.length == null,
+            onChanged: (v) => onEdit(() => clip.length = v ? null : 5.0),
+          ),
+        if (clip.length != null)
+          _field('Lasts (seconds)', '${clip.length}', (v) {
+            final n = double.tryParse(v);
+            if (n != null && n > 0 && n != clip.length) onEdit(() => clip.length = n);
+          }),
+      ],
+      if (inFade != null && effectFades)
+        _slider(
+          clip.kind == ClipKind.toys ? 'Fades in over (stepped, 0 is at once)' : 'Fades in over',
+          inFade,
+          0,
+          top,
+          (v) => clip.setFadeIn(v),
+          show: secs,
+        ),
+      if (clip.canFadeOut && effectFades)
+        _slider(
+          clip.kind == ClipKind.toys ? 'Fades out over (stepped, 0 is a cut)' : 'Fades out over',
+          clip.fadeOut,
+          0,
+          top,
+          (v) => clip.fadeOut = v,
+          show: secs,
+        ),
+    ];
+  }
+
   /// The keys a kind of clip has proper controls for (the rest are shown as plain fields).
   Set<String> get _handled => switch (clip.kind) {
-    ClipKind.words => {
-      'type', 'layer', 'text', 'font', 'size', 'color', 'opacity', 'fade', 'x', 'y', 'depth', 'bold', 'italic', //
-      'underline', 'outline', 'mode', 'speed', 'typing', 'type_speed',
-    },
+    ClipKind.words => {'type', 'layer', 'text', ..._wordsKeys},
+    ClipKind.effect => {'type', 'effect', 'params'},
     ClipKind.music || ClipKind.voice => {'type', 'track', 'file', 'gain', 'from_s', 'fade_s'},
     ClipKind.look => {'type', 'path', 'value', 'to', 's'},
     _ => {'type', 'layer', 's'},
   };
 
-  /// What isn't covered by the controls above: words keep these under "More", the others show them as they are.
+  /// Everything a words cue can say about how it looks and moves (what the Guide's words panel can set).
+  static final _wordsKeys = WordsLook().toJson().keys.toSet();
+
+  /// What isn't covered by the controls of the panels: shown as plain fields.
   List<Widget> _rest(Map<String, dynamic> e) {
     final keys = [
       for (final k in e.keys)
         if (!_handled.contains(k) && !(k == 's' && e['type'] == 'ramp')) k,
     ];
-    if (keys.isEmpty) return const [];
-    final fields = [for (final k in keys) ..._fieldsFor(e, k)];
-    if (clip.kind != ClipKind.words) return fields;
-    return [
-      ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        title: const Text('More', style: TextStyle(color: Kc.muted)),
-        children: fields,
-      ),
-    ];
+    return [for (final k in keys) ..._fieldsFor(e, k)];
   }
 
   // ------------------------------------------------------------------ the controls
@@ -196,68 +275,210 @@ class Inspector extends StatelessWidget {
   static int _rgbOf(Object? v, int or) =>
       v is num ? v.toInt() & 0xFFFFFF : int.tryParse('$v'.replaceAll('#', ''), radix: 16) ?? or;
 
-  List<Widget> _kindFields(Map<String, dynamic> e) => switch (clip.kind) {
-    ClipKind.words => _words(e),
-    ClipKind.music || ClipKind.voice => _audio(e),
-    ClipKind.look => _look(e),
-    _ => const [],
-  };
-
   double _n(Map<String, dynamic> e, String k, double or) => (e[k] as num?)?.toDouble() ?? or;
 
-  List<Widget> _words(Map<String, dynamic> e) {
-    String pct(double v) => '${(v * 100).round()} %';
-    String middle(double v) => v == 0 ? 'middle' : v.toStringAsFixed(2);
-    String secs(double v) => '${v.toStringAsFixed(1)} s';
-    return [
-      _field('Words', '${e['text'] ?? ''}', (v) {
-        if (v != e['text']) onEdit(() => e['text'] = v);
-      }, lines: 3),
-      _choice(
-        'Font',
-        '${e['font'] ?? 'sans'}',
-        [for (final f in wordsFonts) f.$1],
-        (x) => onEdit(() => e['font'] = x),
-        labels: {for (final f in wordsFonts) f.$1: f.$2},
+  // ------------------------------------------------------------------ words
+  /// Changes how the words look with [change] (a preset, say) and puts all of it back on the cue.
+  void _applyLook(void Function(WordsLook) change) => onEdit(() {
+    final l = WordsLook.fromJson(clip.cue);
+    change(l);
+    clip.cue.addAll(l.toJson());
+  });
+
+  Widget _chips(String label, List<(String, String)> options, String value, void Function(String) set) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(color: Kc.muted, fontSize: 12)),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final o in options)
+              ChoiceChip(label: Text(o.$2), selected: o.$1 == value, onSelected: (_) => onEdit(() => set(o.$1))),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  List<Widget> _wordsText(Map<String, dynamic> e) => [
+    _field('What to show', '${e['text'] ?? ''}', (v) {
+      if (v != e['text']) onEdit(() => e['text'] = v);
+    }, lines: 6),
+    const Text('Quick styles', style: TextStyle(color: Kc.muted, fontSize: 12)),
+    const SizedBox(height: 4),
+    Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (final (label, f) in <(String, void Function(WordsLook))>[
+          ('Plain', (x) => x.plain()),
+          ('Whisper', (x) => x.whisper()),
+          ('Shout', (x) => x.shout()),
+        ])
+          ActionChip(label: Text(label), onPressed: () => _applyLook(f)),
+      ],
+    ),
+    const SizedBox(height: 8),
+    FilledButton.tonalIcon(
+      onPressed: () => _applyLook((l) => l.terminal()),
+      icon: const Icon(Icons.terminal),
+      label: const Text('Make it terminal text'),
+    ),
+    const Padding(
+      padding: EdgeInsets.only(top: 6),
+      child: Text(
+        'Terminal text is green on black in a monospace font, with a glow, scanlines and a blinking cursor, and types '
+        'itself out. Each part can be changed in the panels above.',
+        style: TextStyle(color: Kc.dim, fontSize: 12),
       ),
-      _slider('Size', _n(e, 'size', 0.12), 0.02, 0.5, (v) => e['size'] = v, show: pct),
-      _colour('Colour', _rgbOf(e['color'], 0xFFFFFF), (c) => e['color'] = '#${c.toRadixString(16).padLeft(6, '0')}'),
-      _slider('Opacity', _n(e, 'opacity', 1), 0, 1, (v) => e['opacity'] = v, show: pct),
+    ),
+  ];
+
+  List<Widget> _wordsLook(Map<String, dynamic> e) {
+    final l = WordsLook.fromJson(e);
+    String pct(double v) => '${(v * 100).round()} %';
+    return [
+      _chips('Font', wordsFonts, l.font, (v) => e['font'] = v),
+      _slider('Size', l.size, 0.02, 0.4, (v) => e['size'] = v, show: pct),
+      _colour('Colour', l.color, (c) => e['color'] = '#${c.toRadixString(16).padLeft(6, '0')}'),
+      _slider('Opacity', l.opacity, 0, 1, (v) => e['opacity'] = v, show: pct),
       Wrap(
         spacing: 8,
         children: [
-          for (final (key, label) in const [
-            ('bold', 'Bold'),
-            ('italic', 'Italic'),
-            ('underline', 'Underline'),
-            ('outline', 'Outline'),
+          for (final (key, label, on) in [
+            ('bold', 'Bold', l.bold),
+            ('italic', 'Italic', l.italic),
+            ('underline', 'Underline', l.underline),
+            ('outline', 'Outline', l.outline),
           ])
-            FilterChip(label: Text(label), selected: e[key] == true, onSelected: (v) => onEdit(() => e[key] = v)),
+            FilterChip(label: Text(label), selected: on, onSelected: (v) => onEdit(() => e[key] = v)),
         ],
       ),
+    ];
+  }
+
+  List<Widget> _wordsSpace(Map<String, dynamic> e) {
+    final l = WordsLook.fromJson(e);
+    String middle(double v) => v == 0 ? 'middle' : v.toStringAsFixed(2);
+    String deg(double v) => '${v.round()}°';
+    return [
+      _slider('Left / right', l.x, -1, 1, (v) => e['x'] = v, show: middle),
+      _slider('Down / up', l.y, -1, 1, (v) => e['y'] = v, show: middle),
+      _slider('Depth (0 is as far as the lenses go, 1 is nearest)', l.depth, 0, 1, (v) => e['depth'] = v),
+      _slider('Turn', l.yaw, -180, 180, (v) => e['yaw'] = v.roundToDouble(), show: deg),
+      _slider('Tilt', l.pitch, -180, 180, (v) => e['pitch'] = v.roundToDouble(), show: deg),
+      _slider('Roll', l.roll, -180, 180, (v) => e['roll'] = v.roundToDouble(), show: deg),
+    ];
+  }
+
+  List<Widget> _wordsMotion(Map<String, dynamic> e) {
+    final l = WordsLook.fromJson(e);
+    return [
+      _chips('How the words move', wordsModes, l.mode, (v) => e['mode'] = v),
+      if (l.mode != 'still') _slider('Speed', l.speed, 0, 4, (v) => e['speed'] = v),
+      if (l.mode == 'pulse')
+        const Text(
+          'Pulsing with the beat shows only with the light pulse allowed.',
+          style: TextStyle(color: Kc.dim, fontSize: 12),
+        ),
+    ];
+  }
+
+  List<Widget> _wordsEffects(Map<String, dynamic> e) {
+    final l = WordsLook.fromJson(e);
+    return [
+      _chips('Distortion', wordsDistortions, l.distort, (v) => _applyLook((x) => x.setDistortion(v))),
+      if (l.distort != 'none') ...[
+        _slider('Amount', l.distAmount, 0, 1, (v) => e['dist_amount'] = v),
+        _slider('Size of the effect', l.distFreq, 0, 1, (v) => e['dist_freq'] = v),
+        _slider('Speed of the effect', l.distSpeed, 0, 4, (v) => e['dist_speed'] = v),
+      ],
       const SizedBox(height: 8),
-      _slider('Across', _n(e, 'x', 0), -1, 1, (v) => e['x'] = v, show: middle),
-      _slider('Up', _n(e, 'y', 0), -1, 1, (v) => e['y'] = v, show: middle),
-      _slider('Depth (far to near)', _n(e, 'depth', 0), 0, 1, (v) => e['depth'] = v),
-      _slider('Fades in over', _n(e, 'fade', 1), 0, 10, (v) => e['fade'] = v, show: secs),
-      _choice(
-        'Moves',
-        '${e['mode'] ?? 'still'}',
-        [for (final m in wordsModes) m.$1],
-        (x) => onEdit(() => e['mode'] = x),
-        labels: {for (final m in wordsModes) m.$1: m.$2},
-      ),
-      if ((e['mode'] ?? 'still') != 'still') _slider('Speed', _n(e, 'speed', 0.5), 0, 2, (v) => e['speed'] = v),
-      _toggle('Types itself out', e['typing'] == true, (v) => e['typing'] = v),
-      if (e['typing'] == true)
+      _toggle('Terminal glow (glow and scanlines)', l.crt, (v) => e['crt'] = v),
+    ];
+  }
+
+  List<Widget> _wordsTyping(Map<String, dynamic> e) {
+    final l = WordsLook.fromJson(e);
+    return [
+      _toggle('Types itself out, letter by letter', l.typing, (v) => e['typing'] = v),
+      if (l.typing) ...[
         _slider(
           'Typing speed',
-          _n(e, 'type_speed', 25),
-          5,
-          100,
+          l.typeSpeed,
+          2,
+          120,
           (v) => e['type_speed'] = v.roundToDouble(),
           show: (v) => '${v.round()} letters a second',
         ),
+        _chips(
+          'Sound of the typing',
+          const [
+            ('off', 'None'),
+            ('tick', 'Data tick'),
+            ('scan', 'Scan'),
+            ('pulse', 'Pulse'),
+            ('fm', 'Cyber'),
+            ('blip', 'Blips'),
+            ('click', 'Soft clicks'),
+          ],
+          l.typeSound,
+          (v) => e['type_sound'] = v,
+        ),
+      ],
+      _toggle('Blinking cursor', l.cursor, (v) => e['cursor'] = v),
+    ];
+  }
+
+  // ------------------------------------------------------------------ effects
+  List<Widget> _effect(Map<String, dynamic> e) {
+    final def = effectDef('${e['effect']}');
+    if (def == null) return [Text('An effect this editor does not know: ${e['effect']}')];
+    final params = (e['params'] ??= <String, dynamic>{}) as Map<String, dynamic>;
+    void set(String key, Object v) => params[key] = v;
+    String shown(EffectParam p, double v) =>
+        p.kind == ParamKind.whole ? '${v.round()}' : '${v.toStringAsFixed(2)}${p.unit.isEmpty ? '' : ' ${p.unit}'}';
+    return [
+      Text(def.blurb, style: const TextStyle(color: Kc.muted)),
+      if (def.note != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(def.note!, style: const TextStyle(color: Kc.warn, fontSize: 12)),
+        ),
+      const SizedBox(height: 8),
+      for (final p in def.params)
+        if (!p.hidden)
+          switch (p.kind) {
+            ParamKind.flag => _toggle(p.label, (params[p.key] ?? p.start) == true, (v) => set(p.key, v)),
+            ParamKind.choice => _choice(
+              p.label,
+              '${params[p.key] ?? p.start}',
+              [for (final c in p.choices) c.$1],
+              (x) => onEdit(() => set(p.key, x)),
+              labels: {for (final c in p.choices) c.$1: c.$2},
+            ),
+            ParamKind.whole => _slider(
+              p.label,
+              ((params[p.key] ?? p.start) as num).toDouble(),
+              p.min,
+              p.max,
+              (v) => set(p.key, v.roundToDouble()),
+              divisions: (p.max - p.min).round(),
+              show: (v) => shown(p, v),
+            ),
+            ParamKind.number => _slider(
+              p.label,
+              ((params[p.key] ?? p.start) as num).toDouble(),
+              p.min,
+              p.max,
+              (v) => set(p.key, v),
+              show: (v) => shown(p, v),
+            ),
+          },
     ];
   }
 

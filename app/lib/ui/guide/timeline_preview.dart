@@ -8,6 +8,7 @@ import 'package:fvp/fvp.dart' as fvp;
 import 'package:video_player/video_player.dart';
 
 import '../../comm/hivesight_preview_state.dart';
+import '../../comm/hivesight_words.dart' show WordsLook;
 import '../theme.dart';
 import 'eye_box.dart';
 import 'timeline_util.dart';
@@ -51,6 +52,48 @@ class PreviewView extends StatelessWidget {
     this.volume = 0,
     this.preload = const [],
   });
+
+  /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a
+  /// blinking cursor if it has one, and a glow for terminal text. Motion and distortion aren't drawn.
+  Widget _words(PreviewWords w, double t, double h) {
+    final look = WordsLook.fromJson(w.cue);
+    final since = math.max(0.0, t - w.at);
+    var text = w.text;
+    if (look.typing) {
+      final shown = (since * look.typeSpeed).floor();
+      if (shown < text.length) text = text.substring(0, shown);
+    }
+    if (look.cursor) text += (since * 2).floor().isEven ? '\u2588' : ' ';
+    final color = _hex(w.cue['color']);
+    final glow = look.crt || look.outline;
+    return Align(
+      alignment: Alignment(look.x, -look.y),
+      child: Opacity(
+        opacity: w.alpha.clamp(0.0, 1.0),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: color,
+            fontSize: (look.size * h).clamp(6.0, h),
+            fontWeight: look.bold ? FontWeight.bold : FontWeight.normal,
+            fontStyle: look.italic ? FontStyle.italic : FontStyle.normal,
+            decoration: look.underline ? TextDecoration.underline : TextDecoration.none,
+            decorationColor: color,
+            fontFamily: switch (look.font) {
+              'serif' => 'serif',
+              'mono' => 'monospace',
+              'cursive' => 'cursive',
+              'casual' => 'cursive',
+              _ => null,
+            },
+            letterSpacing: look.font == 'condensed' ? -1.5 : null,
+            shadows: glow ? [Shadow(color: color.withValues(alpha: 0.8), blurRadius: look.crt ? 10 : 3)] : null,
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _videoCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
     color: const Color(0xFF14202C),
@@ -154,26 +197,7 @@ class PreviewView extends StatelessWidget {
                     ),
                   ),
                 for (final w in st.words)
-                  if (w.alpha > 0)
-                    Align(
-                      alignment: Alignment(
-                        ((w.cue['x'] as num?) ?? 0).toDouble(),
-                        -((w.cue['y'] as num?) ?? 0).toDouble(),
-                      ),
-                      child: Opacity(
-                        opacity: w.alpha.clamp(0.0, 1.0),
-                        child: Text(
-                          w.text,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: _hex(w.cue['color']),
-                            fontSize: (((w.cue['size'] as num?) ?? 0.12).toDouble() * h).clamp(6.0, h),
-                            fontWeight: w.cue['bold'] == true ? FontWeight.bold : FontWeight.normal,
-                            fontStyle: w.cue['italic'] == true ? FontStyle.italic : FontStyle.normal,
-                          ),
-                        ),
-                      ),
-                    ),
+                  if (w.alpha > 0) _words(w, st.t, h),
                 if (st.ended)
                   const Center(
                     child: Text('End of Recording', style: TextStyle(color: Kc.muted)),

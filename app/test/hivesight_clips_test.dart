@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:dronelab/comm/hivesight_clips.dart';
+import 'package:dronelab/comm/hivesight_effects.dart';
 import 'package:dronelab/comm/hivesight_preview_state.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
 import 'package:dronelab/comm/hivesight_toy_cue.dart';
@@ -573,6 +574,144 @@ void main() {
       expect(c.length, 9);
       c.end = null;
       expect(c.length, 6);
+    });
+  });
+
+  group('effects', () {
+    Clip spiral({double start = 2, double? length = 6, double fade = 2, double out = 1, Map<String, Object>? params}) =>
+        Clip(
+          ClipKind.effect,
+          0,
+          start,
+          length,
+          {'type': 'effect', 'effect': 'spiral', 'params': params ?? effectDef('spiral')!.starts},
+          fadeOut: out,
+          inFade: fade,
+        );
+
+    test('a spiral is set when it starts, glided in, glided out, and put back when it ends', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 12, 'type': 'end'},
+        ]),
+      );
+      c.clips.add(spiral()..track = c.tracksOf(ClipKind.effect).first);
+      final d = c.toTimeline();
+      double amount(double t) => previewAt(d, t).number('spiral.amount');
+      expect(amount(1), 0);
+      expect(amount(3), closeTo(0.3, 1e-9)); // half way up the 2 s fade in
+      expect(amount(5), closeTo(0.6, 1e-9));
+      expect(amount(7.5), closeTo(0.3, 1e-9)); // the last second is the way down
+      expect(amount(8.5), 0);
+      expect(previewAt(d, 5).number('spiral.speed'), 0.25);
+      expect(previewAt(d, 9).number('spiral.speed'), 0.25); // put back to what it usually is
+      // every cue is tagged, and the first carries the clip
+      final tagged = d.events.where((e) => e['fxg'] != null).toList();
+      expect(tagged.length, greaterThan(8));
+      expect(d.events.where((e) => e['fxclip'] != null).length, 1);
+      expect(d.problems({}), isEmpty);
+    });
+
+    test('opening it again finds the effect, not a heap of settings, and it plays the same', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 12, 'type': 'end'},
+        ]),
+      );
+      final s = spiral(params: {...effectDef('spiral')!.starts, 'spiral.speed': 1.5, 'spiral.arms': 5});
+      c.clips.add(s..track = c.tracksOf(ClipKind.effect).first);
+      final first = c.toTimeline();
+      final back = ClipDoc.fromTimeline(first);
+      expect(back.clips.where((x) => x.kind == ClipKind.look), isEmpty);
+      final e = back.clips.single;
+      expect([e.kind, e.start, e.length, e.inFade, e.fadeOut], [ClipKind.effect, 2, 6, 2, 1]);
+      expect((e.cue['params'] as Map)['spiral.speed'], 1.5);
+      final again = back.toTimeline();
+      for (var t = 0.0; t <= 12; t += 0.25) {
+        expect(_look(again, t), _look(first, t), reason: '$t');
+      }
+      expect(again.toText(), first.toText());
+    });
+
+    test('an earlier effect that ends while a later one is on leaves the later one its settings', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 14, 'type': 'end'},
+        ]),
+      );
+      final lane = c.tracksOf(ClipKind.effect).first;
+      c.clips.add(spiral(start: 0, length: 6, fade: 0, out: 0)..track = lane);
+      c.clips.add(
+        spiral(start: 4, length: 6, fade: 0, out: 0, params: {...effectDef('spiral')!.starts, 'spiral.amount': 0.9})
+          ..track = c.addTrack(ClipKind.effect),
+      );
+      final d = c.toTimeline();
+      expect(previewAt(d, 5).number('spiral.amount'), 0.9);
+      expect(previewAt(d, 7).number('spiral.amount'), 0.9); // the first ended at 6: not its to put back
+      expect(previewAt(d, 11).number('spiral.amount'), 0);
+    });
+
+    test('binaural beats turn the beat on while they last, and a flag is just set', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 12, 'type': 'end'},
+        ]),
+      );
+      c.clips.add(
+        Clip(ClipKind.effect, c.tracksOf(ClipKind.effect).first, 1, 5, {
+          'type': 'effect',
+          'effect': 'beats',
+          'params': {...effectDef('beats')!.starts, 'beats.beat_hz': 8.0},
+        }),
+      );
+      final d = c.toTimeline();
+      expect(previewAt(d, 0).flag('beats.on'), isFalse);
+      expect(previewAt(d, 3).flag('beats.on'), isTrue);
+      expect(previewAt(d, 3).number('beats.beat_hz'), 8);
+      expect(previewAt(d, 7).flag('beats.on'), isFalse);
+      expect(previewAt(d, 7).number('beats.beat_hz'), 6);
+    });
+
+    test('a toys clip can fade in as well as out, and is found again as one clip', () {
+      final v = ToyCue.set(1, [8, 0, 0, 0, 0, 0]).encode();
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 12, 'type': 'end'},
+        ]),
+      );
+      c.clips.add(
+        Clip(ClipKind.toys, c.tracksOf(ClipKind.toys).first, 1, 8, {'type': 'toys', 'v': v}, inFade: 2, fadeOut: 2),
+      );
+      final d = c.toTimeline();
+      List<int> levels(double t) => previewAt(d, t).toyLevels;
+      expect(levels(0.5), [0, 0, 0, 0, 0, 0]);
+      expect(levels(1.1)[0], 1); // the first step: an eighth
+      expect(levels(2.1)[0], 5); // five eighths of the way up
+      expect(levels(3.5)[0], 8);
+      expect(levels(8.5)[0], 2); // most of the way down
+      expect(levels(10), [0, 0, 0, 0, 0, 0]);
+      final back = ClipDoc.fromTimeline(d);
+      final t = back.clips.single;
+      expect([t.kind, t.start, t.length, t.inFade, t.fadeOut], [ClipKind.toys, 1, 8, 2, 2]);
+      expect(back.toTimeline().toText(), d.toText());
+    });
+
+    test('an effect that is split goes on without fading in again, and fades are set per kind', () {
+      final c = ClipDoc.fromTimeline(
+        _d([
+          {'t': 12, 'type': 'end'},
+        ]),
+      );
+      final s = spiral(fade: 2, out: 1)..track = c.tracksOf(ClipKind.effect).first;
+      c.clips.add(s);
+      final second = c.split(s, 5)!;
+      expect(s.fadeOut, 0);
+      expect(second.inFade, 0);
+      expect(second.fadeOut, 1);
+      expect(s.fadeIn, 2);
+      s.setFadeIn(3);
+      expect(s.inFade, 3);
+      expect(s.canFadeOut, isTrue);
     });
   });
 }
