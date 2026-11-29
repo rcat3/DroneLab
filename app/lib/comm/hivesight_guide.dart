@@ -329,6 +329,10 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   bool _failedForSetup = false;
 
+  /// The commands that install what's missing, written out in full for someone to read, copy and run
+  /// themselves (what the installer script runs, for just the missing packages).
+  String get installCommands => 'sudo apt-get update\nsudo apt-get install -y ${missingPackages.join(' ')}';
+
   /// The command that installs everything, for a terminal.
   String get installCommand {
     final s = script;
