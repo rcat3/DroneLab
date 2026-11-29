@@ -33,6 +33,7 @@ void main() {
     expect(i.duration, closeTo(6, 0.2));
     expect([i.width, i.height], [160, 90]);
     expect(i.hasVideo, isTrue);
+    expect(i.fps, closeTo(10, 0.01));
     expect(p.infoNow('v'), isNotNull);
     expect((await p.info('t', tone!))!.hasVideo, isFalse);
     p.dispose();

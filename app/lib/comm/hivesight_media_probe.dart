@@ -18,7 +18,10 @@ class MediaInfo {
   /// The size of the picture, if it has one.
   final int? width, height;
   final bool hasVideo;
-  const MediaInfo(this.duration, this.width, this.height, this.hasVideo);
+
+  /// Frames a second of a video (null: not known, or no picture).
+  final double? fps;
+  const MediaInfo(this.duration, this.width, this.height, this.hasVideo, [this.fps]);
 
   /// Width over height of one frame (1 if unknown).
   double get aspect => (width ?? 0) > 0 && (height ?? 0) > 0 ? width! / height! : 16 / 9;
@@ -120,7 +123,7 @@ class MediaProbe extends ChangeNotifier {
       '-select_streams',
       'v:0',
       '-show_entries',
-      'stream=width,height:format=duration',
+      'stream=width,height,avg_frame_rate,r_frame_rate:format=duration',
       '-of',
       'json',
       path,
@@ -131,7 +134,13 @@ class MediaProbe extends ChangeNotifier {
       final streams = (j['streams'] as List?) ?? const [];
       final s = streams.isEmpty ? null : streams.first as Map<String, dynamic>;
       final d = double.tryParse('${(j['format'] as Map?)?['duration']}');
-      final info = MediaInfo(d, s?['width'] as int?, s?['height'] as int?, s != null);
+      final info = MediaInfo(
+        d,
+        s?['width'] as int?,
+        s?['height'] as int?,
+        s != null,
+        _rate('${s?['avg_frame_rate']}') ?? _rate('${s?['r_frame_rate']}'),
+      );
       _finished('info:$key', info);
       return info;
     } on FormatException {
@@ -228,6 +237,14 @@ class MediaProbe extends ChangeNotifier {
       return w;
     });
   });
+
+  /// "30000/1001" as frames a second (null if it isn't one, or is 0).
+  static double? _rate(String text) {
+    final p = text.split('/');
+    final n = double.tryParse(p.first), d = p.length > 1 ? double.tryParse(p[1]) : 1.0;
+    if (n == null || d == null || d == 0 || n == 0) return null;
+    return n / d;
+  }
 
   static int _s16(int lo, int hi) {
     final v = (hi << 8) | lo;
