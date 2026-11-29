@@ -6,8 +6,8 @@ so a recording is a log of cues and a script is a recording being written live
 (and a recorded run of a script is marked `scripted`).
 
 Code: `tools/hivesight-sender/api.py` (service, tokens, limits),
-`hivesight_client.py` (Python client and the `hivesight` command),
-`tests/api_test.py`. The Guide's side is `app/lib/comm/hivesight_api.dart` and
+`hivesight_client.py` (Python client and the `hivesight` command), `hivesight_mcp.py` (MCP server, below),
+`tests/api_test.py`, `tests/mcp_test.py`; examples in [hivesight-examples.md](hivesight-examples.md). The Guide's side is `app/lib/comm/hivesight_api.dart` and
 `app/lib/ui/guide/scripts_dialog.dart` (the top bar's SCRIPTS button).
 
 ## Who may connect
@@ -110,7 +110,37 @@ cues, which discard what was held (the fade stays as it left it). A client that
 only watched, or said `bye`, leaves nothing behind. `hivesight_client.Guide`
 says `bye` when its `with` ends.
 
+## MCP server
+
+`tools/hivesight-sender/hivesight_mcp.py` lets an AI client drive a session.
+The client launches it over stdio; it connects to the Guide with a token, the
+same as `hivesight_client` (`HIVESIGHT_URL`, `HIVESIGHT_TOKEN`,
+`HIVESIGHT_FINGERPRINT`), so it works on this computer or over the network with
+the pinned fingerprint. Claude Code:
+
+    claude mcp add hivesight -e HIVESIGHT_TOKEN=hs_... -- /usr/bin/python3 /path/to/hivesight_mcp.py
+
+The tools are made from `describe()` when it starts: one for each command the
+token's scopes allow (a command with several scopes, like `set`, is offered if
+any of them is), each with its fields as a JSON Schema (type, range, enum, length,
+required; `at` and `in` on the commands that can be scheduled; extra fields
+allowed where the command takes them, like `words`). Three more are always
+there: `get_state`, `get_status` (clock, session, Vessels, on air, held) and
+`resume`. Because the list follows the scopes, a token without `camera` or
+`light_pulse` simply gives the AI no way to ask for them, and the limits (rate,
+picture changes, 3 Hz) still hold: a refused cue is a tool error carrying the
+Guide's reason. A new command in the dispatcher shows up as a tool with no change
+here, after the server is restarted.
+
+It speaks the protocol's tools part itself (newline-delimited JSON-RPC, about
+150 lines) instead of using the `mcp` package: the package's server API changed
+between 1.x and 2.x, and this way the server runs on the system Python with only
+`aiohttp`. The server is a client of the Guide, so closing the AI client closes
+the WebSocket; if it didn't say goodbye the session fades out and the Guide
+offers Resume, as for any dropped script. Tests: `tests/mcp_test.py` (schema
+mapping, protocol messages, and calls through a real `ApiService`).
+
 ## Not yet
 
-Previews (`GET /api/preview`), a toys ramp on resume, the MCP
-server and examples (A3).
+Previews (`GET /api/preview`: a JPEG of the picture, so an AI can see what it
+made; it would want its own scope, off by default) and a toys ramp on resume.
