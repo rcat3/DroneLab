@@ -1400,6 +1400,7 @@ class _VideoPaneState extends State<VideoPane> {
       final c = VideoPlayerController.file(File(await widget.file));
       await c.initialize();
       await c.setVolume(widget.volume.clamp(0.0, 1.0));
+      await c.setLooping(widget.loop);
       if (!mounted) {
         await c.dispose();
         return;
@@ -1425,7 +1426,12 @@ class _VideoPaneState extends State<VideoPane> {
     final len = c.value.duration.inMilliseconds / 1000;
     if (widget.loop && len > 0) at = at % len;
     final want = Duration(milliseconds: (at * 1000).round());
-    final drift = (c.value.position - want).inMilliseconds.abs();
+    var drift = (c.value.position - want).inMilliseconds.abs();
+    if (widget.loop && len > 0) {
+      // Near the join the player and the preview can be either side of it
+      final round = (len * 1000).round();
+      if (round - drift < drift) drift = round - drift;
+    }
     if (widget.playing) {
       if (force || drift > 400 || !_running) c.seekTo(want);
       if (!_running) c.play();
