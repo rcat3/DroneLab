@@ -1,0 +1,72 @@
+# Recordings
+
+A recording is a HiveSight session that plays by itself.  The Vessel opens it on their phone, puts the phone in the headset, and it runs from the first fade-in to the end: the picture, the words, the sound, and, if they say yes, their toys.  No Guide is needed, and no network.  Back to [HiveSight](README.md).
+
+A recording is one file ending in `.hivesight`.  It holds a timeline of what to show and when, the pictures, films and sounds it uses, and its author's signature.  It can be a few kilobytes (words and settings only) or several gigabytes (a feature-length film).
+
+## Playing one
+
+See [Being guided](being-guided.md#playing-a-recording): import the file or scan its code, check who made it, tap it, and agree to what it uses.  Leaving part way keeps your place, and playing it again offers to carry on.
+
+## Making one
+
+There are three ways, and they combine: record a live session, edit one on a timeline, or have a script or AI build it.
+
+### Record a live session
+
+In a [Guide session](guiding.md), press **RECORD** in the top bar and run the session as you like.  The Guide keeps everything you do: the settings, the words, the pictures and films you put on, the music you play, your voice as the Vessel heard it (with its effect and mute), and what you did with the toys.  A camera you put on air is kept as a video of what the Vessel saw.
+
+Press it again to stop.  The Guide gets the recording ready, then asks for:
+
+- a **title**, and
+- a **note**, which whoever plays it reads first: what it is, what it uses, how to settle in.
+
+It also offers to **keep only the part used** of each film you played: if you used 30 seconds of a two-hour film, the recording holds those 30 seconds and not the whole film.  Then it signs the recording with your key and saves it in `~/Documents/HiveSight`.
+
+### Edit one
+
+The pencil in the top bar opens the recordings tools:
+
+- **My recordings** lists the recordings in your folder.  For each one: open it in the editor, share it with a code, change its title and note, trim its films, show it in the folder, export it as a video, delete it.
+- **Open a recording to edit** takes any `.hivesight` file.
+- **Make a new recording** starts from black.
+
+<img src="../images/hivesight/guide_editor.png" alt="The timeline editor: the media panel at the top left, the clip's settings beside it, the preview at the top right with its transport, and the timeline below with tracks for Picture, Words, Effects, Music, Voice, Toys and Settings">
+
+The editor works like a video editor.  The **media** panel has your files and the kinds of cue you can add; the **preview** plays what the Vessel would see in one eye; the **inspector** shows the selected clip's settings; and the **timeline** across the bottom has a track for each of *Picture*, *Words*, *Effects*, *Music*, *Voice* and *Toys*.
+
+- Drag a clip to move it and its edges to resize it.  Overlapping two pictures makes a fade or a dissolve between them; overlapping two tracks of music crossfades them.  Select several clips with Shift or Ctrl, or by drawing a box over them.
+- Split at the playhead, duplicate, delete, undo and redo.
+- Drag files in from the media panel, or *Add files* to bring in pictures, films and sounds.  A film can be watched in a source monitor, and the part you mark with `[` and `]` is what goes in.
+- The *Effects* track holds the spiral, binaural beats, the light pulse, the screen's look, dimming, volume and pan and zoom.  Each one is a clip that sets a setting when it starts, glides it in, and puts it back when it ends.
+
+The preview is an approximation: binaural beats and the typing sounds are made up for it, and the motion of words, the light pulse, toys, panning and voice effects aren't shown.  The light pulse is never flashed in the editor.  The real thing is drawn on the Vessel's phone, so play it there before you share it.
+
+**Save** writes a new recording signed with your key.  The recording is yours from then on, even if someone else made the first version.
+
+### Have a script or an AI make it
+
+An AI can build a recording from an idea, check it, preview it and save it, with no Guide window open.  See [AI guides](ai-guides.md).
+
+### Export a video
+
+A recording can be exported as an ordinary MP4 video, for sharing where there's no headset: **both eyes (3D)**, side by side, or **left eye only**.  It's in the recordings manager.  It can take a while for a long one.
+
+## Sharing
+
+A recording is a file, so share it however you share files.  The app can also hand one over in person with a **QR code**:
+
+- **From a phone**: *HiveSight → Recordings →* the recording's menu → *Share with a code*.  The phone serves that one file over the Wi-Fi to whoever scans the code, for as long as the box is open.  Nothing else on the phone can be reached.
+- **From the Guide**: the recordings manager's *Share with a code*, the same way.
+- **From a link**: *Make a code from a link* turns the address of a file hosted anywhere (a web server, a cloud drive's direct link) into a code, for posting where people can scan it.  The host needs to let the app read the file in parts.
+
+The other person scans it with *HiveSight → Get a recording from a code*.  Before anything is downloaded, the app looks at the start of the file and shows them who made it, how long it is, how big, and what it uses, and they choose to download it or not.  Downloading doesn't play anything: playing always asks, as usual.
+
+## Trust and safety
+
+- **Every recording is signed** by its author's identity key (the same one that makes their [identity](../app/connecting.md#3-identity) in HiveMind).  If the file has been changed since, the phone refuses it.  The signature says who made it, not that they're trustworthy: a recording from someone you don't know is marked as such.
+- **A recording can't do more than you've allowed.**  It can only use the light pulse if you haven't chosen *Ignore light pulses*, and only run toys if you say *Use my toys* and haven't chosen *Ignore toys*.  Both are asked before it plays.
+- **You can always leave**: hold volume-down, or press Back.
+- **The author's note is theirs.**  It's their description.  The list of what a recording uses (words, video, toys, light pulse) comes from the recording's own signed record, and it's shown above their note.
+
+For what's in the file and how it's made, see [the recording format](../development/hivesight-recordings.md).
