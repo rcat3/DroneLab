@@ -7,6 +7,9 @@
 /// - A picture or video lasts until the next `picture` cue. Where visual clips overlap, the one on the
 ///   upper track (lower track index) shows and the others carry on underneath: the lower one comes back
 ///   when the upper one ends, a video where it would have got to. A gap is black.
+/// - A transition is the overlap of two pictures on the same track: where the later one starts inside the
+///   earlier one, the stretch they share is the fade or dissolve, as long as the overlap ([transitionAt]).
+///   The picture cue's `transition.s` is made from it when the cues are written.
 /// - Words last until a `words_clear` that names their layer (the clear's fade is the clip's last
 ///   [Clip.fadeOut] seconds) or until other words on the layer replace them. A words track is a layer.
 /// - Music lasts until an `audio_stop` (its fade is the clip's last [Clip.fadeOut] seconds) or until the
@@ -258,6 +261,60 @@ class ClipDoc {
     }
   }
 
+  /// Whether [a] and [b] (two pictures on one track) overlap the way a transition does: [b] starts inside
+  /// [a] and [a] ends before [b] does.
+  static bool isTransition(Clip a, Clip b) {
+    final ae = a.end;
+    if (a.kind != ClipKind.visual || b.kind != ClipKind.visual || ae == null) return false;
+    return a.start < b.start - _eps && b.start < ae - _eps && ae <= (b.end ?? double.infinity) + _eps;
+  }
+
+  /// The picture [b] comes in over, and how long they overlap (the transition's length), if it does.
+  ({Clip from, double length})? transitionAt(Clip b) {
+    if (b.kind != ClipKind.visual) return null;
+    Clip? best;
+    for (final a in clips) {
+      if (identical(a, b) || a.track != b.track || !isTransition(a, b)) continue;
+      if (best == null || a.start > best.start) best = a;
+    }
+    return best == null ? null : (from: best, length: _r(best.end! - b.start));
+  }
+
+  /// Pictures that overlap have a transition: one that was a cut becomes a dissolve, and every one carries the
+  /// length of its overlap.
+  void normalizeTransitions() {
+    for (final b in clips) {
+      final t = transitionAt(b);
+      if (t == null) continue;
+      final tr = Map<String, dynamic>.from((b.cue['transition'] as Map?) ?? const {});
+      if (tr['effect'] == null || tr['effect'] == 'cut') tr['effect'] = 'dissolve';
+      tr['s'] = t.length;
+      b.cue['transition'] = tr;
+    }
+  }
+
+  /// Changes the transition into [b]: how it goes ('fade' or 'dissolve') and/or how long it lasts (the earlier
+  /// picture is made to end that long after [b] starts).
+  void setTransition(Clip b, {String? effect, double? length}) {
+    final t = transitionAt(b);
+    if (t == null) return;
+    final tr = Map<String, dynamic>.from((b.cue['transition'] as Map?) ?? const {});
+    if (effect != null && effect != 'cut') tr['effect'] = effect;
+    if (length != null) {
+      final len = _r(length.clamp(0.1, b.length ?? 3600).toDouble());
+      t.from.length = _r(b.start + len - t.from.start);
+      tr['s'] = len;
+    }
+    b.cue['transition'] = tr;
+  }
+
+  /// Takes the transition into [b] away: the earlier picture ends where [b] starts, and it comes in as a cut.
+  void removeTransition(Clip b) {
+    final t = transitionAt(b);
+    if (t != null) t.from.length = _r(b.start - t.from.start);
+    b.cue['transition'] = {'effect': 'cut', 's': 0};
+  }
+
   /// Ends the recording at [t]: clips that start after it go, the others that run past it are cut short.
   void trim(double t) {
     clips.removeWhere((c) => c.start > t + _eps);
@@ -482,6 +539,19 @@ class ClipDoc {
           others.add({...cueOf(e), 't': t});
       }
     }
+    // a fade or dissolve is the two pictures overlapping: the earlier one goes on for as long as it takes
+    final pics = [
+      for (final c in clips)
+        if (c.kind == ClipKind.visual) c,
+    ];
+    for (var i = 1; i < pics.length; i++) {
+      final tr = pics[i].cue['transition'];
+      final s = tr is Map ? ((tr['s'] as num?) ?? 0).toDouble() : 0.0;
+      if (tr is Map && tr['effect'] != 'cut' && s > 0) {
+        final a = pics[i - 1], b = pics[i];
+        a.length = _r(b.start - a.start + math.min(s, b.length ?? s));
+      }
+    }
     final doc = ClipDoc(
       Map<String, dynamic>.from(_clone(d.start) as Map),
       [],
@@ -551,7 +621,9 @@ class ClipDoc {
       final base = tracks.length;
       final lanes = <double>[]; // when each lane is free
       for (final c in mine) {
-        var lane = k == ClipKind.voice ? 0 : lanes.indexWhere((free) => free <= c.start + _eps);
+        var lane = (k == ClipKind.voice || k == ClipKind.visual)
+            ? 0
+            : lanes.indexWhere((free) => free <= c.start + _eps);
         if (lane < 0) {
           lane = lanes.length;
         }
@@ -716,7 +788,16 @@ class ClipDoc {
       }
       shown = true;
       if ((a - c.start).abs() <= _eps) {
-        put(a, 1, c.cue);
+        final over = transitionAt(c);
+        if (over == null) {
+          put(a, 1, c.cue);
+        } else {
+          final effect = '${(c.cue['transition'] as Map?)?['effect'] ?? 'cut'}';
+          put(a, 1, {
+            ...c.cue,
+            'transition': {'effect': effect, 's': effect == 'cut' ? 0 : over.length},
+          });
+        }
         if (c.cue['source'] is Map && (c.cue['source'] as Map)['kind'] == 'file') subsOf(c, from: a, to: b);
         continue;
       }

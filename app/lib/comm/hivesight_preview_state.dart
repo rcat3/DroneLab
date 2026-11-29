@@ -318,7 +318,9 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       if (p < 1 && oldSrc != null) underPicture = PreviewPicture(Map<String, dynamic>.from(oldSrc), 1, beforeAt, true);
     } else if (fading && p < 0.5) {
       // still the old one on its way out
-      shownPicture = oldSrc == null ? null : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, 0, true);
+      shownPicture = oldSrc == null
+          ? null
+          : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, beforeAt, true);
     } else {
       final a = fading ? (p - 0.5) * 2 : 1.0;
       var at = 0.0;

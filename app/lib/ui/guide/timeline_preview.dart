@@ -18,6 +18,15 @@ Color _hex(Object? v) {
   return m == null ? Colors.white : Color(0xFF000000 | int.parse(m.group(1)!, radix: 16));
 }
 
+/// A video that is about to come in: where in it it will start.
+class PreRoll {
+  final String file;
+  final double at;
+  final bool loop;
+  final String layout;
+  const PreRoll(this.file, this.at, {this.loop = false, this.layout = 'mono'});
+}
+
 /// One eye of the recording at a moment: what the picture, spiral and words look like.
 class PreviewView extends StatelessWidget {
   final PreviewState st;
@@ -29,6 +38,9 @@ class PreviewView extends StatelessWidget {
 
   /// How loud a video's own sound is (0: muted); the recording's mix and the picture's fade scale it.
   final double volume;
+
+  /// Videos that are about to come in: opened (and held at their first frame) out of sight, so they are ready.
+  final List<PreRoll> preload;
   const PreviewView({
     super.key,
     required this.st,
@@ -36,6 +48,7 @@ class PreviewView extends StatelessWidget {
     this.playing = false,
     this.video,
     this.volume = 0,
+    this.preload = const [],
   });
 
   Widget _videoCard(Map<String, dynamic> src, PreviewPicture p) => ColoredBox(
@@ -56,8 +69,14 @@ class PreviewView extends StatelessWidget {
         final h = box.maxHeight;
         final p = st.picture;
         // One picture: a colour, a still or a video. The one going out under a dissolve doesn't play or sound.
+        // A video's pane is known by its file, wherever it is in the stack, so it stays open as the video goes from
+        // coming in, to showing, to going out under another (and isn't loaded again each time). The same file twice
+        // is told apart by its place.
+        final seen = <String, int>{};
+        Key keyFor(String file) => ValueKey('$file#${seen[file] = (seen[file] ?? -1) + 1}');
         Widget one(PreviewPicture p, {bool under = false}) {
           final src = p.source;
+          Key? key;
           final w = switch (src['kind']) {
             'color' => ColoredBox(
               color: _rgb(!under && st.number('color.rgb') != 0 ? st.number('color.rgb') : src['rgb']),
@@ -75,7 +94,6 @@ class PreviewView extends StatelessWidget {
               video == null
                   ? _videoCard(src, p)
                   : VideoPane(
-                      key: ValueKey('${under ? 'under:' : ''}${src['file']}'),
                       file: video!('${src['file']}'),
                       at: p.videoAt,
                       playing: playing && !p.held && !under,
@@ -86,13 +104,36 @@ class PreviewView extends StatelessWidget {
                     ),
             _ => const SizedBox.expand(),
           };
-          return under ? w : Opacity(opacity: p.alpha.clamp(0.0, 1.0), child: w);
+          if (src['kind'] == 'file') key = keyFor('${src['file']}');
+          return Opacity(key: key, opacity: under ? 1 : p.alpha.clamp(0.0, 1.0), child: w);
         }
 
         final under = st.under;
-        final Widget picture = p == null
-            ? const SizedBox.expand()
-            : Stack(fit: StackFit.expand, children: [if (under != null) one(under, under: true), one(p)]);
+        final shownFiles = {
+          for (final x in [st.picture, under])
+            if (x != null && x.source['kind'] == 'file') '${x.source['file']}',
+        };
+        // Built in the order they stack: what's getting ready (out of sight), what's going out, what's showing
+        final ready = [
+          for (final r in preload)
+            if (video != null && !shownFiles.contains(r.file))
+              Opacity(
+                key: keyFor(r.file),
+                opacity: 0,
+                child: VideoPane(
+                  file: video!(r.file),
+                  at: r.at,
+                  playing: false,
+                  loop: r.loop,
+                  layout: r.layout,
+                  card: const SizedBox.expand(),
+                ),
+              ),
+        ];
+        final Widget picture = Stack(
+          fit: StackFit.expand,
+          children: [...ready, if (under != null) one(under, under: true), if (p != null) one(p)],
+        );
         final amount = st.number('spiral.amount');
         return ColoredBox(
           color: Colors.black,
@@ -287,7 +328,8 @@ class _VideoPaneState extends State<VideoPane> {
   @override
   Widget build(BuildContext context) {
     final c = _p?.c;
-    if (_failed || c == null) return widget.card;
+    if (_failed) return widget.card;
+    if (c == null) return const ColoredBox(color: Colors.black);
     return ColoredBox(
       color: Colors.black,
       child: Center(
