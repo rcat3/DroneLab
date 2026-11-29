@@ -20,7 +20,7 @@ import sys
 PACKAGES = [
     "python3-gi", "gir1.2-gstreamer-1.0", "gir1.2-gst-plugins-base-1.0",
     "gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad",
-    "gstreamer1.0-plugins-ugly", "gstreamer1.0-pulseaudio", "python3-aiohttp",
+    "gstreamer1.0-plugins-ugly", "gstreamer1.0-x", "gstreamer1.0-pulseaudio", "python3-aiohttp",
     "python3-numpy", "python3-cryptography", "python3-pil", "ffmpeg",
 ]
 
@@ -28,9 +28,11 @@ GST_BINDINGS = ["python3-gi", "gir1.2-gstreamer-1.0", "gir1.2-gst-plugins-base-1
 
 # (label, why, GStreamer elements: any one will do, packages, required)
 GST_CHECKS = [
-    ("Video and audio plugins", "playing files, converting video and audio, text on the picture",
-     ["uridecodebin", "videoconvert", "audioconvert", "textoverlay"],
+    ("Video and audio plugins", "playing files, converting video and audio",
+     ["uridecodebin", "videoconvert", "audioconvert"],
      ["gstreamer1.0-plugins-base"], True),
+    ("Text plugin", "text on the picture, and the built-in test pattern and camera pictures",
+     ["textoverlay"], ["gstreamer1.0-x"], True),
     ("Camera, microphone and streaming plugins", "using your camera and microphone and sending to Vessels",
      ["v4l2src", "multiudpsink", "mp4mux", "jpegdec"],
      ["gstreamer1.0-plugins-good"], True),

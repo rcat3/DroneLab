@@ -470,10 +470,23 @@ def run(check):
             return
     test_program_jpeg(check)
     d = Path(tempfile.mkdtemp(prefix="hivesight-switcher-"))
+    failed = []
+
+    def tracked(name, ok, detail):
+        if not ok:
+            failed.append(name)
+        check(name, ok, detail)
+
     try:
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(d / "k.pem"),
                         "-out", str(d / "c.pem"), "-days", "2", "-subj", "/CN=test"], check=True, capture_output=True)
         make_media(d)
-        asyncio.run(scenario(check, d))
+        asyncio.run(scenario(tracked, d))
     finally:
+        # what the sender said, for working out why a check failed (on a CI runner, say)
+        log = d / "sender.log"
+        if failed and log.exists():
+            print("---- the sender's log, its last 120 lines ----")
+            print("\n".join(log.read_text(errors="replace").splitlines()[-120:]))
+            print("---- end of the sender's log ----")
         shutil.rmtree(d, ignore_errors=True)

@@ -1,0 +1,131 @@
+# Checks for every pull request, and for master: the tests, and that
+# everything that goes in a release still builds.
+#
+#   app           flutter analyze and flutter test (app/test)
+#   sender        the HiveSight sender's tests (tools/hivesight-sender/tests):
+#                 the voice effects in C against their references, the Guide
+#                 API, the authoring server, export, recorder and the rest
+#   firmware      the firmware builds (as firmware.yml does for a release,
+#                 without publishing anything)
+#   android       the app builds for Android (a debug APK: the release key
+#                 isn't here)
+#   linux         the app and the virtual unit build, x64 and arm64 (linux.yml)
+#
+# "PR checks" at the end passes only if all of them did. It's the one check
+# the master branch's protection asks for (Settings, Branches, Require status
+# checks to pass), so a job added here is covered without touching that.
+# There are no path filters on purpose: a required check that's skipped never
+# reports, and the pull request would wait for it forever.
+
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# linux.yml wants these to attach a release's tarballs, which a run here never does
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.47.9
+
+jobs:
+  app:
+    name: App tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg, for the tests that make a test video
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - name: Analyze
+        working-directory: app
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          # warnings and errors fail it; infos (style hints) don't
+          flutter analyze --no-fatal-infos
+      - name: Test
+        working-directory: app
+        run: flutter test
+
+  sender:
+    name: Sender tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the sender needs, and gst-launch and a decoder for the tests' test streams
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential openssl gstreamer1.0-tools gstreamer1.0-libav \
+              $(/usr/bin/python3 tools/hivesight-sender/check_setup.py --packages)
+      - name: Build the voice effects
+        run: sh tools/hivesight-sender/build_fx.sh
+      - name: Test
+        run: /usr/bin/python3 tools/hivesight-sender/tests/run_tests.py
+
+  firmware:
+    name: Firmware build
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0          # the tags, for the version
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          python -m pip install pillow
+          tools/release/build_firmware.sh dist
+
+  android:
+    name: Android build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - name: Build
+        working-directory: app
+        run: |
+          flutter config --no-analytics
+          flutter build apk --debug --target-platform android-arm64
+
+  linux:
+    name: Linux build
+    uses: ./.github/workflows/linux.yml
+
+  gate:
+    name: PR checks
+    if: always()
+    needs: [app, sender, firmware, android, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All of them passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done
