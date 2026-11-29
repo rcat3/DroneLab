@@ -143,6 +143,22 @@ from after a warning. The download streams into a `.part` file in the recordings
 anything play: playing is still the usual consent. `test/hivesight_share_test.dart` runs a share and a
 download in-process, including ranges, altered files and servers with no ranges.
 
+## The timeline editor
+
+In the desktop Guide, the pencil button in the top bar opens a recording (`lib/ui/guide/timeline_editor.dart`).
+Its cues are on a time line in lanes (look, pictures, words, sound, toys) and in a list; a cue can be dragged
+to move it, and its fields changed, or deleted; cues can be added, the recording ended at a cue, a stretch cut
+out (the rest closes up) or room made (everything after a time moved). Undo and redo cover each step.
+
+The model is `TimelineDoc` (`lib/comm/hivesight_timeline.dart`, tested in `test/hivesight_timeline_test.dart`),
+which also makes the checks the sender makes. Saving writes a new recording signed by the Guide's key
+(`writeEditedRecording` in the writer): the timeline is the edited one, and the media files its cues still use
+are copied from the original by streaming, never held in memory (`writeStoredZip`: stored, zip64 past 4 GB,
+written under a `.part` name and renamed; Python's zipfile reads it in `test/hivesight_edit_test.dart`).
+Media no cue points at is left out. The edited recording is the editor's, not the first author's.
+
+Not in the editor yet: adding pictures, films or sound of its own, preview, and use on a tablet.
+
 ## Not built yet
 
-A real dissolve (two pictures at once; it fades through black for now) and the editor. See the plan in the notes.
+A real dissolve (two pictures at once; it fades through black for now). See the plan in the notes.

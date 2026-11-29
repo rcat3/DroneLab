@@ -1,0 +1,62 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:dronelab/comm/hivesight_timeline.dart';
+
+TimelineDoc _doc() => TimelineDoc.parse(
+  '{"format":1,"start":{"spiral":{"amount":0.1}},"events":['
+  '{"t":0,"type":"set","path":"fx.fade","value":1},'
+  '{"t":2,"type":"ramp","path":"spiral.amount","to":0.8,"s":4},'
+  '{"t":5,"type":"words","layer":0,"text":"Hi"},'
+  '{"t":9,"type":"picture","source":{"kind":"file","file":"media/a.mp4"},"transition":{"effect":"cut","s":0}},'
+  '{"t":10,"type":"end"}]}',
+);
+
+void main() {
+  test('round trip and length', () {
+    final d = _doc();
+    expect(d.length, 10);
+    expect(TimelineDoc.parse(d.toText()).events.length, 5);
+  });
+
+  test('add keeps time order, after equal times', () {
+    final d = _doc();
+    expect(d.add({'t': 5, 'type': 'words_clear'}), 3);
+    expect(d.add({'t': 0, 'type': 'set', 'path': 'fx.fade', 'value': 0}), 1);
+    expect(d.problems({'media/a.mp4'}), isEmpty);
+  });
+
+  test('move re-sorts and clamps at 0', () {
+    final d = _doc();
+    expect(d.move(2, 1), 1);
+    expect(d.events[1]['type'], 'words');
+    d.move(1, -3);
+    expect(d.events[0]['t'], 0);
+  });
+
+  test('trim drops later cues, shortens ramps, ends there', () {
+    final d = _doc()..trim(4);
+    expect(d.events.map((e) => e['type']), ['set', 'ramp', 'end']);
+    expect(d.events[1]['s'], 2);
+    expect(d.length, 4);
+  });
+
+  test('cut closes the gap', () {
+    final d = _doc()..cut(3, 6);
+    expect(d.events.map((e) => e['type']), ['set', 'ramp', 'picture', 'end']);
+    expect(d.events[2]['t'], 6);
+    expect(d.events[3]['t'], 7);
+  });
+
+  test('shiftFrom', () {
+    final d = _doc()..shiftFrom(5, 2);
+    expect(d.events[2]['t'], 7);
+    expect(d.events[1]['t'], 2);
+  });
+
+  test('problems and media used', () {
+    final d = _doc();
+    expect(d.mediaUsed, {'media/a.mp4'});
+    expect(d.problems({}), ['Cue 4: media/a.mp4 isn\'t in the recording']);
+    d.events[0]['path'] = 'voice.mute';
+    expect(d.problems({'media/a.mp4'}).single, contains("can't be set"));
+  });
+}

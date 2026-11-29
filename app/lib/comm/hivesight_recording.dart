@@ -195,6 +195,12 @@ class Recording {
     }
   }
 
+  /// What the manifest says of each media file: name -> {size, sha256}.
+  Map<String, Map<String, dynamic>> get mediaInfo => {
+    for (final e in _files.entries)
+      if (e.key.startsWith('media/')) e.key: e.value,
+  };
+
   /// Where each media file's bytes lie in the recording: name -> [offset, size]. The view plays
   /// them from there, so a long film is never unpacked.
   Map<String, List<int>> get mediaRanges => {

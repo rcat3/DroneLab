@@ -141,13 +141,14 @@ final List<int> _crcTable = List.generate(256, (n) {
   return c;
 });
 
-int _crc32(List<int> data) {
-  var c = 0xFFFFFFFF;
+int _crcUpdate(int c, List<int> data) {
   for (final b in data) {
     c = _crcTable[(c ^ b) & 0xFF] ^ (c >> 8);
   }
-  return c ^ 0xFFFFFFFF;
+  return c;
 }
+
+int _crc32(List<int> data) => _crcUpdate(0xFFFFFFFF, data) ^ 0xFFFFFFFF;
 
 /// A zip of [files], nothing compressed (the files here are small; media later is added by
 /// the same shape and would need zip64).
@@ -196,4 +197,216 @@ Uint8List storedZip(Map<String, Uint8List> files) {
   u32(out, cdAt);
   u16(out, 0);
   return out.toBytes();
+}
+
+/// A file to go into a recording: its bytes are read from [from] ([offset], [size]) when written,
+/// so a film is never held in memory.
+class ZipSource {
+  final String name;
+  final String from;
+  final int offset;
+  final int size;
+  const ZipSource(this.name, this.from, this.offset, this.size);
+}
+
+Stream<List<int>> _chunks(RandomAccessFile f, int offset, int size) async* {
+  await f.setPosition(offset);
+  for (var left = size; left > 0;) {
+    final b = await f.read(left < (1 << 20) ? left : (1 << 20));
+    if (b.isEmpty) throw const FileSystemException('A file in the recording is cut short');
+    left -= b.length;
+    yield b;
+  }
+}
+
+/// Writes a stored zip to [path] with [small] (in memory) first, then [media] copied from where they
+/// lie. Uses zip64 for anything over 4 GB ([forceZip64] always, for tests). The file is made under a
+/// temporary name and renamed, so a failure leaves nothing half-written.
+Future<void> writeStoredZip(
+  String path,
+  Map<String, Uint8List> small,
+  List<ZipSource> media, {
+  bool forceZip64 = false,
+}) async {
+  final part = '$path.part';
+  await File(path).parent.create(recursive: true);
+  final out = await File(part).open(mode: FileMode.write);
+  final central = BytesBuilder();
+  var count = 0;
+  var at = 0;
+  Future<void> put(List<int> b) async {
+    await out.writeFrom(b);
+    at += b.length;
+  }
+
+  Uint8List u(int bytes, int v) {
+    final b = ByteData(bytes);
+    if (bytes == 2) b.setUint16(0, v, Endian.little);
+    if (bytes == 4) b.setUint32(0, v, Endian.little);
+    if (bytes == 8) b.setUint64(0, v, Endian.little);
+    return b.buffer.asUint8List();
+  }
+
+  Future<void> entry(String name, int size, int crc, Stream<List<int>> data) async {
+    final n = utf8.encode(name);
+    final big = forceZip64 || size >= 0xFFFFFFFF;
+    final offset = at;
+    final bigOffset = forceZip64 || offset >= 0xFFFFFFFF;
+    final extra = big ? [...u(2, 1), ...u(2, 16), ...u(8, size), ...u(8, size)] : const <int>[];
+    await put([
+      ...u(4, 0x04034b50),
+      ...u(2, big ? 45 : 20),
+      ...u(2, 0x0800),
+      ...u(2, 0),
+      ...u(2, 0),
+      ...u(2, 0x21),
+      ...u(4, crc),
+      ...u(4, big ? 0xFFFFFFFF : size),
+      ...u(4, big ? 0xFFFFFFFF : size),
+      ...u(2, n.length),
+      ...u(2, extra.length),
+      ...n,
+      ...extra,
+    ]);
+    await for (final b in data) {
+      await put(b);
+    }
+    final cx = [
+      if (big) ...[...u(8, size), ...u(8, size)],
+      if (bigOffset) ...u(8, offset),
+    ];
+    final cextra = cx.isEmpty ? const <int>[] : [...u(2, 1), ...u(2, cx.length), ...cx];
+    central.add([
+      ...u(4, 0x02014b50),
+      ...u(2, 45),
+      ...u(2, big || bigOffset ? 45 : 20),
+      ...u(2, 0x0800),
+      ...u(2, 0),
+      ...u(2, 0),
+      ...u(2, 0x21),
+      ...u(4, crc),
+      ...u(4, big ? 0xFFFFFFFF : size),
+      ...u(4, big ? 0xFFFFFFFF : size),
+      ...u(2, n.length),
+      ...u(2, cextra.length),
+      ...u(2, 0),
+      ...u(2, 0),
+      ...u(2, 0),
+      ...u(4, 0),
+      ...u(4, bigOffset ? 0xFFFFFFFF : offset),
+      ...n,
+      ...cextra,
+    ]);
+    count++;
+  }
+
+  try {
+    for (final e in small.entries) {
+      await entry(e.key, e.value.length, _crc32(e.value), Stream.value(e.value));
+    }
+    final readers = <String, RandomAccessFile>{};
+    try {
+      for (final m in media) {
+        final f = readers[m.from] ??= await File(m.from).open();
+        var c = 0xFFFFFFFF;
+        await for (final b in _chunks(f, m.offset, m.size)) {
+          c = _crcUpdate(c, b);
+        }
+        await entry(m.name, m.size, c ^ 0xFFFFFFFF, _chunks(f, m.offset, m.size));
+      }
+    } finally {
+      for (final f in readers.values) {
+        await f.close();
+      }
+    }
+    final cdAt = at;
+    await put(central.toBytes());
+    final cdSize = at - cdAt;
+    final big = forceZip64 || cdAt >= 0xFFFFFFFF || count >= 0xFFFF;
+    if (big) {
+      final z = at;
+      await put([
+        ...u(4, 0x06064b50),
+        ...u(8, 44),
+        ...u(2, 45),
+        ...u(2, 45),
+        ...u(4, 0),
+        ...u(4, 0),
+        ...u(8, count),
+        ...u(8, count),
+        ...u(8, cdSize),
+        ...u(8, cdAt),
+        ...u(4, 0x07064b50),
+        ...u(4, 0),
+        ...u(8, z),
+        ...u(4, 1),
+      ]);
+    }
+    await put([
+      ...u(4, 0x06054b50),
+      ...u(2, 0),
+      ...u(2, 0),
+      ...u(2, big ? 0xFFFF : count),
+      ...u(2, big ? 0xFFFF : count),
+      ...u(4, big ? 0xFFFFFFFF : cdSize),
+      ...u(4, big ? 0xFFFFFFFF : cdAt),
+      ...u(2, 0),
+    ]);
+    await out.flush();
+  } catch (_) {
+    await out.close();
+    final f = File(part);
+    if (await f.exists()) await f.delete();
+    rethrow;
+  }
+  await out.close();
+  await File(part).rename(path);
+}
+
+/// An edited recording written to [path]: [timeline] re-signed by [me] with the files from [source] its
+/// cues still use copied in. Returns its length in seconds.
+Future<double> writeEditedRecording(
+  String path, {
+  required Identity me,
+  required String authorName,
+  required String title,
+  required String description,
+  required String timelineText,
+  required Map<String, Map<String, dynamic>> mediaInfo,
+  required Map<String, List<int>> mediaRanges,
+  required String sourcePath,
+  String origin = 'hand',
+  bool forceZip64 = false,
+}) async {
+  final timeline = jsonDecode(timelineText) as Map;
+  final used = <String>{
+    for (final e in (timeline['events'] as List)) ...[
+      if ((e as Map)['type'] == 'audio' && e['file'] is String) e['file'] as String,
+      if (e['type'] == 'picture' && (e['source'] as Map?)?['file'] is String) (e['source'] as Map)['file'] as String,
+    ],
+  };
+  final keep = {
+    for (final n in used)
+      if (mediaInfo.containsKey(n)) n: mediaInfo[n]!,
+  };
+  final r = await signRecording(
+    me: me,
+    authorName: authorName,
+    title: title,
+    description: description,
+    timelineText: timelineText,
+    media: keep,
+    origin: origin,
+  );
+  await writeStoredZip(
+    path,
+    {
+      'manifest.json': r.manifest,
+      'manifest.sig': Uint8List.fromList(utf8.encode(r.sig)),
+      'timeline.json': Uint8List.fromList(utf8.encode(r.timeline)),
+    },
+    [for (final n in keep.keys) ZipSource(n, sourcePath, mediaRanges[n]![0], mediaRanges[n]![1])],
+    forceZip64: forceZip64,
+  );
+  return r.length;
 }

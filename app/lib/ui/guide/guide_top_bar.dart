@@ -9,6 +9,7 @@ import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_invite.dart';
 import '../theme.dart';
 import 'guide_layout.dart';
+import 'timeline_editor.dart';
 
 class GuideTopBar extends StatelessWidget {
   final HiveSightGuide g;
@@ -130,6 +131,11 @@ class GuideTopBar extends StatelessWidget {
         const SizedBox(width: 4),
         IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
         IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
+        IconButton(
+          tooltip: 'Edit a recording…',
+          icon: const Icon(Icons.edit_note),
+          onPressed: () => editRecording(context, g),
+        ),
         const SizedBox(width: 4),
         LayoutMenu(compact: compact),
       ],
