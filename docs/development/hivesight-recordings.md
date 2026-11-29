@@ -256,4 +256,6 @@ one at `alpha`. A film that was on holds at the place it had got to (it doesn't 
 - Limits are those of `preview.py` (no light pulse, word depth or most word motion). On a 24-core desktop 720p30 draws about 3x faster than real time for words and spirals.
 - `--eye both` draws both eyes (`Renderer(stereo=True)`): each shows its half of a side-by-side or top-bottom picture, `fx.swap` and `fx.mono` work as on the Vessel, and words get the Vessel's depth offset (the plane at 1/nearness seen from `EYE_HALF` either side). `--size` is one eye's; `sbs` doubles the width, `hsbs` squeezes each eye to half the width so the file stays that size (`tb`, `htb` likewise).
 - A stereo file gets an `st3d` box (`stereo3d.py`, ffmpeg 4.4 can't write one from a filter), which is what YouTube and 3D players look for to offer it in 3D. Without it they show two flat pictures side by side.
-- Not done yet: an Export button in the app, a start time.
+- In the app: the recordings manager's menu has "Export as video (3D or one eye)…" (`ui/guide/export_video_dialog.dart`, `comm/hivesight_export.dart`): eyes, layout, size, frame rate, fill the frame, then a save dialog and a progress box with Cancel. It runs `export.py --json` and reads its progress lines, like Trim does. Linux only, as the Guide is.
+- Needs only numpy, PIL and ffmpeg (the system Python has no scipy, so the noise is made with FFTs).
+- Not done yet: a start time.

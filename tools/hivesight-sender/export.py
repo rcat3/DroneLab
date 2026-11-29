@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import math
 import os
 import shutil
@@ -241,17 +242,21 @@ def main(argv=None):
     ap.add_argument("--frame", default="picture", choices=["picture", "vessel"])
     ap.add_argument("--to", dest="end", type=float, default=None)
     ap.add_argument("--jobs", type=int, default=None)
+    ap.add_argument("--json", action="store_true", help="progress and the result as JSON lines on stdout, for the app")
     a = ap.parse_args(argv)
     w, h = (int(x) for x in a.size.lower().split("x"))
     last = [""]
 
     def prog(what, x):
+        if a.json:
+            print(json.dumps({"progress": what, "i": round(x * 1000), "of": 1000}), flush=True)
+            return
         if what != last[0] or int(x * 20) != getattr(prog, "q", -1):
             last[0], prog.q = what, int(x * 20)
             print(f"{what} {x * 100:.0f}%", file=sys.stderr, flush=True)
 
     rep = export(a.recording, a.out, eye=a.eye, size=(w, h), fps=a.fps, frame=a.frame, layout=a.layout, end=a.end, jobs=a.jobs, progress=prog)
-    print(rep)
+    print(json.dumps({"result": rep}) if a.json else rep)
 
 
 if __name__ == "__main__":

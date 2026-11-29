@@ -8,18 +8,22 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../../comm/hivesight_export.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_trim.dart';
 import '../hivesight_share_dialog.dart';
 import '../theme.dart';
+import 'export_video_dialog.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
 import 'timeline_editor.dart' show openInEditor;
 
 Future<void> showRecordingsManager(BuildContext context, HiveSightGuide g) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RecordingsManagerPage(g: g)));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => RecordingsManagerPage(g: g)),
+    );
 
 class _Item {
   final String path;
@@ -36,7 +40,8 @@ String _size(int b) => b < 1 << 20
     ? '${(b / (1 << 20)).toStringAsFixed(1)} MB'
     : '${(b / (1 << 30)).toStringAsFixed(2)} GB';
 
-String _clock(double s) => '${s ~/ 60}:${(s.round() % 60).toString().padLeft(2, '0')}';
+String _clock(double s) =>
+    '${s ~/ 60}:${(s.round() % 60).toString().padLeft(2, '0')}';
 
 String _date(DateTime d) {
   String two(int v) => v.toString().padLeft(2, '0');
@@ -44,7 +49,10 @@ String _date(DateTime d) {
 }
 
 String _safeName(String title) {
-  final t = title.trim().replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').replaceAll(RegExp(r'\s+'), ' ');
+  final t = title
+      .trim()
+      .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
+      .replaceAll(RegExp(r'\s+'), ' ');
   return t.isEmpty ? 'Recording' : (t.length > 80 ? t.substring(0, 80) : t);
 }
 
@@ -86,7 +94,15 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
         if (e is! File || !e.path.endsWith('.hivesight')) continue;
         final stat = await e.stat();
         try {
-          out.add(_Item(e.path, await Recording.open(e.path), null, stat.size, stat.modified));
+          out.add(
+            _Item(
+              e.path,
+              await Recording.open(e.path),
+              null,
+              stat.size,
+              stat.modified,
+            ),
+          );
         } on RecordingException catch (x) {
           out.add(_Item(e.path, null, x.message, stat.size, stat.modified));
         }
@@ -106,7 +122,8 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     return me != null && listEquals(me.publicKey, r.authorKey);
   }
 
-  void _say(String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+  void _say(String t) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
   Future<void> _open(_Item i) async {
     await openInEditor(context, g, i.path);
@@ -129,10 +146,18 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
       context: context,
       builder: (d) => AlertDialog(
         title: Text('Delete "$name"?'),
-        content: Text('The file (${_size(i.bytes)}) is deleted from this computer. This can\'t be undone.'),
+        content: Text(
+          'The file (${_size(i.bytes)}) is deleted from this computer. This can\'t be undone.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Delete')),
+          TextButton(
+            onPressed: () => Navigator.pop(d, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(d, true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
@@ -173,7 +198,9 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                 ),
                 TextField(
                   controller: about,
-                  decoration: const InputDecoration(labelText: 'Description (shown to whoever plays it)'),
+                  decoration: const InputDecoration(
+                    labelText: 'Description (shown to whoever plays it)',
+                  ),
                   minLines: 3,
                   maxLines: 6,
                   maxLength: maxRecordingDescription,
@@ -192,8 +219,14 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Save')),
+            TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('Save'),
+            ),
           ],
         ),
       ),
@@ -216,7 +249,8 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           media: r.mediaFiles,
           origin: r.origin,
           created: r.created,
-          progress: (done, total) => report('Writing the recording', done / total),
+          progress: (done, total) =>
+              report('Writing the recording', done / total),
         );
         if (rename) {
           final dir = File(i.path).parent.path;
@@ -271,9 +305,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                         enabled: mine,
                         title: const Text('Save over the original'),
                         subtitle: Text(
-                          mine
-                              ? 'The original is replaced.'
-                              : "It's someone else's recording, so it can only be saved as yours, as a new file.",
+                          mine ? 'The original is replaced.' : "It's someone else's recording, so it can only be saved as yours, as a new file.",
                         ),
                       ),
                     ],
@@ -283,8 +315,14 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Trim')),
+            TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: const Text('Trim'),
+            ),
           ],
         ),
       ),
@@ -293,12 +331,18 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     try {
       final done = await runWithProgress(context, 'Trimming', (report) async {
         final text = await r.timelineText();
-        final out = await trimVideos(timelineText: text, files: r.mediaFiles, progress: report);
+        final out = await trimVideos(
+          timelineText: text,
+          files: r.mediaFiles,
+          progress: report,
+        );
         if (out == null) return null;
         try {
           report('Writing the recording', null);
           final dir = File(i.path).parent.path;
-          final path = over ? i.path : await _freePath(dir, _safeName('${r.title} (trimmed)'));
+          final path = over
+              ? i.path
+              : await _freePath(dir, _safeName('${r.title} (trimmed)'));
           await writeEditedRecording(
             path,
             me: me,
@@ -309,7 +353,8 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             media: out.files,
             origin: r.origin,
             created: r.created,
-            progress: (done, total) => report('Writing the recording', done / total),
+            progress: (done, total) =>
+                report('Writing the recording', done / total),
           );
           return (before: out.before, after: out.after);
         } finally {
@@ -335,7 +380,13 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Recordings'),
-        actions: [IconButton(tooltip: 'Look again', icon: const Icon(Icons.refresh), onPressed: _load)],
+        actions: [
+          IconButton(
+            tooltip: 'Look again',
+            icon: const Icon(Icons.refresh),
+            onPressed: _load,
+          ),
+        ],
       ),
       body: items == null
           ? const Center(child: CircularProgressIndicator())
@@ -371,8 +422,15 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
         child: ListTile(
           leading: const Icon(Icons.error_outline, color: Kc.softRed),
           title: Text(i.path.split(Platform.pathSeparator).last),
-          subtitle: Text("Can't be read: ${i.problem}  (${_size(i.bytes)})", style: const TextStyle(color: Kc.muted)),
-          trailing: IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(i)),
+          subtitle: Text(
+            "Can't be read: ${i.problem}  (${_size(i.bytes)})",
+            style: const TextStyle(color: Kc.muted),
+          ),
+          trailing: IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _delete(i),
+          ),
         ),
       );
     }
@@ -418,6 +476,8 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                 _rename(i);
               case 'trim':
                 _trim(i);
+              case 'export':
+                exportRecordingVideo(context, r, i.path, _say);
               case 'folder':
                 _showInFolder(i);
               case 'delete':
@@ -425,19 +485,37 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(value: 'open', child: Text('Open in the editor')),
-            const PopupMenuItem(value: 'share', child: Text('Share with a code…')),
+            const PopupMenuItem(
+              value: 'open',
+              child: Text('Open in the editor'),
+            ),
+            const PopupMenuItem(
+              value: 'share',
+              child: Text('Share with a code…'),
+            ),
             PopupMenuItem(
               value: 'rename',
               enabled: mine,
-              child: Text(mine ? 'Title and description…' : 'Title and description… (yours only)'),
+              child: Text(
+                mine
+                    ? 'Title and description…'
+                    : 'Title and description… (yours only)',
+              ),
             ),
             PopupMenuItem(
               value: 'trim',
               enabled: r.features.contains('video') && canTrimVideos,
               child: const Text('Trim videos…'),
             ),
-            const PopupMenuItem(value: 'folder', child: Text('Show in the folder')),
+            PopupMenuItem(
+              value: 'export',
+              enabled: canExportVideo,
+              child: const Text('Export as video (3D or one eye)…'),
+            ),
+            const PopupMenuItem(
+              value: 'folder',
+              child: Text('Show in the folder'),
+            ),
             const PopupMenuDivider(),
             const PopupMenuItem(value: 'delete', child: Text('Delete…')),
           ],
