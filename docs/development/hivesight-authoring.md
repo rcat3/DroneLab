@@ -84,6 +84,22 @@ same thing again returns the file already made instead of making it twice.
   is renamed into place when the command succeeds, and a command that fails or writes nothing is reported with its error
   text. The extension decides what kind of file it is. The AI sees the generators and their params, nothing of the command.
 
+- **Background jobs** (`jobs.py`; `run_generator` with `background: true`, `job_status`, `cancel_job`). A generator that
+  takes minutes or more (a picture animated into a video can take most of an hour) is marked `"slow": true` in the
+  generators file, and then runs as a job unless the call says `background: false`; any generator can be run as a job
+  with `background: true`. The call answers at once with a job id and the AI carries on. The command is started apart
+  from the server (its own process group, output in a log, run as `sh -c '"$@"; echo $? > "$0"' EXITFILE argv...` so the
+  arguments reach it untouched and the shell only records how it ended), and a record of it is kept in
+  `<work dir>/jobs/`, so a job goes on if the server is restarted and is picked up by the next one.
+  Every tool call, and `job_status` in particular, looks at the running jobs: one that has ended is finished (its file
+  moved into `generated/`, with its info), or failed (with the command's exit status and the tail of what it printed). A
+  finished job's file is added to the draft it was started for, whichever draft is current by then. `job_status` also
+  shows the tail of the log of a running job, which is how a command reports progress (print lines; the AI sees the
+  last eight). Limits: two jobs at once; the same request while it runs is that job; a request for what is already made
+  is the file, with no job; `timeout` in the generator's entry counts the whole job (two hours if it is slow and says
+  nothing), after which it is stopped and failed; `cancel_job` stops one and removes its part file; the latest 40
+  finished jobs are kept. Linux and macOS only.
+
 ## What is allowed
 
 | | default | to change |

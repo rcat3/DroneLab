@@ -654,6 +654,8 @@ def main():
     preview_test.run(check)
     import assets_test
     assets_test.run(check)
+    import jobs_test
+    jobs_test.run(check)
     if "--no-switcher" not in sys.argv:
         import switcher_test
         switcher_test.run(check)

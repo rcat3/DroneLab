@@ -70,11 +70,13 @@ def new_path(o: Options, stem: str, ext: str, explicit: bool) -> Path:
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._") or "asset"
     d = generated_dir(o)
     d.mkdir(parents=True, exist_ok=True)
+    def taken(q: Path) -> bool:        # a file being made (a job's .part) holds its name too
+        return q.exists() or q.with_name(q.stem + ".part" + q.suffix).exists()
     p = d / f"{stem}.{ext}"
-    if explicit and p.exists():
+    if explicit and taken(p):
         raise RecordingError(f"generated/{stem}.{ext} is already there: pick another name (or use that file)")
     n = 1
-    while p.exists():
+    while taken(p):
         n += 1
         p = d / f"{stem}-{n}.{ext}"
     return p
@@ -399,10 +401,12 @@ class Generator:
     extension: str
     params: dict[str, dict]
     timeout: float
+    slow: bool = False          # takes minutes or more: runs as a background job unless told otherwise
 
 
 def load_generators(path: Path | None) -> dict[str, Generator]:
-    """The generators file: {"generators": {name: {description, command: [argv with {param} and {out}], extension, params, timeout}}}."""
+    """The generators file: {"generators": {name: {description, command: [argv with {param} and {out}], extension, params,
+    timeout, slow}}}. `slow` ones run as background jobs by default (timeout then counts the whole job: 2 hours if not given)."""
     if not path:
         return {}
     try:
@@ -417,18 +421,23 @@ def load_generators(path: Path | None) -> dict[str, Generator]:
         ext = str(g.get("extension", "")).lstrip(".").lower()
         if not media_kind(f"x.{ext}"):
             raise RecordingError(f"generator {name}: extension must be a picture, video or sound type")
-        out[name] = Generator(name, str(g.get("description", "")), cmd, ext, dict(g.get("params") or {}), float(g.get("timeout", 300)))
+        slow = bool(g.get("slow", False))
+        out[name] = Generator(name, str(g.get("description", "")), cmd, ext, dict(g.get("params") or {}),
+                              float(g.get("timeout", 7200 if slow else 300)), slow)
     return out
 
 
 def describe_generators(gens: dict[str, Generator]) -> list[dict]:
     return [{"generator": g.name, "makes": media_kind(f"x.{g.extension}"), "description": g.description,
+             **({"slow": "runs as a background job (job_status to follow it)"} if g.slow else {}),
              "params": {k: {"description": v.get("description", ""), "required": bool(v.get("required")),
                             **({"default": v["default"]} if "default" in v else {})} for k, v in g.params.items()}}
             for g in gens.values()]
 
 
-def run_generator(o: Options, gens: dict[str, Generator], name: str, params: dict, out_name: str | None) -> dict:
+def plan_generator(o: Options, gens: dict[str, Generator], name: str, params: dict, out_name: str | None) -> dict:
+    """What running a generator comes to: {"reused": result} when the file is already made, or {gen, values, final, part,
+    argv, key}. Checks the params. Reserves the file's name (the part file's place is its)."""
     g = gens.get(name)
     if g is None:
         raise RecordingError(f"no generator {name!r} ({', '.join(gens) or 'none are set up: HIVESIGHT_GENERATORS'})")
@@ -451,16 +460,42 @@ def run_generator(o: Options, gens: dict[str, Generator], name: str, params: dic
     if not out_name:
         cached = generated_dir(o) / f"{stem}.{g.extension}"
         if cached.exists():
-            return {"file": rel(o, cached), "kind": media_kind(cached.name), "reused": True}
-    path = new_path(o, stem, g.extension, bool(out_name))
-    part = path.with_name(path.stem + ".part" + path.suffix)
-    argv = [x.format_map({**values, "out": str(part)}) for x in g.command]      # no shell: each is one argument
-    run(argv, g.timeout, f"generator {name}")
+            return {"reused": {"file": rel(o, cached), "kind": media_kind(cached.name), "reused": True}}
+    return {"gen": g, "values": values, "key": key, "stem": stem, "explicit": bool(out_name)}
+
+
+def reserve(o: Options, plan: dict) -> dict:
+    """Picks the file's name (never an existing one) and the command line for it."""
+    g = plan["gen"]
+    final = new_path(o, plan["stem"], g.extension, plan["explicit"])
+    part = final.with_name(final.stem + ".part" + final.suffix)
+    part.touch()                                           # holds the name while it is made
+    argv = [x.format_map({**plan["values"], "out": str(part)}) for x in g.command]       # no shell: each is one argument
+    return {**plan, "final": final, "part": part, "argv": argv}
+
+
+def finish_generator(o: Options, name: str, values: dict, final: Path, part: Path) -> dict:
+    """The command has finished: its file is put in place (or the part is cleaned up and it is said it made none)."""
     if not part.is_file() or part.stat().st_size == 0:
+        part.unlink(missing_ok=True)
         raise RecordingError(f"generator {name} finished but made no file")
-    part.replace(path)
-    write_info(path, {"generator": name, "params": values})
-    return {"file": rel(o, path), "kind": media_kind(path.name), "size": path.stat().st_size, **authoring.probe(path)}
+    part.replace(final)
+    write_info(final, {"generator": name, "params": values})
+    return {"file": rel(o, final), "kind": media_kind(final.name), "size": final.stat().st_size, **authoring.probe(final)}
+
+
+def run_generator(o: Options, gens: dict[str, Generator], name: str, params: dict, out_name: str | None) -> dict:
+    """Runs a generator and waits for it."""
+    plan = plan_generator(o, gens, name, params, out_name)
+    if "reused" in plan:
+        return plan["reused"]
+    r = reserve(o, plan)
+    try:
+        run(r["argv"], plan["gen"].timeout, f"generator {name}")
+    except RecordingError:
+        r["part"].unlink(missing_ok=True)
+        raise
+    return finish_generator(o, name, r["values"], r["final"], r["part"])
 
 
 # ---------------------------------------------------------------- looking at media

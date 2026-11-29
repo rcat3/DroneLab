@@ -36,6 +36,7 @@ from typing import Any, Callable
 import assets
 import authoring
 import hivesight_mcp as base
+import jobs
 import speech
 from authoring import Draft, Options
 from recording import RecordingError
@@ -114,8 +115,18 @@ TOOLS: dict[str, tuple[str, dict]] = {
                         "name": {"type": "string"}, "add_to_draft": {"type": "boolean"}}, ["kind"])),
     "list_generators": ("The generators set up for this server (commands that make pictures, music... with their params).", obj({})),
     "run_generator": ("Run one of the generators (see list_generators) with its params. The file goes in the library and is "
-                      "added to the draft.", obj({"draft": DRAFT, "generator": {"type": "string"}, "params": {"type": "object"},
-                                                  "name": {"type": "string"}, "add_to_draft": {"type": "boolean"}}, ["generator"])),
+                      "added to the draft. A generator marked slow, or any with `background: true`, starts as a background "
+                      "job and answers at once with a job id: carry on with other work and check it with job_status; "
+                      "when it has finished its file is added to the draft.",
+                      obj({"draft": DRAFT, "generator": {"type": "string"}, "params": {"type": "object"},
+                           "name": {"type": "string"}, "add_to_draft": {"type": "boolean"},
+                           "background": {"type": "boolean", "description": "default: true for a slow generator, else false"}},
+                          ["generator"])),
+    "job_status": ("Background jobs: one by id, or all of them (running first). Says whether each is running (with the "
+                   "tail of what it has printed, and how long it has been going), done (with its file) or failed (with why). "
+                   "Checking is also what puts a finished job's file in the draft.",
+                   obj({"job": {"type": "string"}})),
+    "cancel_job": ("Stop a running background job.", obj({"job": {"type": "string"}}, ["job"])),
     "describe_media": ("What a library file is: size, length, dimensions, a guess at its stereo layout, loudness of a sound, and "
                        "how it was made if it was generated here (with a speech file's sentence timings).",
                        obj({"file": {"type": "string", "description": "a name from list_library"}}, ["file"])),
@@ -197,7 +208,10 @@ def reference(o: Options) -> str:
            "sentence's start_s, cleared at its end_s) and start the voice with {type: audio, track: voice, file}. `voice` takes a "
            "name from list_voices or part of one; `speed` 0.85 is slow. The voice follows mix.voice_vol (default 0.9)."),
         ("- generators: " + (", ".join(assets.load_generators(o.generators)) if o.generators else "none set up")
-         + (" (list_generators, run_generator)" if o.generators else "")),
+         + (" (list_generators, run_generator). One marked slow, or run with background: true, is a background job: the call "
+            "answers with a job id at once; keep working, check job_status now and then (it shows what the command has "
+            "printed), and when the job is done its file is in the draft. cancel_job stops one. A job goes on if this "
+            "server is restarted." if o.generators else "")),
         "",
         "## Settings (set, ramp, set_start)",
     ]
@@ -242,6 +256,22 @@ class Author:
         self.last: str | None = None
         self._voices: speech.Voices | None = None
         self._gens: dict[str, assets.Generator] | None = None
+        self._jobs: jobs.Jobs | None = None
+
+    def jobs(self) -> jobs.Jobs:
+        if self._jobs is None:
+            self._jobs = jobs.Jobs(self.o, on_done=self._job_done)
+        return self._jobs
+
+    def _job_done(self, job: dict) -> None:
+        """A job has finished: what it made goes into the draft it was started for."""
+        if job.get("draft"):
+            last = self.last
+            try:
+                job["media"] = self.get(job["draft"]).add_media(job["result"]["file"])["name"]
+            except RecordingError:
+                pass
+            self.last = last                            # this isn't the AI turning to that draft
 
     def voices(self) -> speech.Voices:
         if not self.o.tts:
@@ -309,6 +339,8 @@ class Author:
 
     def call(self, tool: str, a: dict) -> Any:
         o = self.o
+        if o.generators and tool != "job_status":
+            self.jobs().refresh()                       # jobs that have finished since: their files go to their drafts
         if tool == "reference":
             return reference(o)
         if tool == "new_draft":
@@ -336,7 +368,19 @@ class Author:
         if tool == "make_asset":
             return self._added(a, assets.make_asset(o, a.get("kind", ""), a.get("params") or {}, a.get("name")))
         if tool == "run_generator":
-            return self._added(a, assets.run_generator(o, self.generators(), a.get("generator", ""), a.get("params") or {}, a.get("name")))
+            gens = self.generators()
+            plan = assets.plan_generator(o, gens, a.get("generator", ""), a.get("params") or {}, a.get("name"))
+            if "reused" in plan:
+                return self._added(a, plan["reused"])
+            if a.get("background", plan["gen"].slow):
+                d = self._draft_or_none(a)
+                return self.jobs().start(plan, d.name if d else None)
+            return self._added(a, assets.run_generator(o, gens, a.get("generator", ""), a.get("params") or {}, a.get("name")))
+        if tool == "job_status":
+            self.generators()
+            return self.jobs().status(a.get("job"))
+        if tool == "cancel_job":
+            return self.jobs().cancel(a.get("job", ""))
         if tool == "make_speech":
             return self._added(a, self.make_speech(a))
         d = self.get(a.get("draft"))
@@ -379,7 +423,7 @@ def available(o: Options) -> list[str]:
     if not o.tts:
         gone |= {"list_voices", "make_speech"}
     if not o.generators:
-        gone |= {"list_generators", "run_generator"}
+        gone |= {"list_generators", "run_generator", "job_status", "cancel_job"}
     return [n for n in TOOLS if n not in gone]
 
 
