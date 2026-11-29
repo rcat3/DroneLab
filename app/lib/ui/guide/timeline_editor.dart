@@ -1099,6 +1099,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           description: a,
           timelineText: text,
           media: files,
+          progress: (done, total) => report('Writing the recording', done / total),
         );
       });
       _dirty = false;

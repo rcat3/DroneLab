@@ -216,6 +216,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           media: r.mediaFiles,
           origin: r.origin,
           created: r.created,
+          progress: (done, total) => report('Writing the recording', done / total),
         );
         if (rename) {
           final dir = File(i.path).parent.path;
@@ -308,6 +309,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             media: out.files,
             origin: r.origin,
             created: r.created,
+            progress: (done, total) => report('Writing the recording', done / total),
           );
           return (before: out.before, after: out.after);
         } finally {
