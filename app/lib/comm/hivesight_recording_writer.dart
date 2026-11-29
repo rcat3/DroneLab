@@ -206,7 +206,10 @@ class ZipSource {
   final String from;
   final int offset;
   final int size;
-  const ZipSource(this.name, this.from, this.offset, this.size);
+
+  /// Its CRC-32 if it's known (a file taken from another recording): otherwise it's read once to find it.
+  final int? crc;
+  const ZipSource(this.name, this.from, this.offset, this.size, [this.crc]);
 }
 
 Stream<List<int>> _chunks(RandomAccessFile f, int offset, int size) async* {
@@ -227,7 +230,17 @@ Future<void> writeStoredZip(
   Map<String, Uint8List> small,
   List<ZipSource> media, {
   bool forceZip64 = false,
+
+  /// Hears how many bytes of the work (reading for a CRC where it isn't known, and writing) are done, of how many.
+  void Function(int done, int total)? progress,
 }) async {
+  final total = media.fold<int>(0, (a, m) => a + m.size * (m.crc == null ? 2 : 1));
+  var worked = 0;
+  void worth(int n) {
+    worked += n;
+    progress?.call(worked, total);
+  }
+
   final part = '$path.part';
   await File(path).parent.create(recursive: true);
   final out = await File(part).open(mode: FileMode.write);
@@ -270,6 +283,7 @@ Future<void> writeStoredZip(
     ]);
     await for (final b in data) {
       await put(b);
+      if (size > 4096) worth(b.length);
     }
     final cx = [
       if (big) ...[...u(8, size), ...u(8, size)],
@@ -308,11 +322,16 @@ Future<void> writeStoredZip(
     try {
       for (final m in media) {
         final f = readers[m.from] ??= await File(m.from).open();
-        var c = 0xFFFFFFFF;
-        await for (final b in _chunks(f, m.offset, m.size)) {
-          c = _crcUpdate(c, b);
+        var crc = m.crc;
+        if (crc == null) {
+          var c = 0xFFFFFFFF;
+          await for (final b in _chunks(f, m.offset, m.size)) {
+            c = _crcUpdate(c, b);
+            worth(b.length);
+          }
+          crc = c ^ 0xFFFFFFFF;
         }
-        await entry(m.name, m.size, c ^ 0xFFFFFFFF, _chunks(f, m.offset, m.size));
+        await entry(m.name, m.size, crc, _chunks(f, m.offset, m.size));
       }
     } finally {
       for (final f in readers.values) {
@@ -371,7 +390,10 @@ class EditedMedia {
   final int offset;
   final int size;
   final String sha256;
-  const EditedMedia(this.name, this.path, this.offset, this.size, this.sha256);
+
+  /// Its CRC-32, when known (so writing it into a zip needn't read it again).
+  final int? crc32;
+  const EditedMedia(this.name, this.path, this.offset, this.size, this.sha256, {this.crc32});
 
   /// Reads [path] (all of it) to find its hash, for a file added to a recording.
   static Future<EditedMedia> fromFile(String name, String path) async {
@@ -380,14 +402,16 @@ class EditedMedia {
       final size = await f.length();
       final sink = _DigestOut();
       final input = crypto.sha256.startChunkedConversion(sink);
+      var crc = 0xFFFFFFFF;
       for (var left = size; left > 0;) {
         final b = await f.read(left < (1 << 20) ? left : (1 << 20));
         if (b.isEmpty) throw const FileSystemException('The file is cut short');
         input.add(b);
+        crc = _crcUpdate(crc, b);
         left -= b.length;
       }
       input.close();
-      return EditedMedia(name, path, 0, size, sink.digest.toString());
+      return EditedMedia(name, path, 0, size, sink.digest.toString(), crc32: crc ^ 0xFFFFFFFF);
     } finally {
       await f.close();
     }
@@ -415,6 +439,7 @@ Future<double> writeEditedRecording(
   String origin = 'hand',
   DateTime? created,
   bool forceZip64 = false,
+  void Function(int done, int total)? progress,
 }) async {
   final timeline = jsonDecode(timelineText) as Map;
   final used = <String>{
@@ -446,8 +471,9 @@ Future<double> writeEditedRecording(
       'manifest.sig': Uint8List.fromList(utf8.encode(r.sig)),
       'timeline.json': Uint8List.fromList(utf8.encode(r.timeline)),
     },
-    [for (final m in keep) ZipSource(m.name, m.path, m.offset, m.size)],
+    [for (final m in keep) ZipSource(m.name, m.path, m.offset, m.size, m.crc32)],
     forceZip64: forceZip64,
+    progress: progress,
   );
   return r.length;
 }

@@ -29,7 +29,10 @@ class RecordingException implements Exception {
 class _Entry {
   final int offset; // of the file's bytes in the zip (-1: not looked up, a preview only needs three)
   final int size;
-  const _Entry(this.offset, this.size);
+
+  /// The CRC-32 the zip's directory keeps for it: a recording written from this one needn't read the file to find it.
+  final int crc;
+  const _Entry(this.offset, this.size, [this.crc = 0]);
 }
 
 /// Somewhere a recording's bytes can be read from, a piece at a time: a file, or a link.
@@ -203,7 +206,14 @@ class Recording {
   /// The media files, ready to be written into another recording.
   List<EditedMedia> get mediaFiles => [
     for (final e in mediaInfo.entries)
-      EditedMedia(e.key, path, mediaRanges[e.key]![0], mediaRanges[e.key]![1], '${e.value['sha256']}'),
+      EditedMedia(
+        e.key,
+        path,
+        mediaRanges[e.key]![0],
+        mediaRanges[e.key]![1],
+        '${e.value['sha256']}',
+        crc32: _entries[e.key]!.crc,
+      ),
   ];
 
   /// What the manifest says of each media file: name -> {size, sha256}.
@@ -346,6 +356,7 @@ Future<Map<String, _Entry>> _readDirectory(ByteSource f, {Set<String>? only}) as
   for (var n = 0; n < count; n++) {
     if (p + 46 > cd.length || c.getUint32(p, Endian.little) != 0x02014b50) throw bad;
     final method = c.getUint16(p + 10, Endian.little);
+    final crc = c.getUint32(p + 16, Endian.little);
     var size = c.getUint32(p + 24, Endian.little);
     var offset = c.getUint32(p + 42, Endian.little);
     final nameLen = c.getUint16(p + 28, Endian.little);
@@ -373,11 +384,11 @@ Future<Map<String, _Entry>> _readDirectory(ByteSource f, {Set<String>? only}) as
     if (method != 0) throw const RecordingException("This recording's files are compressed: it can't be played");
     // The file's bytes start after its local header
     if (only != null && !only.contains(name)) {
-      found[name] = _Entry(-1, size);
+      found[name] = _Entry(-1, size, crc);
     } else {
       final lh = ByteData.sublistView(await f.read(offset, 30));
       if (lh.getUint32(0, Endian.little) != 0x04034b50) throw bad;
-      found[name] = _Entry(offset + 30 + lh.getUint16(26, Endian.little) + lh.getUint16(28, Endian.little), size);
+      found[name] = _Entry(offset + 30 + lh.getUint16(26, Endian.little) + lh.getUint16(28, Endian.little), size, crc);
     }
     p += 46 + nameLen + extraLen + commentLen;
   }
