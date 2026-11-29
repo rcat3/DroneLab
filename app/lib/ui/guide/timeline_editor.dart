@@ -28,6 +28,7 @@ import 'save_recording.dart' show recordingsFolder;
 import 'timeline_inspector.dart';
 import 'timeline_view.dart';
 import 'timeline_preview.dart';
+import 'timeline_source.dart';
 import 'timeline_util.dart';
 
 export 'timeline_preview.dart' show PreviewView, VideoPane, SoundBank, PreRoll;
@@ -83,6 +84,16 @@ Future<void> openInEditor(BuildContext context, HiveSightGuide g, String path) a
   }
 }
 
+/// What is being dragged out of the media panel: a file (and how it will play: image, video, music or voice), or one
+/// of the Cues.
+class _DropItem {
+  final String? file;
+  final String? as;
+  final String? template;
+  const _DropItem.media(this.file, this.as) : template = null;
+  const _DropItem.cue(this.template) : file = null, as = null;
+}
+
 /// A kind of clip (or a cue for the clip that is playing) the Cues list offers.
 class _Template {
   final IconData icon;
@@ -101,7 +112,16 @@ class TimelineEditorPage extends StatefulWidget {
   /// The recording being edited (null: a new one).
   final Recording? source;
   final TimelineDoc doc;
-  const TimelineEditorPage({super.key, required this.g, required this.source, required this.doc});
+
+  /// Files to start with in a recording that has none yet (a new one).
+  final List<EditedMedia> initialFiles;
+  const TimelineEditorPage({
+    super.key,
+    required this.g,
+    required this.source,
+    required this.doc,
+    this.initialFiles = const [],
+  });
 
   @override
   State<TimelineEditorPage> createState() => _TimelineEditorPageState();
@@ -137,6 +157,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// What ffmpeg says about the files: how long they are, frames of the videos, the shape of the sounds.
   final _probe = MediaProbe();
+
+  /// The source monitor: a file picked in the media panel, shown in the preview's place.
+  final _src = SourceMonitor();
   final _stills = <String, Uint8List>{};
   final _askedArt = <String>{};
 
@@ -155,7 +178,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   Directory? _videoDir;
 
   /// The files the recording holds or has been given, by name inside it.
-  late final Map<String, EditedMedia> _files = {for (final m in _source?.mediaFiles ?? <EditedMedia>[]) m.name: m};
+  late final Map<String, EditedMedia> _files = {
+    for (final m in _source?.mediaFiles ?? <EditedMedia>[]) m.name: m,
+    for (final m in widget.initialFiles) m.name: m,
+  };
 
   Clip? get _clip => _sel == null || _sel! >= clips.clips.length ? null : clips.clips[_sel!];
 
@@ -164,9 +190,18 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
     _probe.addListener(_onProbe);
+    _src.addListener(_onProbe);
   }
 
   void _onProbe() {
+    final f = _src.file;
+    if (f != null && _src.duration == null) {
+      final d = _probe.infoNow(f)?.duration;
+      if (d != null) {
+        _src.setDuration(d); // tells us again
+        return;
+      }
+    }
     if (mounted) setState(() {});
   }
 
@@ -174,6 +209,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
     _probe.removeListener(_onProbe);
+    _src.removeListener(_onProbe);
+    _src.dispose();
     _probe.dispose();
     _timer?.cancel();
     _scroll.dispose();
@@ -296,6 +333,94 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   void _skip(double by) => _seek(_t + by);
 
+  /// What a drag from the media panel would make, and how long (null: it can't be dropped on the timeline).
+  ({ClipKind kind, double length})? _dropInfo(Object d) {
+    if (d is! _DropItem) return null;
+    final t = d.template;
+    if (t != null) {
+      final tpl = _templates[t];
+      return tpl?.kind == null ? null : (kind: tpl!.kind!, length: math.max(tpl.length ?? 5, 1.0));
+    }
+    final dur = _probe.infoNow(d.file!)?.duration;
+    return switch (d.as) {
+      'image' => (kind: ClipKind.visual, length: 5.0),
+      'video' => (kind: ClipKind.visual, length: dur ?? 10),
+      'voice' => (kind: ClipKind.voice, length: dur ?? 10),
+      _ => (kind: ClipKind.music, length: dur ?? 20),
+    };
+  }
+
+  void _onDrop(Object d, double t, int row) {
+    if (d is! _DropItem) return;
+    final at = _snapTo(t, -1);
+    if (d.template != null) {
+      _addTemplate(d.template!, at: at, track: row);
+    } else {
+      _addMedia(d.file!, d.as!, at: at, track: row);
+    }
+  }
+
+  // The transport (play, skip, go to the ends) works the source monitor while a file is being looked at, and the
+  // timeline otherwise.
+  bool get _inSource => _src.active;
+  void _tPlay() => _inSource ? _src.play() : _play();
+  void _tSeek(double t) => _inSource ? _src.seek(t) : _seek(t);
+  void _tSkip(double by) => _inSource ? _src.skip(by) : _skip(by);
+  bool get _tPlaying => _inSource ? _src.playing : _playing;
+
+  /// Looks at a file from the media panel in the preview's place.
+  void _viewSource(String name, String kind) {
+    _pause();
+    _wantArt(name, kind);
+    _src.show(name, kind, kind == 'image' ? null : _probe.infoNow(name)?.duration);
+  }
+
+  /// Back to the timeline in the preview.
+  void _viewTimeline() => _src.close();
+
+  /// The file being looked at, as a clip at the playhead: all of it, or the part between the marks.
+  void _addFromSource() {
+    final f = _src.file;
+    if (f == null) return;
+    final part = _src.part;
+    final at = _t;
+    switch (_src.kind) {
+      case 'image':
+        _addClip(
+          ClipKind.visual,
+          {
+            'type': 'picture',
+            'source': {'kind': 'image', 'file': f, 'layout': 'mono'},
+            'transition': {'effect': 'fade', 's': 2.0},
+          },
+          5,
+          at: at,
+        );
+      case 'video':
+        _addClip(
+          ClipKind.visual,
+          {
+            'type': 'picture',
+            'source': {'kind': 'file', 'file': f, 'layout': 'mono', 'from_s': _round3(part.from)},
+            'transition': {'effect': 'fade', 's': 2.0},
+          },
+          part.length ?? 10,
+          at: at,
+        );
+      default:
+        _addClip(
+          ClipKind.music,
+          {'type': 'audio', 'track': 'music', 'file': f, 'from_s': _round3(part.from), 'gain': 0.5, 'fade_s': 2.0},
+          part.length ?? 20,
+          fadeOut: math.min(2, (part.length ?? 20) / 2),
+          at: at,
+        );
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('Added at ${clock(at)}'), duration: const Duration(seconds: 2)));
+  }
+
   Future<bool> _leave() async {
     if (!_dirty) return true;
     final go = await showDialog<bool>(
@@ -416,7 +541,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     children: [
       const Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-        child: Text('Click one to put it at the playhead.', style: TextStyle(color: Kc.dim, fontSize: 12)),
+        child: Text(
+          'Click one to look at it. Drag it onto a track, or use + to put it at the playhead.',
+          style: TextStyle(color: Kc.dim, fontSize: 12),
+        ),
       ),
       for (final m in _files.values) _mediaTile(m),
       ListTile(
@@ -441,7 +569,29 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     ],
   );
 
-  /// One file in the media list: a frame or the picture, its name, how long it is.
+  /// What is carried along under the pointer while something is dragged from the media panel.
+  Widget _dragChip(IconData icon, String label) => Material(
+    color: Colors.transparent,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Kc.raised,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Kc.pink),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: Kc.pink),
+          const SizedBox(width: 6),
+          Text(label),
+        ],
+      ),
+    ),
+  );
+
+  /// One file in the media list: a frame or the picture, its name, how long it is. Click to look at it in the
+  /// preview, drag it onto a track, or use + to put it at the playhead.
   Widget _mediaTile(EditedMedia m) {
     final kind = mediaKindOf(m.name)!;
     _wantArt(m.name, kind);
@@ -464,22 +614,36 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       ),
     );
     final d = info?.duration;
-    return ListTile(
-      dense: true,
-      leading: tile,
-      title: Text(m.name.split('/').last, overflow: TextOverflow.ellipsis),
-      subtitle: Text('${formatBytes(m.size)}${d == null || kind == 'image' ? '' : ' · ${clock(d)}'}'),
-      onTap: () => _addMedia(m.name, kind == 'sound' ? 'music' : kind),
-      trailing: kind == 'sound'
-          ? PopupMenuButton<String>(
-              tooltip: 'Put it at the playhead as…',
-              onSelected: (as) => _addMedia(m.name, as),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'music', child: Text('Music')),
-                PopupMenuItem(value: 'voice', child: Text('Voice')),
-              ],
-            )
-          : null,
+    final name = m.name.split('/').last;
+    final as = kind == 'sound' ? 'music' : kind;
+    return Draggable<_DropItem>(
+      data: _DropItem.media(m.name, as),
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: _dragChip(kind == 'sound' ? Icons.music_note : Icons.image_outlined, name),
+      child: ListTile(
+        dense: true,
+        selected: _src.file == m.name,
+        selectedTileColor: Kc.raised,
+        leading: tile,
+        title: Text(name, overflow: TextOverflow.ellipsis),
+        subtitle: Text('${formatBytes(m.size)}${d == null || kind == 'image' ? '' : ' · ${clock(d)}'}'),
+        onTap: () => _viewSource(m.name, kind),
+        trailing: kind == 'sound'
+            ? PopupMenuButton<String>(
+                tooltip: 'Put it at the playhead as…',
+                icon: const Icon(Icons.add_circle_outline),
+                onSelected: (as) => _addMedia(m.name, as),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'music', child: Text('Music')),
+                  PopupMenuItem(value: 'voice', child: Text('Voice')),
+                ],
+              )
+            : IconButton(
+                tooltip: 'Put it at the playhead',
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: () => _addMedia(m.name, as),
+              ),
+      ),
     );
   }
 
@@ -487,10 +651,26 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     children: [
       const Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
-        child: Text('Click one to put it at the playhead.', style: TextStyle(color: Kc.dim, fontSize: 12)),
+        child: Text(
+          'Click one to put it at the playhead, or drag it onto a track.',
+          style: TextStyle(color: Kc.dim, fontSize: 12),
+        ),
       ),
       for (final e in _templates.entries)
-        ListTile(dense: true, leading: Icon(e.value.icon), title: Text(e.key), onTap: () => _addTemplate(e.key)),
+        if (e.value.kind == null)
+          ListTile(dense: true, leading: Icon(e.value.icon), title: Text(e.key), onTap: () => _addTemplate(e.key))
+        else
+          Draggable<_DropItem>(
+            data: _DropItem.cue(e.key),
+            dragAnchorStrategy: pointerDragAnchorStrategy,
+            feedback: _dragChip(e.value.icon, e.key),
+            child: ListTile(
+              dense: true,
+              leading: Icon(e.value.icon),
+              title: Text(e.key),
+              onTap: () => _addTemplate(e.key),
+            ),
+          ),
     ],
   );
 
@@ -538,16 +718,21 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     }),
   };
 
-  void _addTemplate(String name) {
+  void _addTemplate(String name, {double? at, int? track}) {
     final t = _templates[name]!;
     final cue = jsonDecode(jsonEncode(t.cue)) as Map<String, dynamic>;
     if (t.kind == null) return _addSub(cue);
-    _addClip(t.kind!, cue, t.length, fadeOut: t.fadeOut);
+    _addClip(t.kind!, cue, t.length, fadeOut: t.fadeOut, at: at, track: track);
   }
 
   /// A clip at the playhead.
-  void _addClip(ClipKind kind, Map<String, dynamic> cue, double? length, {double fadeOut = 0, double? at}) {
-    _edit(() => _sel = clips.clips.indexOf(clips.place(kind, at ?? _t, length, cue, fadeOut: fadeOut)));
+  void _addClip(ClipKind kind, Map<String, dynamic> cue, double? length, {double fadeOut = 0, double? at, int? track}) {
+    _edit(() {
+      final c = clips.place(kind, at ?? _t, length, cue, fadeOut: fadeOut, track: track);
+      _settle(c); // dropped on a clip: another track, or a transition
+      _sel = clips.clips.indexOf(c);
+      _selT = null;
+    });
   }
 
   /// A video or music cue (held, let go, jumped) for the clip that is playing at the playhead.
@@ -579,8 +764,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   /// A picture, video or sound from the recording's files, at the playhead. [as] is image, video, music or voice.
   /// A video or sound comes in as long as its file is, once that is known.
-  Future<void> _addMedia(String name, String as) async {
-    final at = _t;
+  Future<void> _addMedia(String name, String as, {double? at, int? track}) async {
+    at ??= _t;
     double? length;
     if (as != 'image') {
       try {
@@ -601,6 +786,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           },
           5,
           at: at,
+          track: track,
         );
       case 'video':
         _addClip(
@@ -612,6 +798,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           },
           length ?? 10,
           at: at,
+          track: track,
         );
       default:
         final music = as != 'voice';
@@ -621,6 +808,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           music ? (length ?? 20) : null,
           fadeOut: music ? math.min(2, (length ?? 20) / 2) : 0,
           at: at,
+          track: track,
         );
     }
   }
@@ -1241,19 +1429,25 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       return true;
     }
     if (k == LogicalKeyboardKey.space) {
-      if (doc.length > 0) _play();
+      if (_inSource || doc.length > 0) _tPlay();
+    } else if (_inSource && k == LogicalKeyboardKey.keyI) {
+      _src.markHere(start: true);
+    } else if (_inSource && k == LogicalKeyboardKey.keyO) {
+      _src.markHere(start: false);
+    } else if (_inSource && k == LogicalKeyboardKey.escape) {
+      _viewTimeline();
     } else if (k == LogicalKeyboardKey.delete || k == LogicalKeyboardKey.backspace) {
       _delete();
     } else if (k == LogicalKeyboardKey.keyS) {
       _splitHere();
     } else if (k == LogicalKeyboardKey.arrowLeft) {
-      _skip(shift ? -5 : -1);
+      _tSkip(shift ? -5 : -1);
     } else if (k == LogicalKeyboardKey.arrowRight) {
-      _skip(shift ? 5 : 1);
+      _tSkip(shift ? 5 : 1);
     } else if (k == LogicalKeyboardKey.home) {
-      _seek(0);
+      _tSeek(0);
     } else if (k == LogicalKeyboardKey.end) {
-      _seek(doc.length);
+      _tSeek(_inSource ? _src.end : doc.length);
     } else if (k == LogicalKeyboardKey.equal || k == LogicalKeyboardKey.add || k == LogicalKeyboardKey.numpadAdd) {
       _zoomBy(1.4, _scroll.hasClients ? _scroll.position.viewportDimension / 2 : 300);
     } else if (k == LogicalKeyboardKey.minus || k == LogicalKeyboardKey.numpadSubtract) {
@@ -1287,7 +1481,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           onTransitionMenu: _transitionMenu,
           art: _art,
           naturalLength: _remaining,
-          onSeek: _seek,
+          dropInfo: _dropInfo,
+          onDrop: _onDrop,
+          onSeek: (t) {
+            if (_inSource) _viewTimeline();
+            _seek(t);
+          },
           onDragStart: _dragStart,
           onDrag: _drag,
           onDragEnd: _dragEnd,
@@ -1406,44 +1605,99 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   Widget _previewPanel() {
     final st = previewAt(doc, _t);
     final length = doc.length;
+    final inSource = _inSource;
+    final canPlay = inSource ? _src.hasClock : length > 0;
     return Padding(
       padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ListView(
         children: [
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: [
+              const ButtonSegment(
+                value: false,
+                label: Text('Timeline'),
+                icon: Icon(Icons.movie_filter_outlined, size: 16),
+              ),
+              ButtonSegment(
+                value: true,
+                enabled: inSource,
+                label: Text(
+                  inSource ? 'Source: ${_src.file!.split('/').last}' : 'Source',
+                  overflow: TextOverflow.ellipsis,
+                ),
+                icon: const Icon(Icons.perm_media_outlined, size: 16),
+              ),
+            ],
+            selected: {inSource},
+            onSelectionChanged: (v) {
+              if (!v.first) _viewTimeline();
+            },
+          ),
+          const SizedBox(height: 8),
           AspectRatio(
             aspectRatio: 16 / 9,
             child: ClipRect(
-              child: PreviewView(
-                st: st,
-                bytes: _mediaBytes,
-                playing: _playing,
-                video: _videoFile,
-                volume: _sound ? 1 : 0,
-                preload: _preload(),
-              ),
+              child: inSource
+                  ? SourceView(
+                      monitor: _src,
+                      bytes: _mediaBytes,
+                      video: _videoFile,
+                      wave: _probe.waveformNow(_src.file!),
+                      volume: _sound ? 1 : 0,
+                    )
+                  : PreviewView(
+                      st: st,
+                      bytes: _mediaBytes,
+                      playing: _playing,
+                      video: _videoFile,
+                      volume: _sound ? 1 : 0,
+                      preload: _preload(),
+                    ),
             ),
           ),
           const SizedBox(height: 4),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              IconButton(tooltip: 'Go to the start', icon: const Icon(Icons.skip_previous), onPressed: () => _seek(0)),
-              IconButton(tooltip: 'Back 5 seconds', icon: const Icon(Icons.replay_5), onPressed: () => _skip(-5)),
-              IconButton.filled(
-                tooltip: _playing ? 'Pause' : 'Play',
-                iconSize: 30,
-                icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
-                onPressed: length <= 0 ? null : _play,
+              IconButton(
+                tooltip: 'Go to the start',
+                icon: const Icon(Icons.skip_previous),
+                onPressed: canPlay ? () => _tSeek(0) : null,
               ),
-              IconButton(tooltip: 'Forward 5 seconds', icon: const Icon(Icons.forward_5), onPressed: () => _skip(5)),
-              IconButton(tooltip: 'Go to the end', icon: const Icon(Icons.skip_next), onPressed: () => _seek(length)),
+              IconButton(
+                tooltip: 'Back 5 seconds',
+                icon: const Icon(Icons.replay_5),
+                onPressed: canPlay ? () => _tSkip(-5) : null,
+              ),
+              IconButton.filled(
+                tooltip: _tPlaying ? 'Pause' : 'Play',
+                iconSize: 30,
+                icon: Icon(_tPlaying ? Icons.pause : Icons.play_arrow),
+                onPressed: canPlay ? _tPlay : null,
+              ),
+              IconButton(
+                tooltip: 'Forward 5 seconds',
+                icon: const Icon(Icons.forward_5),
+                onPressed: canPlay ? () => _tSkip(5) : null,
+              ),
+              IconButton(
+                tooltip: 'Go to the end',
+                icon: const Icon(Icons.skip_next),
+                onPressed: canPlay ? () => _tSeek(inSource ? _src.end : length) : null,
+              ),
             ],
           ),
           Row(
             children: [
-              Text('${clock(_t)} / ${clock(length)}', style: const TextStyle(color: Kc.muted)),
-              const Spacer(),
+              Expanded(
+                child: Text(
+                  inSource ? sourceTimes(_src) : '${clock(_t)} / ${clock(length)}',
+                  style: const TextStyle(color: Kc.muted),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
               IconButton(
                 tooltip: _sound ? 'Sound on in the preview' : 'Sound off in the preview',
                 icon: Icon(_sound ? Icons.volume_up_outlined : Icons.volume_off_outlined),
@@ -1451,30 +1705,47 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
               ),
             ],
           ),
-          SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
-          Expanded(
-            child: ListView(
+          if (inSource) ...[
+            if (_src.hasClock)
+              Slider(value: _src.t.clamp(0.0, _src.end), max: _src.end, onChanged: (v) => _src.seek(v)),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                const Text(
-                  'One eye, flat. Toys are listed, never sent. The light pulse is never flashed here.',
-                  style: TextStyle(color: Kc.dim, fontSize: 12),
+                if (_src.hasClock) ...[
+                  OutlinedButton(onPressed: () => _src.markHere(start: true), child: const Text('Mark in (I)')),
+                  OutlinedButton(onPressed: () => _src.markHere(start: false), child: const Text('Mark out (O)')),
+                  if (_src.markIn != null || _src.markOut != null)
+                    TextButton(onPressed: _src.clearMarks, child: const Text('Clear marks')),
+                ],
+                FilledButton.icon(
+                  onPressed: _addFromSource,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text('Add at the playhead (${clock(_t)})'),
                 ),
-                if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),
-                if (st.music != null) Text('Music: ${st.music}', style: const TextStyle(color: Kc.muted)),
-                if (st.voice != null) Text('Voice: ${st.voice}', style: const TextStyle(color: Kc.muted)),
-                if (st.toys)
-                  Text(
-                    st.toyLevels.every((l) => l == 0)
-                        ? 'Toys: stopped'
-                        : 'Toys: ${[for (var i = 0; i < 6; i++)
-                                if (st.toyLevels[i] > 0) 'V${i + 1} ${st.toyLevels[i]}'].join(', ')}'
-                              '${st.toyPattern == null ? '' : ' (${st.toyPattern})'}',
-                    style: const TextStyle(color: Kc.muted),
-                  ),
-                if (st.ended) const Text('The recording has ended', style: TextStyle(color: Kc.muted)),
               ],
             ),
-          ),
+          ] else
+            SoundBank(sounds: _sound ? st.sounds : const [], playing: _playing, file: _videoFile),
+          if (!inSource) ...[
+            const Text(
+              'One eye, flat. Toys are listed, never sent. The light pulse is never flashed here.',
+              style: TextStyle(color: Kc.dim, fontSize: 12),
+            ),
+            if (st.flag('photic.on')) const Text('Light pulse on (not shown)', style: TextStyle(color: Kc.warn)),
+            if (st.music != null) Text('Music: ${st.music}', style: const TextStyle(color: Kc.muted)),
+            if (st.voice != null) Text('Voice: ${st.voice}', style: const TextStyle(color: Kc.muted)),
+            if (st.toys)
+              Text(
+                st.toyLevels.every((l) => l == 0)
+                    ? 'Toys: stopped'
+                    : 'Toys: ${[for (var i = 0; i < 6; i++)
+                            if (st.toyLevels[i] > 0) 'V${i + 1} ${st.toyLevels[i]}'].join(', ')}'
+                          '${st.toyPattern == null ? '' : ' (${st.toyPattern})'}',
+                style: const TextStyle(color: Kc.muted),
+              ),
+            if (st.ended) const Text('The recording has ended', style: TextStyle(color: Kc.muted)),
+          ],
         ],
       ),
     );

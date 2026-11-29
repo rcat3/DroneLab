@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:dronelab/comm/hivesight_recording_writer.dart';
+import 'package:dronelab/ui/guide/timeline_source.dart';
 // ignore_for_file: depend_on_referenced_packages
 import 'package:dronelab/comm/comm_controller.dart';
 import 'package:dronelab/comm/hivesight_clips.dart';
@@ -7,6 +11,9 @@ import 'package:dronelab/comm/hivesight_preview_state.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
 import 'package:dronelab/ui/guide/timeline_editor.dart';
 import 'package:dronelab/ui/guide/timeline_view.dart';
+
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -236,6 +243,75 @@ void main() {
       await t.tap(find.byTooltip('Undo'));
       await t.pump();
       expect(transition(), findsNothing);
+      await leave(t);
+    });
+
+    testWidgets('a cue dragged from the Cues list lands on a track at the time it was dropped', (t) async {
+      await open(t);
+      await t.tap(find.text('Cues'));
+      await t.pump();
+      expect(wordsBar(), findsOneWidget); // the recording's own words
+      final words = find.text('Words').first;
+      final g = await t.startGesture(t.getCenter(words));
+      await g.moveBy(const Offset(30, 0));
+      await g.moveBy(const Offset(30, 0));
+      // over the words track (the third row) at 8 s: a left edge of 8 * 40 px
+      final lane = t.getTopLeft(find.byType(TimelineView)) + const Offset(timelineLabelWidth, 0);
+      await g.moveTo(lane + const Offset(8 * 40, timelineRulerHeight + 2 * timelineRowHeight + 18));
+      await t.pump();
+      await g.up();
+      await t.pump();
+      final added = find.byWidgetPredicate(
+        (w) => w is Tooltip && (w.message ?? '').contains('New words') && (w.message ?? '').startsWith('0:08'),
+      );
+      expect(added, findsOneWidget);
+      // the same row as the recording's own words, which are 2 to 6 s: they don't overlap
+      expect(
+        t.getTopLeft(added).dy,
+        closeTo(
+          t.getTopLeft(find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').contains('Breathe'))).dy,
+          1,
+        ),
+      );
+      await leave(t);
+    });
+
+    testWidgets('a file picked in the media panel takes over the preview, and Timeline brings the timeline back', (
+      t,
+    ) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final dir = Directory.systemTemp.createTempSync('source');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final png = File('${dir.path}/p.png')
+        ..writeAsBytesSync(
+          base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          ),
+        );
+      final media = await t.runAsync(() => EditedMedia.fromFile('media/p.png', png.path));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(g: _Guide(), source: null, doc: TimelineDoc.parse(events), initialFiles: [media!]),
+        ),
+      );
+      await t.pump();
+      expect(find.byType(SourceView), findsNothing);
+      await t.tap(find.text('p.png'));
+      await t.pump();
+      expect(find.byType(SourceView), findsOneWidget);
+      expect(find.text('Source: p.png'), findsOneWidget);
+      expect(find.textContaining('Add at the playhead'), findsOneWidget);
+      // Add it from the monitor: a picture clip at the playhead
+      await t.tap(find.textContaining('Add at the playhead'));
+      await t.pump();
+      expect(
+        find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').contains('Picture media/p.png')),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Timeline'));
+      await t.pump();
+      expect(find.byType(SourceView), findsNothing);
       await leave(t);
     });
   });

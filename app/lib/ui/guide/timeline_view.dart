@@ -112,6 +112,12 @@ class TimelineView extends StatelessWidget {
   /// What to show in a clip (null: nothing), and how long a clip with no end of its own lasts of itself (a sound's or
   /// video's file; null: not known).
   final ClipArt? Function(Clip clip)? art;
+
+  /// Something being dragged in from outside (a file or cue from the media panel): what clip it would make, and how
+  /// long (null: it can't be dropped here), and what to do when it is dropped at [t] seconds on row [row] (the track
+  /// it was over, or -1).
+  final ({ClipKind kind, double length})? Function(Object data)? dropInfo;
+  final void Function(Object data, double t, int row)? onDrop;
   final double? Function(Clip clip)? naturalLength;
 
   /// Zoom by [factor] with the time at [dx] pixels in staying where it is (Ctrl and the wheel).
@@ -135,6 +141,8 @@ class TimelineView extends StatelessWidget {
     required this.onTransitionMenu,
     this.art,
     this.naturalLength,
+    this.dropInfo,
+    this.onDrop,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -182,40 +190,46 @@ class TimelineView extends StatelessWidget {
                     child: SizedBox(
                       width: width,
                       height: timelineRulerHeight + rows * timelineRowHeight,
-                      child: Stack(
-                        clipBehavior: ui.Clip.none,
-                        children: [
-                          _ruler(width),
-                          for (var i = 0; i < rows; i++) _rowBackground(i, width),
-                          for (var i = 0; i < doc.clips.length; i++) _clip(i, length),
-                          for (var i = 0; i < doc.clips.length; i++) ..._transition(i),
-                          Positioned(
-                            left: t * zoom - 6,
-                            top: 0,
-                            bottom: 0,
-                            child: IgnorePointer(
-                              child: SizedBox(
-                                width: 12,
-                                child: Stack(
-                                  alignment: Alignment.topCenter,
-                                  children: [
-                                    Positioned.fill(
-                                      child: Center(child: Container(width: 2, color: Kc.softRed)),
-                                    ),
-                                    Container(
-                                      width: 12,
-                                      height: 12,
-                                      decoration: const BoxDecoration(
-                                        color: Kc.softRed,
-                                        borderRadius: BorderRadius.vertical(bottom: Radius.circular(6)),
+                      child: _DropZone(
+                        doc: doc,
+                        zoom: zoom,
+                        info: dropInfo,
+                        onDrop: onDrop,
+                        child: Stack(
+                          clipBehavior: ui.Clip.none,
+                          children: [
+                            _ruler(width),
+                            for (var i = 0; i < rows; i++) _rowBackground(i, width),
+                            for (var i = 0; i < doc.clips.length; i++) _clip(i, length),
+                            for (var i = 0; i < doc.clips.length; i++) ..._transition(i),
+                            Positioned(
+                              left: t * zoom - 6,
+                              top: 0,
+                              bottom: 0,
+                              child: IgnorePointer(
+                                child: SizedBox(
+                                  width: 12,
+                                  child: Stack(
+                                    alignment: Alignment.topCenter,
+                                    children: [
+                                      Positioned.fill(
+                                        child: Center(child: Container(width: 2, color: Kc.softRed)),
                                       ),
-                                    ),
-                                  ],
+                                      Container(
+                                        width: 12,
+                                        height: 12,
+                                        decoration: const BoxDecoration(
+                                          color: Kc.softRed,
+                                          borderRadius: BorderRadius.vertical(bottom: Radius.circular(6)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -598,6 +612,80 @@ class _TransitionPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TransitionPainter o) => o.dissolve != dissolve;
+}
+
+/// Takes what is dragged in from the media panel: shows where it would land (a ghost of the clip it would make, on
+/// the row it is over, or on a track of its kind) and passes the drop on.
+class _DropZone extends StatefulWidget {
+  final ClipDoc doc;
+  final double zoom;
+  final ({ClipKind kind, double length})? Function(Object data)? info;
+  final void Function(Object data, double t, int row)? onDrop;
+  final Widget child;
+  const _DropZone({
+    required this.doc,
+    required this.zoom,
+    required this.info,
+    required this.onDrop,
+    required this.child,
+  });
+
+  @override
+  State<_DropZone> createState() => _DropZoneState();
+}
+
+class _DropZoneState extends State<_DropZone> {
+  ({double t, int row})? _hover;
+
+  ({double t, int row}) _at(Offset global) {
+    final p = (context.findRenderObject() as RenderBox).globalToLocal(global);
+    return (t: math.max(0, p.dx / widget.zoom), row: ((p.dy - timelineRulerHeight) / timelineRowHeight).floor());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final info = widget.info;
+    if (info == null) return widget.child;
+    return DragTarget<Object>(
+      onWillAcceptWithDetails: (d) => info(d.data) != null,
+      onMove: (d) => setState(() => _hover = _at(d.offset)),
+      onLeave: (_) => setState(() => _hover = null),
+      onAcceptWithDetails: (d) {
+        final at = _at(d.offset);
+        setState(() => _hover = null);
+        widget.onDrop?.call(d.data, at.t, at.row);
+      },
+      builder: (context, over, _) {
+        final h = _hover;
+        final what = over.isEmpty ? null : info(over.first!);
+        return Stack(
+          clipBehavior: ui.Clip.none,
+          children: [widget.child, if (h != null && what != null) _ghost(h, what)],
+        );
+      },
+    );
+  }
+
+  Widget _ghost(({double t, int row}) h, ({ClipKind kind, double length}) what) {
+    final mine = widget.doc.tracksOf(what.kind);
+    final onIt = h.row >= 0 && h.row < widget.doc.tracks.length && widget.doc.tracks[h.row].kind == what.kind;
+    final row = onIt ? h.row : (mine.isEmpty ? 0 : mine.first);
+    return Positioned(
+      left: h.t * widget.zoom,
+      top: timelineRulerHeight + row * timelineRowHeight + 4,
+      width: math.max(what.length * widget.zoom, 24),
+      height: timelineRowHeight - 8,
+      child: IgnorePointer(
+        child: Container(
+          decoration: BoxDecoration(
+            color: clipColor(what.kind).withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: Colors.white70),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Something dragged with the mouse: it keeps where the drag began, so it still knows when the timeline around it
