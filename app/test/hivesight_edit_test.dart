@@ -8,6 +8,7 @@ import 'package:dronelab/comm/hivesight_recording.dart';
 import 'package:dronelab/comm/hivesight_recording_writer.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
 import 'package:dronelab/comm/identity.dart';
+import 'package:dronelab/ui/guide/timeline_editor.dart' show mediaKindOf;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -56,9 +57,7 @@ void main() {
       title: 'Edited',
       description: 'd',
       timelineText: doc.toText(),
-      mediaInfo: rec.mediaInfo,
-      mediaRanges: rec.mediaRanges,
-      sourcePath: rec.path,
+      media: rec.mediaFiles,
       forceZip64: zip64,
     );
   }
@@ -90,5 +89,47 @@ void main() {
     await r.verifyFiles();
     expect(r.mediaInfo.keys.toSet(), {'media/film.mp4', 'media/song.ogg'});
     expect(r.length, 5);
+  });
+
+  test('a recording made from nothing, with files from disk, is a valid recording', () async {
+    File('${dir.path}/pic.png').writeAsBytesSync(film.sublist(0, 5000));
+    File('${dir.path}/tune.ogg').writeAsBytesSync(song);
+    final pic = await EditedMedia.fromFile('media/pic.png', '${dir.path}/pic.png');
+    final tune = await EditedMedia.fromFile('media/tune.ogg', '${dir.path}/tune.ogg');
+    final unused = await EditedMedia.fromFile('media/unused.ogg', '${dir.path}/tune.ogg');
+    final doc = TimelineDoc({}, [
+      {
+        't': 0.0,
+        'type': 'picture',
+        'source': {'kind': 'image', 'file': pic.name, 'layout': 'mono'},
+        'transition': {'effect': 'cut', 's': 0},
+      },
+      {'t': 1.0, 'type': 'audio', 'track': 'music', 'file': tune.name, 'from_s': 0.0},
+      {'t': 6.0, 'type': 'end'},
+    ]);
+    expect(doc.problems({pic.name, tune.name}), isEmpty);
+    await writeEditedRecording(
+      '${dir.path}/n.hivesight',
+      me: me,
+      authorName: 'Me',
+      title: 'From nothing',
+      description: '',
+      timelineText: doc.toText(),
+      media: [pic, tune, unused],
+    );
+    final r = await Recording.open('${dir.path}/n.hivesight');
+    await r.verifyFiles();
+    expect(r.mediaInfo.keys.toSet(), {'media/pic.png', 'media/tune.ogg'});
+    expect(r.features, {'images', 'music'});
+    expect(mediaKindOf('a.MP4'), 'film');
+    expect(mediaKindOf('a.txt'), isNull);
+    final py = await Process.run('python3', [
+      '-I',
+      '-c',
+      'import sys; sys.path.insert(0, sys.argv[1]); import recording; m, t = recording.verify(sys.argv[2]); print(m["title"])',
+      '${Directory.current.parent.path}/tools/hivesight-sender',
+      '${dir.path}/n.hivesight',
+    ]);
+    expect('${py.stdout}'.trim(), 'From nothing', reason: '${py.stderr}');
   });
 }

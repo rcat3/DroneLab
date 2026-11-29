@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path_provider/path_provider.dart';
 
+import 'hivesight_recording_writer.dart' show EditedMedia;
 import 'identity.dart';
 import 'known_people.dart';
 
@@ -120,7 +121,10 @@ class Recording {
   static Future<Recording> fromSource(ByteSource f, String label, {int? bytes, bool lookUpAll = true}) async {
     final path = label;
     try {
-      final entries = await _readDirectory(f, only: lookUpAll ? null : const {'manifest.json', 'manifest.sig', 'timeline.json'});
+      final entries = await _readDirectory(
+        f,
+        only: lookUpAll ? null : const {'manifest.json', 'manifest.sig', 'timeline.json'},
+      );
       for (final need in ['manifest.json', 'manifest.sig', 'timeline.json']) {
         if (!entries.containsKey(need)) throw RecordingException('$need is missing');
       }
@@ -141,7 +145,8 @@ class Recording {
         throw const RecordingException("The signature doesn't match: it has been altered");
       }
       final files = <String, Map<String, dynamic>>{
-        for (final e in (m['files'] as Map<String, dynamic>? ?? const {}).entries) e.key: e.value as Map<String, dynamic>,
+        for (final e in (m['files'] as Map<String, dynamic>? ?? const {}).entries)
+          e.key: e.value as Map<String, dynamic>,
       };
       final tl = files['timeline.json'];
       if (tl == null || crypto.sha256.convert(await read('timeline.json')).toString() != tl['sha256']) {
@@ -194,6 +199,12 @@ class Recording {
       await f.close();
     }
   }
+
+  /// The media files, ready to be written into another recording.
+  List<EditedMedia> get mediaFiles => [
+    for (final e in mediaInfo.entries)
+      EditedMedia(e.key, path, mediaRanges[e.key]![0], mediaRanges[e.key]![1], '${e.value['sha256']}'),
+  ];
 
   /// What the manifest says of each media file: name -> {size, sha256}.
   Map<String, Map<String, dynamic>> get mediaInfo => {

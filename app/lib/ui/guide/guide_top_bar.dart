@@ -131,10 +131,14 @@ class GuideTopBar extends StatelessWidget {
         const SizedBox(width: 4),
         IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
         IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
-        IconButton(
-          tooltip: 'Edit a recording…',
+        PopupMenuButton<bool>(
+          tooltip: 'Edit or make a recording',
           icon: const Icon(Icons.edit_note),
-          onPressed: () => editRecording(context, g),
+          onSelected: (create) => startEditor(context, g, create: create),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: false, child: Text('Open a recording to edit…')),
+            PopupMenuItem(value: true, child: Text('Make a new recording')),
+          ],
         ),
         const SizedBox(width: 4),
         LayoutMenu(compact: compact),

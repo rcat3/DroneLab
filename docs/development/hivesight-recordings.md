@@ -165,7 +165,15 @@ through pauses and jumps. It draws one eye: colours, stills, the spiral and the 
 `FilmPane` with the `fvp` backend of `video_player` (libmdk, registered on first use on Linux, Windows and macOS; the
 film is copied out of the recording to a temporary file, removed on leaving), and sound and toys are listed, not played. The light pulse is never flashed.
 
-Not in the editor yet: adding pictures, films or sound of its own, playing sound in the preview, and use on a tablet.
+A recording can also be made from nothing (the pencil menu, "Make a new recording"): it starts on black with an
+end at 10 seconds. "Pictures, films and sound…" adds files from disk (a picture, a film or sound the phone plays,
+found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`) and goes in under
+`media/<name>`. "Add a cue" then has picture, film, music and voice entries that choose one of those files, and
+cues for holding, letting go and jumping a film or the music. The inspector gives a picture's source and
+transition as choices (file, layout, start, loop, colour; cut, fade or dissolve) rather than as text. Files no
+cue uses are left out when it is saved, and the list says which those are.
+
+Not in the editor yet: playing sound in the preview, toys cues, and use on a tablet.
 
 ## Not built yet
 
