@@ -69,6 +69,7 @@ class Command:
     cue: bool = False               # part of the recorded vocabulary: can be scheduled and recorded
     scope: str | Callable[[dict], str | None] | None = None
     extra: bool = False             # fields beyond [params] are passed on (words carry many)
+    scopes: tuple = ()              # every scope a callable [scope] can give, for describe()
 
 
 def param(type_: str, doc: str = "", *, required: bool = False, min: float | None = None,
@@ -89,7 +90,10 @@ class Dispatcher:
     def __init__(self, clock: Callable[[], float] = time.monotonic):
         self.commands: dict[str, Command] = {}
         self.taps: list[Callable[[dict], None]] = []
+        # Checks of what a cue is, when it is sent; and of when it runs (rates, budgets: a cue
+        # scheduled ahead is held to them when its time comes). Each gives a reason or None.
         self.guards: list[Callable[[Command, dict, Origin], str | None]] = []
+        self.run_guards: list[Callable[[Command, dict, Origin], str | None]] = []
         self.log: collections.deque = collections.deque(maxlen=LOG_SIZE)
         self._now = clock
         self._t0 = clock()
@@ -98,15 +102,16 @@ class Dispatcher:
 
     # ------------------------------------------------------------- registry
     def register(self, name: str, handler, params: dict | None = None, doc: str = "", *, cue: bool = False,
-                 scope=None, extra: bool = False) -> None:
-        self.commands[name] = Command(name, handler, params or {}, doc, cue, scope, extra)
+                 scope=None, extra: bool = False, scopes: tuple = ()) -> None:
+        self.commands[name] = Command(name, handler, params or {}, doc, cue, scope, extra, scopes)
 
     def describe(self) -> list[dict]:
         """The commands and their fields, for clients to be made from."""
         out = []
         for c in sorted(self.commands.values(), key=lambda c: c.name):
+            scopes = [c.scope] if isinstance(c.scope, str) else list(c.scopes)
             out.append({"name": c.name, "doc": c.doc, "cue": c.cue, "params": c.params,
-                        "extra": c.extra, "scope": c.scope if isinstance(c.scope, str) else None})
+                        "extra": c.extra, "scopes": scopes})
         return out
 
     # ---------------------------------------------------------------- clock
@@ -205,6 +210,11 @@ class Dispatcher:
 
     async def _run(self, cmd: Command, fields: dict, origin: Origin) -> dict:
         t = self.clock()
+        for g in self.run_guards:
+            why = g(cmd, fields, origin)
+            if why:
+                self._note(origin, fields, False, why, t)
+                return {"ok": False, "error": why, "unknown": False}
         try:
             await cmd.handler(fields)
         except Exception as e:      # a handler's failure is the cue's, not the dispatcher's
@@ -239,6 +249,16 @@ class Dispatcher:
             return False
         entry[3].cancel()
         return True
+
+    def pending_count(self, origin_label: str) -> int:
+        return sum(1 for e in self._pending.values() if e[2].label() == origin_label)
+
+    def cancel_origin(self, origin_label: str) -> int:
+        """Drops the cues one origin has waiting."""
+        gone = [n for n, e in self._pending.items() if e[2].label() == origin_label]
+        for n in gone:
+            self.cancel(n)
+        return len(gone)
 
     def cancel_all(self, origin_kind: str | None = None) -> int:
         """Drops every waiting cue (or just those from one kind of origin)."""

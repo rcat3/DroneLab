@@ -41,8 +41,11 @@ and `cancel_all()` drop them.
 `Origin(kind, name, scopes)`: `GUI` may do anything. A command can name the
 scope it needs (`set` of `photic.*` needs `light_pulse`; `toys` needs
 `toys`), and an origin with a scope list lacking it is refused. `guards`
-are extra checks (a cap, a Scripts switch). The Vessel's own Permissions
-still apply on its side.
+are extra checks when a cue is sent; `run_guards` are checked when it runs, so
+a cue scheduled ahead meets rates and budgets at its time. A command with no
+scope is the Guide page's alone as far as the API goes. The Vessel's own
+Permissions still apply on its side. The API is described in
+[hivesight-api.md](hivesight-api.md).
 
 ## Taps
 

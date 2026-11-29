@@ -68,6 +68,7 @@ import music  # noqa: E402
 import switcher  # noqa: E402
 import studio  # noqa: E402
 import voice_input  # noqa: E402
+import api  # noqa: E402
 from dispatcher import GUI, Dispatcher, param as P  # noqa: E402
 from settings import preset_values, resolved_presets, set_many, set_path  # noqa: E402
 
@@ -404,6 +405,8 @@ class Sender:
         self.switcher.on_preview = self._preview_jpeg
         self.dispatcher = Dispatcher()
         self._register_commands()
+        self.api = api.ApiService(self, self.dispatcher, api.TokenStore(args.api_tokens), cert=args.cert,
+                                  key=args.key, port=args.api_port, tls_port=args.api_tls_port)
         self.recorder = recorder.Recorder(self.dispatcher, self.state, self.word_cues)
         self.on_air: dict | None = None     # what the picture is, as a recording would say it
         self.voice_rec: voicerec.VoiceRecorder | None = None   # the processed voice, while recording
@@ -697,27 +700,28 @@ class Sender:
         d("set", self._cmd_set, {
             "path": P("string", "the setting, as section.key (see the state tree)", required=True, max_len=64),
             "value": P("any", "its new value", required=True),
-        }, "Change one setting.", cue=True,
-            scope=lambda c: "light_pulse" if str(c.get("path", "")).startswith("photic.") else None)
+        }, "Change one setting.", cue=True, scopes=("settings", "light_pulse"),
+            scope=lambda c: "light_pulse" if str(c.get("path", "")).startswith("photic.") else "settings")
         d("set_many", self._cmd_set_many, {
             "values": P("object", "{section.key: value, ...}", required=True),
-        }, "Change several settings at once.", cue=True,
-            scope=lambda c: "light_pulse" if any(str(k).startswith("photic.") for k in (c.get("values") or {})) else None)
+        }, "Change several settings at once.", cue=True, scopes=("settings", "light_pulse"),
+            scope=lambda c: "light_pulse" if any(str(k).startswith("photic.") for k in (c.get("values") or {}))
+            else "settings")
         d("words", self._cmd_words, {
             "layer": P("int", "which of the layers to show on", required=True, min=0, max=WORD_LAYERS - 1),
             "text": P("string", "what to say"),
         }, "Show words in the Vessels' view. More fields (font, size, color, mode, fade...) are passed on.",
-            cue=True, extra=True)
+            cue=True, extra=True, scope="words")
         d("words_append", self._cmd_words_append, {
             "layer": P("int", "the layer to type more on", required=True, min=0, max=WORD_LAYERS - 1),
             "text": P("string", "the text to add", required=True, max_len=600),
             "pause": P("number", "seconds to wait before it goes on", min=0, max=600),
             "newline": P("bool", "start a new line (default) or carry on the same one"),
-        }, "Type more onto a layer's phrase.", cue=True)
+        }, "Type more onto a layer's phrase.", cue=True, scope="words")
         d("words_clear", self._cmd_words_clear, {
             "layers": P("array", "layers to clear (default all)"),
             "fade": P("number", "seconds to fade out", min=0, max=120),
-        }, "Clear words.", cue=True)
+        }, "Clear words.", cue=True, scope="words")
         d("toys", self._cmd_toys, {
             "to": P("string", "the Vessel's id"),
             "v": P("string", "an others.h Vibe command, base64", required=True, max_len=400),
@@ -726,10 +730,10 @@ class Sender:
             "token": P("string", required=True), "expires": P("number", required=True)}, "Open a session.")
         d("session_end", self._cmd_session_end, doc="End the session.")
         d("kick", self._cmd_kick, {"id": P("string", "the Vessel's id", required=True)}, "Remove a Vessel.")
-        d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a video.")
+        d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a video.", scope="picture")
         d("media_camera", self._cmd_media_camera, doc="Put the camera on air.")
         d("capture", self._cmd_capture, extra=True, doc="Choose the camera or capture device.")
-        d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the video on air.", cue=True)
+        d("media_seek", self._cmd_media_seek, {"pos": P("number", "seconds", min=0)}, "Seek the video on air.", cue=True, scope="picture")
         d("keyframe", self._cmd_keyframe, doc="Ask the encoder for a keyframe.")
         for name in ("scene_save", "scene_load", "scene_delete"):
             d(name, getattr(self, "_cmd_" + name), {"name": P("string", required=True, max_len=64)},
@@ -741,23 +745,80 @@ class Sender:
             "path": P("string", required=True), "manifest": P("string", "base64", required=True),
             "sig": P("string", required=True), "timeline": P("string", required=True)},
           "Write the recording just stopped to a file, with the manifest the Guide page signed.")
-        d("take", self._cmd_take, {"spec": spec}, "Put a source on air.")
-        d("cue", self._cmd_cue, {"spec": spec}, "Choose the next source (the preview).")
-        d("next", self._cmd_next, doc="Put the next queued source on air.")
-        d("queue_add", self._cmd_queue_add, {"spec": spec}, "Add a source to the queue.")
-        d("queue_remove", self._cmd_queue_remove, {"index": P("int", min=0)}, "Remove a queued source.")
-        d("queue_move", self._cmd_queue_move, {"from": P("int", min=0), "to": P("int", min=0)}, "Reorder the queue.")
-        d("queue_clear", self._cmd_queue_clear, doc="Empty the queue.")
-        d("resume_clear", self._cmd_resume_clear, {"file": P("string")}, "A video starts from the beginning next time.")
-        d("music_play", self._cmd_music("play", "file", str), {"file": P("string")}, "Play a music file.")
-        d("music_add", self._cmd_music("enqueue", "file", str), {"file": P("string")}, "Queue a music file.")
-        d("music_remove", self._cmd_music("remove", "index", int), {"index": P("int", min=0)}, "Unqueue a track.")
-        d("music_move", self._cmd_music_move, {"from": P("int", min=0), "to": P("int", min=0)}, "Reorder the music.")
-        d("music_clear", self._cmd_music("clear"), doc="Clear the music queue.")
-        d("music_next", self._cmd_music("next"), doc="Next track.")
-        d("music_stop", self._cmd_music("stop"), doc="Stop the music.")
-        d("music_pause", self._cmd_music_pause, {"paused": P("bool")}, "Pause or resume the music.", cue=True)
-        d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.", cue=True)
+        d("take", self._cmd_take, {"spec": spec}, "Put a source on air.", scope="picture")
+        d("cue", self._cmd_cue, {"spec": spec}, "Choose the next source (the preview).", scope="picture")
+        d("next", self._cmd_next, doc="Put the next queued source on air.", scope="picture")
+        d("queue_add", self._cmd_queue_add, {"spec": spec}, "Add a source to the queue.", scope="picture")
+        d("queue_remove", self._cmd_queue_remove, {"index": P("int", min=0)}, "Remove a queued source.", scope="picture")
+        d("queue_move", self._cmd_queue_move, {"from": P("int", min=0), "to": P("int", min=0)}, "Reorder the queue.", scope="picture")
+        d("queue_clear", self._cmd_queue_clear, doc="Empty the queue.", scope="picture")
+        d("resume_clear", self._cmd_resume_clear, {"file": P("string")}, "A video starts from the beginning next time.", scope="picture")
+        d("music_play", self._cmd_music("play", "file", str), {"file": P("string")}, "Play a music file.", scope="music")
+        d("music_add", self._cmd_music("enqueue", "file", str), {"file": P("string")}, "Queue a music file.", scope="music")
+        d("music_remove", self._cmd_music("remove", "index", int), {"index": P("int", min=0)}, "Unqueue a track.", scope="music")
+        d("music_move", self._cmd_music_move, {"from": P("int", min=0), "to": P("int", min=0)}, "Reorder the music.", scope="music")
+        d("music_clear", self._cmd_music("clear"), doc="Clear the music queue.", scope="music")
+        d("music_next", self._cmd_music("next"), doc="Next track.", scope="music")
+        d("music_stop", self._cmd_music("stop"), doc="Stop the music.", scope="music")
+        d("music_pause", self._cmd_music_pause, {"paused": P("bool")}, "Pause or resume the music.", cue=True, scope="music")
+        d("music_seek", self._cmd_music_seek, {"pos": P("number", "seconds", min=0)}, "Seek the music.", cue=True, scope="music")
+
+        # The Guide API's controls: the Guide page's alone (no scope: a script can't use them)
+        d("api_mode", self._cmd_api_mode, {"mode": P("string", required=True, enum=list(api.MODES))},
+          "Scripts: off, this computer, or the network.")
+        d("api_token_create", self._cmd_api_token_create, {
+            "name": P("string", required=True, max_len=api.TOKEN_NAME_MAX), "scopes": P("array"),
+            "days": P("number", "days until it stops working (default: never)", min=1, max=3650, nullable=True)},
+          "Make a token for a script; the Guide page is sent it once.")
+        for name, doc in (("api_token_revoke", "Delete a token and send its client away."),
+                          ("api_disconnect", "Send a script away (its token stays)."),
+                          ("api_resume", "Fade a dropped script's session back up."),
+                          ("api_discard", "Leave a dropped script's session as it is.")):
+            d(name, getattr(self, "_cmd_" + name), {"id": P("string", required=True, max_len=32)}, doc)
+
+    # The Guide API's host side
+    def session_on(self) -> bool:
+        return self.session_token is not None
+
+    def vessels(self) -> list[dict]:
+        return [{"id": i["id"], "name": i.get("name", ""), "toys": i.get("toys")}
+                for i in self.clients.values() if i.get("role") == "vessel"]
+
+    async def set_state(self, path, value):
+        await self.handle_set(path, value)
+
+    async def send_toys(self, vessel_id, b64):
+        await self._cmd_toys({"to": vessel_id, "v": b64})
+
+    async def changed(self):
+        await self.broadcast(self.summary(), roles={"guide"})
+
+    async def _cmd_api_mode(self, msg):
+        await self.api.set_mode(msg["mode"])
+
+    async def _cmd_api_token_create(self, msg):
+        try:
+            token, rec = self.api.tokens.create(msg["name"], msg.get("scopes", list(api.DEFAULT_SCOPES)),
+                                                msg.get("days"))
+        except ValueError as e:
+            await self.notify(str(e))
+            return
+        await self.broadcast({"type": "api_token", "id": rec["id"], "name": rec["name"], "token": token},
+                             roles={"guide"})
+        await self.changed()
+
+    async def _cmd_api_token_revoke(self, msg):
+        await self.api.revoke(msg["id"])
+
+    async def _cmd_api_disconnect(self, msg):
+        await self.api.disconnect(msg["id"])
+        await self.changed()
+
+    async def _cmd_api_resume(self, msg):
+        await self.api.resume(msg["id"])
+
+    async def _cmd_api_discard(self, msg):
+        await self.api.discard(msg["id"])
 
     def _music_now(self):
         cur = self.music.current
@@ -1197,6 +1258,7 @@ class Sender:
             ],
             "session": {"on": self.session_token is not None, "expires": self.session_expires},
             "recording": self.recorder.status(),
+            "api": self.api.summary(),
             "scenes": sorted(self.scenes),
             "presets": list(self.presets),
             **self._voice_meters(),
@@ -1628,6 +1690,7 @@ class Sender:
         await self.stopped.wait()
         status.cancel()
         await self.end_session()
+        await self.api.set_mode("off")
         await guide_runner.cleanup()
         await vessel_runner.cleanup()
 
@@ -1804,6 +1867,11 @@ def main():
                     help="folder of music offered on the Guide page's Sound panel (default ~/Music)")
     ap.add_argument("--file", default=None, help="start by playing this video file instead of the camera")
     ap.add_argument("--scenes", default=str(HERE / "scenes.json"))
+    ap.add_argument("--api-tokens", default=str(HERE / "api-tokens.json"),
+                    help="where the Guide API's tokens are kept")
+    ap.add_argument("--api-port", type=int, default=8765, help="the Guide API's port on this computer (0: any free)")
+    ap.add_argument("--api-tls-port", type=int, default=8766,
+                    help="its TLS port, when scripts are allowed on the network")
     ap.add_argument("--list-devices", action="store_true")
     ap.add_argument("--list-devices-json", action="store_true",
                     help="cameras and microphones as one JSON line, for the Guide page")
