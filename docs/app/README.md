@@ -1,6 +1,6 @@
 # The DroneLab App
 
-The DroneLab app is the phone's half of your unit.  It links your unit to the rest of the hive, so you can talk and listen to other drones, text them and send them commands, records your voice for videos, runs the unit's display from your hand, and keeps the unit's firmware up to date.  It's for Android phones and tablets.
+The DroneLab app is where DroneLab happens.  It links you to the rest of the hive, so you can talk and listen to other drones, text them and send them commands; it lets you be guided in a headset, or guide someone else, with [HiveSight](../hivesight/README.md); it records your voice for videos; and, if you have a display unit, it runs the unit from your hand and keeps its firmware up to date.  It's for Android phones and tablets, and, for the Guide and for HiveMind, Linux computers.
 
 <p align="center">
 <img src="../images/app_hivemind.png" width="260" alt="The HiveMind Voice tab: the Cloud Server and Direct channels, the one talked to, the others under it to move to, and the talk button">
@@ -8,17 +8,18 @@ The DroneLab app is the phone's half of your unit.  It links your unit to the re
 <img src="../images/app_remote.png" width="260" alt="The Remote tab: running the unit's display from the phone">
 </p>
 
-**On an iPhone?**  The app is Android only for now.  An iPhone, or any phone with a web browser, can still run the unit through its own [WiFi Hotspot Remote](../features/phone-remote.md): what's on the display, its settings, the toys, the voice effect, sounds and the Terminal.  Talking to the hive, texting others and recording need the app.
+**On an iPhone?**  The app is Android and Linux only for now.  An iPhone, or any phone with a web browser, can still run the unit through its own [WiFi Hotspot Remote](../features/phone-remote.md): what's on the display, its settings, the toys, the voice effect, sounds and the Terminal.  Talking to the hive, texting others and recording need the app.
 
 ## What it does
 
 - **[Voice](voice.md)**: talk to other drones and hear them, like a radio, over the internet through a shared server, or unit to unit with no signal at all.  Your voice goes out through your voice effect; theirs comes to your headphones, through the phone.  [Call](voice.md#calls) one drone to talk alone.
 - **[Text](text.md)**: text one drone, a channel, or everyone who can hear you, in a conversation for each, with photos over the server and emoji reactions; and from any of them, put words or pictures on their displays, if they've allowed you.
 - **[HiveMind Control](control.md)**: run other drones' [toys](../features/toys.md) by channel, put words or pictures on their displays, and play sounds from their speakers, if they've allowed you, from a conversation; and set up which channel your own toys follow.
-- **[Vibe Patterns](patterns.md)**: make your own patterns, keep those sent you, and pick favourites for your unit.
+- **[Vibe Patterns](patterns.md)**: make your own patterns, keep those sent you, and pick favorites for your unit.
 - **[Permissions](permissions.md)**: choose who can control your display, speaker and toys, accept or decline their requests, and see a log of every command that came.
 - **[Record](record.md)**: record your voice effect to the phone as WAV files, from the unit's mic or the phone's, for videos, with a beep to line it up with the camera, or to send to play from someone's speaker.
 - **[Remote](remote.md)**: everything on the unit's display, from the phone, so nobody has to reach the display in the mask.
+- **[HiveSight](../hivesight/README.md)**: put the phone in a headset and be guided, live or by a recording.  It's under the status strip's links sheet, not a tab; a computer runs the Guide.  See [Being guided](../hivesight/being-guided.md).
 - **[Firmware updates](firmware-updates.md)**: the app carries the latest firmware for your unit and offers to put it on.
 
 ## Getting started
@@ -40,7 +41,7 @@ Four tabs along the bottom, and the status strip along the top of every one:
 | **Record** | Recording your voice, and your recordings. |
 | **Remote** | The unit's own controls, as on its display. |
 
-**Setup**, behind the gear on the Voice tab, has what's set once: [connecting](connecting.md) the unit and the server, your [identity](connecting.md#3-identity) (name, avatar and key), how you [talk](voice.md#setup-talking), the [display unit's](remote.md#setup-general-setup) brightness, rotation, startup page and WiFi hotspot, the [unit's sounds](voice.md#setup-sounds), your [toys' pairing, channels and screen controls](control.md#setup-pairing-and-mapping), your [Vibe patterns](patterns.md), [permissions](permissions.md), the headphones' ring, text and attention tones, [notifications](text.md#notifications), and the [unit's firmware](firmware-updates.md).  Its (i), top right, opens **About**: the app's and phone's versions, and the unit's connection, signal, firmware, MAC addresses, enclosure, uptime and battery.  The (i) buttons throughout the app explain each setting.  Tapping the version on *About* ten times shows [developer options](developer-options.md) in Setup, for testing range and relays alone.
+**Setup**, behind the gear on the Voice tab, has what's set once: [connecting](connecting.md) the unit and the server, your [identity](connecting.md#3-identity) (name, avatar and key), [permissions](permissions.md), how you [talk](voice.md#setup-talking), the [display unit's](remote.md#setup-general-setup) brightness, rotation, startup page and WiFi hotspot, the [unit's sounds](voice.md#setup-sounds), your [toys' pairing, channels and screen controls](control.md#setup-pairing-and-mapping), your [Vibe patterns](patterns.md), [HiveSight's](../hivesight/being-guided.md#playing-a-recording) start-up countdown, the headphones' ring, text and attention tones, [notifications](text.md#notifications), and the [unit's firmware](firmware-updates.md).  Its (i), top right, opens **About**: the app's and phone's versions, and the unit's connection, signal, firmware, MAC addresses, enclosure, uptime and battery.  The (i) buttons throughout the app explain each setting.  Tapping the version on *About* ten times shows [developer options](developer-options.md) in Setup, for testing range and relays alone.
 
 ### The status strip
 
@@ -52,10 +53,10 @@ Four tabs along the bottom, and the status strip along the top of every one:
 | 2 | **Server** (a cloud) | Green while it's connected to the hive's server, for the [cloud link](voice.md#two-links-server-and-direct). |
 | 3 | **Direct** (an antenna) | Green while [direct mode](voice.md#two-links-server-and-direct) is on, with how many units it hears nearby. |
 | 4 | **Requests** (a raised hand) | Yellow, with how many, while someone's [asking to control](permissions.md#requests) something of yours.  Gone when there are none. |
-| 5 | **Arrows** | Up, pink: your voice is going out.  Down, green: you're hearing someone.  Down, grey: someone's talking on another direct channel nearby, which you can't hear. |
+| 5 | **Arrows** | Up, pink: your voice is going out.  Down, green: you're hearing someone.  Down, gray: someone's talking on another direct channel nearby, which you can't hear. |
 | 6 | **Battery** | Your unit's charge, with a bolt while it charges.  It turns red at 15%. |
 
-A grey icon is a link that's off, or not connected.  Tap the strip to pull down the [links sheet](connecting.md#the-links-sheet), which connects or disconnects each one, and opens Permissions.
+A gray icon is a link that's off, or not connected.  Tap the strip to pull down the [links sheet](connecting.md#the-links-sheet), which connects or disconnects each one, and opens Permissions.
 
 ### Other signs
 
@@ -73,5 +74,6 @@ A grey icon is a link that's off, or not connected.  Tap the strip to pull down 
 - [Installing the App](installing.md), and what to do if the phone won't let you.
 - [Connecting](connecting.md): pairing, the server, your avatar.
 - [Voice](voice.md), [Text](text.md), [HiveMind Control](control.md), [Vibe Patterns](patterns.md), [Permissions](permissions.md), [Record](record.md), [Remote](remote.md).
+- [HiveSight](../hivesight/README.md): being guided, guiding, recordings and AI guides.
 - [Updating the unit's firmware](firmware-updates.md).
 - [HiveMind (Comms)](../features/comms.md): the unit's side of HiveMind, setting up a server, and how it works underneath.

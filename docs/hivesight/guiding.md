@@ -1,0 +1,69 @@
+# Guiding
+
+You're the **Guide**: you decide what a Vessel sees and hears.  The Guide runs in the [DroneLab app for Linux](../app/installing.md#on-a-linux-computer), on a computer on the same network as the Vessel.  Back to [HiveSight](README.md).
+
+## Setting up
+
+1. **Install the Linux app**, and open it.  In the links sheet that pulls down from the status strip, tap **HiveSight Guide**.  The window grows to fit.
+2. **Install what it asks for.**  The Guide's *sender*, the part that makes the picture and sound, uses Python with GStreamer and a few more packages.  If something's missing, the Guide lists it and offers **Set up this computer**, which installs it for you after asking for your password (or **Copy the commands instead**, to run in a terminal yourself).  See [installing](../app/installing.md#on-a-linux-computer).  Then *Start sender*.
+3. **Pick your inputs.**  The Session panel's *Sender* tab has *Send my voice*, the *Microphone* to use (the computer's, or your display unit's if it's connected), and the *Media* and *Music* folders your videos, pictures and tracks are in (`~/Videos` and `~/Music` to begin with).  A camera is chosen under *Picture → Source*.  None of it is needed: a session can run on videos, pictures and words alone.
+4. **Get the Vessel on the same network.**  A router, with or without the internet, or a phone's hotspot (if it's the Vessel's phone, the computer joins it).  Start the session after you've joined it, so the invitation carries the right addresses.  The display unit's own WiFi hotspot is too slow for the picture.
+
+## Starting a session and inviting the Vessel
+
+In the **Session** panel, *Start a session*.  Then:
+
+- **Invite…** sends the Vessel an invitation as a text, with a Join button, in a conversation with them or a channel (see [Being guided](being-guided.md#joining-a-live-session)).  It works over the server, or over direct comms between two units.
+- **Show code** shows a QR code the Vessel scans from the HiveSight page.  It needs no server or display unit.
+
+A session stays open for 12 hours, shown beside it ("Open until...").  The *Vessels* tab lists who's joined, with how their connection is doing (frames a second, bit rate, lost packets and delay), their battery, and whether they allow the light pulse, and removes anyone.  **End** closes the session for everyone.  The Vessel has the last word: they can always leave, whatever you do.
+
+Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.
+
+## The Guide's page
+
+<img src="../images/hivesight/guide_setup.png" alt="The Guide's page in the Setup layout: the session with a Vessel's picture, and the Session, Picture and Sound panels">
+
+The window is built to stay open for a whole session, and everything important is always there:
+
+**Always on screen**
+
+- **The top bar**: the session's status, **BLACKOUT** (takes everything off the Vessel's view at once), the **microphone** (mute, a level meter and push-to-talk), **STOP TOYS** for every Vessel, **RECORD**, the **recordings** menu (the pencil), **SCRIPTS** (see [AI guides](ai-guides.md)), and the **Layout** menu.
+- **The preview**: what the Vessel sees, as it's sent.
+- **Quick controls** under it: *Fade*, *Master* volume, your scenes, and the words' *Previous*, *Next* and *Clear*, with the phrase on screen.
+
+<img src="../images/hivesight/guide_run.png" alt="The Run layout: the preview on the left, with the Sound, Visuals and Toys panels">
+
+**The panels**, in columns across the rest of the window.  Each column has a drop-down to pick which panel it shows, so you can arrange the screen to suit the session.  The layouts *Setup*, *Run* and *Words* are in the Layout menu, and you can save your own.
+
+| Panel | What's in it |
+|---|---|
+| **Session** | *Session* (start, invite, end), *Vessels*, *Sender* (voice, microphone, folders, restart) and *Calibrate* (see below). |
+| **Picture** | *Source*: what's on air, with a next one cued.  Black, Camera, Color, Image, File and Built-in (a test pattern, the KatCorp and DroneLab logos), with a Fade or a dissolve between them, and a file's play, pause and seek.  *Look*: color treatment and dimming.  *Screen and video*: the stereo layout and quality. |
+| **Sound** | *Voice*: your voice, through a voice effect preset or your own adjustments (pitch, formant, robot, echo, reverb), with noise suppression.  *Mix*: the levels and left–right balance.  *Beats*: binaural beats and noise.  *Music*: tracks from a folder, crossfaded. |
+| **Visuals** | *Spiral*: how much, how fast, how many arms, its color.  *Light pulse*: rate, depth and color, off by default and shown only to Vessels who allow it. |
+| **Words** | *Cues*: phrase lists you step through; *Phrase*: how one looks and moves (typed out like a terminal, drifting, fading, pulsing), with where it floats in depth, and what should come next after a pause. |
+| **Toys** | A Vessel's toys by channel (V1–V6): levels or patterns, speed, and STOP. |
+| **Scenes** | Everything at once (voice, mix, beats, spiral, light pulse), saved and brought back with one click. |
+
+**Words** work from lists of phrases you step through with *Previous* and *Next*, each with its own look: a plain still, a green terminal that types itself out, drifting, whispered or shouted.  A phrase can carry on typing after a pause.
+
+<img src="../images/hivesight/guide_words.png" alt="The Words layout: the cue list with Obey showing, the phrase's look, and the Visuals panel">
+
+Each panel shows its main controls, and keeps the rest in sections that fold open.  Sliders and presets can be kept: a changed setting says *Changed from Natural*, with *Revert* and *Save as preset*.
+
+## Calibrating the headset
+
+The *Calibrate* tab sets how the picture is drawn for the Vessel's headset: **lens spacing** and **height**, the **distortion** of the lenses, **zoom**, **convergence** and **vertical** alignment of the two eyes.  The settings are saved on the Vessel's phone, so you only need to do it once for a headset.  *Grid* draws a grid to line things up by, and *Stats on the Vessel* shows the connection's numbers in their view.  With several Vessels, every phone takes the same values.
+
+## Voice
+
+Your voice goes to the Vessel through the effect you pick, made on your computer.  The effects include the display unit's own presets (Natural, Female, Robot, Dalek and the rest, the same sound as on a mask), with more you can shape in the *Adjust* section.  Whichever microphone you choose, the Vessel hears you through the effect, and *Mic live* and *Push-to-talk* in the top bar control when you're heard.
+
+## Toys
+
+The Vessel's toys run through their display unit, nearby and on, under the permissions they've set.  Pick a Vessel in the Toys panel, then a level per channel or a pattern with a speed.  Toys stop when the session ends, the Vessel leaves, or the link drops, and **STOP TOYS** stops every Vessel's at once.  See [Toys](../features/toys.md) for the channels.
+
+## Recording what you do
+
+**RECORD** keeps everything you set, show and say from that moment, with the media you used.  Stop, and the Guide asks for a title and a note for whoever plays it, and saves a signed `.hivesight` recording, by default in `~/Documents/HiveSight`.  See [Recordings](recordings.md).

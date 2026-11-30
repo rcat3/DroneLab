@@ -1,6 +1,6 @@
 # Vibe Patterns
 
-Make your own patterns for Vibe toys, keep the ones others send you, and pick favourites for your own unit.  It's in **Setup**, under *Toys*, and behind the **Patterns** button on [HiveMind Control](control.md)'s Patterns tab.
+Make your own patterns for Vibe toys, keep the ones others send you, and pick favorites for your own unit.  It's in **Setup**, under *Toys*, and behind the **Patterns** button on [HiveMind Control](control.md)'s Patterns tab.
 
 Back to [the app](README.md).
 
@@ -12,11 +12,11 @@ Back to [the app](README.md).
 
 **+** makes a new one, and **Import** takes one in Lovense's pattern format, pasted in (whatever's on the clipboard is filled in for you).
 
-## Favourites
+## Favorites
 
-Tap a pattern's **☆** to make it a favourite.  Your favourites go to your unit whenever they change and each time it connects, and it keeps them when it restarts: they're first on its [Patterns](../features/toys.md) page, before the built-in ones, and on the [WiFi remote](../features/phone-remote.md)'s.  They're on HiveMind Control's Patterns tab too, with your own.  The line at the top says how many are on your unit and how much of its room they take (16 KB, about 50 patterns of a usual size).  One that doesn't fit is marked so.
+Tap a pattern's **☆** to make it a favorite.  Your favorites go to your unit whenever they change and each time it connects, and it keeps them when it restarts: they're first on its [Patterns](../features/toys.md) page, before the built-in ones, and on the [WiFi remote](../features/phone-remote.md)'s.  They're on HiveMind Control's Patterns tab too, with your own.  The line at the top says how many are on your unit and how much of its room they take (16 KB, about 50 patterns of a usual size).  One that doesn't fit is marked so.
 
-A unit keeps favourites only once it's had its firmware flashed over USB since they were added; until then the line says so, and it forgets them when it restarts.
+A unit keeps favorites only once it's had its firmware flashed over USB since they were added; until then the line says so, and it forgets them when it restarts.
 
 ## Making one
 

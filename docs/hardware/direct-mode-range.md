@@ -68,7 +68,7 @@ To find which end loses it, one unit's [WiFi hotspot](../features/phone-remote.m
 
 So each unit loses about 20-25 dB:
 
-- **About 6 dB is the battery.**  It's the same in both housings, although the speaker model's battery stands beside the antenna about 9 mm back, and the low-profile model's lies right over it about 6 mm back.  A battery that close upsets the whole board, not just the antenna's view, so moving it a few millimetres doesn't help.  Neither housing has room to move it much further.
+- **About 6 dB is the battery.**  It's the same in both housings, although the speaker model's battery stands beside the antenna about 9 mm back, and the low-profile model's lies right over it about 6 mm back.  A battery that close upsets the whole board, not just the antenna's view, so moving it a few millimeters doesn't help.  Neither housing has room to move it much further.
 - **About 15 dB is the board itself**: the antenna is tucked against the display's metal back and the board's ground.  No housing changes that.
 - **Not the speaker or the housing's plastic**: the board out of its housing read the same as with only the back cover off.
 - **Not the transmit power**: the firmware leaves it at the radio's full 20 dBm.

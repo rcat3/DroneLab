@@ -2,6 +2,8 @@
 
 Everything a DroneLab unit can do, in one place.  On the display, the features are stacked one above the other: swipe up and down to move between them, and left and right between each feature's pages (see [Using the Display](../using-the-display.md)).  Most of them can also be run from a phone, with the [DroneLab app](../app/installing.md) or the [WiFi Hotspot Remote](phone-remote.md), so nobody has to reach the display in the mask.
 
+Looking for what the app and the hive can do, rather than the unit?  See [HiveMind](comms.md), [the app](../app/README.md) and [HiveSight](../hivesight/README.md).
+
 Every feature runs on the [ESP32-S3-Touch-AMOLED-1.75](../hardware/waveshare_esp32s3_touch_amoled_1_75.md).  The [low-profile model](../build/low-profile-housing.md) has no speaker, so the ones marked *speaker model* need the [speaker model](../build/speaker-housing.md).
 
 ## Voice

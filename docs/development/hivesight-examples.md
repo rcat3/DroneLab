@@ -30,7 +30,7 @@ time is up, the model stops, or `--max-calls` is reached. A refused cue goes bac
 to the model with the Guide's reason. Needs `pip install anthropic` for the
 Python you run it with, and `ANTHROPIC_API_KEY`.
 
-    /usr/bin/python3 examples/ai_director.py "a slow ten minute descent, warm colours" --minutes 10
+    /usr/bin/python3 examples/ai_director.py "a slow ten minute descent, warm colors" --minutes 10
 
 The limits protect the session whatever the model does, so give the token only
 the scopes you want it to have (leave out `camera` and `light_pulse`, and

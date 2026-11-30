@@ -2,7 +2,12 @@
 
 The Remote tab puts your unit's own controls on the phone: what its display shows, its settings, your toys, the voice effect, sounds and the Terminal.  Everything you'd do by touching the display, without touching it.
 
-<img src="../images/app_remote.png" width="300" alt="The Remote tab: what the display shows, and buttons to change it">
+<p>
+<img src="../images/app/remote_screen.png" width="220" alt="The Remote tab's Screen tab: a picture of the display, arrows to move around, and what to show on it">
+<img src="../images/app/remote_sound.png" width="220" alt="The Sound tab: Voice Effects, Visualizer and Playback, with Play on speaker, Effect volume and Loud room">
+<img src="../images/app/remote_toys.png" width="220" alt="The Toys tab: the toys to connect, patterns, speed and STOP">
+<img src="../images/app/remote_terminal.png" width="220" alt="The Terminal tab: a box to type a message onto the display, and the letter size">
+</p>
 
 Back to [the app](README.md).
 
@@ -18,7 +23,7 @@ Once the unit's screwed into the mask, its display faces outward, where you can'
 
 The Remote tab is the app's own, with four tabs along the top and a link to Setup, like the other tabs:
 
-- **Screen**: a picture of what's on the display now.  It isn't live: it updates every few seconds, a moment after you move to another page, and when you tap the refresh button.  Arrows above, below and at each side do what a swipe on the display does.  The picture and arrows stay in place, and under them a list scrolls, to jump straight to any page.  Tap a feature to open its pages (and, for the Sound Visualizer, its styles) without leaving the page that's showing; the display only changes when you tap one of them.  Pictures others have sent are listed with a bin to delete them.
+- **Screen**: a picture of what's on the display now.  It isn't live: it updates every few seconds, a moment after you move to another page, and when you tap the refresh button.  Arrows above, below and at each side do what a swipe on the display does.  The picture and arrows stay in place, and under them a list scrolls, to jump straight to any page.  Tap a feature to open its pages (and, for the Sound Visualizer, its styles) without leaving the page that's showing; the display only changes when you tap one of them.  Pictures others have sent are listed with a trash can to delete them.
 - **Sound** has three parts.  *Voice Effects*: the effect, *Play on speaker*, its volume and *Loud room*.  A low-profile unit has no speaker, so its voice effect isn't here: pick it as *HiveMind voice* in Setup, or on the unit.  *Visualizer*: the [Sound Visualizer](../features/visualizer.md)'s style, to show it on the display, and the [voice ring](../features/voice-ring.md).  *Playback*: the sound player, with its tracks.
 - **Toys**: your own [toys](../features/toys.md): a slider for each of the screen's controls, the patterns, the reactions, the toys to connect, and a big **STOP** that's always at the bottom.
 - **Terminal**: type a message onto your own display, add a line, clear it, and pick the letter size.
@@ -35,7 +40,7 @@ With a card in the unit, the Remote saves pictures and sounds to it, so you can 
 
 - **Pictures**: at the bottom of the *Screen* tab, *Save a picture to the unit*.  Take a photo or choose a picture, name it, and pick **Crop** (you choose the part that fills the round display) or **As it is** (the whole picture, made no bigger than the display).  An animated GIF is saved as it is, to play, up to 2 MB.  A PNG with see-through parts stays a PNG.  Everything else is saved as a JPEG.  *Show it when it is saved* brings it onto the display.
 - **Sounds**: at the bottom of *Sound*, *Playback*, *Save a sound to the unit*.  A WAV, MP3 or FLAC file, up to 3 MB.  A WAV that is stereo or too big is mixed down to mono, and to a lower sample rate if it has to be, to fit.  It becomes a track after the others in the player; *Play it when it is saved* starts it.
-- **What's on the card**: the pictures are listed under the Screen tab's pages, and the sounds among the player's tracks, each with a bin to delete it (it asks first).  The pictures go in with the card's others, in order of name; the sounds go after the card's others, till the unit is restarted, when they're all in order of name.
+- **What's on the card**: the pictures are listed under the Screen tab's pages, and the sounds among the player's tracks, each with a trash can to delete it (it asks first).  The pictures go in with the card's others, in order of name; the sounds go after the card's others, till the unit is restarted, when they're all in order of name.
 - **A name that's taken**: the app asks whether to replace the file or keep both (it adds a number to the new one).
 
 A file goes in the background: you can leave the page, and its progress, with a *Cancel*, shows at the top of the lists when you come back.  It waits while there's voice (you talking, someone heard, a call) so the file doesn't take the link from it, and carries on after.  Over Bluetooth, a 3 MB sound takes a minute or two.  A sound that's playing pauses while one is saved, and carries on after.
@@ -59,6 +64,8 @@ With the app, use the Remote tab: it keeps the phone online, so HiveMind's serve
 If the Remote tab says the unit isn't connected, it needs the app linked to the unit first: see [Connecting](connecting.md).
 
 ## Setup: General Setup
+
+<img src="../images/app/setup_general.png" width="300" alt="General Setup: Brightness, Rotation and what the unit shows at startup, then the WiFi hotspot's network and password">
 
 Setup's **General Setup**, under *Display Unit*, has the display's settings without opening the Remote: its **brightness**, **rotation** and what it shows **at startup**.  They're the unit's own, the same as on its display's Settings and the Remote's Setup tab, so a change in any of them shows in the others.  A link at the top jumps to the Remote tab for everything else.  It's there while the app's connected to the unit.
 

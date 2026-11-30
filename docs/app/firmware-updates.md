@@ -68,7 +68,7 @@ The app is the easy way, but a computer and a USB cable work too, with the [web 
 - **Without an Android phone**: an iPhone can't run the app, so units looked after from an iPhone are updated over USB.
 - **When you're at a computer anyway**: it takes about a minute.
 
-Updating over USB keeps your settings too, as long as you leave *Erase device* unticked.
+Updating over USB keeps your settings too, as long as you leave *Erase device* unchecked.
 
 ## Units on different versions
 

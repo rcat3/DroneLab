@@ -33,7 +33,7 @@ Phones guard against apps from outside the Play Store, and a few of their protec
 
 ## On a Linux computer
 
-The same app, for a computer in place of a phone: a desktop or laptop on Ubuntu 22.04 or newer (or Debian 12 and the like), or a Raspberry Pi 4 or 5 on 64-bit Raspberry Pi OS.  It works with a real unit over the computer's Bluetooth, and it comes with a **virtual unit**, the unit's firmware running on the computer with its round screen in a window, for using DroneLab, or trying it out, without any hardware.
+The same app, for a computer in place of a phone: a desktop or laptop on Ubuntu 22.04 or newer (or Debian 12 and the like), or a Raspberry Pi 4 or 5 on 64-bit Raspberry Pi OS.  It works with a real unit over the computer's Bluetooth, it's where you run the [HiveSight Guide](../hivesight/guiding.md), and it comes with a **virtual unit**, the unit's firmware running on the computer with its round screen in a window, for using DroneLab, or trying it out, without any hardware.
 
 1. From the [latest release](https://github.com/rcat3/DroneLab/releases/latest), download `DroneLab-linux-x64.tar.gz` for an ordinary PC, or `DroneLab-linux-arm64.tar.gz` for a Raspberry Pi.
 2. Unpack it anywhere, and start `dronelab` in the `DroneLab` folder:
@@ -42,6 +42,7 @@ The same app, for a computer in place of a phone: a desktop or laptop on Ubuntu 
    DroneLab/dronelab
    ```
    It needs these, which a desktop usually has already: `sudo apt install libgtk-3-0 libopus0 libsecret-1-0 libx11-6 bluez`.
+   To run the [HiveSight Guide](../hivesight/guiding.md) it needs a little more, which the Guide lists if it's missing, with the command to install it: the system's `python3` with GStreamer and its Python bindings (`python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0`), `python3-aiohttp` and `python3-numpy`, and `ffmpeg` for video thumbnails, trimming and exports.
 3. Tap the status strip at the top, then *Find*.  Pick your unit, and type in the code it shows, as on a phone; or tap *Start a virtual unit*.  A unit only shows its code while pairing is open: on the unit, tap *Pair a phone* on its *Paired Phones* page first (see [Pair the unit](connecting.md#1-pair-the-unit)).  Pair from the app, not from the computer's own Bluetooth settings, which can't enter the code.
 
 The virtual unit hears through the computer's microphone and plays through its speakers: use headphones, or a voice effect played out loud feeds back.  Closing its window switches it off; the app starts it again next time.  Virtual units reach each other over the local network, but not real units over the radio: for real direct comms, connect a real unit.
