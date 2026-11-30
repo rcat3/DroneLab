@@ -133,6 +133,11 @@ class MainActivity : FlutterActivity() {
                             android.net.Uri.parse("package:$packageName")))
                     result.success(null)
                 }
+                // What the app knows of the Vessel, for the {{variables}} in words: name, toys, toy_level
+                "vars" -> {
+                    runCatching { io.github.rcat3.dronelab.hivesight.Vars.setFromApp(org.json.JSONObject(call.arguments as? String ?: "{}")) }
+                    result.success(null)
+                }
                 "toysState" -> {
                     io.github.rcat3.dronelab.hivesight.HiveSightActivity.sendToysState(call.arguments as? String ?: "{}")
                     result.success(null)
@@ -151,6 +156,7 @@ class MainActivity : FlutterActivity() {
                     i.putExtra("title", call.argument<String>("title") ?: "")
                     i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
                     i.putExtra("author", call.argument<String>("author") ?: "")
+                    i.putExtra("name", call.argument<String>("name") ?: "")
                     i.putExtra("toys", call.argument<Boolean>("toys") ?: false)
                     i.putExtra("id", call.argument<String>("id") ?: "")
                     i.putExtra("from", call.argument<Double>("from") ?: 0.0)

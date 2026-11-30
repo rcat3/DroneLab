@@ -6,6 +6,7 @@ library;
 
 import 'hivesight_timeline.dart';
 import 'hivesight_toy_cue.dart';
+import 'hivesight_vars.dart';
 import 'patterns.dart' show PatternLibrary;
 
 /// The defaults of the settings the preview draws (the Vessel's, for the same names).
@@ -299,7 +300,10 @@ PreviewState previewAt(TimelineDoc doc, double t) {
       a = a < out ? a : out;
     }
     final opacity = ((w.cue['opacity'] as num?) ?? 1).toDouble();
-    shown.add(PreviewWords(entry.key, w.cue, w.text, a * opacity, w.at));
+    // {{variables}} are the Vessel's phone's to fill in: the preview shows made-up ones
+    shown.add(
+      PreviewWords(entry.key, w.cue, fillWordsVariables(w.text, VarsFacts.sample(elapsed: t)), a * opacity, w.at),
+    );
   }
 
   PreviewPicture? shownPicture, underPicture;

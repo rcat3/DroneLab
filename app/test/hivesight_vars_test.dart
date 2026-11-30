@@ -1,0 +1,96 @@
+import 'package:dronelab/comm/hivesight_recording_writer.dart';
+import 'package:dronelab/comm/hivesight_vars.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  // Monday 2026-11-30 15:04:09
+  final now = DateTime(2026, 11, 30, 15, 4, 9);
+  VarsFacts facts({List<String> toys = const ['Lush', 'Hush', 'Nora']}) => VarsFacts(
+    name: 'Alex',
+    guide: 'Sam',
+    toys: toys,
+    toyLevel: 40,
+    battery: 18,
+    elapsed: 125,
+    remaining: 3475,
+    sessionSeconds: 61,
+    now: now,
+  );
+  String fill(String t, [VarsFacts? f]) => fillWordsVariables(t, f ?? facts());
+
+  test('names, fallbacks and plain text', () {
+    expect(fill('Hello {{name}}.'), 'Hello Alex.');
+    expect(fill('Hello {{ name }}'), 'Hello Alex');
+    expect(fill('No variables'), 'No variables');
+    expect(fill('Hi {{name|friend}}', VarsFacts(now: now)), 'Hi friend');
+    expect(fill('{{nonsense}}|{{nonsense|x}}'), '|x');
+  });
+
+  test('date and time use the usual tokens', () {
+    expect(fill('{{date}}'), '30 November 2026');
+    expect(fill('{{time}}'), '15:04');
+    expect(fill('{{date:%A %-d %B}}'), 'Monday 30 November');
+    expect(fill('{{time:%-I:%M %p}}'), '3:04 PM');
+    expect(fill('{{now:%F %T}}'), '2026-11-30 15:04:09');
+    expect(fill('{{date:%^a %e %y %j %u}}'), 'MON 30 26 334 1');
+    expect(fill('Good {{greeting}}'), 'Good afternoon');
+    expect(fill('{{weekday}}'), 'Monday');
+    expect(fill('{{date:100%%}}'), '100%');
+  });
+
+  test('toys: all, one, slices, negative, out of range', () {
+    expect(fill('{{toys}}'), 'Lush, Hush, Nora');
+    expect(fill('{{toys[0:]}}'), 'Lush, Hush, Nora');
+    expect(fill('{{toys[0]}}'), 'Lush');
+    expect(fill('{{toys[1]}} and {{toys[2]}}'), 'Hush and Nora');
+    expect(fill('{{toys[-1]}}'), 'Nora');
+    expect(fill('{{toys[1:3]}}'), 'Hush, Nora');
+    expect(fill('{{toys[:2]}}'), 'Lush, Hush');
+    expect(fill('{{toys[5]|no toy}}'), 'no toy');
+    expect(fill('{{toys[2:1]|none}}'), 'none');
+    expect(fill('{{toy_count}}'), '3');
+    expect(fill('{{toy_level}}%'), '40%');
+    final none = facts(toys: const []);
+    expect(fill('{{toys|nothing connected}}', none), 'nothing connected');
+    expect(fill('{{toy_count}} {{toy_level|-}}', none), '0 -');
+  });
+
+  test('times, battery', () {
+    expect(fill('{{session_time}} {{elapsed}} {{remaining}}'), '1:01 2:05 57:55');
+    expect(fill('{{remaining:m}} min {{elapsed:s}} s'), '57 min 125 s');
+    expect(fill('{{battery}}% {{charging|on battery}}'), '18% on battery');
+    expect(fill('{{elapsed|-}}', VarsFacts(now: now)), '-');
+  });
+
+  test('unknown variables are found', () {
+    expect(unknownWordsVariables('{{name}} {{naem}} {{toys[0]}} {{ nope|x }}'), ['naem', 'nope']);
+    expect(unknownWordsVariables('plain'), isEmpty);
+  });
+
+  test('a recording that has variables requires an app that fills them in', () {
+    expect(
+      recordingRequires({
+        'events': [
+          {'type': 'words', 'text': 'Hello {{name}}'},
+        ],
+      }),
+      ['variables'],
+    );
+    expect(
+      recordingRequires({
+        'events': [
+          {'type': 'words_append', 'text': '{{time}}'},
+        ],
+      }),
+      ['variables'],
+    );
+    expect(
+      recordingRequires({
+        'events': [
+          {'type': 'words', 'text': 'Hello'},
+        ],
+      }),
+      isEmpty,
+    );
+  });
+}

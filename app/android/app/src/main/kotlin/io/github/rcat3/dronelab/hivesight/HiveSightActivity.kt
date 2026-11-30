@@ -59,8 +59,11 @@ class HiveSightActivity : Activity() {
         val s = if (timeline == null) sessionOf(intent) else null
         if (s == null && timeline == null) { finish(); return }
         Params.init(this)
+        Vars.begin(this)
         if (s != null) {
             session = s
+            if (s.name.isNotBlank()) Vars.name = s.name
+            Vars.guide = s.guide
             Params.lightPulse = s.lightPulse
         } else {
             val text = runCatching { java.io.File(timeline!!).readText() }.getOrNull()
@@ -70,6 +73,11 @@ class HiveSightActivity : Activity() {
             Params.resetForPlayback()
             player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds }, toysOn = intent.getBooleanExtra("toys", false),
                 startAt = intent.getDoubleExtra("from", 0.0), onEnd = { ui.post { endPlayback() } })
+            intent.getStringExtra("name")?.takeIf { it.isNotBlank() }?.let { Vars.name = it }
+            Vars.title = playTitle
+            Vars.author = intent.getStringExtra("author") ?: ""
+            Vars.lengthSeconds = intent.getIntExtra("length", 0).toDouble()
+            player?.let { p -> Vars.elapsedOf = { p.position() } }
         }
         ready = true
         applyOrientation()

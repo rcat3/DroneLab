@@ -28,7 +28,14 @@ file's hash once, at import.
 recording as its author meant, as opposed to `features`, which is what the person is told it uses. A player
 skips cue types it doesn't know, so a recording whose cues change how it plays (branching on inputs, say)
 names that here, and an app that doesn't list it in `Recording.supportedRequires` refuses to open it with
-"update the app". No writer sets it yet.
+"update the app". The writers set `["variables"]` when a `words` or `words_append` text has `{{`.
+
+Variables in words (`{{name}}`, `{{toys[0]}}`, `{{date:%A}}`) are filled in by the player, on the Vessel's phone,
+and again about four times a second while the phrase shows: hivesight/Vars.kt (`Cue.raw` is the Guide's text,
+`Cue.text` what it says now; an append joins raws). The app tells the view what it knows with the `vars`
+channel call (name, connected toy names, toy level: `VesselFacts`), and the intent has the title, author and
+length. hivesight_vars.dart is the same grammar for the Guide's preview, with made-up values; keep the two,
+and their tests, in step.
 
 `description` is the creator's note (up to 2000 characters). The Vessel shows
 it in the consent dialog and, in the headset, with a countdown before it

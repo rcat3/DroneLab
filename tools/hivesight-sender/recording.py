@@ -54,6 +54,15 @@ def key_hex(private: Ed25519PrivateKey) -> str:
     return private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
 
 
+def requires_of(timeline: dict) -> list[str]:
+    """What a player must be able to do to play the timeline as meant (the manifest's `requires`): words
+    with {{variables}} need a player that fills them in; an older one would show the braces."""
+    for e in timeline.get("events", []):
+        if str(e.get("type", "")).startswith("words") and "{{" in str(e.get("text", "")):
+            return ["variables"]
+    return []
+
+
 def features_of(timeline: dict) -> list[str]:
     """What the timeline uses, for the manifest (and the Vessel's consent step)."""
     used: set[str] = set()
@@ -184,6 +193,8 @@ def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, time
         "features": features,
         "files": files,
     }
+    if requires_of(timeline):
+        manifest["requires"] = requires_of(timeline)
     manifest_bytes = json.dumps(manifest, indent=1, ensure_ascii=False).encode()
     sig = author.sign(RECORDING_DOMAIN + manifest_bytes).hex()
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
