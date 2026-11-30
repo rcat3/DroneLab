@@ -5,7 +5,7 @@ You're the **Guide**: you decide what a Vessel sees and hears.  The Guide runs i
 ## Setting up
 
 1. **Install the Linux app**, and open it.  In the links sheet that pulls down from the status strip, tap **HiveSight Guide**.  The window grows to fit.
-2. **Install what it asks for.**  The Guide's *sender*, the part that makes the picture and sound, uses Python with GStreamer and a few more packages.  If something's missing, the Session panel lists it with the command to install it: `sudo apt install ...`.  Then *Start sender*.
+2. **Install what it asks for.**  The Guide's *sender*, the part that makes the picture and sound, uses Python with GStreamer and a few more packages.  If something's missing, the Guide lists it and offers **Set up this computer**, which installs it for you after asking for your password (or **Copy the commands instead**, to run in a terminal yourself).  See [installing](../app/installing.md#on-a-linux-computer).  Then *Start sender*.
 3. **Pick your inputs.**  The Session panel's *Sender* tab has *Send my voice*, the *Microphone* to use (the computer's, or your display unit's if it's connected), and the *Media* and *Music* folders your videos, pictures and tracks are in (`~/Videos` and `~/Music` to begin with).  A camera is chosen under *Picture → Source*.  None of it is needed: a session can run on videos, pictures and words alone.
 4. **Get the Vessel on the same network.**  A router, with or without the internet, or a phone's hotspot (if it's the Vessel's phone, the computer joins it).  Start the session after you've joined it, so the invitation carries the right addresses.  The display unit's own WiFi hotspot is too slow for the picture.
 
