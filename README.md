@@ -12,9 +12,9 @@ DroneLab makes the drone experience real, as far as it can be, and gives you new
 
 | | |
 |---|---|
-| **[HiveMind](docs/features/comms.md)**<br>*Connect* | Link the whole hive into one mind.  Talk to other drones like a radio, text them, and, with their consent, run their toys and put words and pictures on their displays.  Over the internet, or unit to unit while in close proximity |
-| **[HiveSight](docs/hivesight/README.md)**<br>*Be guided* | Put a phone in a "Cardboard style" VR headset and let someone, or something, take you somewhere: a friend or partner running a live session, a recording made by someone else, or a computer or an AI as your Guide.  Make experiences for others, play theirs, or have one made just for you. |
-| **[The display unit](#the-display-unit)**<br>*Wear it* | A glowing round touch screen that screws into the voice port on a compatible MSA Millenium¹ gas mask: it shows your designation, images and animations, lights up as you speak, and in the speaker model gives you a new voice.  It's the hive's face and voice on the outside of the mask, and an accessory to both HiveMind and HiveSight. |
+| <img src="docs/images/icons/hivemind.svg" width="72" alt="HiveMind icon"><br>**[HiveMind](docs/features/comms.md)**<br>*Connect* | Link the whole hive into one mind.  Talk to other drones like a radio, text them, and, with their consent, run their toys and put words and pictures on their displays.  Over the internet, or unit to unit while in close proximity |
+| <img src="docs/images/icons/hivesight.svg" width="72" alt="HiveSight icon"><br>**[HiveSight](docs/hivesight/README.md)**<br>*Be guided* | Put a phone in a "Cardboard style" VR headset and let someone, or something, take you somewhere: a friend or partner running a live session, a recording made by someone else, or a computer or an AI as your Guide.  Make experiences for others, play theirs, or have one made just for you. |
+| <img src="docs/images/icons/display-unit.svg" width="72" alt="The display unit icon"><br>**[The display unit](#the-display-unit)**<br>*Wear it* | A glowing round touch screen that screws into the voice port on a compatible MSA Millenium¹ gas mask: it shows your designation, images and animations, lights up as you speak, and in the speaker model gives you a new voice.  It's the hive's face and voice on the outside of the mask, and an accessory to both HiveMind and HiveSight. |
 
 All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android phone or a Linux computer.  The display unit is the part you build.
 
@@ -95,7 +95,7 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td>
 <h3>HiveMind Control for Toys</h3>
 <p>Take orders from the hive.  With your consent, other drones can run your toys from their phones, wherever they are: one drone, a channel of them, or the whole hive at once.  You choose who has such control.  DroneLab's consent model means someone new must always get your permission first.</p>
-<p>Many popular toys from Lovense, WeVibe, Magic Motion, and Kiiroo are supported today, up to three at once, straight from the unit over Bluetooth with the manufacturer's app.  Support for additional toys of all kinds is in the works.  Toys run by channel, so every drone's toys can be different and still obey the same orders: levels, patterns (including your own), and reactions to your voice, movement or stillness.</p>
+<p>Lovense toys are supported and tested.  We-Vibe, Magic Motion and Kiiroo toys should work too, but they're untested, so please <a href="docs/features/toys.md#does-yours-work">tell us whether yours does</a>.  Up to three run at once, straight from the unit over Bluetooth, with no manufacturer's app.  The <a href="docs/features/toys.md#supported-toys">full list, and the exceptions</a>, are on the toys page.  Support for additional toys of all kinds is in the works.  Toys run by channel, so every drone's toys can be different and still obey the same orders: levels, patterns (including your own), and reactions to your voice, movement or stillness.</p>
 <p><a href="docs/features/toys.md">HiveMind Control for Toys →</a></p>
 </td>
 </tr>
@@ -152,7 +152,7 @@ Each unit is built around one off-the-shelf board, the [Waveshare ESP32-S3-Touch
 |---|---|
 | Display | 1.75" round AMOLED, 466 x 466, capacitive touch |
 | Processor | ESP32-S3, two cores at 240 MHz, 8 MB PSRAM, 16 MB flash |
-| Audio | Two microphones with echo cancelling; speaker amplifier (speaker model) |
+| Audio | Two microphones with echo canceling; speaker amplifier (speaker model) |
 | Wireless | WiFi, Bluetooth LE, ESP-NOW for direct-mode comms |
 | Sensors | Motion sensor, for the built-in spirit level and motion reactions |
 | Storage | Micro SD card for images and sounds |
