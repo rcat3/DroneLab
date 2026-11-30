@@ -5,6 +5,8 @@
 #   sender        the HiveSight sender's tests (tools/hivesight-sender/tests):
 #                 the voice effects in C against their references, the Guide
 #                 API, the authoring server, export, recorder and the rest
+#   unit          the virtual unit (core/ built for Linux) starts headless and
+#                 answers the app's requests over its socket
 #   firmware      the firmware builds (as firmware.yml does for a release,
 #                 without publishing anything)
 #   android       the app builds for Android (a debug APK: the release key
@@ -77,6 +79,27 @@ jobs:
       - name: Test
         run: /usr/bin/python3 tools/hivesight-sender/tests/run_tests.py
 
+  unit:
+    name: Virtual unit smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Submodules
+        run: |
+          git submodule update --init --depth 1 third_party/miniaudio third_party/lvgl \
+              third_party/dr_libs third_party/mbedtls third_party/opus
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build build-essential pkg-config \
+              python3-pil libx11-dev libjpeg-dev xvfb
+      - name: Build the virtual unit
+        run: |
+          cmake -S platforms/host -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host -j
+      - name: Smoke test
+        run: python3 platforms/host/tests/unit_smoke_test.py --keep-log
+
   firmware:
     name: Firmware build
     runs-on: ubuntu-latest
@@ -120,7 +143,7 @@ jobs:
   gate:
     name: PR checks
     if: always()
-    needs: [app, sender, firmware, android, linux]
+    needs: [app, sender, unit, firmware, android, linux]
     runs-on: ubuntu-latest
     steps:
       - name: All of them passed
