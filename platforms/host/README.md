@@ -48,6 +48,14 @@ LVGL, Mbed TLS, Opus, miniaudio and dr_libs come from the submodules
 - **Voice effects** played out loud feed back through the computer's
   speakers, as there's no echo cancelling like the board's: use headphones.
 
+## Smoke test
+
+`platforms/host/tests/unit_smoke_test.py` starts the built unit headless
+(under xvfb, as unit 9, with a socket, settings and SD card folder of its
+own) and talks to it the way the app does: `/version`, the API's endpoints,
+a screen snapshot that isn't blank, and a clean stop. The Tests workflow
+runs it on every pull request. Run it after a build, with no arguments.
+
 ## Virtual Lovense toys
 
 For trying the Lovense feature, and the app's remote for it, without a toy:
