@@ -1,0 +1,245 @@
+#!/usr/bin/python3
+"""Smoke test for the virtual unit: the firmware's core/ built for Linux
+(platforms/host), started headless, and spoken to the way the app does, over
+its Unix socket. It can't tell you the ESP32 build works (the board's HAL is
+not here), but it runs the same comm, rules, remote API and UI code.
+
+    cmake -S platforms/host -B build-host && cmake --build build-host -j
+    platforms/host/tests/unit_smoke_test.py [--binary build-host/dronelab-unit]
+
+It needs a display for the unit's window: it starts the unit under xvfb-run
+(sudo apt install xvfb), or on DISPLAY if there's no xvfb-run. It's a unit of its own (--unit 9), with a
+folder of its own for the socket, the settings and the SD card, so it leaves
+a unit you're running, and your settings, alone.
+
+Framing, from hal_peer.c and board_protocol.dart: every message follows its
+length, 2 bytes little-endian. A request is [0x03][id][flags][piece of
+"GET /path\\n"], and its answer the same, in pieces (flags 1 first, 2 last)
+of "200\\n" and the JSON.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+UNIT = 9
+MSG_STATUS, MSG_REQUEST = 0x02, 0x03
+
+RESULTS: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: str = "") -> bool:
+    RESULTS.append((name, ok, detail))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f": {detail}" if detail else ""))
+    return ok
+
+
+class Link:
+    """One connection to the unit's socket."""
+
+    def __init__(self, path: str, timeout: float = 15.0):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(timeout)
+        self.sock.connect(path)
+        self.buf = b""
+        self.next_id = 1
+        self.others: list[bytes] = []      # what came that wasn't an answer: status and the like
+
+    def message(self) -> bytes:
+        while True:
+            if len(self.buf) >= 2:
+                n = struct.unpack("<H", self.buf[:2])[0]
+                if len(self.buf) >= 2 + n:
+                    msg, self.buf = self.buf[2:2 + n], self.buf[2 + n:]
+                    return msg
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise ConnectionError("the unit closed the link")
+            self.buf += chunk
+
+    def send(self, msg: bytes) -> None:
+        self.sock.sendall(struct.pack("<H", len(msg)) + msg)
+
+    def request(self, method: str, target: str, body: bytes = b"") -> tuple[int, bytes]:
+        """Ask and wait for the whole answer: (status, body)."""
+        rid = self.next_id
+        self.next_id = self.next_id % 250 + 1
+        text = f"{method} {target}\n".encode() + body
+        first = True
+        pieces = [text[i:i + 150] for i in range(0, len(text), 150)] or [b""]
+        for i, piece in enumerate(pieces):
+            flags = (1 if i == 0 else 0) | (2 if i == len(pieces) - 1 else 0)
+            self.send(bytes([MSG_REQUEST, rid, flags]) + piece)
+        answer = b""
+        while True:
+            msg = self.message()
+            if len(msg) >= 3 and msg[0] == MSG_REQUEST and msg[1] == rid:
+                if msg[2] & 1 and not first:
+                    answer = b""
+                first = False
+                answer += msg[3:]
+                if msg[2] & 2:
+                    break
+            else:
+                self.others.append(msg)
+        head, _, rest = answer.partition(b"\n")
+        return int(head), rest
+
+    def get_json(self, target: str):
+        status, body = self.request("GET", target)
+        if status != 200:
+            raise RuntimeError(f"GET {target}: {status}")
+        return json.loads(body)
+
+    def close(self) -> None:
+        self.sock.close()
+
+
+def start_unit(binary: Path, tmp: Path) -> tuple[subprocess.Popen, str, Path]:
+    runtime = tmp / "run"
+    runtime.mkdir(mode=0o700)
+    home = tmp / "home"
+    sdcard = tmp / "sdcard"
+    home.mkdir()
+    sdcard.mkdir()
+    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), HOME=str(home),
+               XDG_DATA_HOME=str(home / ".local" / "share"), SDL_AUDIODRIVER="dummy")
+    cmd = [str(binary), "--unit", str(UNIT), "--sdcard", str(sdcard), "--no-mic", "--no-speaker"]
+    # a screen of its own when there's xvfb, so a run here doesn't put a window on yours
+    xvfb = shutil.which("xvfb-run")
+    if xvfb:
+        cmd = [xvfb, "-a", "-s", "-screen 0 1024x768x24"] + cmd
+    elif not env.get("DISPLAY"):
+        sys.exit("no DISPLAY, and no xvfb-run to make one (sudo apt install xvfb)")
+    log = open(tmp / "unit.log", "w")
+    # a session of its own, so xvfb-run and the unit under it can be stopped together
+    proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+    return proc, str(runtime / f"dronelab-unit-{UNIT}.sock"), tmp / "unit.log"
+
+
+def stop(proc: subprocess.Popen) -> int | None:
+    """Ask it to stop (SIGTERM), and its exit status; a kill if it won't."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return proc.poll()
+    try:
+        return proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.wait()
+        return None
+
+
+def screen_pixels(link: Link) -> tuple[int, int, bytes]:
+    """The whole screen snapshot, RGB565, from its pieces."""
+    first = link.get_json("/api/screen?p=0")
+    pieces = [first["d"]]
+    for p in range(1, first["n"]):
+        pieces.append(link.get_json(f"/api/screen?p={p}")["d"])
+    return first["w"], first["h"], b"".join(base64.b64decode(d) for d in pieces)
+
+
+def scenario(link: Link, sock_path: str, proc: subprocess.Popen) -> None:
+    status, body = link.request("GET", "/version")
+    version = json.loads(body) if status == 200 else {}
+    check("/version answers, with the firmware and the comm version",
+          status == 200 and isinstance(version.get("firmware"), str) and isinstance(version.get("comm"), int),
+          f"{status} {version}")
+
+    info = link.get_json("/api/info")
+    check("/api/info: the same firmware as /version, and its patterns",
+          info.get("firmware") == version.get("firmware") and len(info.get("patterns", [])) > 0,
+          f"{info.get('firmware')}, {len(info.get('patterns', []))} patterns")
+
+    for path in ("/api/state", "/api/about", "/api/rules", "/api/comm", "/api/storage", "/api/hotspot",
+                 "/api/tracks", "/api/chime"):
+        try:
+            doc = link.get_json(path)
+            check(f"{path} answers with JSON", isinstance(doc, (dict, list)), type(doc).__name__)
+        except Exception as e:      # noqa: BLE001: whatever went wrong is the failure
+            check(f"{path} answers with JSON", False, str(e))
+
+    status, _ = link.request("GET", "/api/no-such-thing")
+    check("an unknown path is a 404", status == 404, str(status))
+
+    rules = link.get_json("/api/rules")
+    again = link.get_json("/api/rules")
+    check("the rules read back the same twice", rules == again, "")
+
+    w, h, px = screen_pixels(link)
+    distinct = len(set(px[i:i + 2] for i in range(0, len(px), 2 * 7)))
+    check("the screen snapshot is the whole screen, and isn't blank",
+          w > 0 and h > 0 and len(px) == w * h * 2 and distinct > 8, f"{w}x{h}, {distinct} colours sampled")
+
+    check("the unit sent status messages to the app",
+          any(m and m[0] == MSG_STATUS for m in link.others), f"{len(link.others)} other messages")
+
+    check("it's still running after all that", proc.poll() is None, "")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--binary", default=str(REPO / "build-host" / "dronelab-unit"))
+    ap.add_argument("--keep-log", action="store_true", help="print the unit's own log even when everything passed")
+    args = ap.parse_args()
+    binary = Path(args.binary)
+    if not binary.exists():
+        sys.exit(f"{binary} isn't built: cmake -S platforms/host -B build-host && cmake --build build-host -j")
+
+    tmp = Path(tempfile.mkdtemp(prefix="dronelab-unit-smoke-"))
+    proc = None
+    link = None
+    log = tmp / "unit.log"
+    try:
+        proc, sock_path, log = start_unit(binary, tmp)
+        deadline = time.time() + 40
+        while time.time() < deadline and not os.path.exists(sock_path) and proc.poll() is None:
+            time.sleep(0.2)
+        if not check("it starts and listens on its socket", os.path.exists(sock_path), sock_path):
+            return report(log, True)
+        link = Link(sock_path)
+        scenario(link, sock_path, proc)
+        link.close()
+        link = None
+        code = stop(proc)
+        proc = None
+        check("it stops when told to, and takes its socket away", code is not None and not os.path.exists(sock_path),
+              f"exit {code}")
+    except Exception as e:      # noqa: BLE001
+        check("the test ran to the end", False, f"{type(e).__name__}: {e}")
+    finally:
+        if link:
+            link.close()
+        if proc is not None:
+            stop(proc)
+    failed = any(not ok for _, ok, _ in RESULTS)
+    code = report(log, failed or args.keep_log)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return code
+
+
+def report(log: Path, show_log: bool) -> int:
+    failed = sum(1 for _, ok, _ in RESULTS if not ok)
+    if show_log and log.exists():
+        print("---- the unit's log, its last 80 lines ----")
+        print("\n".join(log.read_text(errors="replace").splitlines()[-80:]))
+        print("---- end of the unit's log ----")
+    print(f"\n{len(RESULTS) - failed} passed, {failed} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
