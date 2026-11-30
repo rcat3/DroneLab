@@ -154,6 +154,7 @@ def state_at(timeline: dict, t: float) -> dict:
     video_offset = 0.0
     video_start: float | None = None
     before_at = 0.0
+    before_held = False
 
     def settle(now):
         for p in [p for p, r in ramps.items() if now >= r[2] + r[3]]:
@@ -202,6 +203,7 @@ def state_at(timeline: dict, t: float) -> dict:
             before = picture
             old = (picture or {}).get("source") or {}
             before_at = (old.get("from_s", 0) + (video_paused_at if video_paused_at is not None else et - (video_start if video_start is not None else et) - video_offset)) if old.get("kind") == "file" else 0.0
+            before_held = video_paused_at is not None
             picture = {**e, "t": et}
             if e["source"]["kind"] == "color":
                 ramps.pop("color.rgb", None)
@@ -295,7 +297,8 @@ def state_at(timeline: dict, t: float) -> dict:
         if tr.get("effect") == "dissolve" and fading:
             shown = {"source": src, "alpha": p, "video_at": video_at(), "held": video_paused_at is not None}
             if p < 1 and old_src:
-                under = {"source": dict(old_src), "alpha": 1.0, "video_at": before_at, "held": True}
+                under = {"source": dict(old_src), "alpha": 1.0, "held": before_held,
+                         "video_at": before_at if before_held or old_src.get("kind") != "file" else before_at + (t - picture["t"])}
         elif fading and p < 0.5:
             shown = {"source": dict(old_src), "alpha": 1 - p * 2, "video_at": 0.0, "held": True} if old_src else None
         else:

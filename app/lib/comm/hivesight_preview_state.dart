@@ -148,6 +148,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
   double? videoPausedAt;
   var videoOffset = 0.0; // seconds of video not played (held or jumped)
   double? videoStart;
+  var beforeHeld = false;
   var beforeAt = 0.0; // where the video that was on had got to when the picture changed
 
   void settle(double now) {
@@ -205,6 +206,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
         beforeAt = old?['kind'] == 'file'
             ? ((old?['from_s'] as num?)?.toDouble() ?? 0) + (videoPausedAt ?? (et - (videoStart ?? et) - videoOffset))
             : 0;
+        beforeHeld = videoPausedAt != null;
         picture = {...e, 't': et};
         videoOffset = 0;
         videoPausedAt = null;
@@ -318,7 +320,16 @@ PreviewState previewAt(TimelineDoc doc, double t) {
         if (at < 0) at = 0;
       }
       shownPicture = PreviewPicture(src, p, at, videoPausedAt != null);
-      if (p < 1 && oldSrc != null) underPicture = PreviewPicture(Map<String, dynamic>.from(oldSrc), 1, beforeAt, true);
+      if (p < 1 && oldSrc != null) {
+        // the old film keeps playing under the dissolve, unless a cue had paused it
+        final playing = !beforeHeld && oldSrc['kind'] == 'file';
+        underPicture = PreviewPicture(
+          Map<String, dynamic>.from(oldSrc),
+          1,
+          playing ? beforeAt + (t - (picture['t'] as double)) : beforeAt,
+          !playing,
+        );
+      }
     } else if (fading && p < 0.5) {
       // still the old one on its way out
       shownPicture = oldSrc == null

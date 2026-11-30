@@ -279,7 +279,7 @@ the old video is stopped where it is (its slot keeps the last frame) and the new
 dissolve still goes from the old video's last picture and nothing dips to black.
 
 The editor's preview draws the same: `PreviewState.under` is the picture going out, whole, under the new
-one at `alpha`. A video that was on holds at the place it had got to (it doesn't play under the dissolve).
+one at `alpha`. A video that was on keeps playing under the dissolve (muted), unless a cue had paused it; it holds its last frame if it ends.
 
 ## Exporting as a video
 

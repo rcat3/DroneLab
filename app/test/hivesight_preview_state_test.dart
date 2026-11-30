@@ -58,7 +58,8 @@ void main() {
     expect(mid.picture!.alpha, closeTo(0.25, 1e-9));
     expect(mid.under!.source['file'], 'media/a.mp4');
     expect(mid.under!.alpha, 1);
-    expect(mid.under!.videoAt, closeTo(10, 1e-9)); // the film holds where it had got to
+    expect(mid.under!.videoAt, closeTo(11, 1e-9)); // the film keeps playing under the dissolve
+    expect(mid.under!.held, isFalse);
     expect(previewAt(d, 14).under, isNull);
     expect(previewAt(d, 14).picture!.alpha, 1);
     expect(previewAt(d, 5).under, isNull);
