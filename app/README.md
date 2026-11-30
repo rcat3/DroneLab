@@ -106,9 +106,11 @@ Besides Flutter, the desktop build's tools and libraries, and what the virtual u
 
 ```
 sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev \
-    python3-pil libx11-dev libjpeg-dev
+    python3-pil libx11-dev libjpeg-dev default-jdk-headless
 flutter config --enable-linux-desktop
 ```
+
+The desktop build needs a full JDK (one with `lib/server/libjvm.so`) for the `jni` plugin, which looks in `JAVA_HOME`, then `/usr/lib/jvm/default-java` (what `default-jdk-headless` provides).  Without one the build stops with `'/usr/lib/jvm/default-java/lib/server/libjvm.so', needed by 'plugins/jni/shared/libdartjni.so', missing`.  A JDK kept elsewhere works with `JAVA_HOME` set to it; `tools/dl build desktop` also finds one in `~/sdk` or `/usr/lib/jvm` by itself.
 
 ### Building
 
