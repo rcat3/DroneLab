@@ -582,6 +582,7 @@ class CommController extends ChangeNotifier {
       _boardNameSent = null;
       _setMyCaps(null);
       myVibeChannels = 0;
+      myToys = const [];
       permissions.boardGone();
       _unitFavourites = null;
       _sentFavourites = null;
@@ -3491,13 +3492,36 @@ class CommController extends ChangeNotifier {
   /// /api/state's "mapped" says, whatever we let others do; 0 for none.
   int myVibeChannels = 0;
 
+  /// The toys connected to our own unit: the name people know them by (a Lush, not a model number), and how
+  /// hard they're running, 0 to 100. For the {{toys}} variables in a HiveSight session's words.
+  List<(String, int)> myToys = const [];
+
   void _myVibeState(String json) {
     try {
       final j = jsonDecode(json);
       if (j is! Map<String, dynamic> || j['mapped'] is! num) return;
       final mapped = (j['mapped'] as num).toInt() & OthersCommand.allChannels;
-      if (mapped == myVibeChannels) return;
+      final toys = <(String, int)>[];
+      for (final d in (j['devices'] as List? ?? const [])) {
+        if (d is! Map || d['state'] != 'connected') continue;
+        final name = '${d['model'] ?? d['name'] ?? ''}'.trim();
+        if (name.isEmpty) continue;
+        var level = 0;
+        for (final o in (d['outputs'] as List? ?? const [])) {
+          if (o is! Map) continue;
+          final max = (o['max'] as num?)?.toInt() ?? 0;
+          final l = (o['level'] as num?)?.toInt() ?? 0;
+          if (max > 0) level = level > l * 100 ~/ max ? level : l * 100 ~/ max;
+        }
+        toys.add((name, level.clamp(0, 100)));
+      }
+      var same = mapped == myVibeChannels && toys.length == myToys.length;
+      for (var i = 0; same && i < toys.length; i++) {
+        same = toys[i] == myToys[i];
+      }
+      if (same) return;
       myVibeChannels = mapped;
+      myToys = toys;
       notifyListeners();
     } catch (_) {}
   }

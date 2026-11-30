@@ -1,0 +1,59 @@
+package io.github.rcat3.dronelab.hivesight
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.util.Locale
+
+class VarsTest {
+    // Monday 2026-11-30 15:04:09
+    private val now = java.time.ZonedDateTime.of(2026, 11, 30, 15, 4, 9, 0, java.time.ZoneId.of("UTC"))
+
+    private fun facts(toys: List<String> = listOf("Lush", "Hush", "Nora")) = Vars.Facts(
+        name = "Alex", guide = "Sam", toys = toys, toyLevel = 40, battery = 18,
+        elapsed = 125.0, remaining = 3475.0, sessionSeconds = 61.0, now = now, locale = Locale.ENGLISH,
+    )
+
+    private fun fill(t: String, f: Vars.Facts = facts()) = Vars.render(t, f)
+
+    @Test fun namesAndFallbacks() {
+        assertEquals("Hello Alex.", fill("Hello {{name}}."))
+        assertEquals("Hello Alex", fill("Hello {{ name }}"))
+        assertEquals("Hi friend", fill("Hi {{name|friend}}", Vars.Facts(now = now)))
+        assertEquals("|x", fill("{{nonsense}}|{{nonsense|x}}"))
+        assertEquals("plain", fill("plain"))
+    }
+
+    @Test fun dateAndTime() {
+        assertEquals("30 November 2026", fill("{{date}}"))
+        assertEquals("15:04", fill("{{time}}"))
+        assertEquals("Monday 30 November", fill("{{date:%A %-d %B}}"))
+        assertEquals("3:04 PM", fill("{{time:%-I:%M %p}}"))
+        assertEquals("2026-11-30 15:04:09", fill("{{now:%F %T}}"))
+        assertEquals("MON 30 26 334 1", fill("{{date:%^a %e %y %j %u}}"))
+        assertEquals("Good afternoon", fill("Good {{greeting}}"))
+        assertEquals("100%", fill("{{date:100%%}}"))
+    }
+
+    @Test fun toys() {
+        assertEquals("Lush, Hush, Nora", fill("{{toys}}"))
+        assertEquals("Lush, Hush, Nora", fill("{{toys[0:]}}"))
+        assertEquals("Lush", fill("{{toys[0]}}"))
+        assertEquals("Hush and Nora", fill("{{toys[1]}} and {{toys[2]}}"))
+        assertEquals("Nora", fill("{{toys[-1]}}"))
+        assertEquals("Hush, Nora", fill("{{toys[1:3]}}"))
+        assertEquals("Lush, Hush", fill("{{toys[:2]}}"))
+        assertEquals("no toy", fill("{{toys[5]|no toy}}"))
+        assertEquals("none", fill("{{toys[2:1]|none}}"))
+        assertEquals("3", fill("{{toy_count}}"))
+        assertEquals("40%", fill("{{toy_level}}%"))
+        assertEquals("nothing connected", fill("{{toys|nothing connected}}", facts(emptyList())))
+        assertEquals("0 -", fill("{{toy_count}} {{toy_level|-}}", facts(emptyList())))
+    }
+
+    @Test fun timesAndBattery() {
+        assertEquals("1:01 2:05 57:55", fill("{{session_time}} {{elapsed}} {{remaining}}"))
+        assertEquals("57 min 125 s", fill("{{remaining:m}} min {{elapsed:s}} s"))
+        assertEquals("18% on battery", fill("{{battery}}% {{charging|on battery}}"))
+        assertEquals("-", fill("{{elapsed|-}}", Vars.Facts(now = now)))
+    }
+}

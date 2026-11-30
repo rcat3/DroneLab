@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 
+import 'hivesight_vars.dart';
 import 'identity.dart';
 
 /// The most a description can be.
@@ -37,6 +38,19 @@ Set<String> recordingFeatures(Map<String, dynamic> timeline) {
     }
   }
   return used;
+}
+
+/// What a player must be able to do to play the timeline as its author meant, for the manifest's `requires`:
+/// the same as recording.py's requires_of. Words with `{{variables}}` need a player that fills them in; an older
+/// one would show the braces.
+List<String> recordingRequires(Map<String, dynamic> timeline) {
+  for (final e in (timeline['events'] as List? ?? const [])) {
+    final m = e as Map;
+    if ('${m['type']}'.startsWith('words') && hasWordsVariables('${m['text'] ?? ''}')) {
+      return [wordsVariablesRequirement];
+    }
+  }
+  return const [];
 }
 
 double recordingLength(Map<String, dynamic> timeline) {
@@ -89,6 +103,7 @@ Future<SignedRecording> signRecording({
         'origin': origin,
         'length_s': double.parse(length.toStringAsFixed(3)),
         'features': (recordingFeatures(timeline).toList()..sort()),
+        if (recordingRequires(timeline).isNotEmpty) 'requires': recordingRequires(timeline),
         'files': {
           'timeline.json': {'kind': 'timeline', 'size': tl.length, 'sha256': crypto.sha256.convert(tl).toString()},
           for (final e in media.entries) e.key: {'kind': 'media', 'size': e.value['size'], 'sha256': e.value['sha256']},

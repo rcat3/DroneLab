@@ -6,6 +6,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../comm/hivesight_guide.dart';
+import '../../comm/hivesight_vars.dart';
 import '../../comm/hivesight_words.dart';
 import '../theme.dart';
 import 'color_picker.dart';
@@ -281,6 +282,55 @@ class WordsPhraseTab extends StatefulWidget {
 }
 
 class _WordsPhraseTabState extends State<WordsPhraseTab> {
+  /// The variables the Vessel's phone fills in: pick one to put at the cursor.
+  Future<void> _pickVariable(BuildContext context, void Function(String) set) async {
+    final v = await showDialog<String>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Variables'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              "The Vessel's phone fills these in, as they are when the words show, and keeps them up to date. "
+              '{{name|friend}} says friend if there is no name; {{date:%A %-d %B}} takes the usual date and time tokens.',
+              style: TextStyle(fontSize: 12),
+            ),
+          ),
+          for (final v in wordsVariables)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, v.name),
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: '{{${v.name}}}',
+                      style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold),
+                    ),
+                    TextSpan(text: '  ${v.about}\n', style: const TextStyle(fontSize: 12)),
+                    TextSpan(
+                      text: v.example,
+                      style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: Kc.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (v == null) return;
+    final sel = _text.selection;
+    final at = sel.isValid ? sel.start : _text.text.length;
+    final end = sel.isValid ? sel.end : at;
+    final t = _text.text.replaceRange(at, end, '{{$v}}');
+    _text.value = TextEditingValue(
+      text: t,
+      selection: TextSelection.collapsed(offset: at + v.length + 4),
+    );
+    set(t);
+  }
+
   final _text = TextEditingController();
   final _live = TextEditingController();
   double _livePause = 2;
@@ -419,6 +469,22 @@ class _WordsPhraseTabState extends State<WordsPhraseTab> {
             maxLength: wordsMaxLength,
             onChanged: (t) => changed(() => p.text = t),
             decoration: const InputDecoration(hintText: 'What to show', isDense: true, counterText: ''),
+          ),
+          Row(
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.data_object, size: 16),
+                label: const Text('Variables'),
+                onPressed: () => _pickVariable(context, (t) => changed(() => p.text = t)),
+              ),
+              if (unknownWordsVariables(p.text).isNotEmpty)
+                Expanded(
+                  child: Text(
+                    'Not a variable: ${unknownWordsVariables(p.text).map((v) => '{{$v}}').join(', ')}',
+                    style: gSmall.copyWith(color: Colors.orange),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 6),
           Wrap(

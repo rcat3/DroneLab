@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../comm/comm_controller.dart';
 import '../comm/hivesight_recording.dart';
+import '../comm/hivesight_vessel_facts.dart' show VesselFacts;
 import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
@@ -309,10 +310,12 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   }
   // Toys go to our unit as this author's, under the Vibe permissions, with the unit's lease
   final toys = withToys ? VesselToys(comm, r.authorHex, _channel) : null;
+  final facts = VesselFacts(comm, _channel);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':
         toys?.dispose();
+        facts.dispose();
         comm.setVesselView(false);
       case 'toys':
         toys?.onCommand(call.arguments as String);
@@ -329,6 +332,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
       'media': jsonEncode(r.mediaRanges),
       'title': r.title,
       'author': author,
+      'name': comm.server.username,
       'lightPulse': choice,
       'toys': withToys,
       'description': r.description.trim(),
@@ -339,6 +343,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
     comm.setVesselView(true);
   } on PlatformException catch (e) {
     toys?.dispose();
+    facts.dispose();
     return e.message ?? "Couldn't open HiveSight";
   }
   return null;
