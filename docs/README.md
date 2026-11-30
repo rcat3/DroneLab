@@ -16,7 +16,7 @@ New here?  Start with the [project page](../README.md).
   - [Speaker model](build/speaker-housing.md): parts, printing and putting it together.
   - [Low-profile model](build/low-profile-housing.md): parts, printing and putting it together.
 - [Installing the Firmware](building-firmware.md): the web installer, flashing a release by hand, or building it yourself, and updating.
-- [First Start](build/first-start.md): rotation, levelling, the voice effect, and your own images and sounds.
+- [First Start](build/first-start.md): rotation, leveling, the voice effect, and your own images and sounds.
 - [Installing the App](app/installing.md): the DroneLab app for Android, and [connecting](app/connecting.md) it to the unit.
 
 ## Using it (HiveMind and the app)

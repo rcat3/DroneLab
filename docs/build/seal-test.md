@@ -39,7 +39,7 @@ The quick test shows four numbers, with one line of advice about the worst probl
 
 - **Spare**, graded: how far over full volume (100% *Effect Volume*) *Natural* could go before it feeds back.  This is the result that matters.
 - **Leak**: how much of the hiss the microphones hear, against how loud the board played it.
-- **Echo**: how much of it is left after echo cancelling.
+- **Echo**: how much of it is left after echo canceling.
 - **Mics**, graded: whether the two microphones hear your voice the same.
 
 The grades are **good**, **fair** (it works, but not as well as a good build) and **check** (something's wrong: the advice says where to look).  The numbers are in decibels (dB), a scale where every 6 dB is double or half: 10 dB is a big difference, 1 dB barely there.  Run to run, the same unit reads within a dB or two.

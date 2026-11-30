@@ -18,7 +18,7 @@ Registered in `Sender._register_commands` with a handler, a schema and a
 line of help. A schema field has a type (`string`, `int`, `number`, `bool`,
 `object`, `array`, `any`) and optionally `required`, `min`/`max`, `enum`,
 `max_len`, `nullable`. Unknown fields are refused, except for commands that
-pass more on (`words` carries font, size, colour...). To add one: write
+pass more on (`words` carries font, size, color...). To add one: write
 `async def _cmd_x(self, msg)` and register it. `describe()` lists them all
 with their fields: the docs, client library and MCP server are made from it.
 

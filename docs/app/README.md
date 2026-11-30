@@ -15,7 +15,7 @@ The DroneLab app is where DroneLab happens.  It links you to the rest of the hiv
 - **[Voice](voice.md)**: talk to other drones and hear them, like a radio, over the internet through a shared server, or unit to unit with no signal at all.  Your voice goes out through your voice effect; theirs comes to your headphones, through the phone.  [Call](voice.md#calls) one drone to talk alone.
 - **[Text](text.md)**: text one drone, a channel, or everyone who can hear you, in a conversation for each, with photos over the server and emoji reactions; and from any of them, put words or pictures on their displays, if they've allowed you.
 - **[HiveMind Control](control.md)**: run other drones' [toys](../features/toys.md) by channel, put words or pictures on their displays, and play sounds from their speakers, if they've allowed you, from a conversation; and set up which channel your own toys follow.
-- **[Vibe Patterns](patterns.md)**: make your own patterns, keep those sent you, and pick favourites for your unit.
+- **[Vibe Patterns](patterns.md)**: make your own patterns, keep those sent you, and pick favorites for your unit.
 - **[Permissions](permissions.md)**: choose who can control your display, speaker and toys, accept or decline their requests, and see a log of every command that came.
 - **[Record](record.md)**: record your voice effect to the phone as WAV files, from the unit's mic or the phone's, for videos, with a beep to line it up with the camera, or to send to play from someone's speaker.
 - **[Remote](remote.md)**: everything on the unit's display, from the phone, so nobody has to reach the display in the mask.
@@ -53,10 +53,10 @@ Four tabs along the bottom, and the status strip along the top of every one:
 | 2 | **Server** (a cloud) | Green while it's connected to the hive's server, for the [cloud link](voice.md#two-links-server-and-direct). |
 | 3 | **Direct** (an antenna) | Green while [direct mode](voice.md#two-links-server-and-direct) is on, with how many units it hears nearby. |
 | 4 | **Requests** (a raised hand) | Yellow, with how many, while someone's [asking to control](permissions.md#requests) something of yours.  Gone when there are none. |
-| 5 | **Arrows** | Up, pink: your voice is going out.  Down, green: you're hearing someone.  Down, grey: someone's talking on another direct channel nearby, which you can't hear. |
+| 5 | **Arrows** | Up, pink: your voice is going out.  Down, green: you're hearing someone.  Down, gray: someone's talking on another direct channel nearby, which you can't hear. |
 | 6 | **Battery** | Your unit's charge, with a bolt while it charges.  It turns red at 15%. |
 
-A grey icon is a link that's off, or not connected.  Tap the strip to pull down the [links sheet](connecting.md#the-links-sheet), which connects or disconnects each one, and opens Permissions.
+A gray icon is a link that's off, or not connected.  Tap the strip to pull down the [links sheet](connecting.md#the-links-sheet), which connects or disconnects each one, and opens Permissions.
 
 ### Other signs
 

@@ -10,7 +10,7 @@ Back to [the app](README.md).
 
 <img src="../images/app/permissions_features.png" width="300" alt="The Features tab for the Terminal: Nobody, Allowed or Anyone, Ignore broadcasts and Ignore channel commands, and each person with a switch">
 
-Pick a feature from the chips at the top, *VIBE*, *DISPLAY*, *SOUNDS* and *HIVESIGHT*, and any more to come, to see one at a time.  A feature set to *NOBODY* has its icon greyed.
+Pick a feature from the chips at the top, *VIBE*, *DISPLAY*, *SOUNDS* and *HIVESIGHT*, and any more to come, to see one at a time.  A feature set to *NOBODY* has its icon grayed.
 
 **Who can control it**:
 
@@ -48,10 +48,10 @@ People are known by their identity, not their name: their app signs each command
 
 A request appears when someone who isn't allowed sends you a command for a feature set to *ALLOWED*.  Their command isn't carried out, and they aren't told either way: they just send, and it works once you've allowed them.  Several commands from one person make one request, with each feature they tried and their latest command.
 
-- **Accept** asks what to allow them.  The feature they asked for is already ticked; tick others to allow those too, or **Allow all**.  A feature you've set to *NOBODY* can be ticked: it takes effect when you turn it back on.
+- **Accept** asks what to allow them.  The feature they asked for is already checked; check others to allow those too, or **Allow all**.  A feature you've set to *NOBODY* can be checked: it takes effect when you turn it back on.
 - **Decline** leaves everything as it was, and moves them to [Declined](#declined).
 
-<img src="../images/app/permissions_accept.png" width="300" alt="Allow Hal to control: Vibe ticked, Terminal not, and Allow all or Allow">
+<img src="../images/app/permissions_accept.png" width="300" alt="Allow Hal to control: Vibe checked, Terminal not, and Allow all or Allow">
 
 A request is only made while the app's linked to your unit: with your phone away, commands from people you haven't allowed simply aren't carried out.
 
@@ -85,7 +85,7 @@ Accepting, declining and allowing are noted too, in pink.  It keeps the last 500
 
 ## What others see
 
-Each unit tells the others what its wearer lets others control: over the server through its app, and over direct mode in the unit's own hello.  It says each feature that's *ALLOWED* or *ANYONE*, and leaves out those set to *NOBODY*, *Vibe* while no toy is connected, and *Sounds* on a unit without a speaker.  For Vibe, it also says which channels your toys follow, so their apps grey out the rest.  It says nothing about who in particular you've allowed.
+Each unit tells the others what its wearer lets others control: over the server through its app, and over direct mode in the unit's own hello.  It says each feature that's *ALLOWED* or *ANYONE*, and leaves out those set to *NOBODY*, *Vibe* while no toy is connected, and *Sounds* on a unit without a speaker.  For Vibe, it also says which channels your toys follow, so their apps gray out the rest.  It says nothing about who in particular you've allowed.
 
 <img src="../images/app/person_capabilities.png" width="300" alt="What RCat-Linux2 lets others control: under Toys, Vibe, and under Display unit, Terminal, both only people they allow">
 

@@ -7,7 +7,7 @@ There are two ways, and they suit different things:
 | | |
 |---|---|
 | **A live guide**: the Guide's *Scripts* | Drives a session that's running, a cue at a time, with a Vessel in the headset.  A script paces a breathing exercise to the second; an AI watches what you tell it and decides what's next. |
-| **An authoring guide**: the authoring server | Builds a recording with no session at all, then checks it and saves it to be played.  An AI turns "a ten minute descent, warm colours, slow words" into a file, and previews it for you before it's saved. |
+| **An authoring guide**: the authoring server | Builds a recording with no session at all, then checks it and saves it to be played.  An AI turns "a ten minute descent, warm colors, slow words" into a file, and previews it for you before it's saved. |
 
 Both are for people who are comfortable with a command line and an AI tool such as [Claude Code](https://claude.com/claude-code), or a script of their own.  They work on the Guide's computer, from the `hivesight-sender` folder in the Linux app's folder.
 
@@ -21,7 +21,7 @@ In the Guide's top bar, **SCRIPTS** decides who may connect.  It's off every tim
 
 <p align="center"><img src="../images/hivesight/guide_scripts.png" width="480" alt="The Scripts box: Off, This computer or Network, who's connected, and the tokens"></p>
 
-A program needs a **token**: *New token…* makes one with the things it may do (change settings, show words, put pictures on, play music, run toys, use the camera, flash the light pulse, look at the preview), and for how long.  Camera and light pulse are off in a new token unless you tick them.  Deleting a token, or turning scripts off, sends the program away at once.  The Guide keeps a log of **what scripts did**.
+A program needs a **token**: *New token…* makes one with the things it may do (change settings, show words, put pictures on, play music, run toys, use the camera, flash the light pulse, look at the preview), and for how long.  Camera and light pulse are off in a new token unless you check them.  Deleting a token, or turning scripts off, sends the program away at once.  The Guide keeps a log of **what scripts did**.
 
 Whatever a script asks for is held to limits on the Guide's side (twenty cues a second at most, the picture's look can change only six times a second so a script can't strobe it, and its light pulse can't go above 3 Hz), and to the Vessel's own permissions, so it can't do anything the Vessel hasn't allowed.  If a script drops out part way through, the session fades out and waits for you to take it back.
 
@@ -38,7 +38,7 @@ The details, the scopes and the limits are in [the Guide API](../development/hiv
 
 ## Making a recording from an idea
 
-The **authoring server** lets an AI build a recording from nothing, on the computer, with no Vessel or session.  It can write the timeline of cues, make pictures and tones, speak phrases aloud in a synthetic voice, add films and music from your folders, check it all against the same rules as the Guide's editor and the Vessel's limits, preview it, and save it, signed with your key.  Ask for what you'd like, and look at the result in the [timeline editor](recordings.md#edit-one).
+The **authoring server** lets an AI build a recording from nothing, on the computer, with no Vessel or session.  It can write the timeline of cues, make pictures and tones, speak phrases aloud in a synthetic voice, add videos and music from your folders, check it all against the same rules as the Guide's editor and the Vessel's limits, preview it, and save it, signed with your key.  Ask for what you'd like, and look at the result in the [timeline editor](recordings.md#edit-one).
 
     claude mcp add hivesight-author -- /usr/bin/python3 /path/to/DroneLab/hivesight-sender/hivesight_author_mcp.py
 

@@ -44,7 +44,7 @@ The board's **BOOT** button switches *Play on speaker* off and on, to stop feedb
 
 ## Seal Test
 
-The *Seal Test* page, the last in the Voice feature, checks how far over full volume the voice effects can go before they feed back.  It listens to the room, plays a hiss through the speaker and measures how much of it the microphones hear (the leak) and how much is left after echo cancelling, then beeps and listens to you say "aaah" to check the two microphones hear you equally.  A full test does the same one band of pitches at a time, and a feedback check turns *Natural* up until it feeds back.  See [The Seal Test](../build/seal-test.md) for what each result means and what to check.
+The *Seal Test* page, the last in the Voice feature, checks how far over full volume the voice effects can go before they feed back.  It listens to the room, plays a hiss through the speaker and measures how much of it the microphones hear (the leak) and how much is left after echo canceling, then beeps and listens to you say "aaah" to check the two microphones hear you equally.  A full test does the same one band of pitches at a time, and a feedback check turns *Natural* up until it feeds back.  See [The Seal Test](../build/seal-test.md) for what each result means and what to check.
 
 The remote's API can start it too, with `POST /api/seal?start=1` (`2` the full test, `3` the feedback check, `0` stops it), and `/api/state` has its progress and result under `seal`.  The board's serial log prints each result in full.
 

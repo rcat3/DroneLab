@@ -2,7 +2,7 @@
 
 A recording is a HiveSight session that plays by itself.  The Vessel opens it on their phone, puts the phone in the headset, and it runs from the first fade-in to the end: the picture, the words, the sound, and, if they say yes, their toys.  No Guide is needed, and no network.  Back to [HiveSight](README.md).
 
-A recording is one file ending in `.hivesight`.  It holds a timeline of what to show and when, the pictures, films and sounds it uses, and its author's signature.  It can be a few kilobytes (words and settings only) or several gigabytes (a feature-length film).
+A recording is one file ending in `.hivesight`.  It holds a timeline of what to show and when, the pictures, videos and sounds it uses, and its author's signature.  It can be a few kilobytes (words and settings only) or several gigabytes (a feature-length video).
 
 ## Playing one
 
@@ -14,20 +14,20 @@ There are three ways, and they combine: record a live session, edit one on a tim
 
 ### Record a live session
 
-In a [Guide session](guiding.md), press **RECORD** in the top bar and run the session as you like.  The Guide keeps everything you do: the settings, the words, the pictures and films you put on, the music you play, your voice as the Vessel heard it (with its effect and mute), and what you did with the toys.  A camera you put on air is kept as a video of what the Vessel saw.
+In a [Guide session](guiding.md), press **RECORD** in the top bar and run the session as you like.  The Guide keeps everything you do: the settings, the words, the pictures and videos you put on, the music you play, your voice as the Vessel heard it (with its effect and mute), and what you did with the toys.  A camera you put on air is kept as a video of what the Vessel saw.
 
 Press it again to stop.  The Guide gets the recording ready, then asks for:
 
 - a **title**, and
 - a **note**, which whoever plays it reads first: what it is, what it uses, how to settle in.
 
-It also offers to **keep only the part used** of each film you played: if you used 30 seconds of a two-hour film, the recording holds those 30 seconds and not the whole film.  Then it signs the recording with your key and saves it in `~/Documents/HiveSight`.
+It also offers to **keep only the part used** of each video you played: if you used 30 seconds of a two-hour video, the recording holds those 30 seconds and not the whole video.  Then it signs the recording with your key and saves it in `~/Documents/HiveSight`.
 
 ### Edit one
 
 The pencil in the top bar opens the recordings tools:
 
-- **My recordings** lists the recordings in your folder.  For each one: open it in the editor, share it with a code, change its title and note, trim its films, show it in the folder, export it as a video, delete it.
+- **My recordings** lists the recordings in your folder.  For each one: open it in the editor, share it with a code, change its title and note, trim its videos, show it in the folder, export it as a video, delete it.
 - **Open a recording to edit** takes any `.hivesight` file.
 - **Make a new recording** starts from black.
 
@@ -37,7 +37,7 @@ The editor works like a video editor.  The **media** panel has your files and th
 
 - Drag a clip to move it and its edges to resize it.  Overlapping two pictures makes a fade or a dissolve between them; overlapping two tracks of music crossfades them.  Select several clips with Shift or Ctrl, or by drawing a box over them.
 - Split at the playhead, duplicate, delete, undo and redo.
-- Drag files in from the media panel, or *Add files* to bring in pictures, films and sounds.  A film can be watched in a source monitor, and the part you mark with `[` and `]` is what goes in.
+- Drag files in from the media panel, or *Add files* to bring in pictures, videos and sounds.  A video can be watched in a source monitor, and the part you mark with `[` and `]` is what goes in.
 - The *Effects* track holds the spiral, binaural beats, the light pulse, the screen's look, dimming, volume and pan and zoom.  Each one is a clip that sets a setting when it starts, glides it in, and puts it back when it ends.
 
 The preview is an approximation: binaural beats and the typing sounds are made up for it, and the motion of words, the light pulse, toys, panning and voice effects aren't shown.  The light pulse is never flashed in the editor.  The real thing is drawn on the Vessel's phone, so play it there before you share it.

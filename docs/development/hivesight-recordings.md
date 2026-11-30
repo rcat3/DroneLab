@@ -16,7 +16,7 @@ file can be played where it lies; zip64 for big ones):
 | `media/...` | the videos and pictures the timeline points at, stored as they were (a video plays from where it lies in the zip) |
 
 The signature covers the manifest's bytes as stored, so nothing is
-canonicalised; the hashes in it tie every other file to it. The Vessel checks
+canonicalized; the hashes in it tie every other file to it. The Vessel checks
 the signature and the timeline's hash each time it opens one, and every
 file's hash once, at import.
 
@@ -66,13 +66,13 @@ event. `events` are sorted by `t` (seconds):
   under its Vibe permissions, with the unit's lease (the same as in a live session). A
   recording is for one Vessel: the toys of the first Vessel driven while recording are kept.
   The player asks first ("Use my toys", off to begin with), needs Vibe not off and "Ignore
-  toys" off, and ticking it allows the author on Vibe. Whatever's playing stops at the end
+  toys" off, and checking it allows the author on Vibe. Whatever's playing stops at the end
   and when the viewer is left.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
 A recording can only set the sections `mix`, `beats`, `fx`, `spiral`, `photic`,
 `image` (the still's `zoom`, `x`, `y` and `fit`: placed in the eye's frame the way the
-Guide's sender does) and `color` (`rgb`, for a colour on the picture). The lens calibration (`view.*`), the stream and the preview are
+Guide's sender does) and `color` (`rgb`, for a color on the picture). The lens calibration (`view.*`), the stream and the preview are
 the Vessel's own, and are ignored. Playback starts from the defaults for
 those sections. The light pulse needs the Vessel's consent (a dialog before
 playing, and "Ignore light pulses" off in Permissions) and keeps the same
@@ -107,12 +107,12 @@ Whatever is put on the picture is recorded as a `picture` cue, taking the
 switcher's effect and time as they were then, and the file it came from
 (a video, a still, a built-in logo video) is copied into `media/` when the
 recording is kept: the sender writes the zip, streaming the files, once the
-Guide page has signed a manifest that lists their hashes. A colour or black
+Guide page has signed a manifest that lists their hashes. A color or black
 is just a cue. The camera (and the test pattern) is kept while it's on the
 picture, as an MP4 of what the Vessels see (`clipwriter.py`, both eyes side by side,
 x264 at 6 Mbit/s), a new clip each time it's taken, and the picture cue points at it.
 
-A video is copied whole, so a few seconds of a long film would cost all of it. When Record stops,
+A video is copied whole, so a few seconds of a long video would cost all of it. When Record stops,
 the sender also makes a copy of each video cut down to the part the cues use (`trim.py`: `spans` works the
 used part out from the picture cues, pauses, seeks and the time a fade or dissolve keeps the old one on, plus
 a margin; `ffmpeg -c copy` cuts from the keyframe before it, so nothing is re-encoded; `shift` moves
@@ -185,7 +185,7 @@ recordings; the id in the manifest follows the title, so the Vessels see a chang
 In the desktop Guide, the pencil button in the top bar opens a recording (`lib/ui/guide/timeline_editor.dart`).
 It is laid out like a video editor: the media panel (files, and cue templates to drag) at the upper left, the preview
 with its transport (play, skip, frame step, start and end) at the upper right, the inspector for the selected clip
-beside them, and the timeline across the bottom with a ruler, a playhead and labelled tracks. Entering the Guide grows
+beside them, and the timeline across the bottom with a ruler, a playhead and labeled tracks. Entering the Guide grows
 the window to fit (`lib/ui/desktop_window.dart`, a method channel on Linux's `my_application.cc`) and leaving puts it back.
 
 **Clips, not cues.** The file still holds only the cue list; the editor works on a clip model
@@ -251,7 +251,7 @@ under `media/<name>`. Files no cue uses are left out when it is saved. "Built-in
 videos (the logos, from `hivesight-sender/builtin`) as a looping picture, the way a recording made live keeps them.
 
 Toys clips are made as a channel list (`ToyCue`, `lib/comm/hivesight_toy_cue.dart`, tested): a 0 to 20 level for each of
-V1 to V6, and optionally one of the built-in patterns with its speed, or one from the app's pattern library (favourites
+V1 to V6, and optionally one of the built-in patterns with its speed, or one from the app's pattern library (favorites
 first). A custom pattern is a set by hash (`ToyCue.hash`) with the pattern's parts (0x45 cues, `ToyParts.cuesFor`) just
 before it at the same time, as a recording made live has them; `ToyParts.tidy` runs after each edit. The preview lists
 where each channel has been left, and never sends anything: the Vessel's own permissions decide what is done on playback.
@@ -262,31 +262,31 @@ of tagged effect cues checked on a real Vessel, use on a tablet.
 ## Dissolve
 
 The renderer holds two pictures, as two `PictureSlot`s (`cur` is the one on show). Each has its own mode
-(black, film, still, colour), size, layout and textures: an external texture and a `SurfaceTexture` for a
-film, a 2D texture for a still. The shader makes `pic()` and `picB()` from one template and mixes them by
+(black, video, still, color), size, layout and textures: an external texture and a `SurfaceTexture` for a
+video, a 2D texture for a still. The shader makes `pic()` and `picB()` from one template and mixes them by
 `uMixB` (`dissolveT`) before the look settings, so the spiral, words and light pulse sit over the mix and
 nothing dips. The first slot's texture units are 0 and 1, the second's 2 and 3.
 
 `Pictures.dissolve` does this: the picture going out is frozen with its current look (a still's zoom,
-place and fit, a colour), because the settings (`image.*`, `color.rgb`) now belong to the one coming in;
+place and fit, a color), because the settings (`image.*`, `color.rgb`) now belong to the one coming in;
 the new picture is loaded into the other slot; when it has its first picture `dissolveT` runs 0 to 1 over
 `s`; then `promote()` swaps the slots and lets the old one go (`PictureFlow.dissolve` is the order of it,
 tested without Android). A video going out fades its sound over the dissolve and one coming in fades in.
 A new `picture` cue during a dissolve settles it first (it goes to whichever picture was nearer).
 
-Film to film needs two decoders at once. If the second one can't start, or gives no picture in 2 seconds,
-the old film is stopped where it is (its slot keeps the last frame) and the new one tries again, so the
-dissolve still goes from the old film's last picture and nothing dips to black.
+Video to video needs two decoders at once. If the second one can't start, or gives no picture in 2 seconds,
+the old video is stopped where it is (its slot keeps the last frame) and the new one tries again, so the
+dissolve still goes from the old video's last picture and nothing dips to black.
 
 The editor's preview draws the same: `PreviewState.under` is the picture going out, whole, under the new
-one at `alpha`. A film that was on holds at the place it had got to (it doesn't play under the dissolve).
+one at `alpha`. A video that was on holds at the place it had got to (it doesn't play under the dissolve).
 
 ## Exporting as a video
 
 `tools/hivesight-sender/export.py RECORDING OUT.mp4 [--eye left|right|both] [--layout sbs|hsbs|tb|htb] [--size 1280x720] [--fps 30] [--frame picture|vessel] [--to S]` plays a recording offline into an ordinary H.264 + AAC MP4. A recording is a script, so nothing is captured: `preview.Renderer` draws every frame (one eye, no lens distortion), `exportaudio.Mixer` mixes the sound, and ffmpeg encodes both.
 
 - Frames are drawn in parallel by stretches of the timeline, each into its own MP4, then joined with the sound. Videos in the recording are read in order from one ffmpeg each (`VideoFrames`).
-- Sound follows the Vessel's AudioEngine: voice (pan, auto-pan), music, a film's own sound, tone or noise binaural beats, pink noise, with the settings looked at 20 times a second. Not included: the sound of typed words, toys.
+- Sound follows the Vessel's AudioEngine: voice (pan, auto-pan), music, a video's own sound, tone or noise binaural beats, pink noise, with the settings looked at 20 times a second. Not included: the sound of typed words, toys.
 - `--frame picture` crops the field to the picture so it fills the frame; `vessel` keeps the whole field the Vessel sees, border included.
 - Limits are those of `preview.py` (no light pulse, word depth or most word motion). On a 24-core desktop 720p30 draws about 3x faster than real time for words and spirals.
 - `--eye both` draws both eyes (`Renderer(stereo=True)`): each shows its half of a side-by-side or top-bottom picture, `fx.swap` and `fx.mono` work as on the Vessel, and words get the Vessel's depth offset (the plane at 1/nearness seen from `EYE_HALF` either side). `--size` is one eye's; `sbs` doubles the width, `hsbs` squeezes each eye to half the width so the file stays that size (`tb`, `htb` likewise).
