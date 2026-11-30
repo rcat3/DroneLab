@@ -79,7 +79,7 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td width="190" align="center"><a href="docs/features/comms.md"><img src="docs/images/screens/comm_status.png" width="170" alt="The Comms status screen"></a></td>
 <td>
 <h3>HiveMind (Comms)</h3>
-<p>The unit is the hive's voice and face on the outside of the mask: it links to your phone over Bluetooth, and the display shows which drone is transmitting, with its avatar.  A cheap Bluetooth camera remote makes a talk button.</p>
+<p>The display unit is the hive's voice and face on the outside of the mask: it links to your phone over Bluetooth, and the display shows which drone is transmitting, with its avatar.  A cheap Bluetooth camera remote makes a talk button.</p>
 <p>HiveMind can operate in two modes:</p>
     <ul><li><b>Cloud mode:</b> through the wearer's phone to the hive's <a href="https://www.mumble.info">Mumble</a> server, so distance doesn't matter.  People without a mask join from the DroneLab app or any Mumble app.  Set up your own Mumble server, or pay a third party for managed hosting.  The choice is yours.</li><li><b>Direct mode</b> <i>(experimental)</i>: unit to unit over the radio, with no server, internet or phone signal.  For demos, scenes and drones close together, across a room at most: the board's small built-in antenna doesn't reach far (<a href="docs/hardware/direct-mode-range.md">why</a>).  Encrypted channels, and relaying through the drones in between.</li></ul>
 <p><a href="docs/features/comms.md">HiveMind (Comms) →</a></p>
