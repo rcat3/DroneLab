@@ -31,6 +31,24 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var dev: BroadcastReceiver? = null
 
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestLocalNetworkIfNeeded()
+    }
+
+    /**
+     * Newer Android versions gate LAN access behind a runtime permission and
+     * silently drop connections without it (the server on the home network
+     * sat at "Connecting..." forever). A fresh install starts without it.
+     */
+    private fun requestLocalNetworkIfNeeded() {
+        val perm = "android.permission.ACCESS_LOCAL_NETWORK"
+        val exists = runCatching { packageManager.getPermissionInfo(perm, 0) }.isSuccess
+        if (exists && checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(perm), 1)
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Do Not Disturb left changed by a view the system killed
