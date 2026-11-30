@@ -119,7 +119,7 @@ class PreviewView extends StatelessWidget {
       builder: (context, box) {
         final h = box.maxHeight;
         final p = st.picture;
-        // One picture: a colour, a still or a video. The one going out under a dissolve doesn't play or sound.
+        // One picture: a colour, a still or a video. The one going out under a dissolve keeps playing (muted) unless a cue had paused it.
         // A video's pane is known by its file, wherever it is in the stack, so it stays open as the video goes from
         // coming in, to showing, to going out under another (and isn't loaded again each time). The same file twice
         // is told apart by its place.
@@ -147,7 +147,7 @@ class PreviewView extends StatelessWidget {
                   : VideoPane(
                       file: video!('${src['file']}'),
                       at: p.videoAt,
-                      playing: playing && !p.held && !under,
+                      playing: playing && !p.held,
                       loop: src['loop'] == true,
                       layout: '${src['layout'] ?? 'mono'}',
                       volume: under ? 0 : volume * st.number('mix.master', 1) * st.number('mix.media_vol', 1) * p.alpha,
