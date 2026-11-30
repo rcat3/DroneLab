@@ -97,8 +97,8 @@ object Vars {
     /** Whether [raw] has anything to fill in. */
     fun has(raw: String) = raw.contains("{{")
 
-    private val tag = Regex("\\{\\{(.*?)}}", RegexOption.DOT_MATCHES_ALL)
-    private val expr = Regex("^([a-z_]+)\\s*(?:\\[([^\\]]*)])?\\s*(?::(.*))?$", RegexOption.DOT_MATCHES_ALL)
+    private val tag = Regex("\\{\\{(.*?)\\}\\}", RegexOption.DOT_MATCHES_ALL)
+    private val expr = Regex("^([a-z_]+)\\s*(?:\\[([^\\]]*)\\])?\\s*(?::(.*))?$", RegexOption.DOT_MATCHES_ALL)
 
     /** [raw] with its variables filled in. */
     fun render(raw: String, f: Facts? = null): String {
