@@ -28,9 +28,13 @@ All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android ph
 <tr>
 <td width="290" align="center"><a href="docs/app/voice.md"><img src="docs/images/app_hivemind.png" width="270" alt="The DroneLab app's Voice tab: the Cloud Server and Direct channels, each with the one talked to and the others to move to, and the talk button"></a></td>
 <td>
-<p>Push to talk, or just speak, and your voice, through the effect of your choice, goes straight into every other drone's headphones.  Texts travel the same link, with photos and reactions, and so do the hive's orders: any drone can text any other, and with a drone's consent, the hive can run its toys, put words or a picture on its display, or play a sound from its speaker.  With DroneLab's consent model, you choose who's orders will be followed.  You can change your mind at anytime.</p>
-<p>HiveMind works in two modes:</p>
-<ul><li><b>Cloud mode:</b> through the phone to the hive's <a href="https://www.mumble.info">Mumble</a> server, so distance doesn't matter, and people without a unit join from the app alone, or any Mumble app.  Set up your own Mumble server, or pay a 3rd party for managed hosting.  The choice is yours.</li><li><b>Direct mode</b> <i>(experimental)</i>: unit to unit over the radio, with no server, internet or phone signal.  For demos, scenes and drones close together, across a room at most (<a href="docs/hardware/direct-mode-range.md">why</a>).</li></ul>
+<p>Link every drone into one mind, with or without a display unit.  In the DroneLab app you can:</p>
+<ul>
+<li><b>Talk to the hive.</b>  Push to talk, or just speak, and your voice, through the effect of your choice, goes straight into every other drone's headphones.</li>
+<li><b>Text the hive.</b>  Any drone can text any other, or a whole channel, with photos and reactions.</li>
+<li><b>Send and receive orders.</b>  With a drone's consent, you can run its toys, put words or a picture on its display, or play a sound from its speaker.  And the same goes for you.</li>
+</ul>
+<p>Consent comes first: you choose whose orders are followed, and you can change your mind at any time.  Someone new must always ask.</p>
 <p><a href="docs/app/voice.md">Talking</a> · <a href="docs/app/text.md">Texting</a> · <a href="docs/app/control.md">HiveMind Control</a> · <a href="docs/app/permissions.md">Permissions</a> · <a href="docs/features/comms.md">How HiveMind works</a></p>
 </td>
 </tr>
@@ -75,9 +79,9 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td width="190" align="center"><a href="docs/features/comms.md"><img src="docs/images/screens/comm_status.png" width="170" alt="The Comms status screen"></a></td>
 <td>
 <h3>HiveMind (Comms)</h3>
-<p>Link every drone in the hive into one mind.  Push to talk, or just speak, and your voice, through the effect of your choice, goes straight into every other drone's headphones, while the display shows which drone is transmitting, with its avatar.  Texts travel the same link, and so do the hive's orders: any drone can text any other, and with a drone's consent, the hive can put words on its terminal or run its toys.  A cheap Bluetooth camera remote makes a talk button.</p>
+<p>The unit is the hive's voice and face on the outside of the mask: it links to your phone over Bluetooth, and the display shows which drone is transmitting, with its avatar.  A cheap Bluetooth camera remote makes a talk button.</p>
 <p>HiveMind can operate in two modes:</p>
-    <ul><li><b>Cloud mode:</b> through the wearer's phone to the hive's <a href="https://www.mumble.info">Mumble</a> server, so distance doesn't matter.  People without a mask join from the DroneLab app or any Mumble app.</li><li><b>Direct mode</b> <i>(experimental)</i>: unit to unit over the radio, with no server, internet or phone signal.  For demos, scenes and drones close together, across a room at most: the board's small built-in antenna doesn't reach far (<a href="docs/hardware/direct-mode-range.md">why</a>).  Encrypted channels, and relaying through the drones in between.</li></ul>
+    <ul><li><b>Cloud mode:</b> through the wearer's phone to the hive's <a href="https://www.mumble.info">Mumble</a> server, so distance doesn't matter.  People without a mask join from the DroneLab app or any Mumble app.  Set up your own Mumble server, or pay a third party for managed hosting.  The choice is yours.</li><li><b>Direct mode</b> <i>(experimental)</i>: unit to unit over the radio, with no server, internet or phone signal.  For demos, scenes and drones close together, across a room at most: the board's small built-in antenna doesn't reach far (<a href="docs/hardware/direct-mode-range.md">why</a>).  Encrypted channels, and relaying through the drones in between.</li></ul>
 <p><a href="docs/features/comms.md">HiveMind (Comms) →</a></p>
 </td>
 </tr>
@@ -86,8 +90,9 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td>
 <h3>Sound Visualizers</h3>
 <p>Seven animated displays of the wearer's voice and whatever the speaker is playing: KITT's voice box, a 3D spectrum terrain, an oscilloscope, a spinning halo, an aurora, orbits and ripples.</p>
+<p>The simplest is the <a href="docs/features/voice-ring.md">voice ring</a>: a glowing ring around the edge of the display that pulses as the wearer speaks.</p>
 <p><a href="docs/features/visualizer.md"><img src="docs/images/screens/visualizer_kitt.png" width="88" alt="KITT" title="KITT"></a> <a href="docs/features/visualizer.md"><img src="docs/images/screens/visualizer_terrain.png" width="88" alt="Terrain" title="Terrain"></a> <a href="docs/features/visualizer.md"><img src="docs/images/screens/visualizer_scope.png" width="88" alt="Scope" title="Scope"></a> <a href="docs/features/visualizer.md"><img src="docs/images/screens/visualizer_orbit.png" width="88" alt="Orbit" title="Orbit"></a> <a href="docs/features/visualizer.md"><img src="docs/images/screens/visualizer_ripples.png" width="88" alt="Ripples" title="Ripples"></a></p>
-<p><a href="docs/features/visualizer.md">Sound Visualizer →</a></p>
+<p><a href="docs/features/visualizer.md">Sound Visualizer →</a> · <a href="docs/features/voice-ring.md">Voice Ring →</a></p>
 </td>
 </tr>
 <tr>
@@ -100,11 +105,11 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 </td>
 </tr>
 <tr>
-<td width="190" align="center"><a href="docs/features/images.md"><img src="docs/images/screens/images_katcorp.png" width="170" alt="The KatCorp logo with the voice ring around it"></a></td>
+<td width="190" align="center"><a href="docs/features/images.md"><img src="docs/images/screens/images_katcorp.png" width="170" alt="The KatCorp logo on the display"></a></td>
 <td>
-<h3>Images and the voice ring</h3>
-<p>Any picture or animated GIF, built in or from a micro SD card, with a glowing ring around the edge that pulses as the wearer speaks.</p>
-<p><a href="docs/features/images.md">Images →</a> · <a href="docs/features/voice-ring.md">Voice Ring →</a></p>
+<h3>Images</h3>
+<p>Any picture or animated GIF, built in or from a micro SD card.</p>
+<p><a href="docs/features/images.md">Images →</a></p>
 </td>
 </tr>
 <tr>
