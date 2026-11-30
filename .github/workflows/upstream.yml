@@ -1,0 +1,60 @@
+# Weekly: do the newest Flutter and the newest ESP-IDF still build and pass
+# the tests? tests.yml pins both, so a pull request never fails because
+# upstream moved. This is where upstream moving shows up instead, early, while
+# there's time to deal with it before the pins have to move.
+#
+# A failure here means "the next bump of the pin will need work", not that
+# anything shipped is broken. Fix it, then bump FLUTTER_VERSION or the
+# espressif/idf tag in the workflows.
+
+name: Upstream
+
+on:
+  schedule:
+    - cron: '17 5 * * 1'      # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter:
+    name: Newest Flutter (stable)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg, for the tests that make a test video
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Flutter
+        run: |
+          git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - name: Version
+        run: flutter --version
+      - name: Analyze and test
+        working-directory: app
+        run: |
+          flutter config --no-analytics
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+
+  firmware:
+    name: Newest ESP-IDF (release)
+    runs-on: ubuntu-latest
+    container: espressif/idf:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py --version
+          python -m pip install pillow
+          tools/release/build_firmware.sh dist
