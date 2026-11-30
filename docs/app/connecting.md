@@ -4,7 +4,7 @@ The only link the app needs is to **your unit**, over Bluetooth.  With just that
 
 A **Mumble server** on the internet is **optional**.  Join one only if your hive uses one, to reach drones who aren't nearby.
 
-Both are set up once, in *Setup*, behind the gear at the top of the Voice tab, under *Get connected*.  Each step gets a green tick once it's done.  After that, the app connects to them by itself whenever it starts.
+Both are set up once, in *Setup*, behind the gear at the top of the Voice tab, under *Get connected*.  Each step gets a green check mark once it's done.  After that, the app connects to them by itself whenever it starts.
 
 <img src="../images/app/setup_connected.png" width="300" alt="Setup's Get connected section: the unit paired and connected, the server joined, and Identity with the avatar, name and identity">
 
@@ -37,7 +37,7 @@ Tap *Set up* by *Join the server*, and fill in what the hive's server needs.  Yo
 - **Server password**: if it has one.
 - **Buffer**: how long the others' voices wait before playing, to ride out an uneven connection.  60 ms is right on WiFi; more is smoother on mobile data.
 
-*Save*, and the app connects.  The tick marks the server you're on.  The hive needs one server between everyone: if it hasn't got one yet, see [Setting up a Mumble server](../features/comms.md#setting-up-a-mumble-server).
+*Save*, and the app connects.  A check mark shows the server you're on.  The hive needs one server between everyone: if it hasn't got one yet, see [Setting up a Mumble server](../features/comms.md#setting-up-a-mumble-server).
 
 ### Keeping several servers
 
@@ -45,7 +45,7 @@ Every server you save is kept in the *Saved servers* list at the top of the page
 
 - **Switch**: tap a saved server.  The app leaves the one you're on, joins that one, and closes the page.
 - **Add another**: tap *Add another server*, fill in its details and *Save*.  It joins the new one, and the old one stays in the list.
-- **Forget**: the bin beside a saved server takes it out of the list.  The one you're on has no bin.
+- **Forget**: the trash can beside a saved server takes it out of the list.  The one you're on has no trash can.
 
 A server you join from an [invitation](text.md#inviting-someone-to-your-server) is saved too.  Your name is the same on every server.  The pencil beside the server in the [links sheet](#the-links-sheet) opens this page directly.
 

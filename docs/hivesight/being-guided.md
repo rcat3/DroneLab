@@ -12,7 +12,7 @@ On the phone, tap the status strip at the top to pull down the [links sheet](../
 
 | | |
 |---|---|
-| **Join a session** | Joins the last session you were in again, while it's still open (greyed out until you've joined one).  A first invitation comes as a text, with a Join button. |
+| **Join a session** | Joins the last session you were in again, while it's still open (grayed out until you've joined one).  A first invitation comes as a text, with a Join button. |
 | **Scan a Guide's code** | Joins a session by scanning the QR code on the Guide's screen. |
 | **Recordings** | The recordings on this phone, and a way to import more. |
 | **Get a recording from a code** | Downloads someone's recording by scanning their code. |
@@ -48,7 +48,7 @@ A recording is a file someone made: a session that plays itself, with no Guide a
 2. **Check who made it.**  Each recording is listed with its title, length, size, and who made it.  The phone checks the signature, so if it says it's from someone, it is.  If you don't know them, it says so.
 3. **Tap the recording.**  A box tells you what the recording uses (*words, video, pictures, voice, music, toys, light pulse*), how long it is, and the author's note about it.  It also tells you:
    - if it asks to use the **light pulse**, with the seizure warning, and a choice of *Play without the pulse*;
-   - if it uses **toys**, a tick box, *Use my toys*, which allows its author on Vibe (see [Permissions](../app/permissions.md)).  They stop when it ends or you leave.
+   - if it uses **toys**, a checkbox, *Use my toys*, which allows its author on Vibe (see [Permissions](../app/permissions.md)).  They stop when it ends or you leave.
 
    <p align="center"><img src="../images/hivesight/vessel_play.png" width="280" alt="The box before a recording plays: who it's from, the author's note, how long it is, and that it uses words and video"></p>
 4. **Put the headset on.**  The view shows what's about to play, with a countdown, so you have time to put the phone in the headset and settle.  How long is up to you, in *Settings* (half a minute to begin with, from none up to five minutes).
@@ -72,7 +72,7 @@ Your toys also follow their own rules on *Vibe*.  See [Permissions](../app/permi
 
 ## The headset
 
-Any headset that holds a phone in front of both eyes works.  The Guide has a **Calibrate** panel for the lens distortion and the view's centre, and the settings are kept on your phone.  Calibrate it once, in a live session, then it stays right.
+Any headset that holds a phone in front of both eyes works.  The Guide has a **Calibrate** panel for the lens distortion and the view's center, and the settings are kept on your phone.  Calibrate it once, in a live session, then it stays right.
 
 The Vessel doesn't wear a display unit or a mask: neither fits under a headset.  A display unit can stay beside you switched on, and the phone will use it to run your toys.
 

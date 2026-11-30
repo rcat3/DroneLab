@@ -134,7 +134,7 @@ It is a check on what is where and when, not the exact look. Not drawn: the ligh
 lens distortion and the eye's real field of view (a view 2 units tall is assumed, so "runs past the edge" is
 approximate), a word's depth and 3D turning, its distortion effects and the motion of the other modes, the spiral
 and words' stereo offset. A video that ffmpeg can't read is a card. The tests (`tests/preview_test.py`) check the
-state rules cue by cue and the pixels of colours, stills in each layout, zoom, spiral, words and effects.
+state rules cue by cue and the pixels of colors, stills in each layout, zoom, spiral, words and effects.
 
 ## Not here yet
 

@@ -6,7 +6,7 @@ You're the **Guide**: you decide what a Vessel sees and hears.  The Guide runs i
 
 1. **Install the Linux app**, and open it.  In the links sheet that pulls down from the status strip, tap **HiveSight Guide**.  The window grows to fit.
 2. **Install what it asks for.**  The Guide's *sender*, the part that makes the picture and sound, uses Python with GStreamer and a few more packages.  If something's missing, the Session panel lists it with the command to install it: `sudo apt install ...`.  Then *Start sender*.
-3. **Pick your inputs.**  The Session panel's *Sender* tab has *Send my voice*, the *Microphone* to use (the computer's, or your display unit's if it's connected), and the *Media* and *Music* folders your films, pictures and tracks are in (`~/Videos` and `~/Music` to begin with).  A camera is chosen under *Picture → Source*.  None of it is needed: a session can run on films, pictures and words alone.
+3. **Pick your inputs.**  The Session panel's *Sender* tab has *Send my voice*, the *Microphone* to use (the computer's, or your display unit's if it's connected), and the *Media* and *Music* folders your videos, pictures and tracks are in (`~/Videos` and `~/Music` to begin with).  A camera is chosen under *Picture → Source*.  None of it is needed: a session can run on videos, pictures and words alone.
 4. **Get the Vessel on the same network.**  A router, with or without the internet, or a phone's hotspot (if it's the Vessel's phone, the computer joins it).  Start the session after you've joined it, so the invitation carries the right addresses.  The display unit's own WiFi hotspot is too slow for the picture.
 
 ## Starting a session and inviting the Vessel
@@ -39,9 +39,9 @@ The window is built to stay open for a whole session, and everything important i
 | Panel | What's in it |
 |---|---|
 | **Session** | *Session* (start, invite, end), *Vessels*, *Sender* (voice, microphone, folders, restart) and *Calibrate* (see below). |
-| **Picture** | *Source*: what's on air, with a next one cued.  Black, Camera, Colour, Image, File and Built-in (a test pattern, the KatCorp and DroneLab logos), with a Fade or a dissolve between them, and a file's play, pause and seek.  *Look*: colour treatment and dimming.  *Screen and video*: the stereo layout and quality. |
+| **Picture** | *Source*: what's on air, with a next one cued.  Black, Camera, Color, Image, File and Built-in (a test pattern, the KatCorp and DroneLab logos), with a Fade or a dissolve between them, and a file's play, pause and seek.  *Look*: color treatment and dimming.  *Screen and video*: the stereo layout and quality. |
 | **Sound** | *Voice*: your voice, through a voice effect preset or your own adjustments (pitch, formant, robot, echo, reverb), with noise suppression.  *Mix*: the levels and left–right balance.  *Beats*: binaural beats and noise.  *Music*: tracks from a folder, crossfaded. |
-| **Visuals** | *Spiral*: how much, how fast, how many arms, its colour.  *Light pulse*: rate, depth and colour, off by default and shown only to Vessels who allow it. |
+| **Visuals** | *Spiral*: how much, how fast, how many arms, its color.  *Light pulse*: rate, depth and color, off by default and shown only to Vessels who allow it. |
 | **Words** | *Cues*: phrase lists you step through; *Phrase*: how one looks and moves (typed out like a terminal, drifting, fading, pulsing), with where it floats in depth, and what should come next after a pause. |
 | **Toys** | A Vessel's toys by channel (V1–V6): levels or patterns, speed, and STOP. |
 | **Scenes** | Everything at once (voice, mix, beats, spiral, light pulse), saved and brought back with one click. |
