@@ -26,7 +26,7 @@ Where the files go: sounds are always in `sounds/`.  Pictures go in `images/`, a
 
 - waits while voice is on (`voiceBusy`: the board is sending or hearing voice, or there's a call), and pauses the Remote's polling to every third tick meanwhile;
 - gives up after four unanswered asks, and clears what was queued behind a failure, which would likely fail the same way;
-- is cancelled from the progress row, and sends an abort (flag bit 3) whenever a file fails or is cancelled, so the unit deletes its `.part` and lets the player carry on.  The unit also drops one that's been quiet for 20 seconds.
+- is canceled from the progress row, and sends an abort (flag bit 3) whenever a file fails or is canceled, so the unit deletes its `.part` and lets the player carry on.  The unit also drops one that's been quiet for 20 seconds.
 
 `GET /api/storage` lists the pictures and sounds (`"pictures"`, `"sounds"`), the card's room and whether one is coming; `POST /api/storage?kind=<0 or 1>&del=<name>` deletes one and answers the same, with `"result"`.
 

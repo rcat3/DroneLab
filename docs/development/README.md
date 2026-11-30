@@ -40,6 +40,15 @@ A few ideas run through it:
 - **Sizes come from the board.**  Everything on screen is laid out for 240x240 and scaled with `ui_px()`, and the images are converted at build time for the board's screen size, so the same layout and the same image files work on every screen.
 - **The hardware follows the same pattern.**  The 3D printable housings are organized by board, and what every housing for a mask shares (its thread, the turning collar, the shape of the mask around the port) is in one place (see [`hardware/`](../../hardware/)).
 
+## HiveSight
+
+The user's guide is in [HiveSight](../hivesight/README.md).  For developers:
+
+- [The recording format](hivesight-recordings.md), signing, the timeline editor and sharing.
+- [The sender's switcher](hivesight-switcher.md), where a Guide's picture is made, and [the cue dispatcher](hivesight-dispatcher.md).
+- [The Guide API](hivesight-api.md) and [its examples](hivesight-examples.md), for scripts and AI clients.
+- [Making recordings offline](hivesight-authoring.md), the authoring server.
+
 ## Project layout
 
 - `core/` - The application itself.  This code doesn't depend on any particular board.

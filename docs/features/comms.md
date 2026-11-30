@@ -74,7 +74,7 @@ The status screen can be picked to show when the display turns on, in [Settings]
 ### HiveMind Setup
 
 - *Push to talk* or *Voice*: in *Push to talk*, the unit sends while the talk button (or the app's, or the avatar) is held, and in *Voice*, whenever it hears you speak.
-- *Speaker off while talking*: the speaker goes quiet while the unit's sending, voice effect and sound files alike, so those nearby don't hear what goes to the hive.  Always on, and greyed out, while the [HiveMind voice effect](#hivemind-voice) differs from the speaker's (your choice comes back when it's the same again).  Not on the low-profile unit, which has no speaker.
+- *Speaker off while talking*: the speaker goes quiet while the unit's sending, voice effect and sound files alike, so those nearby don't hear what goes to the hive.  Always on, and grayed out, while the [HiveMind voice effect](#hivemind-voice) differs from the speaker's (your choice comes back when it's the same again).  Not on the low-profile unit, which has no speaker.
 - *Show HiveMind while*: *Talk*, *Hear* or *Both* comes to the status screen by itself while the unit's sending, while someone else is talking, or both, and goes back to the page you were on two seconds after it stops.  If you swipe somewhere else in the meantime, it stays where you went.  It waits while you're touching the screen.
 
 ### HiveMind Voice
@@ -140,7 +140,7 @@ The app turns the channel's name and passphrase into a key (PBKDF2, deliberately
 
 Commands, texts and words for the display are signed by whoever sent them (see [Commands from others](toys.md#commands-from-others)), so nobody can send them as someone else, on any channel.  Voice isn't: it's too much to sign every few milliseconds, so it's shown as coming from the unit it says it's from.  On a channel with a passphrase only its members can talk at all; on the open channel someone could talk as another unit nearby.  On the server, voice is tied to each person's certificate, so it can't be.
 
-The app's status strip shows a grey arrow when someone's talking on another channel nearby: the unit hears it on the air, but can't listen to it.
+The app's status strip shows a gray arrow when someone's talking on another channel nearby: the unit hears it on the air, but can't listen to it.
 
 ### Frequencies and Long Range
 

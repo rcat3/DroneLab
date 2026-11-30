@@ -8,7 +8,7 @@ hears. This page is for adding to it.
 ```
  sources ──► decks ──► compositor ──► encoder ──► RTP ──► Vessels
  (camera, file,  (2, with     (over black,     (permanent: never
-  colour, image)  alpha)       by transition)   restarts)
+  color, image)  alpha)       by transition)   restarts)
 
  video sound ─┐
  music ──────┴─► media mixer (numpy, 10 ms) ──► RTP (media port)

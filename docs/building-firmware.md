@@ -23,7 +23,7 @@ Back to the [Build Guide](build/README.md).
 1. On a computer, open **<https://rcat3.github.io/DroneLab/>** in **Chrome or Edge**.  Other browsers, and phones, can't reach USB devices.
 2. Plug the board in, and press **Install DroneLab**.
 3. Pick the board from the list: it's called `USB JTAG/serial debug unit`, or something with `ttyACM`, `usbmodem` or `COM` in it.
-4. On a **new board**, tick **Erase device** when it asks.  To **update** a board, leave it unticked, and its settings are kept.
+4. On a **new board**, check **Erase device** when it asks.  To **update** a board, leave it unchecked, and its settings are kept.
 5. Wait for it to finish, about a minute.  The board restarts with the DroneLab logo.
 
 That's it: on to [First Start](build/first-start.md).
@@ -120,7 +120,7 @@ If something doesn't seem to change after an update, delete the `build-s3-175` f
 
 **From the app**: the app carries the firmware of its own release, and offers to update the unit over Bluetooth when it connects, in about 3 minutes, keeping the settings.  So updating the app is all it takes: see [Updating the unit's firmware](app/firmware-updates.md).
 
-**With the web installer:** run the [web installer](#the-web-installer) again, leaving *Erase device* unticked: the settings are kept.  The board stays in its housing.  Boards with firmware before 0.9.7 need this once, to get firmware the app can update; the app says so when it connects to one.
+**With the web installer:** run the [web installer](#the-web-installer) again, leaving *Erase device* unchecked: the settings are kept.  The board stays in its housing.  Boards with firmware before 0.9.7 need this once, to get firmware the app can update; the app says so when it connects to one.
 
 
 ## Troubleshooting

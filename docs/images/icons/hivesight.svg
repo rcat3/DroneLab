@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="HiveSight">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3a1a52"/><stop offset="1" stop-color="#120b20"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#d98cff" stop-opacity=".5"/><stop offset="1" stop-color="#d98cff" stop-opacity="0"/></radialGradient>
+<clipPath id="l"><circle cx="44" cy="68" r="19"/></clipPath><clipPath id="r"><circle cx="84" cy="68" r="19"/></clipPath></defs>
+<rect width="128" height="128" rx="28" fill="url(#bg)"/>
+<ellipse cx="64" cy="68" rx="52" ry="38" fill="url(#glow)"/>
+<path d="M16 50 Q16 40 28 40 H100 Q112 40 112 50 V82 Q112 96 98 96 H80 Q72 96 68 88 Q64 82 60 88 Q56 96 48 96 H30 Q16 96 16 82 Z" fill="#241238" stroke="#d98cff" stroke-width="4" stroke-linejoin="round"/>
+<g fill="#120b20" stroke="#f0c8ff" stroke-width="3"><circle cx="44" cy="68" r="19"/><circle cx="84" cy="68" r="19"/></g>
+<g fill="none" stroke="#ff8fd8" stroke-width="3" stroke-linecap="round">
+<g clip-path="url(#l)"><path d="M44 68 m0 0 a3 3 0 0 1 6 0 a7 7 0 0 1 -14 0 a11 11 0 0 1 22 0 a15 15 0 0 1 -30 0"/></g>
+<g clip-path="url(#r)"><path d="M84 68 m0 0 a3 3 0 0 1 6 0 a7 7 0 0 1 -14 0 a11 11 0 0 1 22 0 a15 15 0 0 1 -30 0"/></g></g>
+<path d="M26 30 Q64 12 102 30" fill="none" stroke="#d98cff" stroke-width="4" stroke-linecap="round" opacity=".7"/>
+<path d="M40 24 Q64 12 88 24" fill="none" stroke="#f0c8ff" stroke-width="3" stroke-linecap="round" opacity=".5"/>
+</svg>
