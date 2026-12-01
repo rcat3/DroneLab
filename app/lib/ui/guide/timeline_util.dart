@@ -1,6 +1,7 @@
 /// Small helpers the timeline editor's parts share.
 library;
 
+import '../../comm/hivesight_clips.dart' show Clip, ClipKind;
 import '../../comm/hivesight_effects.dart';
 import '../../comm/hivesight_toy_cue.dart';
 
@@ -80,4 +81,27 @@ String effectSummary(Map<String, dynamic> e) {
     'zoom' => 'Zoom ×${v('image.zoom').toStringAsFixed(1)}',
     _ => def.label,
   };
+}
+
+/// Words for a clip, one line: [cueSummary] of its cue, but a words clip that has lines typed on to it later says all of them.
+String clipSummary(Clip c) {
+  final base = cueSummary(c.cue);
+  // a Dim that goes to black and comes back, or goes and stays, is what it is for: a fade in, a fade out, a dip
+  if (c.kind == ClipKind.effect && c.cue['effect'] == 'dim') {
+    final left = (((c.cue['params'] as Map?)?['fx.fade']) as num?)?.toDouble() ?? 0;
+    String s(double v) => v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+    if (left < 0.001) {
+      if (c.inFade > 0 && c.fadeOut > 0) return 'Dip to black (${s(c.inFade)} s in, ${s(c.fadeOut)} s out)';
+      if (c.fadeOut > 0) return 'Fade in from black (${s(c.fadeOut)} s)';
+      if (c.inFade > 0) return 'Fade out to black (${s(c.inFade)} s)';
+      return 'Black';
+    }
+  }
+  if (c.kind != ClipKind.words) return base;
+  final more = [
+    for (final s in c.subs)
+      if (s['type'] == 'words_append') '${s['text']}',
+  ];
+  if (more.isEmpty) return base;
+  return 'Words: "${['${c.cue['text']}', ...more].join(' / ')}"';
 }

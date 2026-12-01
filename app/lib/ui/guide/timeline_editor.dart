@@ -35,7 +35,7 @@ import 'timeline_source.dart';
 import 'timeline_util.dart';
 
 export 'timeline_preview.dart' show PreviewView, VideoPane, SoundBank, PreRoll;
-export 'timeline_util.dart' show mediaKindOf, cueSummary;
+export 'timeline_util.dart' show mediaKindOf, cueSummary, clipSummary;
 
 /// The editor's start: a recording to open, or a new one from nothing.
 Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool create}) async {
