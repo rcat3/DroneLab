@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../comm/comm_controller.dart';
 import '../comm/hivesight_recording.dart';
+import '../comm/hivesight_vessel_facts.dart' show VesselFacts;
 import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
@@ -97,12 +98,30 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _busy ? null : _import,
-        icon: _busy
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.file_open_outlined),
-        label: Text(_busy ? 'Checking…' : 'Import…'),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FloatingActionButton.extended(
+            heroTag: 'scanRecording',
+            onPressed: _busy
+                ? null
+                : () async {
+                    if (await scanForRecording(context, widget.comm)) await _load();
+                  },
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Scan QR Code'),
+          ),
+          const SizedBox(width: 12),
+          FloatingActionButton.extended(
+            heroTag: 'importRecording',
+            onPressed: _busy ? null : _import,
+            icon: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.file_open_outlined),
+            label: Text(_busy ? 'Checking…' : 'Import…'),
+          ),
+        ],
       ),
       body: all == null
           ? const Center(child: CircularProgressIndicator())
@@ -111,7 +130,7 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
               padding: EdgeInsets.all(24),
               child: Text(
                 'Experimental. A recording is a HiveSight experience that plays on this phone by itself: '
-                'no Guide, no network. Import a .hivesight file to have it here.',
+                'no Guide, no network. Import a .hivesight file, or scan a QR code for one, to have it here.',
                 style: TextStyle(color: Kc.muted),
               ),
             )
@@ -309,10 +328,12 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   }
   // Toys go to our unit as this author's, under the Vibe permissions, with the unit's lease
   final toys = withToys ? VesselToys(comm, r.authorHex, _channel) : null;
+  final facts = VesselFacts(comm, _channel);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':
         toys?.dispose();
+        facts.dispose();
         comm.setVesselView(false);
       case 'toys':
         toys?.onCommand(call.arguments as String);
@@ -329,16 +350,20 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
       'media': jsonEncode(r.mediaRanges),
       'title': r.title,
       'author': author,
+      'name': comm.server.username,
       'lightPulse': choice,
       'toys': withToys,
       'description': r.description.trim(),
       'length': r.length.round(),
       // The wait before it starts, with a countdown
       'delay': await HiveSightSettings.startDelay(),
+      // What to do at the end of one that stops there: wait, or begin again after a gap (in seconds, 0: wait)
+      'loopGap': await HiveSightSettings.loopAtEnd() ? await HiveSightSettings.loopGap() : 0,
     });
     comm.setVesselView(true);
   } on PlatformException catch (e) {
     toys?.dispose();
+    facts.dispose();
     return e.message ?? "Couldn't open HiveSight";
   }
   return null;

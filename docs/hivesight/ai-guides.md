@@ -2,6 +2,19 @@
 
 A Guide doesn't have to be a person at a keyboard.  A script, or an AI, can run a session, or make a whole recording from an idea and have it ready to play.  Back to [HiveSight](README.md).
 
+> **Read this first: keep adult content away from hosted AI services.**  HiveSight experiences are often intimate or
+> explicit, and so can be what you ask an AI to write, look at or generate.  The mainstream hosted AI services forbid
+> sexually explicit material in their acceptable-use policies, and almost certainly count it as a violation, which can get
+> your account restricted or closed.  Everything you type to such an assistant, and everything these servers hand back to it
+> (the text of cues and descriptions, pictures from the previews and from looking at media, what a live session is showing),
+> is sent to the service's computers.
+>
+> - Don't ask a hosted assistant to write, look at or generate explicit material, and don't let it see explicit pictures
+>   or video.
+> - For adult material use an AI that runs on your own computer, with picture, video and speech models you run yourself.
+> - The DroneLab app sends nothing to anyone (other than the users involved in the session): it is the AI client you connect to that talks to its provider.
+> - Policies change.  Read your provider's current one; this isn't legal advice.
+
 There are two ways, and they suit different things:
 
 | | |

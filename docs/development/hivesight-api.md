@@ -5,6 +5,12 @@ Guide page does, through the sender's [cue dispatcher](hivesight-dispatcher.md),
 so a recording is a log of cues and a script is a recording being written live
 (and a recorded run of a script is marked `scripted`).
 
+> **Keep adult content away from hosted AI services.**  Sessions and recordings are often intimate or explicit.  Mainstream
+> hosted AI services forbid sexually explicit material in their acceptable-use policies, and the AI client you connect to this
+> API (or its MCP server) sends everything it sees (cue text, a session's picture if the token may preview it) to its provider,
+> which can get an account restricted or closed.  Use a locally run AI for adult material.  See
+> [AI guides](../hivesight/ai-guides.md).
+
 To make a recording from nothing, with no session at all, see [the authoring server](hivesight-authoring.md).
 
 Code: `tools/hivesight-sender/api.py` (service, tokens, limits),

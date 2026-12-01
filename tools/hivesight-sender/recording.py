@@ -37,6 +37,7 @@ AUDIO_TRACKS = ("voice", "music")
 PICTURE_KINDS = ("file", "image", "color", "black")
 LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb")
 TRANSITIONS = ("cut", "fade", "dissolve")
+ON_END = ("stop", "loop")   # the timeline's `on_end`: wait at the end (the default), or begin again at once
 MAX_PHOTIC_HZ = 30.0
 MAX_DESCRIPTION = 2000     # shown before it plays
 
@@ -52,6 +53,15 @@ def _hash(data: bytes) -> str:
 def key_hex(private: Ed25519PrivateKey) -> str:
     from cryptography.hazmat.primitives import serialization
     return private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
+
+
+def requires_of(timeline: dict) -> list[str]:
+    """What a player must be able to do to play the timeline as meant (the manifest's `requires`): words
+    with {{variables}} need a player that fills them in; an older one would show the braces."""
+    for e in timeline.get("events", []):
+        if str(e.get("type", "")).startswith("words") and "{{" in str(e.get("text", "")):
+            return ["variables"]
+    return []
 
 
 def features_of(timeline: dict) -> list[str]:
@@ -94,6 +104,8 @@ def check_timeline(timeline: dict) -> None:
     events = timeline.get("events")
     if not isinstance(events, list):
         raise RecordingError("timeline: events missing")
+    if timeline.get("on_end", "stop") not in ON_END:
+        raise RecordingError(f"timeline: on_end is one of {', '.join(ON_END)}")
     last = 0.0
     for n, e in enumerate(events):
         if e.get("type") not in EVENT_TYPES:
@@ -184,6 +196,8 @@ def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, time
         "features": features,
         "files": files,
     }
+    if requires_of(timeline):
+        manifest["requires"] = requires_of(timeline)
     manifest_bytes = json.dumps(manifest, indent=1, ensure_ascii=False).encode()
     sig = author.sign(RECORDING_DOMAIN + manifest_bytes).hex()
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED, allowZip64=True) as z:

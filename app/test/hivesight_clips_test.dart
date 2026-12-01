@@ -513,7 +513,7 @@ void main() {
       expect(ClipDoc.isTransition(nested, c.clips[0]), isFalse); // the first starts before it
     });
 
-    test('a dissolve between two videos holds the first where it had got to', () {
+    test('a dissolve between two videos: the first keeps playing under it, from where it had got to', () {
       final d = _d([
         _pic(0, {'kind': 'file', 'file': 'media/a.mp4', 'from_s': 0.0}),
         _pic(6, {'kind': 'file', 'file': 'media/b.mp4', 'from_s': 5.0}, 'dissolve', 2),
@@ -526,7 +526,7 @@ void main() {
       }
       final mid = previewAt(back, 7);
       expect(mid.under!.source['file'], 'media/a.mp4');
-      expect(mid.under!.videoAt, 6); // held, not back at 0
+      expect(mid.under!.videoAt, 7); // still playing (6 s in at the start of the dissolve, 1 s later), not back at 0 and not frozen
       expect(mid.picture!.source['file'], 'media/b.mp4');
     });
   });
@@ -712,6 +712,139 @@ void main() {
       s.setFadeIn(3);
       expect(s.inFade, 3);
       expect(s.canFadeOut, isTrue);
+    });
+  });
+
+  test('splitting a picture that moves cuts its move in two at the cut', () {
+    final doc = _d([
+      {
+        ..._pic(0, {'kind': 'image', 'file': 'media/a.png', 'layout': 'mono'}),
+        'motion': {
+          'from': {'zoom': 1.0, 'x': -0.5},
+          'to': {'zoom': 2.0, 'x': 0.5},
+        },
+      },
+      {'t': 10.0, 'type': 'end'},
+    ]);
+    final clips = ClipDoc.fromTimeline(doc);
+    final a = clips.clips.singleWhere((c) => c.kind == ClipKind.visual);
+    final b = clips.split(a, 4)!;
+    expect((a.cue['motion'] as Map)['to'], {'zoom': 1.4, 'x': -0.1, 'y': 0.0});
+    expect((b.cue['motion'] as Map)['from'], {'zoom': 1.4, 'x': -0.1, 'y': 0.0});
+    expect((b.cue['motion'] as Map)['to'], {'zoom': 2.0, 'x': 0.5});
+    // the two halves join up: the first ends where the second starts
+    final out = clips.toTimeline().events.where((e) => e['mg'] == true && e['path'] == 'image.zoom').toList();
+    expect([for (final e in out) (e['type'], e['t'], e['value'] ?? e['to'])], [
+      ('set', 0.0, 1.0),
+      ('ramp', 0.0, 1.4),
+      ('set', 4.0, 1.4),
+      ('ramp', 4.0, 2.0),
+    ]);
+  });
+
+  test('binaural beats left in the start state become a Binaural beats clip, which says the same', () {
+    final doc = _d(
+      [
+        _pic(0, {'kind': 'color', 'rgb': 255}),
+        {'t': 10.0, 'type': 'end'},
+      ],
+      {
+        'beats': {'on': true, 'beat_hz': 5.0, 'carrier_hz': 110.0, 'glide_s': 8.0},
+        'mix': {'beats_vol': 0.1, 'voice_vol': 1.2},
+        'fx': {'vignette': 0.6},
+      },
+    );
+    final clips = ClipDoc.fromTimeline(doc);
+    final fx = clips.clips.singleWhere((c) => c.kind == ClipKind.effect);
+    expect(fx.cue['effect'], 'beats');
+    expect((fx.cue['params'] as Map)['beats.beat_hz'], 5.0);
+    expect((fx.cue['params'] as Map)['mix.beats_vol'], 0.1);
+    expect(fx.length, isNull); // to the end of the recording
+    // what isn't beats stays where it was
+    expect(clips.start.containsKey('beats'), isFalse);
+    expect(clips.start['mix'], {'voice_vol': 1.2});
+    expect(clips.start['fx'], {'vignette': 0.6});
+    // and the recording sounds the same: the same beats settings at any moment
+    final out = clips.toTimeline();
+    for (final t in [0.0, 5.0]) {
+      final a = previewAt(doc, t).values, b = previewAt(out, t).values;
+      for (final k in ['beats.on', 'beats.beat_hz', 'beats.carrier_hz', 'beats.glide_s', 'mix.beats_vol', 'mix.voice_vol']) {
+        expect(b[k], a[k], reason: '$k at $t');
+      }
+    }
+    // kept once, it is found again as the same clip and not made a second time
+    expect(ClipDoc.fromTimeline(out).clips.where((c) => c.kind == ClipKind.effect), hasLength(1));
+  });
+
+  group('what the authoring tool writes', () {
+    test('a picture\'s motion is made into tagged settings, and is read back as the picture\'s own motion', () {
+      final doc = _d([
+        {
+          ..._pic(0, {'kind': 'image', 'file': 'media/a.png', 'layout': 'mono'}),
+          'motion': {
+            'from': {'zoom': 1.0},
+            'to': {'zoom': 1.2, 'x': 0.5},
+          },
+        },
+        {'t': 10.0, 'type': 'end'},
+      ]);
+      final out = ClipDoc.fromTimeline(doc).toTimeline();
+      final mg = [for (final e in out.events) if (e['mg'] == true) e];
+      expect([for (final e in mg) '${e['type']} ${e['path']}'], [
+        'set image.zoom',
+        'ramp image.zoom',
+        'set image.x',
+        'ramp image.x',
+        'set image.y',
+      ]);
+      expect(mg[1]['to'], 1.2);
+      expect(mg[1]['s'], 10.0);
+      final picAt = out.events.indexWhere((e) => e['type'] == 'picture');
+      expect(out.events.indexOf(mg.first) > picAt, isTrue, reason: 'the move comes after its picture');
+      // reading it back: the tagged cues are not clips of their own, the move is on the picture
+      final back = ClipDoc.fromTimeline(out);
+      expect(back.clips.where((c) => c.kind == ClipKind.look), isEmpty);
+      final pic = back.clips.singleWhere((c) => c.kind == ClipKind.visual);
+      expect((pic.cue['motion'] as Map)['to'], {'zoom': 1.2, 'x': 0.5});
+      expect(back.toTimeline().toText(), out.toText());
+    });
+
+    test('effect cues written outside the editor (a fade in from black) are read as an effect clip', () {
+      // exactly what tools/hivesight-sender/effects.py writes for {dim, t 0, length 3, fx.fade 0, fade_out 3}
+      final doc = _d([
+        {
+          't': 0.0,
+          'type': 'set',
+          'path': 'fx.fade',
+          'value': 0.0,
+          'fxg': 1,
+          'fxclip': {
+            'kind': 'effect',
+            'start': 0.0,
+            'length': 3.0,
+            'cue': {
+              'type': 'effect',
+              'effect': 'dim',
+              'params': {'fx.fade': 0.0},
+            },
+            'fadeOut': 3.0,
+          },
+        },
+        {'t': 0.0, 'type': 'ramp', 'path': 'fx.fade', 'to': 1.0, 's': 3.0, 'fxg': 1},
+        {'t': 3.0, 'type': 'set', 'path': 'fx.fade', 'value': 1.0, 'fxg': 1},
+        {'t': 10.0, 'type': 'end'},
+      ]);
+      final clips = ClipDoc.fromTimeline(doc);
+      expect(clips.clips.where((c) => c.kind == ClipKind.look), isEmpty);
+      final fx = clips.clips.singleWhere((c) => c.kind == ClipKind.effect);
+      expect((fx.cue['effect'], fx.length, fx.fadeOut), ('dim', 3.0, 3.0));
+      // and the editor writes it back as the same settings
+      final out = clips.toTimeline().events.where((e) => e['path'] == 'fx.fade').toList();
+      expect([for (final e in out) (e['type'], e['value'] ?? e['to'], e['t'])], [
+        ('set', 0.0, 0.0),
+        ('ramp', 1.0, 0.0),
+        ('set', 1.0, 3.0),
+      ]);
     });
   });
 }

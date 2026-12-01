@@ -6,6 +6,9 @@ Where `hivesight_mcp.py` drives a live session, this one builds a recording
 pictures, videos and sounds they use. No Guide, session or Vessel is needed. The
 file is signed with the Guide's own key, like one made in the Guide's editor.
 
+NOTE: recordings are often adult. Hosted AI services forbid sexually explicit material and see everything this server hands
+back to them (cue text, previews, pictures of media). Use a locally run AI for adult content: docs/hivesight/ai-guides.md.
+
     claude mcp add hivesight-author -- /usr/bin/python3 /path/to/hivesight_author_mcp.py
 
 The environment (all optional):
@@ -35,6 +38,7 @@ from typing import Any, Callable
 
 import assets
 import authoring
+import effects
 import hivesight_mcp as base
 import jobs
 import speech
@@ -42,6 +46,7 @@ from authoring import Draft, Options
 from recording import RecordingError
 
 DRAFT = {"type": "string", "description": "the draft's name (default: the one used last)"}
+ONEND = {"type": "string", "enum": ["stop", "loop"], "description": "what it does at its end: stop (fade out and wait: the default) or loop (begin again at once, with no gap and no fade: make the end flow into the start)"}
 T = {"type": "number", "minimum": 0, "description": "seconds from the start of the recording"}
 
 
@@ -58,11 +63,12 @@ TOOLS: dict[str, tuple[str, dict]] = {
     "new_draft": ("Start a recording (or replace a draft of the same name with an empty one).",
                   obj({"name": {"type": "string", "description": "a short name for the draft"},
                        "title": {"type": "string", "description": "the recording's title, shown to the person"},
-                       "description": {"type": "string", "description": "a note the person reads before it plays (up to 2000 characters)"}},
+                       "description": {"type": "string", "description": "a note the person reads before it plays (up to 2000 characters)"},
+                       "on_end": ONEND},
                       ["name"])),
     "list_drafts": ("The drafts kept, with their size.", obj({})),
-    "set_info": ("Change the draft's title or the note the person reads before it plays.",
-                 obj({"draft": DRAFT, "title": {"type": "string"}, "description": {"type": "string"}})),
+    "set_info": ("Change the draft's title, the note the person reads before it plays, or what it does at its end.",
+                 obj({"draft": DRAFT, "title": {"type": "string"}, "description": {"type": "string"}, "on_end": ONEND})),
     "set_start": ("Set how the recording starts, before the first cue: {section.key: value}. A recording starts from "
                   "the defaults in `reference`, with the picture black.",
                   obj({"draft": DRAFT, "values": {"type": "object", "description": "{\"fx.fade\": 0, \"beats.on\": true}"}},
@@ -84,6 +90,19 @@ TOOLS: dict[str, tuple[str, dict]] = {
     "remove_events": ("Remove cues by index (as list_events shows), or every cue from from_t up to to_t.",
                       obj({"draft": DRAFT, "indexes": {"type": "array", "items": {"type": "integer"}},
                            "from_t": T, "to_t": T})),
+    "add_effect": ("Add an effect that lasts a while: a Spiral, a Dim or black out (the whole view fading, as a fade in from "
+                   "black or out to black), Binaural beats, Light pulse, Screen look, Volume and pan, or a Zoom and pan. It is "
+                   "written the way the Guide's editor writes effects, so the editor shows it on its Effects track with the "
+                   "settings, not as loose setting cues: use this and not set/ramp for these. `reference` says how to use each.",
+                   obj({"draft": DRAFT, "effect": {"type": "string", "enum": list(effects.EFFECTS)}, "t": T,
+                        "length": {"type": "number", "minimum": 0.05, "description": "seconds it lasts"},
+                        "params": {"type": "object", "description": "its settings, {path: value}; the ones left out start at the effect's usual"},
+                        "fade_in": {"type": "number", "minimum": 0, "description": "seconds its settings take to glide in"},
+                        "fade_out": {"type": "number", "minimum": 0, "description": "seconds they take to glide back out at its end"}},
+                       ["effect", "t", "length"])),
+    "list_effects": ("The effects added, with their index.", obj({"draft": DRAFT})),
+    "remove_effects": ("Remove effects by index (as list_effects shows).",
+                       obj({"draft": DRAFT, "indexes": {"type": "array", "items": {"type": "integer"}}}, ["indexes"])),
     "state_at": ("What the recording shows and does at a moment: settings changed from their defaults (a glide part "
                  "way), the words on each layer, the picture, the music, the toys. Use it to check the result.",
                  obj({"draft": DRAFT, "t": T}, ["t"])),
@@ -183,7 +202,10 @@ def reference(o: Options) -> str:
         "{kind: image, file, layout} | {kind: file, file, layout, from_s, loop} (a video). `file` is a name from add_media. "
         f"layout is how the file is laid out for the two eyes: {'|'.join(authoring.LAYOUTS)} (mono: the same in both; sbs/hsbs: "
         "left|right; tb/htb: top/bottom). transition is {effect: cut|fade|dissolve, s}: fade goes out through black and in "
-        "again in `s` seconds in all; dissolve crosses over with no dip. A new picture cue replaces the last.",
+        "again in `s` seconds in all; dissolve crosses over with no dip. A new picture cue replaces the last. A still can "
+        "move for as long as it shows: add `motion: {from: {zoom, x, y}, to: {zoom, x, y}}` to its picture cue (zoom 0.2..4, x and "
+        "y -1..1, each left out is at rest: 1, 0, 0; x moves the picture left (-) or right (+), y up (-) or down (+), and they only have room when it is zoomed in), e.g. a slow push in is {to: {zoom: 1.2}}, a pan is {from: {zoom: 1.2, x: -0.6}, "
+        "to: {zoom: 1.2, x: 0.6}}. Use this and not image.* settings: the editor shows it on the picture's clip.",
         "- video {paused | seek}: hold (true) or let go (false) the video on the picture, or jump it to `seek` seconds.",
         "- audio {track: music|voice, file, from_s, gain 0..1.5, fade_s}: play a sound file. Music is one at a time (a new "
         "one fades in over fade_s as the last fades out). `voice` is a spoken track (it follows mix.voice_vol and the pan). "
@@ -213,6 +235,20 @@ def reference(o: Options) -> str:
             "printed), and when the job is done its file is in the draft. cancel_job stops one. A job goes on if this "
             "server is restarted." if o.generators else "")),
         "",
+        "## Effects (add_effect)",
+        "For a Spiral, a fade in from black or out to black, binaural beats, the screen's look, the levels or a zoom, use "
+        "`add_effect` (not set/ramp cues): it lasts `length` seconds from `t`, its settings are set as it starts (gliding in "
+        "over `fade_in` if they fade) and put back as it ends (gliding out over `fade_out`), and the Guide's editor shows it as "
+        "an effect clip. Effects: "
+        + "; ".join(f"{k} ({v['label']}: " + ", ".join(p[0] for p in v['params'] if not p[5]) + ")" for k, v in effects.EFFECTS.items())
+        + ". `dim` is the whole view fading (picture, spiral and words together; fx.fade, 1 is full) and the sound with it (mix.master): a fade IN from black is "
+        "{effect: dim, t: 0, length: 3, params: {\"fx.fade\": 0}, fade_out: 3} (it starts black and glides back to full over its "
+        "fade_out); a fade OUT to black is {effect: dim, t: 57, length: 6, params: {\"fx.fade\": 0}, fade_in: 3} (glides to black "
+        "over fade_in, then stays black until it ends). Start a fade-in recording with fx.fade 0 (set_start) or the first frame "
+        "shows. A new effect's own settings can be left out; give only what you change. Binaural beats are `add_effect beats` (length, fade_in, "
+        "fade_out; params beats.beat_hz, beats.carrier_hz, mix.beats_vol), not beats.* in set_start: set that way the editor can't show "
+        "them or fade them. a `dim` fades the sound too (it also sets mix.master, as `Sound left`); give params mix.master 1 for the picture alone.",
+        "",
         "## Settings (set, ramp, set_start)",
     ]
     for sec, items in sets.items():
@@ -230,6 +266,10 @@ def reference(o: Options) -> str:
         "- A person watches this in a headset, alone: give things time. Fade the picture in at the start (`fx.fade` 0 -> 1) and "
         "out before the `end`; hold words long enough to read slowly (about 0.3 s a word plus a few seconds).",
         "- Put a note in `description` saying what it is and what it uses; the person reads it first.",
+        "- `on_end` (new_draft / set_info): `stop` (the default) fades out at the end and waits; `loop` begins again at once, with "
+        "no fade and no gap, so make the end flow into the start (end on the picture and look it starts with, and don't fade "
+        "out). Settings are put back to the start state each time round. A person can also set their own phone to loop a "
+        "recording that stops, after a gap of their choosing.",
         "- Look before saving: preview a sheet of moments across the piece, and the moment just before the end. The preview is "
         "one eye drawn the way the Vessel does it, so words that run past its edge, a picture too small or too big, or a spiral "
         "that swamps the words show up there.",
@@ -350,7 +390,7 @@ class Author:
             d = Draft(name.strip(), o, a.get("title") or name.strip())
             self.drafts[d.name] = d
             self.last = d.name
-            d.set_info(a.get("title"), a.get("description"))
+            d.set_info(a.get("title"), a.get("description"), a.get("on_end"))
             return d.summary()
         if tool == "list_drafts":
             return [{"draft": n, "current": n == self.last} for n in Draft.names(o)]
@@ -385,7 +425,7 @@ class Author:
             return self._added(a, self.make_speech(a))
         d = self.get(a.get("draft"))
         if tool == "set_info":
-            d.set_info(a.get("title"), a.get("description"))
+            d.set_info(a.get("title"), a.get("description"), a.get("on_end"))
             return d.summary()
         if tool == "set_start":
             return d.set_start(a.get("values"))
@@ -398,6 +438,13 @@ class Author:
             return d.list_events(a.get("from_t"), a.get("to_t"))
         if tool == "remove_events":
             return {"removed": d.remove_events(a.get("indexes"), a.get("from_t"), a.get("to_t")), "cues": len(d.events)}
+        if tool == "add_effect":
+            at = d.add_effect(a.get("effect"), a.get("t"), a.get("length"), a.get("params"), a.get("fade_in", 0), a.get("fade_out", 0))
+            return {"effect": d.list_effects()[at], "effects": len(d.effects)}
+        if tool == "list_effects":
+            return d.list_effects()
+        if tool == "remove_effects":
+            return {"removed": d.remove_effects(a.get("indexes")), "effects": len(d.effects)}
         if tool == "state_at":
             return d.state_at(float(a["t"]))
         if tool == "preview":

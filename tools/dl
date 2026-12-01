@@ -171,6 +171,22 @@ def flutter_env():
     return env
 
 
+def jdk_home(env):
+    """A JDK with libjvm.so: the desktop build's jni plugin links it, and only looks in
+    JAVA_HOME or /usr/lib/jvm/default-java."""
+    def ok(d):
+        return bool(d) and os.path.isfile(os.path.join(d, "lib", "server", "libjvm.so"))
+    if ok(env.get("JAVA_HOME")) or ok("/usr/lib/jvm/default-java"):
+        return env.get("JAVA_HOME")
+    import glob
+    for pat in ("~/sdk/jdk-*", "/usr/lib/jvm/*"):
+        for d in sorted(glob.glob(os.path.expanduser(pat)), reverse=True):
+            if ok(d):
+                return d
+    raise Fail("no JDK with lib/server/libjvm.so found (the desktop build needs one): "
+               "sudo apt install default-jdk-headless, or set JAVA_HOME to a full JDK")
+
+
 # ---------------------------------------------------------------- aliases
 
 def load_aliases():
@@ -384,6 +400,9 @@ def build_app():
 
 def build_desktop():
     env = flutter_env()
+    jdk = jdk_home(env)
+    if jdk:
+        env["JAVA_HOME"] = jdk
     # Reconfigure first so the virtual unit reports the current version, then rebuild it:
     # flutter copies build-host/dronelab-unit into the bundle.
     long_run("virtual unit (configure)", ["cmake", "-S", "platforms/host", "-B", "build-host"],

@@ -31,7 +31,11 @@ import kotlin.math.sin
 private class More(val text: String, val pause: Float, val newline: Boolean)
 
 class Cue(private val j: JSONObject) {
-    val text = j.optString("text").take(600)
+    /** The phrase as the Guide wrote it, with its `{{variables}}`; [text] is what they say now. */
+    val raw = j.optString("text").take(600)
+    val text = Vars.render(raw).take(1200)
+    /** Has variables, so it is filled in again as they change. */
+    val live = Vars.has(raw)
     val font = j.optString("font", "sans").let { if (it in FONTS) it else "sans" }
     val bold = j.optBoolean("bold")
     val italic = j.optBoolean("italic")
@@ -66,6 +70,9 @@ class Cue(private val j: JSONObject) {
 
     /** The same cue with other text (more typed on the end of it). */
     fun withText(t: String) = Cue(JSONObject(j.toString()).put("text", t))
+
+    /** The same cue with its variables filled in again, or null if they say the same. */
+    fun refreshed(): Cue? = if (!live) null else withText(raw).takeIf { it.text != text }
 
     /** What the texture depends on: a different key means redrawing it. */
     val key = "$text|$font|$bold|$italic|$underline|$outline|${Math.round(size * 500)}|$crt|$cursor|$typing"
@@ -225,6 +232,7 @@ class Words {
         // More text waiting to be typed on, each after its pause
         private val more = ArrayDeque<More>()
         private var waited = 0f
+        private var refreshWait = 0f
 
         fun append(text: String, pause: Float, newline: Boolean) {
             if (text.isNotEmpty() && more.size < 32) more.addLast(More(text, pause, newline))
@@ -267,6 +275,12 @@ class Words {
             } else if (shown != null) {
                 vis = min(1f, vis + step)
             }
+            // Variables say what they say now, four times a second
+            refreshWait += dt
+            if (refreshWait >= 0.25f) {
+                refreshWait = 0f
+                shown?.refreshed()?.let { shown = it }
+            }
             val c = shown
             if (c == null || c.text.isEmpty() || vis <= 0f) { alpha = 0f; return }
             if (c.key != shownKey) { upload(c); shownKey = c.key }
@@ -294,7 +308,7 @@ class Words {
                     val m = more.first()
                     if (waited >= m.pause) {
                         more.removeFirst(); waited = 0f
-                        shown = c.withText(c.text + (if (m.newline) "\n" else "") + m.text)
+                        shown = c.withText(c.raw + (if (m.newline) "\n" else "") + m.text)
                     }
                 } else waited = 0f
             }

@@ -1,0 +1,36 @@
+# Upgrades arrive as pull requests the tests have to pass, one at a time, not
+# as surprises in the middle of other work. Weekly, and grouped where the
+# pieces move together.
+#
+# The submodules (LVGL, opus, mbedtls, miniaudio, dr_libs) and the pub
+# packages change what ships on the units and in the app: read each one's
+# changes, and try the hardware for anything touching BLE, audio or the
+# display, before merging.
+#
+# Not covered, so bumped by hand: FLUTTER_VERSION (tests.yml, linux.yml) and
+# the espressif/idf tag (tests.yml, firmware.yml). upstream.yml tells when
+# newer ones break something.
+
+version: 2
+updates:
+  - package-ecosystem: pub
+    directory: /app
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      pub-patch:
+        update-types: [patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly

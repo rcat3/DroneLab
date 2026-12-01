@@ -67,6 +67,34 @@ void main() {
     expect(cueSummary({'type': 'video', 'paused': true}), 'Video: pause');
   });
 
+  test('"(edited)" is not piled up on a title', () {
+    expect(titleWithoutEdited('Trailer'), 'Trailer');
+    expect(titleWithoutEdited('Trailer (edited)'), 'Trailer');
+    expect(titleWithoutEdited('Trailer (edited) (edited) (Edited)'), 'Trailer');
+    expect(titleWithoutEdited('My (edited) cut'), 'My (edited) cut');
+  });
+
+  test('a Dim that goes to black is called what it does', () {
+    Clip dim(double left, {double inFade = 0, double fadeOut = 0}) => Clip(
+      ClipKind.effect,
+      0,
+      0,
+      4,
+      {
+        'type': 'effect',
+        'effect': 'dim',
+        'params': {'fx.fade': left},
+      },
+      inFade: inFade,
+      fadeOut: fadeOut,
+    );
+    expect(clipSummary(dim(0, fadeOut: 1.8)), 'Fade in from black (1.8 s)');
+    expect(clipSummary(dim(0, inFade: 2)), 'Fade out to black (2 s)');
+    expect(clipSummary(dim(0, inFade: 1, fadeOut: 1)), 'Dip to black (1 s in, 1 s out)');
+    expect(clipSummary(dim(0)), 'Black');
+    expect(clipSummary(dim(0.5, fadeOut: 1)), 'Dim to 50 %');
+  });
+
   testWidgets('the preview draws the words of the moment', (t) async {
     final doc = TimelineDoc.parse(
       '{"events":[{"t":0,"type":"picture","source":{"kind":"color","rgb":255},"transition":{"effect":"cut","s":0}},'
@@ -193,6 +221,85 @@ void main() {
     Future<void> leave(WidgetTester t) async {
       await t.pumpWidget(const SizedBox());
     }
+
+    testWidgets('a line typed on to words later is on the clip (a tick, in its label) and is edited in More lines', (t) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(
+            g: _Guide(),
+            source: null,
+            doc: TimelineDoc.parse(
+              '{"events":[{"t":0,"type":"picture","source":{"kind":"color","rgb":255},"transition":{"effect":"cut","s":0}},'
+              '{"t":1,"type":"words","layer":0,"text":"UNIT 3928 ONLINE.","fade":0},'
+              '{"t":2.5,"type":"words_append","layer":0,"text":"GOOD EVENING.","pause":0,"newline":true},'
+              '{"t":8,"type":"words_clear","fade":0},{"t":10,"type":"end"}]}',
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      // the bar says all of its lines, and has a tick for the second
+      final bar = find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').contains('UNIT 3928 ONLINE. / GOOD EVENING.'));
+      expect(bar, findsOneWidget);
+      expect(find.byWidgetPredicate((w) => w is Tooltip && (w.message ?? '').contains('More words: "GOOD EVENING."')), findsOneWidget);
+      // select the clip: its words panel has the first line, and a panel for the rest
+      await t.tap(bar);
+      await t.pump();
+      expect(find.text('UNIT 3928 ONLINE.'), findsWidgets);
+      expect(find.text('More lines (1)'), findsOneWidget);
+      await t.tap(find.text('More lines (1)'));
+      await t.pump();
+      expect(find.text('GOOD EVENING.'), findsOneWidget);
+      expect(find.textContaining('At 1.5 s into the clip'), findsOneWidget);
+      // add another, and take it off again
+      await t.tap(find.text('Add a line'));
+      await t.pump();
+      expect(find.text('More lines (2)'), findsOneWidget);
+      await t.tap(find.byTooltip('Remove this line').last);
+      await t.pump();
+      expect(find.text('More lines (1)'), findsOneWidget);
+      await leave(t);
+    });
+
+    testWidgets('leaving after a change asks whether to save, and Keep editing stays', (t) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(c).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TimelineEditorPage(g: _Guide(), source: null, doc: TimelineDoc.parse(events)),
+                  ),
+                ),
+                child: const Text('go'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      await t.drag(wordsBar(), const Offset(80, 0));
+      await t.pump();
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      expect(find.text('Save your changes?'), findsOneWidget);
+      expect(find.text('Save…'), findsOneWidget);
+      // keep editing stays; leaving without saving goes
+      await t.tap(find.text('Keep editing'));
+      await t.pumpAndSettle();
+      expect(find.byType(TimelineEditorPage), findsOneWidget);
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Leave without saving'));
+      await t.pumpAndSettle();
+      expect(find.byType(TimelineEditorPage), findsNothing);
+    });
 
     testWidgets('dragging a clip moves it, one step to undo, and the keys delete and undo', (t) async {
       await open(t);

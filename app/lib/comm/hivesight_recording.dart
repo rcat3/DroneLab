@@ -12,6 +12,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path_provider/path_provider.dart';
 
 import 'hivesight_recording_writer.dart' show EditedMedia;
+import 'hivesight_vars.dart' show wordsVariablesRequirement;
 import 'identity.dart';
 import 'known_people.dart';
 
@@ -60,7 +61,7 @@ class _FileBytes implements ByteSource {
 /// A recording's manifest, checked.
 class Recording {
   /// The manifest `requires` entries this app can play (none yet; see [fromSource]).
-  static const supportedRequires = <String>{};
+  static const supportedRequires = <String>{wordsVariablesRequirement};
 
   /// Where it is.
   final String path;

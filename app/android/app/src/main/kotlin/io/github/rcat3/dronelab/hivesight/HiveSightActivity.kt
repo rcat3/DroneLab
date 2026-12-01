@@ -47,6 +47,7 @@ class HiveSightActivity : Activity() {
     private var ready = false
     /** A recording, played here with no Guide and no network. */
     private var player: Player? = null
+    private var timelineText = ""
     private var playTitle = ""
     private var pictures: Pictures? = null
     private var sounds: Sounds? = null
@@ -59,8 +60,11 @@ class HiveSightActivity : Activity() {
         val s = if (timeline == null) sessionOf(intent) else null
         if (s == null && timeline == null) { finish(); return }
         Params.init(this)
+        Vars.begin(this)
         if (s != null) {
             session = s
+            if (s.name.isNotBlank()) Vars.name = s.name
+            Vars.guide = s.guide
             Params.lightPulse = s.lightPulse
         } else {
             val text = runCatching { java.io.File(timeline!!).readText() }.getOrNull()
@@ -68,8 +72,14 @@ class HiveSightActivity : Activity() {
             playTitle = intent.getStringExtra("title") ?: ""
             Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
             Params.resetForPlayback()
-            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds }, toysOn = intent.getBooleanExtra("toys", false),
-                startAt = intent.getDoubleExtra("from", 0.0), onEnd = { ui.post { endPlayback() } })
+            timelineText = text
+            loopGap = intent.getIntExtra("loopGap", 0)
+            player = newPlayer(intent.getDoubleExtra("from", 0.0))
+            intent.getStringExtra("name")?.takeIf { it.isNotBlank() }?.let { Vars.name = it }
+            Vars.title = playTitle
+            Vars.author = intent.getStringExtra("author") ?: ""
+            Vars.lengthSeconds = intent.getIntExtra("length", 0).toDouble()
+            Vars.elapsedOf = { player?.position() ?: 0.0 }
         }
         ready = true
         applyOrientation()
@@ -134,7 +144,7 @@ class HiveSightActivity : Activity() {
         // Long-press (outside the viewer) opens settings. Taps do nothing: they
         // happen too easily putting the phone in the viewer or taking it out.
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onLongPress(e: MotionEvent) = showSettings()
+            override fun onLongPress(e: MotionEvent) = if (playing) showTransport() else showSettings()
         })
         glView.setOnTouchListener { _, e -> gestures.onTouchEvent(e); true }
 
@@ -185,7 +195,7 @@ class HiveSightActivity : Activity() {
         inFront = false
         Quiet.restore(this)
         if (playing) {
-            ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer)
+            ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer); ui.removeCallbacks(restartRun); ui.removeCallbacks(endScreen); transport?.dismiss()
             // Leaving the view stops a recording for good: there is no one to carry on for
             saveResume()
             player?.stop()
@@ -317,7 +327,8 @@ class HiveSightActivity : Activity() {
     // recording begins a few seconds later.
     private var countdownEnd = 0L
     private var counting = false
-    private val startPlayer = Runnable { player?.start() }
+    private var started = false
+    private val startPlayer = Runnable { started = true; player?.start() }
 
     private val countdownTick = object : Runnable {
         override fun run() {
@@ -345,7 +356,7 @@ class HiveSightActivity : Activity() {
         if (counting) return
         counting = true
         val delay = intent.getIntExtra("delay", 0)
-        if (delay <= 0) { player?.start(); return }
+        if (delay <= 0) { started = true; player?.start(); return }
         for (l in labels) { l.textSize = 15f; l.setPadding(dp(28), dp(16), dp(28), dp(16)); l.alpha = 1f }
         countdownEnd = android.os.SystemClock.elapsedRealtime() + delay * 1000L
         ui.post(countdownTick)
@@ -364,22 +375,134 @@ class HiveSightActivity : Activity() {
         edit.apply()
     }
 
+    private fun newPlayer(startAt: Double, held: Boolean = false) = Player(timelineText, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
+        toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } }, startHeld = held)
+
+    /** Begins the recording again from the start: what it had showing, saying and playing is cleared first. */
+    private val restartRun = Runnable {
+        if (isFinishing) return@Runnable
+        player?.stop()
+        sounds?.release()
+        pictures?.take(JSONObject().put("kind", "black"), null)
+        renderer.words.clear(null, 0f)
+        Params.resetForPlayback()
+        val p = newPlayer(0.0)
+        player = p
+        p.start()
+    }
+
+    /** What shows once it has faded out at the end, unless something (a seek) comes first. */
+    private val endScreen = Runnable {
+        if (isFinishing) return@Runnable
+        for (l in labels) {
+            l.textSize = 18f
+            l.text = "End of Recording\n\nLong press for the controls, or volume down held to exit HiveSight"
+            l.alpha = 0f
+            l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
+        }
+    }
+
     private fun endPlayback() {
         if (isFinishing) return
+        // Made to loop: round again at once, the author has made the join
+        if (player?.loops == true) { ui.post(restartRun); return }
+        val gap = loopGap
         stopToys("ended")
         Params.set("photic.on", false)
         Params.set("beats.on", false)
         renderer.words.clear(null, 1f)
         Params.set("fx.fade", 0.0)
-        ui.postDelayed({
-            if (isFinishing) return@postDelayed
-            for (l in labels) {
-                l.textSize = 18f
-                l.text = "End of Recording\n\nLong press volume down or press back to exit HiveSight"
-                l.alpha = 0f
-                l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
+        // The phone is set to loop: fade out, wait the gap, and begin again
+        if (gap > 0) { ui.postDelayed(restartRun, (Params.f("fx.fade_s") * 1000).toLong() + gap * 1000L); return }
+        ui.postDelayed(endScreen, (Params.f("fx.fade_s") * 1000).toLong() + 400)
+    }
+
+    // ------------------------------------------------------------- transport
+    // The controls a long press brings up (Transport.kt). Pausing stops the player and keeps where it was; carrying on, or
+    // going to another place, starts a new one there, which brings up the state at that point the way "Carry on from" does.
+    private var paused = false
+    private var pausedAt = 0.0
+    /** The gap before a recording that stops starts again (0: it waits); the phone's setting, which Loop here changes. */
+    private var loopGap = 0
+    private var transport: Transport? = null
+
+    private fun flutterPrefs() = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+
+    private fun playPosition(): Double = (if (paused) pausedAt else player?.position() ?: 0.0).coerceIn(0.0, player?.duration ?: 0.0)
+
+    private fun showTransport() {
+        val p = player ?: return
+        val host = object : Transport.Host {
+            override val counting get() = this@HiveSightActivity.counting && started.not()
+            override val paused get() = this@HiveSightActivity.paused
+            override val position get() = playPosition()
+            override val duration get() = player?.duration ?: 0.0
+            override val authorLoops get() = p.loops
+            override fun togglePause() = togglePlayback()
+            override fun seekTo(seconds: Double) = jumpTo(seconds)
+            override fun addCountdown() = this@HiveSightActivity.addCountdown()
+            override fun startNow() = this@HiveSightActivity.startNow()
+            override fun loopOn() = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
+            override fun setLoop(on: Boolean) {
+                flutterPrefs().edit().putBoolean("flutter.hiveSightLoop", on).apply()
+                loopGap = if (on) flutterPrefs().getLong("flutter.hiveSightLoopGap", 5).toInt() else 0
             }
-        }, (Params.f("fx.fade_s") * 1000).toLong() + 400)
+            override fun exit() = leaveSession()
+            override fun displaySettings() = showSettings()
+            override fun closed() { hideSystemUi() }
+        }
+        transport = Transport(this, host).also { it.show() }
+    }
+
+    private fun addCountdown() {
+        ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
+        for (l in labels) { l.animate().cancel(); l.alpha = 1f }
+        countdownEnd = maxOf(countdownEnd, android.os.SystemClock.elapsedRealtime()) + 15_000L
+        ui.post(countdownTick)
+    }
+
+    private fun startNow() {
+        ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
+        for (l in labels) l.animate().alpha(0f).setDuration(300).start()
+        ui.post(startPlayer)
+    }
+
+    private fun togglePlayback() {
+        val p = player ?: return
+        if (!started || p.ended) return
+        if (!paused) {
+            pausedAt = playPosition()
+            paused = true
+            p.stop()
+            ui.removeCallbacks(restartRun)
+            sounds?.release()
+            stopToys("paused")
+            Params.set("beats.on", false)
+            pictures?.video(JSONObject().put("paused", true))
+        } else {
+            paused = false
+            player = newPlayer(pausedAt).also { it.start() }
+        }
+    }
+
+    /** Carries on from [seconds] (a new player there), paused or playing as it was. */
+    private fun jumpTo(seconds: Double) {
+        val old = player ?: return
+        if (!started) return
+        val at = seconds.coerceIn(0.0, old.duration)
+        ui.removeCallbacks(restartRun); ui.removeCallbacks(endScreen)
+        old.stop()
+        sounds?.release()
+        stopToys("seek")
+        pictures?.take(JSONObject().put("kind", "black"), null)
+        renderer.words.clear(null, 0f)
+        Params.resetForPlayback()
+        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        val p = newPlayer(at, held = paused)
+        player = p
+        if (paused) pausedAt = at
+        p.start()
+        if (paused) ui.postDelayed({ if (paused) pictures?.video(JSONObject().put("paused", true)) }, 700)
     }
 
     private fun hideSystemUi() {

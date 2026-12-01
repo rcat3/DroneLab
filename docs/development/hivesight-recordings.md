@@ -28,7 +28,14 @@ file's hash once, at import.
 recording as its author meant, as opposed to `features`, which is what the person is told it uses. A player
 skips cue types it doesn't know, so a recording whose cues change how it plays (branching on inputs, say)
 names that here, and an app that doesn't list it in `Recording.supportedRequires` refuses to open it with
-"update the app". No writer sets it yet.
+"update the app". The writers set `["variables"]` when a `words` or `words_append` text has `{{`.
+
+Variables in words (`{{name}}`, `{{toys[0]}}`, `{{date:%A}}`; a name in capitals, `{{NAME}}`, gives the result, and its fallback, in capitals) are filled in by the player, on the Vessel's phone,
+and again about four times a second while the phrase shows: hivesight/Vars.kt (`Cue.raw` is the Guide's text,
+`Cue.text` what it says now; an append joins raws). The app tells the view what it knows with the `vars`
+channel call (name, connected toy names, toy level: `VesselFacts`), and the intent has the title, author and
+length. hivesight_vars.dart is the same grammar for the Guide's preview, with made-up values; keep the two,
+and their tests, in step.
 
 `description` is the creator's note (up to 2000 characters). The Vessel shows
 it in the consent dialog and, in the headset, with a countdown before it
@@ -69,6 +76,29 @@ event. `events` are sorted by `t` (seconds):
   toys" off, and checking it allows the author on Vibe. Whatever's playing stops at the end
   and when the viewer is left.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
+
+A still picture's cue can carry `motion: {"from": {zoom, x, y}, "to": {zoom, x, y}}`: how it is framed when it appears and when
+it goes (zoom 0.2 to 4, x and y -1 to 1; a missing value is at rest: 1, 0, 0). The Vessel doesn't read it. The writers make it
+into `set` and `ramp` cues of `image.zoom`, `image.x` and `image.y` right after the picture's cue, tagged `"mg": true`, lasting as long
+as the picture shows, and the Guide's editor drops the tagged cues when it opens a file and makes them again from `motion`
+(hivesight_clips.dart `_motion`, tools/hivesight-sender/effects.py `motion_cues`). Effects on the editor's Effects track are
+written the same way: `set` and `ramp` cues tagged `fxg`, the first carrying the whole clip as `fxclip`. Both are only for the
+editor; any player just follows the `set` and `ramp` cues.
+
+`on_end` (beside `start` and `events`, optional) is what the player does when it gets there: `stop`
+(the default: the above) or `loop`, which begins again at once, with no fade and no "End of Recording",
+so the author makes the join (end on the look and picture it starts with). Each time round, the settings
+go back to their defaults and the `start` state is applied again, the picture goes to black, the words
+and the voice and music are cleared, and the cues run from 0 (hivesight/HiveSightActivity.kt, `restartRun`;
+`Player.loops`). Toys aren't stopped by the restart: end the recording with its own `toys {stop}` if they
+shouldn't run into the next round. A player that doesn't know `on_end` just stops, so it isn't in `requires`.
+The Guide's editor writes it from the save box ("When it ends") and the recordings manager's
+"Title, description and ending"; the authoring server's `new_draft` and `set_info` take `on_end`.
+
+A recording that stops can also be looped by the person playing it, from HiveSight → Settings → *When a
+recording ends* → Loop, with a gap (2 to 60 s, 5 to begin with): at the end it fades out as it does for a
+stop, waits the gap and begins again, with the same restart as above. The phone's choice reaches the view as
+the `loopGap` extra (0: wait); a recording that loops by its author ignores it.
 
 A recording can only set the sections `mix`, `beats`, `fx`, `spiral`, `photic`,
 `image` (the still's `zoom`, `x`, `y` and `fit`: placed in the eye's frame the way the
@@ -279,7 +309,7 @@ the old video is stopped where it is (its slot keeps the last frame) and the new
 dissolve still goes from the old video's last picture and nothing dips to black.
 
 The editor's preview draws the same: `PreviewState.under` is the picture going out, whole, under the new
-one at `alpha`. A video that was on holds at the place it had got to (it doesn't play under the dissolve).
+one at `alpha`. A video that was on keeps playing under the dissolve (muted), unless a cue had paused it; it holds its last frame if it ends.
 
 ## Exporting as a video
 
