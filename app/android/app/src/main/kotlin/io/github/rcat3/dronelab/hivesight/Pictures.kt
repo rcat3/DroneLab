@@ -50,13 +50,18 @@ class Pictures(
     fun take(source: JSONObject, transition: JSONObject?) {
         val effect = transition?.optString("effect", "cut") ?: "cut"
         val secs = (transition?.optDouble("s", 0.0) ?: 0.0).coerceIn(0.0, 60.0)
+        // How the picture going out is framed, as it is now: read here, where the picture's cue is being played, and not in the task
+        // below. The cues that come right after it (the next picture's starting zoom and place) are played before that task runs,
+        // and would be what was frozen, so the one going out jumped to them.
+        val look = Look.now()
         h.post {
             h.removeCallbacksAndMessages(null)
             settle()
             if (effect == "dissolve" && secs > 0.05) {
-                dissolve(source, secs)
+                dissolve(source, secs, look)
             } else {
-                // A fade goes out through black and in once the new one has a picture
+                // A fade goes out through black and in once the new one has a picture; the one going out keeps its framing meanwhile
+                if (effect != "cut" && secs > 0.05) renderer.slots[renderer.cur].frozen = look
                 PictureFlow.take(effect == "cut" || secs <= 0.05, secs, { renderer.pictureMix }, { renderer.pictureMix = it },
                     { from, to, t, done -> ramp({ renderer.pictureMix = it }, from, to, t, done) }) { ready ->
                     swap(source, ready)
@@ -69,10 +74,10 @@ class Pictures(
      * The new picture goes into the other slot while the old one stays; once it has its first picture it
      * mixes in over [secs] and then becomes the current one.
      */
-    private fun dissolve(source: JSONObject, secs: Double) {
+    private fun dissolve(source: JSONObject, secs: Double, look: Look) {
         incoming = true
-        // The picture going out keeps the look it has: the settings now belong to the one coming in
-        renderer.slots[renderer.cur].frozen = Look.now()
+        // The picture going out keeps the look it had when the new one was taken: the settings now belong to the one coming in
+        renderer.slots[renderer.cur].frozen = look
         val idx = 1 - renderer.cur
         renderer.slots[idx].clear()
         renderer.dissolveT = 0f
