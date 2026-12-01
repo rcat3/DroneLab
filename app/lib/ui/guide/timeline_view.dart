@@ -624,7 +624,7 @@ class TimelineView extends StatelessWidget {
           Positioned.fill(
             child: Tooltip(
               message:
-                  '${clock(c.start)}${c.length == null ? '' : ' for ${clock(c.length!)}'}\n${cueSummary(c.cue)}${_loud(art?.call(c))}',
+                  '${clock(c.start)}${c.length == null ? '' : ' for ${clock(c.length!)}'}\n${clipSummary(c)}${_loud(art?.call(c))}',
               waitDuration: const Duration(milliseconds: 800),
               child: _DragZone(
                 cursor: SystemMouseCursors.grab,
@@ -646,7 +646,14 @@ class TimelineView extends StatelessWidget {
                           fit: StackFit.expand,
                           children: [
                             if (art?.call(c) case final a?) _artLayer(a, w, h - 2, color),
-                            CustomPaint(painter: _FadePainter(fiW, foW, c.transition == 'dissolve')),
+                            CustomPaint(
+                              painter: _FadePainter(
+                                fiW,
+                                foW,
+                                c.transition == 'dissolve',
+                                c.kind == ClipKind.effect && c.cue['effect'] == 'dim',
+                              ),
+                            ),
                             Align(
                               alignment: Alignment.centerLeft,
                               child: Row(
@@ -655,7 +662,7 @@ class TimelineView extends StatelessWidget {
                                     child: Padding(
                                       padding: EdgeInsets.only(left: 6 + math.min(fiW, 40)),
                                       child: Text(
-                                        cueSummary(c.cue),
+                                        clipSummary(c),
                                         maxLines: 1,
                                         overflow: TextOverflow.clip,
                                         softWrap: false,
@@ -677,6 +684,34 @@ class TimelineView extends StatelessWidget {
               ),
             ),
           ),
+          // a tick where each later cue of the clip happens (a line typed on to words, a video held or jumped, music held)
+          for (final s in c.subs)
+            Positioned(
+              left: (((s['t'] as num).toDouble() * zoom).clamp(0.0, w) - 4).toDouble(),
+              bottom: 0,
+              width: 8,
+              height: 12,
+              child: Tooltip(
+                message: '${clock(c.start + (s['t'] as num).toDouble())}\n${cueSummary(s)}',
+                waitDuration: const Duration(milliseconds: 300),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => onSelect(i, false),
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: Container(
+                      width: 4,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        border: Border.all(color: Colors.black54, width: 0.5),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (trim)
             Positioned(
               left: 0,
@@ -997,7 +1032,11 @@ class _WavePainter extends CustomPainter {
 class _FadePainter extends CustomPainter {
   final double inW, outW;
   final bool dissolve;
-  _FadePainter(this.inW, this.outW, this.dissolve);
+
+  /// The effect is the opposite of what is seen (Dim: its strength is how dark it is), so the edge where it comes on is
+  /// drawn as the picture going out, and the edge where it goes off as the picture coming in.
+  final bool inverted;
+  _FadePainter(this.inW, this.outW, this.dissolve, [this.inverted = false]);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1007,6 +1046,32 @@ class _FadePainter extends CustomPainter {
       ..color = Colors.white.withValues(alpha: 0.75)
       ..strokeWidth = 1.2
       ..style = PaintingStyle.stroke;
+    if (inverted) {
+      if (inW > 1) {
+        canvas.drawPath(
+          Path()
+            ..moveTo(0, 0)
+            ..lineTo(inW, 0)
+            ..lineTo(inW, h)
+            ..close(),
+          shade,
+        );
+        canvas.drawLine(Offset.zero, Offset(inW, h), line);
+      }
+      if (outW > 1) {
+        final x = size.width;
+        canvas.drawPath(
+          Path()
+            ..moveTo(x - outW, 0)
+            ..lineTo(x, 0)
+            ..lineTo(x - outW, h)
+            ..close(),
+          shade,
+        );
+        canvas.drawLine(Offset(x - outW, h), Offset(x, 0), line);
+      }
+      return;
+    }
     if (inW > 1) {
       if (dissolve) {
         canvas.drawLine(Offset.zero, Offset(inW, h), line);
@@ -1038,7 +1103,7 @@ class _FadePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_FadePainter o) => o.inW != inW || o.outW != outW || o.dissolve != dissolve;
+  bool shouldRepaint(_FadePainter o) => o.inW != inW || o.outW != outW || o.dissolve != dissolve || o.inverted != inverted;
 }
 
 class _MarkerPainter extends CustomPainter {

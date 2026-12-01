@@ -14,6 +14,7 @@ import '../../comm/board_protocol.dart' show OthersCommand;
 import '../theme.dart';
 import 'color_picker.dart';
 import 'timeline_util.dart';
+import 'words_variables.dart';
 
 /// The settings of one clip, in panels (chips across the top): what it is, how it looks, when it starts and how long it
 /// lasts. Changes are made as they are typed or dragged.
@@ -81,6 +82,7 @@ class _InspectorState extends State<Inspector> {
     return switch (clip.kind) {
       ClipKind.words => [
         _Panel('Text', () => _wordsText(e)),
+        _Panel(_added().isEmpty ? 'More lines' : 'More lines (${_added().length})', () => _wordsMore(e)),
         _Panel('Look', () => _wordsLook(e)),
         _Panel('Position', () => _wordsSpace(e)),
         _Panel('Motion', () => _wordsMotion(e)),
@@ -110,7 +112,7 @@ class _InspectorState extends State<Inspector> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(_names[clip.kind]!, style: const TextStyle(color: Kc.muted, fontSize: 12)),
-        Text(cueSummary(e), style: const TextStyle(fontSize: 16), maxLines: 2, overflow: TextOverflow.ellipsis),
+        Text(clipSummary(clip), style: const TextStyle(fontSize: 16), maxLines: 2, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 8),
         // a clip that is words puts its words first; every kind has a panel for when it starts and how long it lasts
         Wrap(
@@ -210,16 +212,21 @@ class _InspectorState extends State<Inspector> {
       ('Still', null),
       ('Push in', {'to': {'zoom': 1.25}}),
       ('Pull out', {'from': {'zoom': 1.25}}),
-      ('Pan left', {'from': {'zoom': 1.2, 'x': 0.7}, 'to': {'zoom': 1.2, 'x': -0.7}}),
-      ('Pan right', {'from': {'zoom': 1.2, 'x': -0.7}, 'to': {'zoom': 1.2, 'x': 0.7}}),
-      ('Rise', {'from': {'zoom': 1.2, 'y': -0.6}, 'to': {'zoom': 1.2, 'y': 0.6}}),
+      ('Slide left', {'from': {'zoom': 1.2, 'x': 0.7}, 'to': {'zoom': 1.2, 'x': -0.7}}),
+      ('Slide right', {'from': {'zoom': 1.2, 'x': -0.7}, 'to': {'zoom': 1.2, 'x': 0.7}}),
+      ('Slide up', {'from': {'zoom': 1.2, 'y': 0.6}, 'to': {'zoom': 1.2, 'y': -0.6}}),
+      ('Slide down', {'from': {'zoom': 1.2, 'y': -0.6}, 'to': {'zoom': 1.2, 'y': 0.6}}),
     ];
     String z(double v) => '${v.toStringAsFixed(2)}x';
-    String p(double v) => v == 0 ? 'centre' : (v < 0 ? '${(-v * 100).round()}% left/down' : '${(v * 100).round()}% right/up');
+    // where the picture is moved to: x -1 is as far left as it can go, +1 right; y -1 up, +1 down
+    String px(double v) => v == 0 ? 'centre' : (v < 0 ? '${(-v * 100).round()}% left' : '${(v * 100).round()}% right');
+    String py(double v) => v == 0 ? 'centre' : (v < 0 ? '${(-v * 100).round()}% up' : '${(v * 100).round()}% down');
     return [
       const Text(
-        'The picture starts framed one way and ends framed another, over as long as it shows. A dissolve or fade into the '
-        'next picture carries on from where it has got to.',
+        'The picture starts framed one way and ends framed another, over as long as it shows, at an even pace. Left / right and '
+        'up / down move the picture itself, and only have room to move when it is zoomed in. Going out under a dissolve it '
+        'keeps the framing it ended with. For anything else (a hold then a move, easing, a move on a video) use the Zoom and '
+        'pan effect.',
         style: TextStyle(color: Kc.muted, fontSize: 12),
       ),
       const SizedBox(height: 8),
@@ -243,13 +250,13 @@ class _InspectorState extends State<Inspector> {
       const SizedBox(height: 8),
       const Text('Start', style: TextStyle(fontWeight: FontWeight.w600)),
       _slider('Zoom', get('from', 'zoom', 1), 0.2, 4, (v) => set('from', 'zoom', v), show: z),
-      _slider('Left / right', get('from', 'x', 0), -1, 1, (v) => set('from', 'x', v), show: p),
-      _slider('Down / up', get('from', 'y', 0), -1, 1, (v) => set('from', 'y', v), show: p),
+      _slider('Picture left / right', get('from', 'x', 0), -1, 1, (v) => set('from', 'x', v), show: px),
+      _slider('Picture up / down', get('from', 'y', 0), -1, 1, (v) => set('from', 'y', v), show: py),
       const SizedBox(height: 8),
       const Text('End', style: TextStyle(fontWeight: FontWeight.w600)),
       _slider('Zoom', get('to', 'zoom', 1), 0.2, 4, (v) => set('to', 'zoom', v), show: z),
-      _slider('Left / right', get('to', 'x', 0), -1, 1, (v) => set('to', 'x', v), show: p),
-      _slider('Down / up', get('to', 'y', 0), -1, 1, (v) => set('to', 'y', v), show: p),
+      _slider('Picture left / right', get('to', 'x', 0), -1, 1, (v) => set('to', 'x', v), show: px),
+      _slider('Picture up / down', get('to', 'y', 0), -1, 1, (v) => set('to', 'y', v), show: py),
     ];
   }
 
@@ -373,9 +380,14 @@ class _InspectorState extends State<Inspector> {
   );
 
   List<Widget> _wordsText(Map<String, dynamic> e) => [
-    _field('What to show', '${e['text'] ?? ''}', (v) {
-      if (v != e['text']) onEdit(() => e['text'] = v);
-    }, lines: 6),
+    WordsTextBox(
+      key: ObjectKey(e),
+      text: '${e['text'] ?? ''}',
+      lines: 6,
+      changed: (v) {
+        if (v != e['text']) onEdit(() => e['text'] = v);
+      },
+    ),
     const Text('Quick styles', style: TextStyle(color: Kc.muted, fontSize: 12)),
     const SizedBox(height: 4),
     Wrap(
@@ -408,6 +420,96 @@ class _InspectorState extends State<Inspector> {
       ),
     ),
   ];
+
+  /// The lines typed on to a words clip after it starts (its `words_append` cues), in time order.
+  List<Map<String, dynamic>> _added() => [
+    for (final s in clip.subs)
+      if (s['type'] == 'words_append') s,
+  ];
+
+  /// Lines that are typed on after the words appear, one at its own time, as a terminal prints them. They are cues of their own in
+  /// the recording (`words_append`), shown on the clip as ticks.
+  List<Widget> _wordsMore(Map<String, dynamic> e) {
+    final lines = _added();
+    String sec(num v) => v.toDouble().toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
+    final end = clip.length;
+    return [
+      const Text(
+        'Lines typed on after the words appear, each at its own time, like a terminal printing. The first line is in the Text panel.',
+        style: TextStyle(color: Kc.muted, fontSize: 12),
+      ),
+      const SizedBox(height: 8),
+      FilledButton.tonalIcon(
+        onPressed: () => onEdit(() {
+          final last = lines.isEmpty ? 0.0 : (lines.last['t'] as num).toDouble();
+          final next = end == null ? last + 2 : math.min(last + 2, math.max(end - 0.5, 0.0));
+          clip.subs
+            ..add({
+              'type': 'words_append',
+              'layer': e['layer'] ?? 0,
+              'text': 'More words',
+              'pause': 0.0,
+              'newline': true,
+              't': double.parse(next.toStringAsFixed(3)),
+            })
+            ..sort((a, b) => (a['t'] as num).compareTo(b['t'] as num));
+        }),
+        icon: const Icon(Icons.add),
+        label: const Text('Add a line'),
+      ),
+      const SizedBox(height: 8),
+      for (final s in lines)
+        Card(
+          key: ObjectKey(s),
+          margin: const EdgeInsets.only(bottom: 8),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'At ${sec((s['t'] as num))} s into the clip (${clock(clip.start + (s['t'] as num).toDouble())})',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove this line',
+                      icon: const Icon(Icons.delete_outline, size: 20),
+                      onPressed: () => onEdit(() => clip.subs.remove(s)),
+                    ),
+                  ],
+                ),
+                WordsTextBox(
+                  key: ObjectKey(s),
+                  text: '${s['text'] ?? ''}',
+                  lines: 3,
+                  changed: (v) {
+                    if (v != s['text']) onEdit(() => s['text'] = v);
+                  },
+                ),
+                _field('Comes at (seconds into the clip)', sec(s['t'] as num), (v) {
+                  final n = double.tryParse(v);
+                  if (n != null && n >= 0 && n != s['t']) {
+                    onEdit(() {
+                      s['t'] = double.parse(n.toStringAsFixed(3));
+                      clip.subs.sort((a, b) => (a['t'] as num).compareTo(b['t'] as num));
+                    });
+                  }
+                }),
+                _field('Wait before typing it (seconds)', sec(((s['pause'] as num?) ?? 2)), (v) {
+                  final n = double.tryParse(v);
+                  if (n != null && n >= 0) onEdit(() => s['pause'] = n);
+                }),
+                _toggle('On a new line', s['newline'] != false, (v) => s['newline'] = v),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
 
   List<Widget> _wordsLook(Map<String, dynamic> e) {
     final l = WordsLook.fromJson(e);
