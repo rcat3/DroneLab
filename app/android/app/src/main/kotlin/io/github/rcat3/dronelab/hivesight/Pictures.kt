@@ -192,8 +192,11 @@ class Pictures(
             for (k in listOf("zoom", "x", "y")) if (src.has(k)) Params.set("image.$k", src.optDouble(k), persist = false)
             if (src.has("fit")) Params.set("image.fit", src.optString("fit"), persist = false)
             sl.stillW = bmp.width; sl.stillH = bmp.height
-            sl.picW = 1280; sl.picH = 720
             sl.layout = src.optString("layout", "mono")
+            // The frame is the whole picture, so that each eye's part of it is 16:9 (the shape each eye's frame has):
+            // twice as wide for side-by-side, twice as tall for top-bottom (Geo halves them again)
+            sl.picW = if (sl.layout == "sbs") 2560 else 1280
+            sl.picH = if (sl.layout == "tb") 1440 else 720
             sl.pendingStill = bmp
             sl.mode = 2
         } catch (e: Exception) {
