@@ -166,12 +166,12 @@ def run(check):
     i = dx.add_effect("dim", 0, 3, {"fx.fade": 0}, fade_out=3)
     dx.add_effect("spiral", 4, 5, {"spiral.amount": 0.5}, fade_in=1, fade_out=1)
     ev = dx.timeline()["events"]
-    dim = [e for e in ev if e.get("fxg") == 1]
+    dim = [e for e in ev if e.get("fxg") == 1 and e["path"] == "fx.fade"]
     check("effects: a fade in is a set to black, a ramp back to full over its fade out, then a set at its end",
           [(e["type"], e["path"], e.get("value", e.get("to")), e["t"]) for e in dim] ==
           [("set", "fx.fade", 0.0, 0.0), ("ramp", "fx.fade", 1.0, 0.0), ("set", "fx.fade", 1.0, 3.0)], dim)
     check("effects: the first cue of an effect carries the whole clip, which is what the editor reads back",
-          "fxclip" in dim[0] and dim[0]["fxclip"]["cue"] == {"type": "effect", "effect": "dim", "params": {"fx.fade": 0.0}}
+          "fxclip" in dim[0] and dim[0]["fxclip"]["cue"] == {"type": "effect", "effect": "dim", "params": {"fx.fade": 0.0, "mix.master": 0.0}}
           and dim[0]["fxclip"]["fadeOut"] == 3.0 and all("fxclip" not in e for e in dim[1:]), dim[0])
     sp = [e for e in ev if e.get("fxg") == 2]
     check("effects: a spiral glides in from nothing and back out, the settings that don't fade are set and put back",
@@ -203,6 +203,15 @@ def run(check):
     check("preview: the picture going out under a dissolve keeps the framing it had, the next picture's starting framing isn't put on it",
           st["under"] is not None and abs(st["under"]["look"]["zoom"] - 1.2) < 1e-6 and abs(st["under"]["look"]["x"] - 0.4) < 1e-6
           and abs(float(st["values"]["image.zoom"]) - 1.0) < 0.01, st["under"])
+    dg = Draft("gap", opts())
+    dg.add_effect("dim", 0.1, 2, {"fx.fade": 0}, fade_out=2)
+    st0 = _pv.state_at(dg.timeline(), 0.05)
+    check("effects: a fade in from black that starts just after 0 s keeps the picture and the sound dark until it does",
+          dg.start.get("fx", {}).get("fade") == 0 and dg.start.get("mix", {}).get("master") == 0
+          and float(st0["values"]["mix.master"]) == 0 and float(st0["values"]["fx.fade"]) == 0, dg.start)
+    dh = Draft("fadeout", opts())
+    dh.add_effect("dim", 5, 4, {"fx.fade": 0}, fade_in=2)
+    check("effects: a fade out later in the recording changes nothing at the start", "mix" not in dh.start and "fx" not in dh.start, dh.start)
     check("effects: removing one leaves the others", dx.remove_effects([i]) == 1 and [c["cue"]["effect"] for c in dx.effects] == ["spiral"], "")
     here = Path(__file__).resolve().parents[3] / "app" / "lib" / "comm" / "hivesight_effects.dart"
     if here.is_file():

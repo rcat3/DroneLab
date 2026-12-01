@@ -631,6 +631,7 @@ class ClipDoc {
       end: end,
       onEnd: d.onEnd,
     );
+    doc._beatsFromStart();
     doc._layOut();
     // an end that is just where the last clip finishes isn't a choice: it goes with the clips
     if (end != null && (end - doc.contentEnd).abs() < 0.05) doc.end = null;
@@ -719,6 +720,29 @@ class ClipDoc {
         tracks.add(Track(k));
       }
     }
+  }
+
+  /// Binaural beats set in the recording's start state (as a script or the authoring tool may leave them) have no clip, so they
+  /// would show nowhere and could have no fades. They become a Binaural beats effect clip from the start to the end, with the
+  /// settings they had, and are taken out of the start state (the clip sets them at 0 s, which comes to the same).
+  void _beatsFromStart() {
+    final def = effectDef('beats');
+    final b = start['beats'];
+    if (def == null || b is! Map || b['on'] != true) return;
+    if (clips.any((c) => c.kind == ClipKind.effect && c.cue['effect'] == 'beats')) return;
+    final params = <String, dynamic>{};
+    for (final p in def.params) {
+      if (p.hidden) continue;
+      final dot = p.key.indexOf('.');
+      final section = start[p.key.substring(0, dot)];
+      if (section is Map && section.containsKey(p.key.substring(dot + 1))) params[p.key] = section[p.key.substring(dot + 1)];
+    }
+    for (final p in def.params) {
+      final dot = p.key.indexOf('.');
+      (start[p.key.substring(0, dot)] as Map?)?.remove(p.key.substring(dot + 1));
+    }
+    start.removeWhere((_, v) => v is Map && v.isEmpty);
+    clips.add(Clip(ClipKind.effect, 0, 0, null, {'type': 'effect', 'effect': 'beats', 'params': {...def.starts, ...params}}));
   }
 
   // ------------------------------------------------------------------ clips to cues
