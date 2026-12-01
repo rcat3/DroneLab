@@ -193,6 +193,16 @@ def run(check):
           raises(dx.add_events, [{"t": 1, "type": "picture", "source": {"kind": "color", "rgb": "#000000"}, "motion": {"to": {"zoom": 2}}}]) is not None
           and raises(dx.add_events, [{"t": 1, "type": "picture", "source": {"kind": "image", "file": "media/still.png"},
                                       "motion": {"to": {"zoom": 9}}}]) is not None, "")
+    dd = Draft("dissolve", opts())
+    dd.add_media("still.png", "still.png")
+    dd.add_events([{"t": 0, "type": "picture", "source": {"kind": "image", "file": "media/still.png"}, "motion": {"to": {"zoom": 1.2, "x": 0.4}}},
+                   {"t": 10, "type": "picture", "source": {"kind": "image", "file": "media/still.png"}, "transition": {"effect": "dissolve", "s": 2},
+                    "motion": {"from": {"zoom": 1.0}, "to": {"zoom": 1.1}}}, {"t": 20, "type": "end"}])
+    import preview as _pv
+    st = _pv.state_at(dd.timeline(), 10.5)
+    check("preview: the picture going out under a dissolve keeps the framing it had, the next picture's starting framing isn't put on it",
+          st["under"] is not None and abs(st["under"]["look"]["zoom"] - 1.2) < 1e-6 and abs(st["under"]["look"]["x"] - 0.4) < 1e-6
+          and abs(float(st["values"]["image.zoom"]) - 1.0) < 0.01, st["under"])
     check("effects: removing one leaves the others", dx.remove_effects([i]) == 1 and [c["cue"]["effect"] for c in dx.effects] == ["spiral"], "")
     here = Path(__file__).resolve().parents[3] / "app" / "lib" / "comm" / "hivesight_effects.dart"
     if here.is_file():
