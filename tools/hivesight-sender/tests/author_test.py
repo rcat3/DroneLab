@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 import authoring
+import effects
 import hivesight_author_mcp as srv
 import recording
 from authoring import Draft, Options
@@ -156,6 +157,53 @@ def run(check):
           json.loads(zf.read("timeline.json")).get("on_end") == "loop", "")
     bad_tl = {"format": 1, "events": [], "on_end": "bounce"}
     check("author: a timeline with a bad on_end doesn't pass the check", raises(recording.check_timeline, bad_tl) is not None, "")
+
+    # ---- effects and a picture's move, written the way the editor writes them
+    dx = Draft("fx", opts())
+    dx.add_media("still.png", "still.png")
+    dx.add_events([{"t": 0, "type": "picture", "source": {"kind": "image", "file": "media/still.png"},
+                    "motion": {"to": {"zoom": 1.2}}}, {"t": 10, "type": "end"}])
+    i = dx.add_effect("dim", 0, 3, {"fx.fade": 0}, fade_out=3)
+    dx.add_effect("spiral", 4, 5, {"spiral.amount": 0.5}, fade_in=1, fade_out=1)
+    ev = dx.timeline()["events"]
+    dim = [e for e in ev if e.get("fxg") == 1]
+    check("effects: a fade in is a set to black, a ramp back to full over its fade out, then a set at its end",
+          [(e["type"], e["path"], e.get("value", e.get("to")), e["t"]) for e in dim] ==
+          [("set", "fx.fade", 0.0, 0.0), ("ramp", "fx.fade", 1.0, 0.0), ("set", "fx.fade", 1.0, 3.0)], dim)
+    check("effects: the first cue of an effect carries the whole clip, which is what the editor reads back",
+          "fxclip" in dim[0] and dim[0]["fxclip"]["cue"] == {"type": "effect", "effect": "dim", "params": {"fx.fade": 0.0}}
+          and dim[0]["fxclip"]["fadeOut"] == 3.0 and all("fxclip" not in e for e in dim[1:]), dim[0])
+    sp = [e for e in ev if e.get("fxg") == 2]
+    check("effects: a spiral glides in from nothing and back out, the settings that don't fade are set and put back",
+          any(e["type"] == "ramp" and e["path"] == "spiral.amount" and e["to"] == 0.5 and e["s"] == 1.0 for e in sp)
+          and any(e["type"] == "ramp" and e["path"] == "spiral.amount" and e["to"] == 0.0 for e in sp)
+          and sp[-1]["t"] == 9.0, sp)
+    mg = [e for e in ev if e.get("mg")]
+    check("effects: a picture's motion is a set to where it starts and a ramp to where it ends, tagged, just after its picture",
+          [(e["type"], e["path"]) for e in mg] == [("set", "image.zoom"), ("ramp", "image.zoom"), ("set", "image.x"), ("set", "image.y")]
+          and ev.index(mg[0]) > ev.index(next(e for e in ev if e["type"] == "picture"))
+          and mg[1]["to"] == 1.2 and mg[1]["s"] == 10.0, mg)
+    check("effects: they are kept with the draft",
+          Draft.load("fx", opts()).effects == dx.effects and len(dx.list_effects()) == 2 and dx.summary()["effects"] == 2, "")
+    check("effects: an unknown effect or setting, or a bad value, is refused",
+          raises(dx.add_effect, "sparkle", 0, 1) is not None and raises(dx.add_effect, "spiral", 0, 1, {"spiral.nope": 1}) is not None
+          and raises(dx.add_effect, "spiral", 0, 1, {"spiral.amount": 9}) is not None
+          and raises(dx.add_effect, "dim", 0, 2, fade_in=2, fade_out=2) is not None, "")
+    check("effects: motion on a video, or out of range, is refused",
+          raises(dx.add_events, [{"t": 1, "type": "picture", "source": {"kind": "color", "rgb": "#000000"}, "motion": {"to": {"zoom": 2}}}]) is not None
+          and raises(dx.add_events, [{"t": 1, "type": "picture", "source": {"kind": "image", "file": "media/still.png"},
+                                      "motion": {"to": {"zoom": 9}}}]) is not None, "")
+    check("effects: removing one leaves the others", dx.remove_effects([i]) == 1 and [c["cue"]["effect"] for c in dx.effects] == ["spiral"], "")
+    here = Path(__file__).resolve().parents[3] / "app" / "lib" / "comm" / "hivesight_effects.dart"
+    if here.is_file():
+        import re as _re
+        dart = {}
+        text = here.read_text()
+        text = text[text.index("const effectDefs"):text.index("EffectDef? effectDef(")]
+        for chunk in text.split("EffectDef('")[1:]:
+            dart[chunk.split("'")[0]] = _re.findall(r"EffectParam\(\s*'([\w.]+)'", chunk)
+        check("effects: the effect tables here have the same effects and settings as the editor's (hivesight_effects.dart)",
+              {k: list(effects.effect_params(k)) for k in effects.EFFECTS} == dart, (dart, list(effects.EFFECTS)))
 
     # ---- media
     dm = Draft("m", opts())

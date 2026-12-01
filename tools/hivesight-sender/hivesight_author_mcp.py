@@ -6,6 +6,9 @@ Where `hivesight_mcp.py` drives a live session, this one builds a recording
 pictures, videos and sounds they use. No Guide, session or Vessel is needed. The
 file is signed with the Guide's own key, like one made in the Guide's editor.
 
+NOTE: recordings are often adult. Hosted AI services forbid sexually explicit material and see everything this server hands
+back to them (cue text, previews, pictures of media). Use a locally run AI for adult content: docs/hivesight/ai-guides.md.
+
     claude mcp add hivesight-author -- /usr/bin/python3 /path/to/hivesight_author_mcp.py
 
 The environment (all optional):
@@ -35,6 +38,7 @@ from typing import Any, Callable
 
 import assets
 import authoring
+import effects
 import hivesight_mcp as base
 import jobs
 import speech
@@ -86,6 +90,19 @@ TOOLS: dict[str, tuple[str, dict]] = {
     "remove_events": ("Remove cues by index (as list_events shows), or every cue from from_t up to to_t.",
                       obj({"draft": DRAFT, "indexes": {"type": "array", "items": {"type": "integer"}},
                            "from_t": T, "to_t": T})),
+    "add_effect": ("Add an effect that lasts a while: a Spiral, a Dim or black out (the whole view fading, as a fade in from "
+                   "black or out to black), Binaural beats, Light pulse, Screen look, Volume and pan, or a Zoom and pan. It is "
+                   "written the way the Guide's editor writes effects, so the editor shows it on its Effects track with the "
+                   "settings, not as loose setting cues: use this and not set/ramp for these. `reference` says how to use each.",
+                   obj({"draft": DRAFT, "effect": {"type": "string", "enum": list(effects.EFFECTS)}, "t": T,
+                        "length": {"type": "number", "minimum": 0.05, "description": "seconds it lasts"},
+                        "params": {"type": "object", "description": "its settings, {path: value}; the ones left out start at the effect's usual"},
+                        "fade_in": {"type": "number", "minimum": 0, "description": "seconds its settings take to glide in"},
+                        "fade_out": {"type": "number", "minimum": 0, "description": "seconds they take to glide back out at its end"}},
+                       ["effect", "t", "length"])),
+    "list_effects": ("The effects added, with their index.", obj({"draft": DRAFT})),
+    "remove_effects": ("Remove effects by index (as list_effects shows).",
+                       obj({"draft": DRAFT, "indexes": {"type": "array", "items": {"type": "integer"}}}, ["indexes"])),
     "state_at": ("What the recording shows and does at a moment: settings changed from their defaults (a glide part "
                  "way), the words on each layer, the picture, the music, the toys. Use it to check the result.",
                  obj({"draft": DRAFT, "t": T}, ["t"])),
@@ -185,7 +202,10 @@ def reference(o: Options) -> str:
         "{kind: image, file, layout} | {kind: file, file, layout, from_s, loop} (a video). `file` is a name from add_media. "
         f"layout is how the file is laid out for the two eyes: {'|'.join(authoring.LAYOUTS)} (mono: the same in both; sbs/hsbs: "
         "left|right; tb/htb: top/bottom). transition is {effect: cut|fade|dissolve, s}: fade goes out through black and in "
-        "again in `s` seconds in all; dissolve crosses over with no dip. A new picture cue replaces the last.",
+        "again in `s` seconds in all; dissolve crosses over with no dip. A new picture cue replaces the last. A still can "
+        "move for as long as it shows: add `motion: {from: {zoom, x, y}, to: {zoom, x, y}}` to its picture cue (zoom 0.2..4, x and "
+        "y -1..1, each left out is at rest: 1, 0, 0), e.g. a slow push in is {to: {zoom: 1.2}}, a pan is {from: {zoom: 1.2, x: -0.6}, "
+        "to: {zoom: 1.2, x: 0.6}}. Use this and not image.* settings: the editor shows it on the picture's clip.",
         "- video {paused | seek}: hold (true) or let go (false) the video on the picture, or jump it to `seek` seconds.",
         "- audio {track: music|voice, file, from_s, gain 0..1.5, fade_s}: play a sound file. Music is one at a time (a new "
         "one fades in over fade_s as the last fades out). `voice` is a spoken track (it follows mix.voice_vol and the pan). "
@@ -214,6 +234,18 @@ def reference(o: Options) -> str:
             "answers with a job id at once; keep working, check job_status now and then (it shows what the command has "
             "printed), and when the job is done its file is in the draft. cancel_job stops one. A job goes on if this "
             "server is restarted." if o.generators else "")),
+        "",
+        "## Effects (add_effect)",
+        "For a Spiral, a fade in from black or out to black, binaural beats, the screen's look, the levels or a zoom, use "
+        "`add_effect` (not set/ramp cues): it lasts `length` seconds from `t`, its settings are set as it starts (gliding in "
+        "over `fade_in` if they fade) and put back as it ends (gliding out over `fade_out`), and the Guide's editor shows it as "
+        "an effect clip. Effects: "
+        + "; ".join(f"{k} ({v['label']}: " + ", ".join(p[0] for p in v['params'] if not p[5]) + ")" for k, v in effects.EFFECTS.items())
+        + ". `dim` is the whole view fading (picture, spiral and words together; fx.fade, 1 is full): a fade IN from black is "
+        "{effect: dim, t: 0, length: 3, params: {\"fx.fade\": 0}, fade_out: 3} (it starts black and glides back to full over its "
+        "fade_out); a fade OUT to black is {effect: dim, t: 57, length: 6, params: {\"fx.fade\": 0}, fade_in: 3} (glides to black "
+        "over fade_in, then stays black until it ends). Start a fade-in recording with fx.fade 0 (set_start) or the first frame "
+        "shows. A new effect's own settings can be left out; give only what you change.",
         "",
         "## Settings (set, ramp, set_start)",
     ]
@@ -404,6 +436,13 @@ class Author:
             return d.list_events(a.get("from_t"), a.get("to_t"))
         if tool == "remove_events":
             return {"removed": d.remove_events(a.get("indexes"), a.get("from_t"), a.get("to_t")), "cues": len(d.events)}
+        if tool == "add_effect":
+            at = d.add_effect(a.get("effect"), a.get("t"), a.get("length"), a.get("params"), a.get("fade_in", 0), a.get("fade_out", 0))
+            return {"effect": d.list_effects()[at], "effects": len(d.effects)}
+        if tool == "list_effects":
+            return d.list_effects()
+        if tool == "remove_effects":
+            return {"removed": d.remove_effects(a.get("indexes")), "effects": len(d.effects)}
         if tool == "state_at":
             return d.state_at(float(a["t"]))
         if tool == "preview":
