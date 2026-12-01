@@ -12,7 +12,7 @@ A Guide doesn't have to be a person at a keyboard.  A script, or an AI, can run 
 > - Don't ask a hosted assistant to write, look at or generate explicit material, and don't let it see explicit pictures
 >   or video.
 > - For adult material use an AI that runs on your own computer, with picture, video and speech models you run yourself.
->   HiveSight's servers send nothing to anyone: it is the AI client you connect to them that talks to its provider.
+> - The DroneLab app sends nothing to anyone (other than the users involved in the session): it is the AI client you connect to that talks to its provider.
 > - Policies change.  Read your provider's current one; this isn't legal advice.
 
 There are two ways, and they suit different things:
