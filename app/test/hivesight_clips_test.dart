@@ -715,6 +715,33 @@ void main() {
     });
   });
 
+  test('splitting a picture that moves cuts its move in two at the cut', () {
+    final doc = _d([
+      {
+        ..._pic(0, {'kind': 'image', 'file': 'media/a.png', 'layout': 'mono'}),
+        'motion': {
+          'from': {'zoom': 1.0, 'x': -0.5},
+          'to': {'zoom': 2.0, 'x': 0.5},
+        },
+      },
+      {'t': 10.0, 'type': 'end'},
+    ]);
+    final clips = ClipDoc.fromTimeline(doc);
+    final a = clips.clips.singleWhere((c) => c.kind == ClipKind.visual);
+    final b = clips.split(a, 4)!;
+    expect((a.cue['motion'] as Map)['to'], {'zoom': 1.4, 'x': -0.1, 'y': 0.0});
+    expect((b.cue['motion'] as Map)['from'], {'zoom': 1.4, 'x': -0.1, 'y': 0.0});
+    expect((b.cue['motion'] as Map)['to'], {'zoom': 2.0, 'x': 0.5});
+    // the two halves join up: the first ends where the second starts
+    final out = clips.toTimeline().events.where((e) => e['mg'] == true && e['path'] == 'image.zoom').toList();
+    expect([for (final e in out) (e['type'], e['t'], e['value'] ?? e['to'])], [
+      ('set', 0.0, 1.0),
+      ('ramp', 0.0, 1.4),
+      ('set', 4.0, 1.4),
+      ('ramp', 4.0, 2.0),
+    ]);
+  });
+
   group('what the authoring tool writes', () {
     test('a picture\'s motion is made into tagged settings, and is read back as the picture\'s own motion', () {
       final doc = _d([

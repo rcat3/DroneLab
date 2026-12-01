@@ -125,7 +125,7 @@ const effectDefs = <EffectDef>[
   EffectDef('zoom', 'Zoom and pan a picture', 'A still picture closer, or off to one side', [
     EffectParam('image.zoom', 'Zoom', min: 0.2, max: 4, def: 1.0, start: 1.5, fades: true),
     EffectParam('image.x', 'Left / right', min: -1, max: 1, def: 0.0, fades: true),
-    EffectParam('image.y', 'Down / up', min: -1, max: 1, def: 0.0, fades: true),
+    EffectParam('image.y', 'Up / down', min: -1, max: 1, def: 0.0, fades: true),
   ]),
 ];
 

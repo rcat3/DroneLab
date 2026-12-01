@@ -434,6 +434,21 @@ class ClipDoc {
     switch (c.kind) {
       case ClipKind.visual:
         b.cue['transition'] = {'effect': 'cut', 's': 0};
+        // a still's move is cut in two as well: the first part ends where the cut is, the second starts there
+        final m = c.cue['motion'];
+        final whole = (e ?? length) - (t - rel); // as long as it shows (a clip with no end runs to the recording's)
+        if (m is Map && whole > _eps) {
+          final f = (rel / whole).clamp(0.0, 1.0);
+          final from = {...?(m['from'] as Map?)?.cast<String, dynamic>()};
+          final to = {...?(m['to'] as Map?)?.cast<String, dynamic>()};
+          final mid = <String, dynamic>{};
+          for (final (k, rest) in const [('zoom', 1.0), ('x', 0.0), ('y', 0.0)]) {
+            final a = (from[k] as num?)?.toDouble() ?? rest, z = (to[k] as num?)?.toDouble() ?? rest;
+            mid[k] = _r(a + (z - a) * f);
+          }
+          c.cue['motion'] = {'from': from, 'to': mid};
+          b.cue['motion'] = {'from': {...mid}, 'to': to};
+        }
         if ((b.cue['source'] as Map?)?['kind'] == 'file') {
           b.cue['source'] = {...(b.cue['source'] as Map), 'from_s': _r(at.pos)};
           if (at.held) b.subs.insert(0, {'type': 'video', 'paused': true, 't': 0.0});

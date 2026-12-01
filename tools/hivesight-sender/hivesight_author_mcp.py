@@ -204,7 +204,7 @@ def reference(o: Options) -> str:
         "left|right; tb/htb: top/bottom). transition is {effect: cut|fade|dissolve, s}: fade goes out through black and in "
         "again in `s` seconds in all; dissolve crosses over with no dip. A new picture cue replaces the last. A still can "
         "move for as long as it shows: add `motion: {from: {zoom, x, y}, to: {zoom, x, y}}` to its picture cue (zoom 0.2..4, x and "
-        "y -1..1, each left out is at rest: 1, 0, 0), e.g. a slow push in is {to: {zoom: 1.2}}, a pan is {from: {zoom: 1.2, x: -0.6}, "
+        "y -1..1, each left out is at rest: 1, 0, 0; x moves the picture left (-) or right (+), y up (-) or down (+), and they only have room when it is zoomed in), e.g. a slow push in is {to: {zoom: 1.2}}, a pan is {from: {zoom: 1.2, x: -0.6}, "
         "to: {zoom: 1.2, x: 0.6}}. Use this and not image.* settings: the editor shows it on the picture's clip.",
         "- video {paused | seek}: hold (true) or let go (false) the video on the picture, or jump it to `seek` seconds.",
         "- audio {track: music|voice, file, from_s, gain 0..1.5, fade_s}: play a sound file. Music is one at a time (a new "
