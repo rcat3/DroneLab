@@ -5,6 +5,13 @@ way round: an AI, or a script, builds a [recording](hivesight-recordings.md) fro
 session or Vessel running, then checks it and saves it. Code: `tools/hivesight-sender/authoring.py` (the
 checks and the file), `hivesight_author_mcp.py` (the MCP server), `tests/author_test.py`.
 
+> **Keep adult content away from hosted AI services.**  Recordings are often intimate or explicit.  Mainstream hosted AI
+> services forbid sexually explicit material in their acceptable-use policies, and the AI client you connect to this server
+> sends everything it sees (cue text, descriptions, preview and media pictures, a live session's picture) to its provider,
+> which can get an account restricted or closed.  Use a locally run AI and local picture, video and speech models for adult
+> material.  This server itself sends nothing anywhere except to the speech server and generator commands you configure.
+> See [AI guides](../hivesight/ai-guides.md).
+
     claude mcp add hivesight-author -- /usr/bin/python3 /path/to/hivesight_author_mcp.py
 
 It speaks MCP over stdio like `hivesight_mcp.py`, but it is a separate server: it needs no token and never
