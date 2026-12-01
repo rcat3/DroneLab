@@ -2,15 +2,19 @@ package io.github.rcat3.dronelab.hivesight
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
-import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Switch
@@ -18,8 +22,8 @@ import android.widget.TextView
 
 /**
  * The controls over a recording, brought up with a long press on the phone's screen (they are on the phone, not
- * in the headset's picture): play or pause, back 5 s, back to the start, forward 5 s, to the end, a draggable bar,
- * Exit and Loop. Before the recording starts, with its countdown showing, they are "Add 15 seconds" and "Start now"
+ * in the headset's picture): play or pause (the round one), back 5 s, back to the start, forward 5 s, to the end, a
+ * draggable bar, Exit and Loop. Before the recording starts, with its countdown showing, they are "+15 s" and Start now
  * instead of the transport, with Exit and Loop as ever. The activity does what they ask ([Host]).
  */
 class Transport(private val a: Activity, private val h: Host) {
@@ -48,17 +52,49 @@ class Transport(private val a: Activity, private val h: Host) {
 
     private fun dp(v: Int) = (v * a.resources.displayMetrics.density).toInt()
 
-    private fun button(text: String, weight: Float = 1f, onClick: () -> Unit) = Button(a).apply {
-        this.text = text; isAllCaps = false; textSize = 15f; minWidth = 0; minimumWidth = 0
-        setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+    /** A shape to press: [oval] for the round button, otherwise a rounded rectangle, with a ripple. */
+    private fun pressable(fill: Int, oval: Boolean): android.graphics.drawable.Drawable {
+        val shape = GradientDrawable().apply {
+            setColor(fill)
+            if (oval) this.shape = GradientDrawable.OVAL else cornerRadius = dp(12).toFloat()
+        }
+        return RippleDrawable(ColorStateList.valueOf(Color.argb(70, 255, 255, 255)), shape, null)
     }
 
-    /** A button with a symbol (a system media icon) and, if given, a few characters beside it (the 5 of "back 5 s"). */
-    private fun iconButton(icon: Int, label: String, desc: String, weight: Float = 1f, onClick: () -> Unit) = button(label, weight, onClick).apply {
-        setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0)
-        compoundDrawablePadding = dp(2)
-        contentDescription = desc
+    private fun icon(res: Int, sizeDp: Int) = ImageView(a).apply {
+        setImageResource(res)
+        scaleType = ImageView.ScaleType.FIT_CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+    }
+
+    private fun label(text: String, sizeSp: Float = 16f) = TextView(a).apply {
+        this.text = text; textSize = sizeSp; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        includeFontPadding = false
+    }
+
+    /**
+     * A button whose [content] (a symbol, a few characters or both) is centred in it. Rounded; [weight] shares the row,
+     * or a fixed [sizeDp] square if given (the round one is also [oval]).
+     */
+    private fun button(
+        vararg content: View, desc: String, weight: Float = 1f, sizeDp: Int = 0, oval: Boolean = false,
+        fill: Int = Color.rgb(52, 56, 66), onClick: () -> Unit,
+    ): LinearLayout {
+        val b = LinearLayout(a)
+        b.orientation = LinearLayout.HORIZONTAL
+        b.gravity = Gravity.CENTER
+        b.background = pressable(fill, oval)
+        b.isClickable = true
+        b.isFocusable = true
+        b.contentDescription = desc
+        b.setOnClickListener { onClick() }
+        for ((i, v) in content.withIndex()) {
+            if (i > 0 && v is TextView) (v.layoutParams as? LinearLayout.LayoutParams)?.leftMargin = dp(2)
+            b.addView(v)
+        }
+        b.layoutParams = if (sizeDp > 0) LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp)).apply { setMargins(dp(6), dp(3), dp(6), dp(3)); gravity = Gravity.CENTER_VERTICAL }
+        else LinearLayout.LayoutParams(0, dp(52), weight).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+        return b
     }
 
     private fun clock(s: Double): String { val n = s.toInt().coerceAtLeast(0); return "${n / 60}:${"%02d".format(n % 60)}" }
@@ -75,7 +111,6 @@ class Transport(private val a: Activity, private val h: Host) {
         var ticker = Runnable {}   // set below when there's a bar to keep up to date
         var bar: SeekBar? = null
         var timeLabel: TextView? = null
-        var pauseButton: Button? = null
         var dragging = false
 
         if (h.counting) {
@@ -84,9 +119,9 @@ class Transport(private val a: Activity, private val h: Host) {
                 setPadding(0, 0, 0, dp(8))
             })
             box.addView(LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(button("+15 s") { h.addCountdown(); d.dismiss() }.apply { contentDescription = "Add 15 seconds"; textSize = 20f })
-                addView(iconButton(android.R.drawable.ic_media_play, "", "Start now") { h.startNow(); d.dismiss() })
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                addView(button(label("+15 s", 20f), desc = "Add 15 seconds") { h.addCountdown(); d.dismiss() })
+                addView(button(icon(android.R.drawable.ic_media_play, 30), desc = "Start now") { h.startNow(); d.dismiss() })
             })
         } else {
             timeLabel = TextView(a).apply { setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER }
@@ -104,17 +139,18 @@ class Transport(private val a: Activity, private val h: Host) {
             box.addView(timeLabel)
             box.addView(bar)
             fun pauseIcon() = if (h.paused) android.R.drawable.ic_media_play else android.R.drawable.ic_media_pause
-            pauseButton = iconButton(pauseIcon(), "", "Play or pause") {
+            val playIcon = icon(pauseIcon(), 36)
+            val play = button(playIcon, desc = "Play or pause", sizeDp = 64, oval = true, fill = Color.rgb(194, 24, 91)) {
                 h.togglePause()
-                pauseButton?.setCompoundDrawablesWithIntrinsicBounds(pauseIcon(), 0, 0, 0)
+                playIcon.setImageResource(pauseIcon())
             }
             box.addView(LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(iconButton(android.R.drawable.ic_media_previous, "", "Back to the start") { h.seekTo(0.0) })
-                addView(iconButton(android.R.drawable.ic_media_rew, "5", "Back 5 seconds") { h.seekTo(h.position - 5) })
-                addView(pauseButton)
-                addView(iconButton(android.R.drawable.ic_media_ff, "5", "Forward 5 seconds") { h.seekTo(h.position + 5) })
-                addView(iconButton(android.R.drawable.ic_media_next, "", "Go to the end") { h.seekTo(h.duration) })
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(button(icon(android.R.drawable.ic_media_previous, 26), desc = "Back to the start") { h.seekTo(0.0) })
+                addView(button(icon(android.R.drawable.ic_media_rew, 26), label("5"), desc = "Back 5 seconds") { h.seekTo(h.position - 5) })
+                addView(play)
+                addView(button(icon(android.R.drawable.ic_media_ff, 26), label("5"), desc = "Forward 5 seconds") { h.seekTo(h.position + 5) })
+                addView(button(icon(android.R.drawable.ic_media_next, 26), desc = "Go to the end") { h.seekTo(h.duration) })
             })
             ticker = object : Runnable {
                 override fun run() {
@@ -128,22 +164,34 @@ class Transport(private val a: Activity, private val h: Host) {
                 }
             }
         }
-        // Loop and Exit, in both
-        val loop = Switch(a).apply {
-            text = if (h.authorLoops) "↻  (set by the recording)" else "↻"
-            contentDescription = "Loop"
-            setTextColor(Color.WHITE); textSize = 24f
-            isChecked = h.authorLoops || h.loopOn()
-            isEnabled = !h.authorLoops
-            setOnCheckedChangeListener { _, on -> h.setLoop(on) }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.4f).apply { setMargins(dp(6), dp(3), dp(3), dp(3)) }
+        // Loop (its symbol with the switch right beside it), the display settings and Exit, in both
+        val loopGroup = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+            addView(label("↻", 26f).apply { contentDescription = "Loop" })
+            addView(Switch(a).apply {
+                isChecked = h.authorLoops || h.loopOn()
+                isEnabled = !h.authorLoops
+                contentDescription = if (h.authorLoops) "Loop (the recording loops)" else "Loop"
+                setOnCheckedChangeListener { _, on -> h.setLoop(on) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) }
+            })
+            if (h.authorLoops) addView(label("(set by the recording)", 12f).apply {
+                setTextColor(Color.LTGRAY)
+                (layoutParams as? LinearLayout.LayoutParams)?.leftMargin = dp(6)
+            })
         }
         box.addView(LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6), 0, 0)
-            addView(loop)
-            addView(button("⚙", 0.7f) { d.dismiss(); h.displaySettings() }.apply { contentDescription = "Display settings"; textSize = 20f })
-            addView(iconButton(android.R.drawable.ic_menu_close_clear_cancel, "", "Exit", 0.7f) { d.dismiss(); h.exit() })
+            addView(loopGroup)
+            addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))   // pushes the other two to the right
+            addView(button(label("⚙", 22f), desc = "Display settings", weight = 0f) { d.dismiss(); h.displaySettings() }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(56), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) }
+            })
+            addView(button(icon(android.R.drawable.ic_menu_close_clear_cancel, 24), desc = "Exit", weight = 0f) { d.dismiss(); h.exit() }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(56), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) }
+            })
         })
 
         d.setContentView(box)
