@@ -23,6 +23,16 @@ class VarsTest {
         assertEquals("plain", fill("plain"))
     }
 
+    @Test fun capitals() {
+        assertEquals("Hello ALEX.", fill("Hello {{NAME}}."))
+        assertEquals("Hello ALEX", fill("Hello {{ NAME }}"))
+        assertEquals("Hi FRIEND", fill("Hi {{NAME|friend}}", Vars.Facts(now = now)))
+        assertEquals("MONDAY 30 NOVEMBER", fill("{{DATE:%A %-d %B}}"))
+        assertEquals("LUSH and Hush", fill("{{TOYS[0]}} and {{toys[1]}}"))
+        assertEquals("2 AFTERNOON", fill("{{ELAPSED:m}} {{GREETING}}"))
+        assertEquals("[][x]", fill("[{{Name}}][{{nAME|x}}]"))
+    }
+
     @Test fun dateAndTime() {
         assertEquals("30 November 2026", fill("{{date}}"))
         assertEquals("15:04", fill("{{time}}"))

@@ -26,6 +26,17 @@ void main() {
     expect(fill('{{nonsense}}|{{nonsense|x}}'), '|x');
   });
 
+  test('a name in capitals gives its result in capitals, fallback included', () {
+    expect(fill('Hello {{NAME}}.'), 'Hello ALEX.');
+    expect(fill('Hello {{ NAME }}'), 'Hello ALEX');
+    expect(fill('Hi {{NAME|friend}}', VarsFacts(now: now)), 'Hi FRIEND');
+    expect(fill('{{DATE:%A %-d %B}}'), 'MONDAY 30 NOVEMBER'); // the format's own tokens keep their case
+    expect(fill('{{TOYS[0]}} and {{toys[1]}}'), 'LUSH and Hush');
+    expect(fill('{{ELAPSED:m}} {{GREETING}}'), '2 AFTERNOON');
+    // only all lower-case or all capitals is a variable
+    expect(fill('[{{Name}}][{{nAME|x}}]'), '[][x]');
+  });
+
   test('date and time use the usual tokens', () {
     expect(fill('{{date}}'), '30 November 2026');
     expect(fill('{{time}}'), '15:04');
@@ -65,6 +76,7 @@ void main() {
   test('unknown variables are found', () {
     expect(unknownWordsVariables('{{name}} {{naem}} {{toys[0]}} {{ nope|x }}'), ['naem', 'nope']);
     expect(unknownWordsVariables('plain'), isEmpty);
+    expect(unknownWordsVariables('{{NAME}} {{TOYS[0]}} {{Name}} {{NAMES}}'), ['Name', 'NAMES']);
   });
 
   test('a recording that has variables requires an app that fills them in', () {
