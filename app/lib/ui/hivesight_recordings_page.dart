@@ -98,12 +98,30 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _busy ? null : _import,
-        icon: _busy
-            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            : const Icon(Icons.file_open_outlined),
-        label: Text(_busy ? 'Checking…' : 'Import…'),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FloatingActionButton.extended(
+            heroTag: 'scanRecording',
+            onPressed: _busy
+                ? null
+                : () async {
+                    if (await scanForRecording(context, widget.comm)) await _load();
+                  },
+            icon: const Icon(Icons.qr_code_scanner),
+            label: const Text('Scan QR Code'),
+          ),
+          const SizedBox(width: 12),
+          FloatingActionButton.extended(
+            heroTag: 'importRecording',
+            onPressed: _busy ? null : _import,
+            icon: _busy
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.file_open_outlined),
+            label: Text(_busy ? 'Checking…' : 'Import…'),
+          ),
+        ],
       ),
       body: all == null
           ? const Center(child: CircularProgressIndicator())
@@ -112,7 +130,7 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
               padding: EdgeInsets.all(24),
               child: Text(
                 'Experimental. A recording is a HiveSight experience that plays on this phone by itself: '
-                'no Guide, no network. Import a .hivesight file to have it here.',
+                'no Guide, no network. Import a .hivesight file, or scan a QR code for one, to have it here.',
                 style: TextStyle(color: Kc.muted),
               ),
             )
