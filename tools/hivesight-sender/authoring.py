@@ -711,6 +711,14 @@ class Draft:
         for key, value in clip["cue"]["params"].items():
             self._check_set({"t": 0, "type": "set", "path": key, "value": value})
             self.gate(key)
+        # A fade in from black that starts a moment after 0 s: the picture and the sound are dark from the start, not for the
+        # moment before it begins (the beats, say, would be heard at full strength first)
+        p = clip["cue"]["params"]
+        if effect == "dim" and t <= 1.0 and fade_in == 0 and fade_out > 0 and p.get("fx.fade", 1.0) <= 0.001:
+            for key in ("fx.fade", "mix.master"):
+                if p.get(key, 1.0) <= 0.001:
+                    section, name = key.split(".")
+                    self.start.setdefault(section, {})[name] = p[key]
         if len(self.effects) >= 200:
             raise RecordingError("a recording holds up to 200 effects")
         self.effects.append(clip)

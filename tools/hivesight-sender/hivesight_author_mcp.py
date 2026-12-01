@@ -241,11 +241,13 @@ def reference(o: Options) -> str:
         "over `fade_in` if they fade) and put back as it ends (gliding out over `fade_out`), and the Guide's editor shows it as "
         "an effect clip. Effects: "
         + "; ".join(f"{k} ({v['label']}: " + ", ".join(p[0] for p in v['params'] if not p[5]) + ")" for k, v in effects.EFFECTS.items())
-        + ". `dim` is the whole view fading (picture, spiral and words together; fx.fade, 1 is full): a fade IN from black is "
+        + ". `dim` is the whole view fading (picture, spiral and words together; fx.fade, 1 is full) and the sound with it (mix.master): a fade IN from black is "
         "{effect: dim, t: 0, length: 3, params: {\"fx.fade\": 0}, fade_out: 3} (it starts black and glides back to full over its "
         "fade_out); a fade OUT to black is {effect: dim, t: 57, length: 6, params: {\"fx.fade\": 0}, fade_in: 3} (glides to black "
         "over fade_in, then stays black until it ends). Start a fade-in recording with fx.fade 0 (set_start) or the first frame "
-        "shows. A new effect's own settings can be left out; give only what you change.",
+        "shows. A new effect's own settings can be left out; give only what you change. Binaural beats are `add_effect beats` (length, fade_in, "
+        "fade_out; params beats.beat_hz, beats.carrier_hz, mix.beats_vol), not beats.* in set_start: set that way the editor can't show "
+        "them or fade them. a `dim` fades the sound too (it also sets mix.master, as `Sound left`); give params mix.master 1 for the picture alone.",
         "",
         "## Settings (set, ramp, set_start)",
     ]

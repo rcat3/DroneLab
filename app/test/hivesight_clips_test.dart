@@ -742,6 +742,40 @@ void main() {
     ]);
   });
 
+  test('binaural beats left in the start state become a Binaural beats clip, which says the same', () {
+    final doc = _d(
+      [
+        _pic(0, {'kind': 'color', 'rgb': 255}),
+        {'t': 10.0, 'type': 'end'},
+      ],
+      {
+        'beats': {'on': true, 'beat_hz': 5.0, 'carrier_hz': 110.0, 'glide_s': 8.0},
+        'mix': {'beats_vol': 0.1, 'voice_vol': 1.2},
+        'fx': {'vignette': 0.6},
+      },
+    );
+    final clips = ClipDoc.fromTimeline(doc);
+    final fx = clips.clips.singleWhere((c) => c.kind == ClipKind.effect);
+    expect(fx.cue['effect'], 'beats');
+    expect((fx.cue['params'] as Map)['beats.beat_hz'], 5.0);
+    expect((fx.cue['params'] as Map)['mix.beats_vol'], 0.1);
+    expect(fx.length, isNull); // to the end of the recording
+    // what isn't beats stays where it was
+    expect(clips.start.containsKey('beats'), isFalse);
+    expect(clips.start['mix'], {'voice_vol': 1.2});
+    expect(clips.start['fx'], {'vignette': 0.6});
+    // and the recording sounds the same: the same beats settings at any moment
+    final out = clips.toTimeline();
+    for (final t in [0.0, 5.0]) {
+      final a = previewAt(doc, t).values, b = previewAt(out, t).values;
+      for (final k in ['beats.on', 'beats.beat_hz', 'beats.carrier_hz', 'beats.glide_s', 'mix.beats_vol', 'mix.voice_vol']) {
+        expect(b[k], a[k], reason: '$k at $t');
+      }
+    }
+    // kept once, it is found again as the same clip and not made a second time
+    expect(ClipDoc.fromTimeline(out).clips.where((c) => c.kind == ClipKind.effect), hasLength(1));
+  });
+
   group('what the authoring tool writes', () {
     test('a picture\'s motion is made into tagged settings, and is read back as the picture\'s own motion', () {
       final doc = _d([

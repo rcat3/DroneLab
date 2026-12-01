@@ -40,7 +40,8 @@ EFFECTS: dict[str, dict] = {
         ("fx.saturation", "n", 1.0, 1.0, True, False), ("fx.tint_r", "n", 1.0, 1.0, True, False),
         ("fx.tint_g", "n", 1.0, 1.0, True, False), ("fx.tint_b", "n", 1.0, 1.0, True, False),
         ("fx.vignette", "n", 0.35, 0.35, True, False), ("fx.invert", "f", False, False, False, False)]},
-    "dim": {"label": "Dim or black out", "params": [("fx.fade", "n", 1.0, 0.0, True, False)]},
+    "dim": {"label": "Dim or black out", "params": [("fx.fade", "n", 1.0, 0.0, True, False),
+                                                 ("mix.master", "n", 1.0, 0.0, True, False)]},
     "levels": {"label": "Volume and pan", "params": [
         ("mix.master", "n", 1.0, 1.0, True, False), ("mix.voice_vol", "n", 0.9, 0.9, True, False),
         ("mix.media_vol", "n", 1.0, 1.0, True, False), ("mix.voice_pan", "n", 0.0, 0.0, True, False),

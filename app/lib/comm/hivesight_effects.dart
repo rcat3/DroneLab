@@ -112,8 +112,10 @@ const effectDefs = <EffectDef>[
     EffectParam('fx.vignette', 'Dark edges', def: 0.35, fades: true),
     EffectParam('fx.invert', 'Invert the colours', kind: ParamKind.flag, def: false),
   ]),
-  EffectDef('dim', 'Dim or black out', 'The view goes dark (fade in is how long it takes to get there)', [
+  EffectDef('dim', 'Dim or black out', 'The view goes dark and the sound fades with it (fade in is how long it takes to get there)', [
     EffectParam('fx.fade', 'Brightness left', def: 1.0, start: 0.0, fades: true),
+    // everything that is heard (voice, music, beats, typing) follows: set it to 100 % for the picture alone
+    EffectParam('mix.master', 'Sound left', def: 1.0, start: 0.0, fades: true),
   ]),
   EffectDef('levels', 'Volume and pan', 'The levels of the voice, the music and the sound as a whole', [
     EffectParam('mix.master', 'Everything', def: 1.0, fades: true),
