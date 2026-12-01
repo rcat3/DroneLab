@@ -513,7 +513,7 @@ void main() {
       expect(ClipDoc.isTransition(nested, c.clips[0]), isFalse); // the first starts before it
     });
 
-    test('a dissolve between two videos holds the first where it had got to', () {
+    test('a dissolve between two videos: the first keeps playing under it, from where it had got to', () {
       final d = _d([
         _pic(0, {'kind': 'file', 'file': 'media/a.mp4', 'from_s': 0.0}),
         _pic(6, {'kind': 'file', 'file': 'media/b.mp4', 'from_s': 5.0}, 'dissolve', 2),
@@ -526,7 +526,7 @@ void main() {
       }
       final mid = previewAt(back, 7);
       expect(mid.under!.source['file'], 'media/a.mp4');
-      expect(mid.under!.videoAt, 6); // held, not back at 0
+      expect(mid.under!.videoAt, 7); // still playing (6 s in at the start of the dissolve, 1 s later), not back at 0 and not frozen
       expect(mid.picture!.source['file'], 'media/b.mp4');
     });
   });
