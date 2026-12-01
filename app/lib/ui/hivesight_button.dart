@@ -10,6 +10,7 @@ import '../comm/conversations.dart';
 import '../comm/hivesight_guide.dart';
 import '../comm/hivesight_invite.dart';
 import '../comm/hivesight_join.dart';
+import '../comm/hivesight_vessel_facts.dart' show VesselFacts;
 import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
@@ -81,7 +82,11 @@ Future<String?> joinHiveSight(
       if (go == true && context.mounted) {
         final navigator = Navigator.of(context);
         beforeOpen?.call();
-        navigator.push(MaterialPageRoute<void>(builder: (_) => PermissionsPage(comm: comm, feature: RuleClass.hiveSight)));
+        navigator.push(
+          MaterialPageRoute<void>(
+            builder: (_) => PermissionsPage(comm: comm, feature: RuleClass.hiveSight),
+          ),
+        );
       }
       return null;
     }
@@ -106,10 +111,12 @@ Future<String?> joinHiveSight(
   if (!await offerHiveSightQuiet(context)) return null;
   // Toys the Guide drives go to our unit under these rules, and stop with the view
   final toys = VesselToys(comm, keyHex, _channel);
+  final facts = VesselFacts(comm, _channel);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':
         toys.dispose();
+        facts.dispose();
         comm.setVesselView(false);
       case 'toys':
         toys.onCommand(call.arguments as String);
@@ -138,6 +145,7 @@ Future<String?> joinHiveSight(
     comm.setVesselView(true);
   } on PlatformException catch (e) {
     toys.dispose();
+    facts.dispose();
     return e.message ?? "Couldn't open HiveSight";
   }
   return null;

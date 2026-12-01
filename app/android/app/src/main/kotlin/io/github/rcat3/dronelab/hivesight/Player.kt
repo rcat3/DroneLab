@@ -21,7 +21,8 @@ import org.json.JSONObject
  *   toys {v}   an others.h Vibe command, base64, as the Guide sent it: given to the app, which
  *              checks the Vessel's permissions and holds the unit's lease (VesselToys)
  *   end                      the recording is over
- * "start" is a {"section": {"key": value}} state applied before the first.
+ * "start" is a {"section": {"key": value}} state applied before the first. "on_end": "loop" (at the top
+ * of the timeline, beside "start") makes it begin again at the end, which the view does ([loops]).
  * The format is described in docs/development/hivesight-recordings.md.
  *
  * [startAt] carries on from a place in it: what has been set, said, shown and
@@ -40,12 +41,20 @@ class Player(
     private val startAt: Double = 0.0,
     /** The recording ended (the last event, or its `end`); the view fades out. */
     private val onEnd: () -> Unit,
+    /** Bring the state at [startAt] up (settings, words, picture) and stop there, with no sound and no toys: a seek while paused. */
+    private val startHeld: Boolean = false,
 ) {
     private val start: JSONObject
     private val events: List<JSONObject>
+    /** The author made it to loop (`on_end: loop`): at its end it begins again at once, with no gap. */
+    val loops: Boolean
     @Volatile private var running = false
     @Volatile private var t0 = 0L
     @Volatile var ended = false; private set
+    /** Where a held player ([startHeld]) is, in seconds; -1 when it isn't held. */
+    @Volatile private var heldAt = if (startHeld) startAt else -1.0
+    /** How long the recording runs: its last cue, or the end of the last ramp. */
+    val duration: Double
     private var thread: Thread? = null
 
     private class Ramp(val path: String, val from: Float, val to: Float, val t0: Long, val ms: Long)
@@ -53,12 +62,14 @@ class Player(
     init {
         val j = JSONObject(timeline)
         start = j.optJSONObject("start") ?: JSONObject()
+        loops = j.optString("on_end") == "loop"
         val a = j.optJSONArray("events") ?: JSONArray()
         events = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+        duration = events.maxOfOrNull { it.optDouble("t", 0.0) + (if (it.optString("type") == "ramp") it.optDouble("s", 0.0) else 0.0) } ?: 0.0
     }
 
     /** Where it has got to, in seconds. */
-    fun position(): Double = if (!running && t0 == 0L) startAt else (System.nanoTime() / 1_000_000L - t0) / 1000.0
+    fun position(): Double = if (heldAt >= 0) heldAt else if (!running && t0 == 0L) startAt else (System.nanoTime() / 1_000_000L - t0) / 1000.0
 
     fun start() {
         if (running) return
@@ -82,7 +93,7 @@ class Player(
     private fun vibeKind(b64: String): Int = runCatching { Base64.decode(b64, Base64.DEFAULT)[0].toInt() and 0xFF }.getOrDefault(-1)
 
     /** What [events] up to [at] have done, done now: the settings, words showing, the picture, sound and toys. */
-    private fun catchUp(at: Double, ramps: ArrayList<Ramp>, now: Long): Int {
+    private fun catchUp(at: Double, ramps: ArrayList<Ramp>, now: Long, silent: Boolean = false): Int {
         val words = HashMap<Int, JSONObject>()
         var picture: JSONObject? = null
         var music: JSONObject? = null
@@ -132,13 +143,14 @@ class Player(
             picturesOf()?.take(src, null)
         }
         for ((e, isVoice) in listOf(voice to true, music to false)) {
+            if (silent) break
             e ?: continue
             val c = JSONObject(e.toString())
             c.put("from_s", c.optDouble("from_s", 0.0) + (at - e.optDouble("t")))
             c.put("fade_s", 0.0)
             soundsOf()?.play(c)
         }
-        if (toysOn && lastToys != null && vibeKind(lastToys) != 0x40) {
+        if (!silent && toysOn && lastToys != null && vibeKind(lastToys) != 0x40) {
             for (p in parts) HiveSightActivity.onToys?.invoke(p)
             HiveSightActivity.onToys?.invoke(lastToys)
         }
@@ -153,7 +165,8 @@ class Player(
         val ramps = ArrayList<Ramp>()
         val begin = System.nanoTime() / 1_000_000L
         t0 = begin - (startAt * 1000).toLong()
-        var next = if (startAt > 0) catchUp(startAt, ramps, begin) else 0
+        var next = if (startAt > 0 || startHeld) catchUp(startAt, ramps, begin, silent = startHeld) else 0
+        if (startHeld) { heldAt = startAt; return }
         try {
             while (running) {
                 val now = System.nanoTime() / 1_000_000L

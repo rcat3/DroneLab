@@ -6,10 +6,12 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../comm/hivesight_guide.dart';
+import '../../comm/hivesight_vars.dart';
 import '../../comm/hivesight_words.dart';
 import '../theme.dart';
 import 'color_picker.dart';
 import 'guide_widgets.dart';
+import 'words_variables.dart';
 
 Future<String?> _ask(BuildContext context, String title, String initial) => showDialog<String>(
   context: context,
@@ -281,6 +283,21 @@ class WordsPhraseTab extends StatefulWidget {
 }
 
 class _WordsPhraseTabState extends State<WordsPhraseTab> {
+  /// The variables the Vessel's phone fills in: pick one to put at the cursor.
+  Future<void> _pickVariable(BuildContext context, void Function(String) set) async {
+    final v = await pickWordsVariable(context);
+    if (v == null) return;
+    final sel = _text.selection;
+    final at = sel.isValid ? sel.start : _text.text.length;
+    final end = sel.isValid ? sel.end : at;
+    final t = _text.text.replaceRange(at, end, v);
+    _text.value = TextEditingValue(
+      text: t,
+      selection: TextSelection.collapsed(offset: at + v.length),
+    );
+    set(t);
+  }
+
   final _text = TextEditingController();
   final _live = TextEditingController();
   double _livePause = 2;
@@ -419,6 +436,22 @@ class _WordsPhraseTabState extends State<WordsPhraseTab> {
             maxLength: wordsMaxLength,
             onChanged: (t) => changed(() => p.text = t),
             decoration: const InputDecoration(hintText: 'What to show', isDense: true, counterText: ''),
+          ),
+          Row(
+            children: [
+              TextButton.icon(
+                icon: const Icon(Icons.data_object, size: 16),
+                label: const Text('Variables'),
+                onPressed: () => _pickVariable(context, (t) => changed(() => p.text = t)),
+              ),
+              if (unknownWordsVariables(p.text).isNotEmpty)
+                Expanded(
+                  child: Text(
+                    'Not a variable: ${unknownWordsVariables(p.text).map((v) => '{{$v}}').join(', ')}',
+                    style: gSmall.copyWith(color: Colors.orange),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 6),
           Wrap(

@@ -27,15 +27,20 @@ class _RemoteSoundTabState extends State<RemoteSoundTab> {
     return Column(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-        child: SegmentedButton<int>(
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: 0, label: Text('Voice Effects')),
-            ButtonSegment(value: 1, label: Text('Visualizer')),
-            ButtonSegment(value: 2, label: Text('Playback')),
-          ],
-          selected: {_part},
-          onSelectionChanged: (v) => setState(() => _part = v.first),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(spacing: 8, runSpacing: 4, children: [
+            for (final (i, label) in const [
+              (0, 'Voice Effects'),
+              (1, 'Visualizer'),
+              (2, 'Playback'),
+            ])
+              ChoiceChip(
+                label: Text(label, softWrap: false),
+                selected: _part == i,
+                onSelected: (_) => setState(() => _part = i),
+              ),
+          ]),
         ),
       ),
       Expanded(

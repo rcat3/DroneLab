@@ -164,6 +164,9 @@ class ClipDoc {
   /// Where the recording is set to end at the least (null: when the last clip does). The `end` cue is always made.
   double? end;
 
+  /// What a player does when it reaches the end: `stop` (wait there) or `loop` (start again at once, with no gap).
+  String onEnd;
+
   ClipDoc(
     this.start,
     this.tracks,
@@ -171,6 +174,7 @@ class ClipDoc {
     List<Map<String, dynamic>>? parts,
     List<Map<String, dynamic>>? others,
     this.end,
+    this.onEnd = 'stop',
   }) : parts = parts ?? [],
        others = others ?? [];
 
@@ -183,6 +187,7 @@ class ClipDoc {
     'parts': parts,
     'others': others,
     if (end != null) 'end': end,
+    if (onEnd != 'stop') 'on_end': onEnd,
   };
 
   factory ClipDoc.fromJson(Map<String, dynamic> j) => ClipDoc(
@@ -195,6 +200,7 @@ class ClipDoc {
     parts: [for (final p in j['parts'] as List) _clone(p) as Map<String, dynamic>],
     others: [for (final p in j['others'] as List) _clone(p) as Map<String, dynamic>],
     end: (j['end'] as num?)?.toDouble(),
+    onEnd: (j['on_end'] as String?) ?? 'stop',
   );
 
   String toText() => jsonEncode(toJson());
@@ -428,6 +434,21 @@ class ClipDoc {
     switch (c.kind) {
       case ClipKind.visual:
         b.cue['transition'] = {'effect': 'cut', 's': 0};
+        // a still's move is cut in two as well: the first part ends where the cut is, the second starts there
+        final m = c.cue['motion'];
+        final whole = (e ?? length) - (t - rel); // as long as it shows (a clip with no end runs to the recording's)
+        if (m is Map && whole > _eps) {
+          final f = (rel / whole).clamp(0.0, 1.0);
+          final from = {...?(m['from'] as Map?)?.cast<String, dynamic>()};
+          final to = {...?(m['to'] as Map?)?.cast<String, dynamic>()};
+          final mid = <String, dynamic>{};
+          for (final (k, rest) in const [('zoom', 1.0), ('x', 0.0), ('y', 0.0)]) {
+            final a = (from[k] as num?)?.toDouble() ?? rest, z = (to[k] as num?)?.toDouble() ?? rest;
+            mid[k] = _r(a + (z - a) * f);
+          }
+          c.cue['motion'] = {'from': from, 'to': mid};
+          b.cue['motion'] = {'from': {...mid}, 'to': to};
+        }
         if ((b.cue['source'] as Map?)?['kind'] == 'file') {
           b.cue['source'] = {...(b.cue['source'] as Map), 'from_s': _r(at.pos)};
           if (at.held) b.subs.insert(0, {'type': 'video', 'paused': true, 't': 0.0});
@@ -496,6 +517,8 @@ class ClipDoc {
     };
     for (final e in d.events) {
       final t = _t(e);
+      // a picture's move is kept on its picture cue (`motion`); the cues made from it are made again when it is written
+      if (e['mg'] == true) continue;
       if (e['fxg'] != null && carried.contains(e['fxg'])) {
         final carry = e['fxclip'];
         if (carry is Map) {
@@ -606,7 +629,9 @@ class ClipDoc {
       parts: parts,
       others: others,
       end: end,
+      onEnd: d.onEnd,
     );
+    doc._beatsFromStart();
     doc._layOut();
     // an end that is just where the last clip finishes isn't a choice: it goes with the clips
     if (end != null && (end - doc.contentEnd).abs() < 0.05) doc.end = null;
@@ -695,6 +720,29 @@ class ClipDoc {
         tracks.add(Track(k));
       }
     }
+  }
+
+  /// Binaural beats set in the recording's start state (as a script or the authoring tool may leave them) have no clip, so they
+  /// would show nowhere and could have no fades. They become a Binaural beats effect clip from the start to the end, with the
+  /// settings they had, and are taken out of the start state (the clip sets them at 0 s, which comes to the same).
+  void _beatsFromStart() {
+    final def = effectDef('beats');
+    final b = start['beats'];
+    if (def == null || b is! Map || b['on'] != true) return;
+    if (clips.any((c) => c.kind == ClipKind.effect && c.cue['effect'] == 'beats')) return;
+    final params = <String, dynamic>{};
+    for (final p in def.params) {
+      if (p.hidden) continue;
+      final dot = p.key.indexOf('.');
+      final section = start[p.key.substring(0, dot)];
+      if (section is Map && section.containsKey(p.key.substring(dot + 1))) params[p.key] = section[p.key.substring(dot + 1)];
+    }
+    for (final p in def.params) {
+      final dot = p.key.indexOf('.');
+      (start[p.key.substring(0, dot)] as Map?)?.remove(p.key.substring(dot + 1));
+    }
+    start.removeWhere((_, v) => v is Map && v.isEmpty);
+    clips.add(Clip(ClipKind.effect, 0, 0, null, {'type': 'effect', 'effect': 'beats', 'params': {...def.starts, ...params}}));
   }
 
   // ------------------------------------------------------------------ clips to cues
@@ -796,7 +844,7 @@ class ClipDoc {
     put(length, 3, {'type': 'end'});
 
     ops.sort();
-    return TimelineDoc(Map<String, dynamic>.from(_clone(start) as Map), [for (final o in ops) o.event]);
+    return TimelineDoc(Map<String, dynamic>.from(_clone(start) as Map), [for (final o in ops) o.event], onEnd: onEnd);
   }
 
   void _visuals(
@@ -859,6 +907,7 @@ class ClipDoc {
           });
         }
         if (c.cue['source'] is Map && (c.cue['source'] as Map)['kind'] == 'file') subsOf(c, from: a, to: b);
+        _motion(c, a, put);
         continue;
       }
       // coming back after something above it: from where it has got to, with no transition
@@ -873,6 +922,28 @@ class ClipDoc {
       if (src['kind'] == 'file') {
         if (at.held) put(a, 2, {'type': 'video', 'paused': true});
         subsOf(c, from: a, to: b, incl: false);
+      }
+      _motion(c, a, put);
+    }
+  }
+
+  /// The framing a still starts with and the move it makes while it shows (the picture's `motion`), as the `set` and `ramp`
+  /// cues of image.zoom, image.x and image.y, put right after the picture's own cue (a picture going out under a
+  /// dissolve keeps the framing it had). Coming back at [at] part way through, it carries on from where the move had got to.
+  void _motion(Clip c, double at, void Function(double, int, Map<String, dynamic>) put) {
+    final src = c.cue['source'];
+    final m = c.cue['motion'];
+    if (src is! Map || src['kind'] != 'image' || m is! Map) return;
+    final span = c.length ?? math.max(length - c.start, 0.0);
+    if (span < _eps) return;
+    final done = ((at - c.start) / span).clamp(0.0, 1.0);
+    for (final (k, rest) in const [('zoom', 1.0), ('x', 0.0), ('y', 0.0)]) {
+      final from = (((m['from'] as Map?)?[k]) as num?)?.toDouble() ?? rest;
+      final to = (((m['to'] as Map?)?[k]) as num?)?.toDouble() ?? rest;
+      final now = from + (to - from) * done;
+      put(at, 2, {'type': 'set', 'path': 'image.$k', 'value': _r(now), 'mg': true});
+      if ((to - from).abs() > 1e-6 && done < 1.0) {
+        put(at, 2, {'type': 'ramp', 'path': 'image.$k', 'to': _r(to), 's': _r(span * (1 - done)), 'mg': true});
       }
     }
   }

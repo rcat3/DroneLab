@@ -26,6 +26,7 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+import effects
 import recording
 from recording import EVENT_TYPES, LAYOUTS, TRANSITIONS, RecordingError
 
@@ -381,8 +382,10 @@ class Draft:
     def __init__(self, name: str, o: Options, title: str = "", description: str = ""):
         self.name, self.o = name, o
         self.title, self.description = title or name, description
+        self.on_end = "stop"                 # "loop": it begins again at once when it ends
         self.start: dict[str, dict[str, Any]] = {}
         self.events: list[dict] = []
+        self.effects: list[dict] = []        # effect clips (effects.effect_clip): made into cues by all_events()
         self.media: dict[str, str] = {}      # "media/x.mp4" -> the file it comes from
         self.lib = Library(o)
 
@@ -393,16 +396,17 @@ class Draft:
     def keep(self) -> None:
         self.o.work_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.path().with_suffix(".part")
-        tmp.write_text(json.dumps({"title": self.title, "description": self.description, "start": self.start,
-                                   "events": self.events, "media": self.media}, indent=1))
+        tmp.write_text(json.dumps({"title": self.title, "description": self.description, "on_end": self.on_end, "start": self.start,
+                                   "events": self.events, "effects": self.effects, "media": self.media}, indent=1))
         tmp.replace(self.path())
 
     @classmethod
     def load(cls, name: str, o: Options) -> "Draft":
         d = cls(name, o)
         j = json.loads(d.path().read_text())
-        d.title, d.description = j["title"], j.get("description", "")
+        d.title, d.description, d.on_end = j["title"], j.get("description", ""), j.get("on_end", "stop")
         d.start, d.events, d.media = j["start"], j["events"], j.get("media", {})
+        d.effects = j.get("effects", [])
         return d
 
     @staticmethod
@@ -410,7 +414,7 @@ class Draft:
         return sorted(p.name[:-len(".draft.json")] for p in o.work_dir.glob("*.draft.json")) if o.work_dir.is_dir() else []
 
     # ---- the pieces
-    def set_info(self, title: str | None = None, description: str | None = None) -> None:
+    def set_info(self, title: str | None = None, description: str | None = None, on_end: str | None = None) -> None:
         if title is not None:
             if not isinstance(title, str) or not title.strip() or len(title) > 120:
                 raise RecordingError("the title is some words, up to 120 characters")
@@ -419,6 +423,10 @@ class Draft:
             if not isinstance(description, str) or len(description) > recording.MAX_DESCRIPTION:
                 raise RecordingError(f"the description is text up to {recording.MAX_DESCRIPTION} characters")
             self.description = description
+        if on_end is not None:
+            if on_end not in recording.ON_END:
+                raise RecordingError(f"on_end is one of {', '.join(recording.ON_END)}")
+            self.on_end = on_end
         self.keep()
 
     def gate(self, path: str) -> None:
@@ -575,7 +583,14 @@ class Draft:
         if eff not in TRANSITIONS or s is None or not 0 <= s <= 60:
             raise RecordingError(f"transition is {{effect: {'|'.join(TRANSITIONS)}, s: 0 to 60}}")
         e["transition"] = {"effect": eff, "s": round(s, 3)}
-        self._only(e, ("t", "type", "source", "transition"))
+        if "motion" in e:
+            if kind != "image":
+                raise RecordingError("motion is for a still picture (kind image); a video moves by itself")
+            try:
+                e["motion"] = effects.check_motion(e["motion"])
+            except ValueError as err:
+                raise RecordingError(str(err)) from None
+        self._only(e, ("t", "type", "source", "transition", "motion"))
 
     def _check_audio(self, e):
         if e.get("track") not in recording.AUDIO_TRACKS:
@@ -677,9 +692,73 @@ class Draft:
         return [{"index": i, **e} for i, e in enumerate(self.events)
                 if (from_t is None or e["t"] >= from_t) and (to_t is None or e["t"] < to_t)]
 
+    # ---- effects: clips that the editor shows on its Effects track
+    def add_effect(self, effect: str, t: float, length: float, params: dict | None = None,
+                   fade_in: float = 0.0, fade_out: float = 0.0) -> int:
+        """An effect from [t] for [length] seconds: its settings set as it starts (glided in over [fade_in] if they fade) and
+        put back as it ends (glided out over [fade_out]). Returns its index in list_effects."""
+        for name, v, lo, hi in (("t", t, 0, 86400), ("length", length, 0.05, 86400), ("fade_in", fade_in, 0, 3600),
+                                ("fade_out", fade_out, 0, 3600)):
+            n = _num(v)
+            if n is None or not lo <= n <= hi:
+                raise RecordingError(f"{name} is {lo:g} to {hi:g} seconds")
+        try:
+            clip = effects.effect_clip(effect, float(t), float(length), params, float(fade_in), float(fade_out))
+        except ValueError as err:
+            raise RecordingError(str(err)) from None
+        if fade_in + fade_out > length + 1e-6:
+            raise RecordingError("fade_in and fade_out together are longer than the effect")
+        for key, value in clip["cue"]["params"].items():
+            self._check_set({"t": 0, "type": "set", "path": key, "value": value})
+            self.gate(key)
+        # A fade in from black that starts a moment after 0 s: the picture and the sound are dark from the start, not for the
+        # moment before it begins (the beats, say, would be heard at full strength first)
+        p = clip["cue"]["params"]
+        if effect == "dim" and t <= 1.0 and fade_in == 0 and fade_out > 0 and p.get("fx.fade", 1.0) <= 0.001:
+            for key in ("fx.fade", "mix.master"):
+                if p.get(key, 1.0) <= 0.001:
+                    section, name = key.split(".")
+                    self.start.setdefault(section, {})[name] = p[key]
+        if len(self.effects) >= 200:
+            raise RecordingError("a recording holds up to 200 effects")
+        self.effects.append(clip)
+        self.effects.sort(key=lambda c: c["start"])
+        self.keep()
+        return self.effects.index(clip)
+
+    def remove_effects(self, indexes: list[int]) -> int:
+        bad = [i for i in indexes if not isinstance(i, int) or not 0 <= i < len(self.effects)]
+        if bad:
+            raise RecordingError(f"no effect at {bad[0]} (there are {len(self.effects)}, counted from 0)")
+        gone = set(indexes)
+        self.effects = [c for i, c in enumerate(self.effects) if i not in gone]
+        self.keep()
+        return len(gone)
+
+    def list_effects(self) -> list[dict]:
+        return [{"index": i, "effect": c["cue"]["effect"], "t": c["start"], "length": c["length"],
+                 "fade_in": c.get("inFade", 0.0), "fade_out": c.get("fadeOut", 0.0), "params": c["cue"]["params"]}
+                for i, c in enumerate(self.effects)]
+
+    def all_events(self) -> list[dict]:
+        """The cues as the recording holds them: those given, the effects and the pictures' moves made into `set` and `ramp`
+        cues (tagged, so the editor reads them back as effects and motion), in time order (same time: the given ones first,
+        so a picture comes before the move that goes with it)."""
+        if not self.effects and not any("motion" in e for e in self.events):
+            return self.events
+        horizon = max([e["t"] + (e["s"] if e["type"] == "ramp" else 0) for e in self.events] +
+                      [c["start"] + c["length"] for c in self.effects] + [0.0])
+        pics = [e for e in self.events if e["type"] == "picture"]
+        spans = [(e["t"], pics[i + 1]["t"] if i + 1 < len(pics) else horizon, e) for i, e in enumerate(pics)]
+        extra = effects.effect_cues(self.effects) + effects.motion_cues(spans)
+        return sorted(self.events + extra, key=lambda e: e["t"])
+
     # ---- checking the whole
     def timeline(self) -> dict:
-        return {"format": recording.FORMAT, "start": self.start, "events": self.events}
+        tl = {"format": recording.FORMAT, "start": self.start, "events": self.all_events()}
+        if self.on_end != "stop":
+            tl["on_end"] = self.on_end
+        return tl
 
     def problems(self) -> tuple[list[str], list[str]]:
         """(things that stop it being saved, things worth a second look)."""
@@ -693,6 +772,7 @@ class Draft:
         # the look can't change faster than a live script's may (no strobing by settings), and the
         # light pulse stays under its limit
         times = [e["t"] for e in self.events if e["type"] in ("set", "ramp") and e["path"].startswith(VISUAL_PREFIXES)]
+        # (effects and a picture's move are made of cues that come all at once on purpose: they aren't counted)
         for i, a in enumerate(times):
             n = sum(1 for b in times[i:] if b < a + 1.0)
             if n > VISUAL_PER_S:
@@ -731,7 +811,7 @@ class Draft:
             for k, v in kv.items():
                 vals[f"{s}.{k}"] = v
         steps = [(0.0, None, None)] + [(e["t"], e["path"], e["value"] if e["type"] == "set" else e["to"])
-                                       for e in self.events if e["type"] in ("set", "ramp")]
+                                       for e in self.all_events() if e["type"] in ("set", "ramp")]
         for t, path, v in steps:
             if path in vals:
                 vals[path] = v
@@ -746,7 +826,8 @@ class Draft:
     def summary(self) -> dict:
         tl = self.timeline()
         errors, warn = self.problems()
-        return {"draft": self.name, "title": self.title, "cues": len(self.events),
+        return {"draft": self.name, "title": self.title, "on_end": self.on_end, "cues": len(self.events),
+                "effects": len(self.effects),
                 "length_s": round(recording.length_of(tl), 3), "features": recording.features_of(tl),
                 "media": sorted(self.media), "errors": errors, "warnings": warn}
 

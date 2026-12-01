@@ -12,6 +12,7 @@ import '../../comm/hivesight_export.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
+import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_trim.dart';
 import '../hivesight_share_dialog.dart';
 import '../theme.dart';
@@ -179,11 +180,15 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     final title = TextEditingController(text: r.title);
     final about = TextEditingController(text: r.description);
     var rename = true;
+    final timelineText = await r.timelineText();
+    final wasLoop = TimelineDoc.parse(timelineText).onEnd == 'loop';
+    var loop = wasLoop;
+    if (!mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
         builder: (d, setState) => AlertDialog(
-          title: const Text('Title and description'),
+          title: const Text('Title, description and ending'),
           content: SizedBox(
             width: 460,
             child: Column(
@@ -204,6 +209,20 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                   minLines: 3,
                   maxLines: 6,
                   maxLength: maxRecordingDescription,
+                ),
+                DropdownButtonFormField<bool>(
+                  initialValue: loop,
+                  decoration: const InputDecoration(
+                    labelText: 'When it ends',
+                    helperText:
+                        'Loop starts again at once, with no gap: the end should flow into the start.',
+                    helperMaxLines: 2,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: false, child: Text('Stop and wait')),
+                    DropdownMenuItem(value: true, child: Text('Loop')),
+                  ],
+                  onChanged: (v) => setState(() => loop = v ?? loop),
                 ),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
@@ -235,7 +254,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     title.dispose();
     about.dispose();
     if (ok != true || t.isEmpty || !mounted) return;
-    if (t == r.title && a == r.description && !rename) return;
+    if (t == r.title && a == r.description && !rename && loop == wasLoop) return;
     try {
       await runWithProgress(context, 'Saving', (report) async {
         report('Writing the recording again', null);
@@ -245,7 +264,9 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           authorName: g.comm.server.username,
           title: t,
           description: a,
-          timelineText: await r.timelineText(),
+          timelineText: loop == wasLoop
+              ? timelineText
+              : (TimelineDoc.parse(timelineText)..onEnd = loop ? 'loop' : 'stop').toText(),
           media: r.mediaFiles,
           origin: r.origin,
           created: r.created,

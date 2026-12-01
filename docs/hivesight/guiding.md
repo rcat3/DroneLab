@@ -67,3 +67,21 @@ The Vessel's toys run through their display unit, nearby and on, under the permi
 ## Recording what you do
 
 **RECORD** keeps everything you set, show and say from that moment, with the media you used.  Stop, and the Guide asks for a title and a note for whoever plays it, and saves a signed `.hivesight` recording, by default in `~/Documents/HiveSight`.  See [Recordings](recordings.md).
+
+## Variables in your words
+
+A phrase can carry the Vessel's own details: *Hello {{name}}* shows the name they gave their identity.  The Vessel's phone fills the variables in, so the Guide never sees their toys or battery, and a recording reads a little differently to whoever plays it.  They keep up while the phrase is on screen (a clock ticks, a toy that connects appears).  *Variables* under the phrase box lists them and puts one at the cursor; your own preview shows made-up values.
+
+| Write | Shows |
+|---|---|
+| `{{name}}`, `{{guide}}` | The Vessel's name, yours |
+| `{{date}}`, `{{time}}`, `{{now}}`, `{{weekday}}`, `{{greeting}}` | The Vessel's date and time (*Good {{greeting}}*: morning, afternoon, evening, night) |
+| `{{date:%A %-d %B}}`, `{{time:%-I:%M %p}}` | Your own format, with the usual `date` tokens (`%A %a %B %b %d %e %H %I %l %M %S %p %Y %y %j %F %T %R` and more; `-` after the `%` drops the padding, `^` makes capitals) |
+| `{{NAME}}`, `{{DATE:%A}}`, `{{toys[0]}}` in capitals | A name in capitals gives its result in capitals (ALEX, MONDAY), its fallback too; the format keeps its own letters.  Only all lower case or all capitals is a variable |
+| `{{session_time}}`, `{{elapsed}}`, `{{remaining}}` | Time here, into a recording, left in it: `12:05`; `:m` or `:s` for whole minutes or seconds |
+| `{{toys}}`, `{{toys[0]}}`, `{{toys[1:3]}}`, `{{toys[-1]}}` | Their connected toys by name (*Lush*, not a model number): all, the first, a slice, the last |
+| `{{toy_count}}`, `{{toy_level}}` | How many, and how hard they are running (0 to 100) |
+| `{{battery}}`, `{{charging}}` | Their phone's battery in percent, and "charging" |
+| `{{recording_title}}`, `{{author}}` | In a recording |
+
+Add a fallback after a bar for when there is nothing to say: `{{name|friend}}`, `{{toys[0]|your toy}}`.  With no fallback, the variable shows nothing.  Toys don't show when the Vessel has *Ignore toys* on.  A recording that uses variables can't be opened by an older app, which asks to be updated.

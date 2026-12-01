@@ -154,6 +154,8 @@ def state_at(timeline: dict, t: float) -> dict:
     video_offset = 0.0
     video_start: float | None = None
     before_at = 0.0
+    before_held = False
+    before_look: dict | None = None      # how a still was framed when the picture changed
 
     def settle(now):
         for p in [p for p, r in ramps.items() if now >= r[2] + r[3]]:
@@ -199,9 +201,12 @@ def state_at(timeline: dict, t: float) -> dict:
                     continue
                 w.clear_at, w.clear_fade = et, float(e.get("fade", 1.0))
         elif ty == "picture":
+            before_look = {"zoom": float(value_now("image.zoom", et)), "x": float(value_now("image.x", et)),
+                           "y": float(value_now("image.y", et)), "fit": values.get("image.fit", "fit")}
             before = picture
             old = (picture or {}).get("source") or {}
             before_at = (old.get("from_s", 0) + (video_paused_at if video_paused_at is not None else et - (video_start if video_start is not None else et) - video_offset)) if old.get("kind") == "file" else 0.0
+            before_held = video_paused_at is not None
             picture = {**e, "t": et}
             if e["source"]["kind"] == "color":
                 ramps.pop("color.rgb", None)
@@ -295,9 +300,10 @@ def state_at(timeline: dict, t: float) -> dict:
         if tr.get("effect") == "dissolve" and fading:
             shown = {"source": src, "alpha": p, "video_at": video_at(), "held": video_paused_at is not None}
             if p < 1 and old_src:
-                under = {"source": dict(old_src), "alpha": 1.0, "video_at": before_at, "held": True}
+                under = {"source": dict(old_src), "alpha": 1.0, "held": before_held, "look": before_look,
+                         "video_at": before_at if before_held or old_src.get("kind") != "file" else before_at + (t - picture["t"])}
         elif fading and p < 0.5:
-            shown = {"source": dict(old_src), "alpha": 1 - p * 2, "video_at": 0.0, "held": True} if old_src else None
+            shown = {"source": dict(old_src), "alpha": 1 - p * 2, "video_at": 0.0, "held": True, "look": before_look} if old_src else None
         else:
             shown = {"source": src, "alpha": (p - 0.5) * 2 if fading else 1.0, "video_at": video_at(),
                      "held": video_paused_at is not None}
@@ -426,7 +432,8 @@ class Renderer:
         none = np.zeros((self.h, self.w), np.float32)
         if kind == "black":
             return black, none
-        zoom = 1.0 if frozen else float(values["image.zoom"])
+        look = p.get("look")        # a picture going out keeps the framing it had when it started to go
+        zoom = look["zoom"] if look else (1.0 if frozen else float(values["image.zoom"]))
         if kind == "color":
             rgb = src["rgb"] if frozen else values["color.rgb"]
             col = np.array([(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255], np.float32) / 255
@@ -444,7 +451,10 @@ class Renderer:
                 img = Image.open(path).convert("RGB")
                 img.thumbnail((2400, 2400))
                 self._stills[file] = img
-            fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
+            if look:
+                fit, x, y = look["fit"], look["x"], look["y"]
+            else:
+                fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
             return self._still(img, layout, fit, zoom, x, y)
         at, ended = p["video_at"], False
         if path and path.is_file() and at > 0:

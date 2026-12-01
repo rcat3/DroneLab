@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dronelab/comm/hivesight_synth.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
+import 'package:dronelab/comm/hivesight_clips.dart';
 import 'package:dronelab/ui/guide/timeline_preview.dart' show needsSeek;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -182,6 +183,10 @@ void main() {
       // put at 10 s, a second ago: it should be at 11 s. The player says 10.55 (it is slow to say): no seek
       expect(needsSeek(target: 11, anchorAt: 10, elapsed: 1, reported: 10.55), isFalse);
       expect(needsSeek(target: 11.2, anchorAt: 10, elapsed: 1.2, reported: 10.4), isFalse);
+      // the beats (a steady tone) are not put in place for a slip that a voice would be: a seek into a tone clicks
+      expect(needsSeek(target: 11.6, anchorAt: 10, elapsed: 1.0, reported: 11.4), isTrue);
+      expect(needsSeek(target: 11.6, anchorAt: 10, elapsed: 1.0, reported: 11.4, steady: true), isFalse);
+      expect(needsSeek(target: 20, anchorAt: 10, elapsed: 1.0, reported: 11, steady: true), isTrue); // a real jump still is
     });
 
     test('for the first time, when the playhead jumped, and when the player has really wandered off', () {
@@ -244,5 +249,34 @@ void main() {
       }
       expect(starts, inInclusiveRange(20, 26)); // 100 letters a second would be 100 clicks; held to 25 a second
     });
+  });
+
+  test('the binaural beats follow a fade in from black, as the picture does', () {
+    // beats left in the start state, and a Dim from 0 s that is black and comes back to full over 4 s
+    final doc = TimelineDoc.parse(
+      '{"start":{"beats":{"on":true,"beat_hz":5.0},"mix":{"beats_vol":0.3}},"events":['
+      '{"t":0,"type":"picture","source":{"kind":"color","rgb":255}},{"t":10,"type":"end"}]}',
+    );
+    final clips = ClipDoc.fromTimeline(doc);
+    clips.clips.add(
+      Clip(
+        ClipKind.effect,
+        0,
+        0,
+        4,
+        {
+          'type': 'effect',
+          'effect': 'dim',
+          'params': {'fx.fade': 0.0},
+        },
+        fadeOut: 4,
+      ),
+    );
+    final out = clips.toTimeline();
+    final points = beatPoints(out, 10);
+    double level(double t) => points[(t / controlStep).round()].volume;
+    expect(level(0.25), lessThan(0.05)); // starts silent, like the picture starts black
+    expect(level(2), closeTo(0.15, 0.03)); // half way
+    expect(level(5), closeTo(0.3, 0.001)); // full once it is over
   });
 }

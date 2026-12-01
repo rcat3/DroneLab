@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:dronelab/comm/hivesight_clips.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
 
 TimelineDoc _doc() => TimelineDoc.parse(
@@ -15,6 +16,23 @@ void main() {
     final d = _doc();
     expect(d.length, 10);
     expect(TimelineDoc.parse(d.toText()).events.length, 5);
+  });
+
+  test('on_end: stop is the default and is not written; loop is kept through the text and the clips', () {
+    final d = _doc();
+    expect(d.onEnd, 'stop');
+    expect(d.toText().contains('on_end'), isFalse);
+    d.onEnd = 'loop';
+    final back = TimelineDoc.parse(d.toText());
+    expect(back.onEnd, 'loop');
+    // the editor works on clips: loop must come out the other side, and survive an undo snapshot
+    final clips = ClipDoc.fromTimeline(back);
+    expect(clips.onEnd, 'loop');
+    expect(ClipDoc.parse(clips.toText()).onEnd, 'loop');
+    expect(clips.toTimeline().onEnd, 'loop');
+    expect(TimelineDoc.parse(clips.toTimeline().toText()).onEnd, 'loop');
+    // anything else is a stop
+    expect(TimelineDoc.parse('{"events":[],"on_end":"bounce"}').onEnd, 'stop');
   });
 
   test('add keeps time order, after equal times', () {

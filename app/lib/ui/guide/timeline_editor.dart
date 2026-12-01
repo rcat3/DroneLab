@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' show AppExitResponse;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show listEquals;
@@ -35,7 +36,7 @@ import 'timeline_source.dart';
 import 'timeline_util.dart';
 
 export 'timeline_preview.dart' show PreviewView, VideoPane, SoundBank, PreRoll;
-export 'timeline_util.dart' show mediaKindOf, cueSummary;
+export 'timeline_util.dart' show mediaKindOf, cueSummary, clipSummary, titleWithoutEdited;
 
 /// The editor's start: a recording to open, or a new one from nothing.
 Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool create}) async {
@@ -250,6 +251,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   @override
   void initState() {
+    _exitGuard; // listens for the app being closed (see _exitGuard)
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
     _probe.addListener(_onProbe);
@@ -270,6 +272,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   @override
   void dispose() {
+    _exitGuard.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
     _probe.removeListener(_onProbe);
     _src.removeListener(_onProbe);
@@ -566,21 +569,35 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       ..showSnackBar(SnackBar(content: Text('Added at ${clock(at)}'), duration: const Duration(seconds: 2)));
   }
 
+  /// Whether it is all right to leave: nothing has changed, or the person saved or threw the changes away. Asks if there
+  /// are changes that haven't been kept.
   Future<bool> _leave() async {
     if (!_dirty) return true;
-    final go = await showDialog<bool>(
+    final choice = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
-        title: const Text('Leave without saving?'),
-        content: const Text('Your changes to this recording have not been saved.'),
+        title: const Text('Save your changes?'),
+        content: const Text('This recording has changes that have not been saved. If you leave now they are lost.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Keep editing')),
-          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Leave')),
+          TextButton(onPressed: () => Navigator.pop(d, 'cancel'), child: const Text('Keep editing')),
+          TextButton(onPressed: () => Navigator.pop(d, 'discard'), child: const Text('Leave without saving')),
+          FilledButton(onPressed: () => Navigator.pop(d, 'save'), child: const Text('Save…')),
         ],
       ),
     );
-    return go == true;
+    if (choice == 'discard') return true;
+    if (choice == 'save') {
+      await _save();
+      return !_dirty; // saved (or the person backed out of the save box: stay)
+    }
+    return false;
   }
+
+  /// Asks the same when the whole app is being closed with unsaved changes.
+  late final AppLifecycleListener _exitGuard = AppLifecycleListener(
+    onExitRequested: () async => await _leave() ? AppExitResponse.exit : AppExitResponse.cancel,
+  );
+
 
   @override
   Widget build(BuildContext context) {
@@ -2518,11 +2535,15 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     if (me == null) return;
     final mine = src != null && listEquals(me.publicKey, src.authorKey);
     final hasVideo = _files.keys.any((n) => mediaKindOf(n) == 'video');
-    final title = TextEditingController(text: src == null ? 'New recording' : '${src.title} (edited)');
+    // "(edited)" is only for a new file made from the original, and is never put on twice
+    final plain = src == null ? 'New recording' : titleWithoutEdited(src.title);
+    final title = TextEditingController(text: src == null ? plain : '$plain (edited)');
+    var titleTyped = false;
     final about = TextEditingController(text: src?.description ?? '');
     final folder = await recordingsFolder();
     if (!mounted) return;
     var over = false, trim = false;
+    var loop = clips.onEnd == 'loop';
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
@@ -2539,6 +2560,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                     controller: title,
                     decoration: const InputDecoration(labelText: 'Title'),
                     maxLength: 80,
+                    onChanged: (_) => titleTyped = true,
                   ),
                   TextField(
                     controller: about,
@@ -2547,10 +2569,27 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                     maxLines: 5,
                     maxLength: maxRecordingDescription,
                   ),
+                  DropdownButtonFormField<bool>(
+                    initialValue: loop,
+                    decoration: const InputDecoration(
+                      labelText: 'When it ends',
+                      helperText: 'Loop starts again at once, with no gap: make the end flow into the start.',
+                      helperMaxLines: 2,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: false, child: Text('Stop and wait')),
+                      DropdownMenuItem(value: true, child: Text('Loop')),
+                    ],
+                    onChanged: (v) => setState(() => loop = v ?? loop),
+                  ),
                   if (src != null)
                     RadioGroup<bool>(
                       groupValue: over,
-                      onChanged: (v) => setState(() => over = v ?? over),
+                      onChanged: (v) => setState(() {
+                        over = v ?? over;
+                        // the title follows the choice until it has been typed in: the original's own, or marked as edited
+                        if (!titleTyped) title.text = over ? plain : '$plain (edited)';
+                      }),
                       child: Column(
                         children: [
                           const RadioListTile<bool>(
@@ -2604,6 +2643,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     setState(() => _saving = true);
     TrimOutcome? cut;
     try {
+      clips.onEnd = loop ? 'loop' : 'stop';
+      doc.onEnd = clips.onEnd;
       var text = doc.toText();
       var files = _files.values.toList();
       if (trim) {

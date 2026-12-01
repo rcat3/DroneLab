@@ -9,6 +9,7 @@
 /// [EyeBox].
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -90,6 +91,39 @@ class StillEye extends StatelessWidget {
           aspect: image.width / image.height,
           child: RawImage(image: image, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
         ),
+      );
+    },
+  );
+}
+
+/// A still framed the way a recording says (image.zoom, image.x, image.y): zoomed about the middle, then moved by [x] and [y]
+/// (-1 to 1) of how far it overhangs the frame (or has to spare in it), as the Vessel's renderer places it. What goes past
+/// the frame is cropped. The frame is what this is given.
+class FramedStill extends StatelessWidget {
+  final Uint8List bytes;
+  final String layout;
+  final double zoom, x, y;
+  const FramedStill({super.key, required this.bytes, this.layout = 'mono', this.zoom = 1, this.x = 0, this.y = 0});
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<ui.Image>(
+    future: decodeStill(bytes),
+    builder: (_, snap) {
+      final image = snap.data;
+      if (image == null) return const SizedBox.expand();
+      return LayoutBuilder(
+        builder: (_, box) {
+          final w = box.maxWidth, h = box.maxHeight;
+          final a = eyeAspect(layout, image.width / image.height);
+          final fitW = math.min(w, h * a), fitH = fitW / a; // as big as fits, before the zoom
+          final dx = x * (fitW * zoom - w).abs() / 2, dy = y * (fitH * zoom - h).abs() / 2;
+          return ClipRect(
+            child: Transform.translate(
+              offset: Offset(dx, dy),
+              child: Transform.scale(scale: zoom, child: StillEye(bytes: bytes, layout: layout)),
+            ),
+          );
+        },
       );
     },
   );

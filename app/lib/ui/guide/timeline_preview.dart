@@ -119,7 +119,7 @@ class PreviewView extends StatelessWidget {
       builder: (context, box) {
         final h = box.maxHeight;
         final p = st.picture;
-        // One picture: a colour, a still or a video. The one going out under a dissolve doesn't play or sound.
+        // One picture: a colour, a still or a video. The one going out under a dissolve keeps playing (muted) unless a cue had paused it.
         // A video's pane is known by its file, wherever it is in the stack, so it stays open as the video goes from
         // coming in, to showing, to going out under another (and isn't loaded again each time). The same file twice
         // is told apart by its place.
@@ -135,9 +135,13 @@ class PreviewView extends StatelessWidget {
             'image' => FutureBuilder<Uint8List>(
               future: bytes('${src['file']}'),
               builder: (_, snap) => snap.hasData
-                  ? Transform.scale(
-                      scale: under ? 1 : st.number('image.zoom', 1),
-                      child: StillEye(bytes: snap.data!, layout: '${src['layout'] ?? 'mono'}'),
+                  ? FramedStill(
+                      bytes: snap.data!,
+                      layout: '${src['layout'] ?? 'mono'}',
+                      // a picture going out keeps the framing it had; the others follow the settings
+                      zoom: p.look?['zoom'] ?? st.number('image.zoom', 1),
+                      x: p.look?['x'] ?? st.number('image.x', 0),
+                      y: p.look?['y'] ?? st.number('image.y', 0),
                     )
                   : const SizedBox.expand(),
             ),
@@ -147,7 +151,7 @@ class PreviewView extends StatelessWidget {
                   : VideoPane(
                       file: video!('${src['file']}'),
                       at: p.videoAt,
-                      playing: playing && !p.held && !under,
+                      playing: playing && !p.held,
                       loop: src['loop'] == true,
                       layout: '${src['layout'] ?? 'mono'}',
                       volume: under ? 0 : volume * st.number('mix.master', 1) * st.number('mix.media_vol', 1) * p.alpha,
@@ -155,7 +159,10 @@ class PreviewView extends StatelessWidget {
                     ),
             _ => const SizedBox.expand(),
           };
-          if (src['kind'] == 'file') key = keyFor('${src['file']}');
+          // Every kind of picture is known by what it shows, not by its place in the stack: when the one going out leaves
+          // at the end of a dissolve, the one that stays must not take over its pane (a still would show the old picture
+          // until its own had loaded).
+          key = keyFor(src['kind'] == 'file' ? '${src['file']}' : '${src['kind']}:${src['file'] ?? src['rgb'] ?? ''}');
           return Opacity(key: key, opacity: under ? 1 : p.alpha.clamp(0.0, 1.0), child: w);
         }
 
@@ -253,21 +260,25 @@ var _fvpReady = false;
 /// from where it was last put ([anchorAt], [elapsed] seconds ago, null: never); it is put again if the playhead jumped
 /// from that, or the player (which says where it is only a couple of times a second, so a little behind) has really
 /// drifted, going round [loop] seconds if it loops.
+///
+/// A sound that is a steady tone (the binaural beats) is not put in place for the small slips the others are: a seek into a
+/// steady tone is heard as a click, and a late beat is not heard at all. [steady] raises what counts as a jump or drifting.
 bool needsSeek({
   required double target,
   required double? anchorAt,
   required double elapsed,
   required double reported,
   double? loop,
+  bool steady = false,
 }) {
   if (anchorAt == null) return true;
-  if ((target - (anchorAt + elapsed)).abs() > 0.3) return true;
+  if ((target - (anchorAt + elapsed)).abs() > (steady ? 1.0 : 0.3)) return true;
   var drift = (reported - target).abs();
   if (loop != null && loop > 0) {
     final wrapped = drift % loop;
     drift = math.min(wrapped, loop - wrapped);
   }
-  return drift > 1.5;
+  return drift > (steady ? 4.0 : 1.5);
 }
 
 /// A video in the preview: copied out of the recording, opened, and held to where the preview is
@@ -470,14 +481,17 @@ class _SoundBankState extends State<SoundBank> {
         return;
       }
       _players[s.id] = p;
-      _sync(force: true);
+      _sync(forceFor: s.id);
     } catch (_) {
       _players.remove(s.id);
       _broken.add(s.id);
     }
   }
 
-  void _sync({bool force = false}) {
+  /// Brings the players into line with the sounds of the moment. [forceFor] is a sound that has only just been opened: it is put
+  /// where it should be. Nothing else is moved: a seek into a steady tone (the binaural beats) is heard as a click, and one used to be
+  /// forced on all of them each time a new sound finished opening, which is just after each voice clip starts.
+  void _sync({String? forceFor}) {
     final ids = {for (final s in widget.sounds) s.id};
     for (final id in _players.keys.where((id) => !ids.contains(id)).toList()) {
       _players.remove(id)?.dispose();
@@ -497,19 +511,31 @@ class _SoundBankState extends State<SoundBank> {
       if (go) {
         final anchor = _anchor[s.id];
         final resync =
-            force ||
+            forceFor == s.id ||
             !_running.contains(s.id) ||
             needsSeek(
               target: s.at,
               anchorAt: anchor?.$1,
               elapsed: (anchor?.$2.elapsedMilliseconds ?? 0) / 1000,
               reported: p.c.value.position.inMilliseconds / 1000,
+              steady: s.id == 'synth:beats',
             );
-        if (resync) {
-          p.seek(Duration(milliseconds: (s.at * 1000).round()), force: true);
+        final to = Duration(milliseconds: (s.at * 1000).round());
+        final beats = s.id == 'synth:beats';
+        if (!_running.contains(s.id)) {
+          p.startAt(to, quiet: beats);
+          _anchor[s.id] = (s.at, Stopwatch()..start());
+        } else if (resync && beats) {
+          // moved while it is playing: a new player at the new place, not a seek, which leaves what it had already queued to be
+          // heard (the beats at the place they were, which can be full strength, ahead of a fade in)
+          _players.remove(s.id)?.dispose();
+          _running.remove(s.id);
+          _anchor.remove(s.id);
+          continue;
+        } else if (resync) {
+          p.moveTo(to);
           _anchor[s.id] = (s.at, Stopwatch()..start());
         }
-        if (!_running.contains(s.id)) p.play();
         _running.add(s.id);
       } else if (_running.remove(s.id)) {
         p.pause();
@@ -536,14 +562,67 @@ class _SafePlayer {
   final VideoPlayerController c;
   bool _gone = false;
   bool _seeking = false;
+  bool _muted = false;
   Duration? _last;
   double _level = -1;
+  double _want = 1;
   _SafePlayer(this.c);
 
   void volume(double v) {
-    if (_gone || (v - _level).abs() < 0.01) return;
+    _want = v;
+    if (_gone || _muted || (v - _level).abs() < 0.01) return;
     _level = v;
     c.setVolume(v).catchError((_) {});
+  }
+
+  /// Starts it playing at [to]: it is put there first and only then set going, so that the place it was left at (or where a
+  /// seek was still on its way from) is not heard for the moment it takes.
+  ///
+  /// [quiet] holds it silent from before it starts until just after: whatever the player has waiting to come out as it starts is
+  /// then not heard (it is for the beats, which a fade brings in from nothing and which must not begin with anything else).
+  Future<void> startAt(Duration to, {bool quiet = false}) async {
+    if (_gone) return;
+    _last = to;
+    _seeking = true;
+    if (quiet) {
+      _muted = true;
+      _level = 0;
+      await c.setVolume(0).catchError((_) {});
+    }
+    try {
+      await c.seekTo(to);
+    } catch (_) {}
+    _seeking = false;
+    if (_gone) return;
+    await c.play().catchError((_) {});
+    if (quiet) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      _muted = false;
+      if (!_gone) {
+        _level = _want;
+        c.setVolume(_want).catchError((_) {});
+      }
+    }
+  }
+
+  /// Moves a sound that is playing to [to]. It is held silent while it goes (and a moment after), because it keeps playing from
+  /// where it was until the seek lands: for the beats that is where they are at full strength, heard as a burst before they fade in.
+  Future<void> moveTo(Duration to) async {
+    if (_gone || _seeking) return;
+    _last = to;
+    _seeking = true;
+    _muted = true;
+    try {
+      await c.setVolume(0);
+      await c.seekTo(to);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    } catch (_) {}
+    _seeking = false;
+    _muted = false;
+    if (!_gone) {
+      _level = _want;
+      c.setVolume(_want).catchError((_) {});
+    }
   }
 
   void seek(Duration to, {bool force = false}) {
