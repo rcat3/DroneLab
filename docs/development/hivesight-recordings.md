@@ -30,7 +30,7 @@ skips cue types it doesn't know, so a recording whose cues change how it plays (
 names that here, and an app that doesn't list it in `Recording.supportedRequires` refuses to open it with
 "update the app". The writers set `["variables"]` when a `words` or `words_append` text has `{{`.
 
-Variables in words (`{{name}}`, `{{toys[0]}}`, `{{date:%A}}`) are filled in by the player, on the Vessel's phone,
+Variables in words (`{{name}}`, `{{toys[0]}}`, `{{date:%A}}`; a name in capitals, `{{NAME}}`, gives the result, and its fallback, in capitals) are filled in by the player, on the Vessel's phone,
 and again about four times a second while the phrase shows: hivesight/Vars.kt (`Cue.raw` is the Guide's text,
 `Cue.text` what it says now; an append joins raws). The app tells the view what it knows with the `vars`
 channel call (name, connected toy names, toy level: `VesselFacts`), and the intent has the title, author and

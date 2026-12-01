@@ -11,6 +11,7 @@ import '../../comm/hivesight_words.dart';
 import '../theme.dart';
 import 'color_picker.dart';
 import 'guide_widgets.dart';
+import 'words_variables.dart';
 
 Future<String?> _ask(BuildContext context, String title, String initial) => showDialog<String>(
   context: context,
@@ -284,49 +285,15 @@ class WordsPhraseTab extends StatefulWidget {
 class _WordsPhraseTabState extends State<WordsPhraseTab> {
   /// The variables the Vessel's phone fills in: pick one to put at the cursor.
   Future<void> _pickVariable(BuildContext context, void Function(String) set) async {
-    final v = await showDialog<String>(
-      context: context,
-      builder: (d) => SimpleDialog(
-        title: const Text('Variables'),
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text(
-              "The Vessel's phone fills these in, as they are when the words show, and keeps them up to date. "
-              '{{name|friend}} says friend if there is no name; {{date:%A %-d %B}} takes the usual date and time tokens.',
-              style: TextStyle(fontSize: 12),
-            ),
-          ),
-          for (final v in wordsVariables)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(d, v.name),
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: '{{${v.name}}}',
-                      style: const TextStyle(fontFamily: 'monospace', fontWeight: FontWeight.bold),
-                    ),
-                    TextSpan(text: '  ${v.about}\n', style: const TextStyle(fontSize: 12)),
-                    TextSpan(
-                      text: v.example,
-                      style: const TextStyle(fontSize: 11, fontFamily: 'monospace', color: Kc.muted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
+    final v = await pickWordsVariable(context);
     if (v == null) return;
     final sel = _text.selection;
     final at = sel.isValid ? sel.start : _text.text.length;
     final end = sel.isValid ? sel.end : at;
-    final t = _text.text.replaceRange(at, end, '{{$v}}');
+    final t = _text.text.replaceRange(at, end, v);
     _text.value = TextEditingValue(
       text: t,
-      selection: TextSelection.collapsed(offset: at + v.length + 4),
+      selection: TextSelection.collapsed(offset: at + v.length),
     );
     set(t);
   }

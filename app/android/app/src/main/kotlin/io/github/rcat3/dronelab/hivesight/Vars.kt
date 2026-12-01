@@ -98,7 +98,14 @@ object Vars {
     fun has(raw: String) = raw.contains("{{")
 
     private val tag = Regex("\\{\\{(.*?)\\}\\}", RegexOption.DOT_MATCHES_ALL)
-    private val expr = Regex("^([a-z_]+)\\s*(?:\\[([^\\]]*)\\])?\\s*(?::(.*))?$", RegexOption.DOT_MATCHES_ALL)
+    private val expr = Regex("^([A-Za-z_]+)\\s*(?:\\[([^\\]]*)\\])?\\s*(?::(.*))?$", RegexOption.DOT_MATCHES_ALL)
+
+    /** A variable's name as written: its lower-case name and whether it was in capitals (null: neither, so not a variable). */
+    private fun written(name: String): Pair<String, Boolean>? = when {
+        name == name.lowercase() -> name to false
+        name == name.uppercase() -> name.lowercase() to true
+        else -> null
+    }
 
     /** [raw] with its variables filled in. */
     fun render(raw: String, f: Facts? = null): String {
@@ -110,8 +117,10 @@ object Vars {
             val head = (if (bar < 0) body else body.substring(0, bar)).trim()
             val fallback = if (bar < 0) "" else body.substring(bar + 1).trim()
             val e = expr.matchEntire(head)
-            (if (e == null) null else value(e.groupValues[1], e.groups[2]?.value, e.groups[3]?.value, facts))
+            val w = e?.let { written(it.groupValues[1]) }
+            val out = (if (e == null || w == null) null else value(w.first, e.groups[2]?.value, e.groups[3]?.value, facts))
                 ?.takeIf { it.isNotEmpty() } ?: fallback
+            if (w != null && w.second) out.uppercase() else out
         }
     }
 

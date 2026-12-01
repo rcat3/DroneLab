@@ -6,7 +6,8 @@
 /// for checking a phrase as it's typed.
 ///
 /// `{{variable}}`, `{{variable|fallback}}`, `{{variable:format}}`, `{{toys[0]}}`, `{{toys[1:3]}}`.
-/// A variable with nothing to say (no toys connected) shows its fallback, or nothing.
+/// A variable with nothing to say (no toys connected) shows its fallback, or nothing. A name in capitals, `{{NAME}}`,
+/// gives its result in capitals (and so does its fallback); only a lower-case or an all-capitals name is a variable.
 library;
 
 /// What a recording that has variables must be played by an app that fills in, in the manifest's `requires`.
@@ -88,7 +89,14 @@ class VarsFacts {
 }
 
 final _tag = RegExp(r'\{\{(.*?)\}\}', dotAll: true);
-final _expr = RegExp(r'^([a-z_]+)\s*(?:\[([^\]]*)\])?\s*(?::(.*))?$', dotAll: true);
+final _expr = RegExp(r'^([A-Za-z_]+)\s*(?:\[([^\]]*)\])?\s*(?::(.*))?$', dotAll: true);
+
+/// A variable's name as written: its lower-case name, and whether it was written in capitals (null: neither, so not a variable).
+(String, bool)? _written(String name) {
+  if (name == name.toLowerCase()) return (name, false);
+  if (name == name.toUpperCase()) return (name.toLowerCase(), true);
+  return null;
+}
 
 /// Whether [text] has anything to fill in.
 bool hasWordsVariables(String text) => text.contains('{{');
@@ -102,8 +110,10 @@ String fillWordsVariables(String text, VarsFacts f) {
     final head = (bar < 0 ? body : body.substring(0, bar)).trim();
     final fallback = bar < 0 ? '' : body.substring(bar + 1).trim();
     final e = _expr.firstMatch(head);
-    final v = e == null ? null : _value(e[1]!, e[2], e[3], f);
-    return v == null || v.isEmpty ? fallback : v;
+    final w = e == null ? null : _written(e[1]!);
+    final v = w == null ? null : _value(w.$1, e![2], e[3], f);
+    final out = v == null || v.isEmpty ? fallback : v;
+    return w != null && w.$2 ? out.toUpperCase() : out;
   });
 }
 
@@ -115,7 +125,7 @@ List<String> unknownWordsVariables(String text) {
     final bar = m[1]!.indexOf('|');
     final head = (bar < 0 ? m[1]! : m[1]!.substring(0, bar)).trim();
     final e = _expr.firstMatch(head);
-    final name = e?[1];
+    final name = e == null ? null : _written(e[1]!)?.$1;
     if ((name == null || !known.contains(name)) && !bad.contains(head)) {
       bad.add(head);
     }
