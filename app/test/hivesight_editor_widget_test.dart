@@ -67,6 +67,13 @@ void main() {
     expect(cueSummary({'type': 'video', 'paused': true}), 'Video: pause');
   });
 
+  test('"(edited)" is not piled up on a title', () {
+    expect(titleWithoutEdited('Trailer'), 'Trailer');
+    expect(titleWithoutEdited('Trailer (edited)'), 'Trailer');
+    expect(titleWithoutEdited('Trailer (edited) (edited) (Edited)'), 'Trailer');
+    expect(titleWithoutEdited('My (edited) cut'), 'My (edited) cut');
+  });
+
   test('a Dim that goes to black is called what it does', () {
     Clip dim(double left, {double inFade = 0, double fadeOut = 0}) => Clip(
       ClipKind.effect,
@@ -254,6 +261,44 @@ void main() {
       await t.pump();
       expect(find.text('More lines (1)'), findsOneWidget);
       await leave(t);
+    });
+
+    testWidgets('leaving after a change asks whether to save, and Keep editing stays', (t) async {
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (c) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(c).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => TimelineEditorPage(g: _Guide(), source: null, doc: TimelineDoc.parse(events)),
+                  ),
+                ),
+                child: const Text('go'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      await t.drag(wordsBar(), const Offset(80, 0));
+      await t.pump();
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      expect(find.text('Save your changes?'), findsOneWidget);
+      expect(find.text('Save…'), findsOneWidget);
+      // keep editing stays; leaving without saving goes
+      await t.tap(find.text('Keep editing'));
+      await t.pumpAndSettle();
+      expect(find.byType(TimelineEditorPage), findsOneWidget);
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Leave without saving'));
+      await t.pumpAndSettle();
+      expect(find.byType(TimelineEditorPage), findsNothing);
     });
 
     testWidgets('dragging a clip moves it, one step to undo, and the keys delete and undo', (t) async {
