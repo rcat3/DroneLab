@@ -18,6 +18,25 @@ abstract final class HiveSightSettings {
   static Future<void> setStartDelay(int seconds) async =>
       (await SharedPreferences.getInstance()).setInt(_delayKey, seconds);
 
+  static const _loopKey = 'hiveSightLoop';
+  static const _loopGapKey = 'hiveSightLoopGap';
+
+  /// What to do when a recording that stops at its end gets there: wait ("Stop and wait", as it always has),
+  /// or begin again after [loopGap] seconds. A recording its author made to loop starts again at once, with
+  /// no gap, whatever this says.
+  static Future<bool> loopAtEnd() async => (await SharedPreferences.getInstance()).getBool(_loopKey) ?? false;
+
+  static Future<void> setLoopAtEnd(bool on) async => (await SharedPreferences.getInstance()).setBool(_loopKey, on);
+
+  static const defaultLoopGap = 5;
+  static const loopGaps = [2, 5, 10, 20, 30, 60];
+
+  static Future<int> loopGap() async =>
+      (await SharedPreferences.getInstance()).getInt(_loopGapKey) ?? defaultLoopGap;
+
+  static Future<void> setLoopGap(int seconds) async =>
+      (await SharedPreferences.getInstance()).setInt(_loopGapKey, seconds);
+
   static String delayLabel(int s) => s == 0
       ? 'No wait'
       : s < 60
@@ -36,10 +55,14 @@ class HiveSightSettingsPage extends StatefulWidget {
 
 class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
   int? _delay;
+  bool _loop = false;
+  int _gap = HiveSightSettings.defaultLoopGap;
 
   @override
   void initState() {
     super.initState();
+    HiveSightSettings.loopAtEnd().then((v) => mounted ? setState(() => _loop = v) : null);
+    HiveSightSettings.loopGap().then((v) => mounted ? setState(() => _gap = v) : null);
     HiveSightSettings.startDelay().then(
       (v) => mounted ? setState(() => _delay = v) : null,
     );
@@ -119,6 +142,48 @@ class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
                     ],
                   ),
                 ),
+                const SizedBox(height: 28),
+                const Text(
+                  'When a recording ends',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'For recordings that stop at their end. One its author made to loop starts again at once, with no gap, '
+                  'whatever this says.',
+                  style: TextStyle(color: Kc.muted),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<bool>(
+                  initialValue: _loop,
+                  decoration: const InputDecoration(labelText: 'At the end'),
+                  items: const [
+                    DropdownMenuItem(value: false, child: Text('Stop and wait')),
+                    DropdownMenuItem(value: true, child: Text('Loop')),
+                  ],
+                  onChanged: (v) {
+                    setState(() => _loop = v ?? _loop);
+                    HiveSightSettings.setLoopAtEnd(_loop);
+                  },
+                ),
+                if (_loop) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    initialValue: HiveSightSettings.loopGaps.contains(_gap) ? _gap : HiveSightSettings.defaultLoopGap,
+                    decoration: const InputDecoration(
+                      labelText: 'Gap before it starts again',
+                      helperText: 'The picture fades to black and the toys stop during the gap.',
+                    ),
+                    items: [
+                      for (final g in HiveSightSettings.loopGaps)
+                        DropdownMenuItem(value: g, child: Text('$g seconds')),
+                    ],
+                    onChanged: (v) {
+                      setState(() => _gap = v ?? _gap);
+                      HiveSightSettings.setLoopGap(_gap);
+                    },
+                  ),
+                ],
               ],
             ),
     );

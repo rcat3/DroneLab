@@ -183,6 +183,7 @@ class MainActivity : FlutterActivity() {
                     i.putExtra("description", call.argument<String>("description") ?: "")
                     i.putExtra("length", call.argument<Int>("length") ?: 0)
                     i.putExtra("delay", call.argument<Int>("delay") ?: 0)
+                    i.putExtra("loopGap", call.argument<Int>("loopGap") ?: 0)
                     startActivity(i)
                     result.success(null)
                 } else {

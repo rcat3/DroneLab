@@ -37,6 +37,7 @@ AUDIO_TRACKS = ("voice", "music")
 PICTURE_KINDS = ("file", "image", "color", "black")
 LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb")
 TRANSITIONS = ("cut", "fade", "dissolve")
+ON_END = ("stop", "loop")   # the timeline's `on_end`: wait at the end (the default), or begin again at once
 MAX_PHOTIC_HZ = 30.0
 MAX_DESCRIPTION = 2000     # shown before it plays
 
@@ -103,6 +104,8 @@ def check_timeline(timeline: dict) -> None:
     events = timeline.get("events")
     if not isinstance(events, list):
         raise RecordingError("timeline: events missing")
+    if timeline.get("on_end", "stop") not in ON_END:
+        raise RecordingError(f"timeline: on_end is one of {', '.join(ON_END)}")
     last = 0.0
     for n, e in enumerate(events):
         if e.get("type") not in EVENT_TYPES:

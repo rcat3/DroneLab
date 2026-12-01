@@ -21,7 +21,8 @@ import org.json.JSONObject
  *   toys {v}   an others.h Vibe command, base64, as the Guide sent it: given to the app, which
  *              checks the Vessel's permissions and holds the unit's lease (VesselToys)
  *   end                      the recording is over
- * "start" is a {"section": {"key": value}} state applied before the first.
+ * "start" is a {"section": {"key": value}} state applied before the first. "on_end": "loop" (at the top
+ * of the timeline, beside "start") makes it begin again at the end, which the view does ([loops]).
  * The format is described in docs/development/hivesight-recordings.md.
  *
  * [startAt] carries on from a place in it: what has been set, said, shown and
@@ -43,6 +44,8 @@ class Player(
 ) {
     private val start: JSONObject
     private val events: List<JSONObject>
+    /** The author made it to loop (`on_end: loop`): at its end it begins again at once, with no gap. */
+    val loops: Boolean
     @Volatile private var running = false
     @Volatile private var t0 = 0L
     @Volatile var ended = false; private set
@@ -53,6 +56,7 @@ class Player(
     init {
         val j = JSONObject(timeline)
         start = j.optJSONObject("start") ?: JSONObject()
+        loops = j.optString("on_end") == "loop"
         val a = j.optJSONArray("events") ?: JSONArray()
         events = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
     }

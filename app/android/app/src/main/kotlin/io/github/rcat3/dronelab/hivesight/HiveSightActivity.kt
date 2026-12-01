@@ -47,6 +47,7 @@ class HiveSightActivity : Activity() {
     private var ready = false
     /** A recording, played here with no Guide and no network. */
     private var player: Player? = null
+    private var timelineText = ""
     private var playTitle = ""
     private var pictures: Pictures? = null
     private var sounds: Sounds? = null
@@ -71,13 +72,13 @@ class HiveSightActivity : Activity() {
             playTitle = intent.getStringExtra("title") ?: ""
             Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
             Params.resetForPlayback()
-            player = Player(text, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds }, toysOn = intent.getBooleanExtra("toys", false),
-                startAt = intent.getDoubleExtra("from", 0.0), onEnd = { ui.post { endPlayback() } })
+            timelineText = text
+            player = newPlayer(intent.getDoubleExtra("from", 0.0))
             intent.getStringExtra("name")?.takeIf { it.isNotBlank() }?.let { Vars.name = it }
             Vars.title = playTitle
             Vars.author = intent.getStringExtra("author") ?: ""
             Vars.lengthSeconds = intent.getIntExtra("length", 0).toDouble()
-            player?.let { p -> Vars.elapsedOf = { p.position() } }
+            Vars.elapsedOf = { player?.position() ?: 0.0 }
         }
         ready = true
         applyOrientation()
@@ -193,7 +194,7 @@ class HiveSightActivity : Activity() {
         inFront = false
         Quiet.restore(this)
         if (playing) {
-            ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer)
+            ui.removeCallbacks(countdownTick); ui.removeCallbacks(startPlayer); ui.removeCallbacks(restartRun)
             // Leaving the view stops a recording for good: there is no one to carry on for
             saveResume()
             player?.stop()
@@ -372,13 +373,34 @@ class HiveSightActivity : Activity() {
         edit.apply()
     }
 
+    private fun newPlayer(startAt: Double) = Player(timelineText, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
+        toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } })
+
+    /** Begins the recording again from the start: what it had showing, saying and playing is cleared first. */
+    private val restartRun = Runnable {
+        if (isFinishing) return@Runnable
+        player?.stop()
+        sounds?.release()
+        pictures?.take(JSONObject().put("kind", "black"), null)
+        renderer.words.clear(null, 0f)
+        Params.resetForPlayback()
+        val p = newPlayer(0.0)
+        player = p
+        p.start()
+    }
+
     private fun endPlayback() {
         if (isFinishing) return
+        // Made to loop: round again at once, the author has made the join
+        if (player?.loops == true) { ui.post(restartRun); return }
+        val gap = intent.getIntExtra("loopGap", 0)
         stopToys("ended")
         Params.set("photic.on", false)
         Params.set("beats.on", false)
         renderer.words.clear(null, 1f)
         Params.set("fx.fade", 0.0)
+        // The phone is set to loop: fade out, wait the gap, and begin again
+        if (gap > 0) { ui.postDelayed(restartRun, (Params.f("fx.fade_s") * 1000).toLong() + gap * 1000L); return }
         ui.postDelayed({
             if (isFinishing) return@postDelayed
             for (l in labels) {

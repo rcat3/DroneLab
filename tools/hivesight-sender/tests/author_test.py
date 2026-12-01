@@ -141,6 +141,22 @@ def run(check):
     errs, _ = d5.problems()
     check("author: the look changing more than 6 times a second is an error", any("times in one second" in e for e in errs), errs)
 
+    # ---- what it does at the end
+    de = Draft("e", opts())
+    de.add_events([{"t": 1, "type": "set", "path": "fx.brightness", "value": 0.1}])
+    check("author: a draft stops at its end unless told to loop",
+          de.on_end == "stop" and "on_end" not in de.timeline(), de.timeline())
+    de.set_info(on_end="loop")
+    check("author: on_end loop is in the timeline, kept with the draft and shown in the summary",
+          de.timeline().get("on_end") == "loop" and Draft.load("e", opts()).on_end == "loop" and de.summary()["on_end"] == "loop", de.timeline())
+    check("author: an unknown on_end is refused", raises(de.set_info, on_end="bounce") is not None, "")
+    saved = de.save()
+    zf = zipfile.ZipFile(saved["path"])
+    check("author: a looping recording is saved with on_end in its timeline",
+          json.loads(zf.read("timeline.json")).get("on_end") == "loop", "")
+    bad_tl = {"format": 1, "events": [], "on_end": "bounce"}
+    check("author: a timeline with a bad on_end doesn't pass the check", raises(recording.check_timeline, bad_tl) is not None, "")
+
     # ---- media
     dm = Draft("m", opts())
     lib = authoring.Library(dm.o)

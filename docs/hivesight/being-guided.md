@@ -54,6 +54,8 @@ A recording is a file someone made: a session that plays itself, with no Guide a
 4. **Put the headset on.**  The view shows what's about to play, with a countdown, so you have time to put the phone in the headset and settle.  How long is up to you, in *Settings* (half a minute to begin with, from none up to five minutes).
 5. It begins a few seconds after the countdown ends.
 
+When it ends, the picture fades to black and the view waits ("End of Recording") until you leave.  In *Settings* you can choose **Loop** instead, with a gap of 2 to 60 seconds (5 to begin with): the recording fades out, waits, and begins again from the start, until you leave.  A recording its author made to loop doesn't wait at all: it starts again at once, whatever you chose.
+
 If you leave part of the way through, the phone remembers where you were.  Play it again, and it offers **Carry on from** that point, or *Start again*.  Carrying on brings everything back as it was: the words showing, the picture, the music, the toys' last command.
 
 Recordings can be removed from the phone from the same list (*Remove*), and put back later by importing them again.
