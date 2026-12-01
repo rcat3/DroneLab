@@ -124,4 +124,33 @@ void main() {
     expect(previewAt(d, 2.5).toyLevels, [4, 9, 0, 0, 0, 0]);
     expect(previewAt(d, 3.5).toyLevels, [0, 0, 0, 0, 0, 0]);
   });
+
+  test('the picture going out under a dissolve keeps the framing it had', () {
+    final d = _d(
+      '{"t":0,"type":"picture","source":{"kind":"image","file":"media/a.png"}},'
+      '{"t":0,"type":"set","path":"image.zoom","value":1.0},'
+      '{"t":0.05,"type":"ramp","path":"image.zoom","to":1.2,"s":10},'
+      '{"t":0,"type":"set","path":"image.x","value":0.0},'
+      '{"t":0.05,"type":"ramp","path":"image.x","to":0.4,"s":10},'
+      '{"t":10,"type":"picture","source":{"kind":"image","file":"media/b.png"},"transition":{"effect":"dissolve","s":2}},'
+      '{"t":10,"type":"set","path":"image.zoom","value":1.0},'
+      '{"t":10,"type":"set","path":"image.x","value":0.0}',
+    );
+    final mid = previewAt(d, 10.5);
+    // already the next picture's framing in the settings...
+    expect(mid.number('image.zoom'), 1.0);
+    // ...but the one going out is as it was when it started to go
+    expect(mid.under, isNotNull);
+    expect(mid.under!.look!['zoom'], closeTo(1.2, 0.01));
+    expect(mid.under!.look!['x'], closeTo(0.4, 0.01));
+    expect(mid.picture!.look, isNull);
+    // a fade out through black keeps it too
+    final f = _d(
+      '{"t":0,"type":"picture","source":{"kind":"image","file":"media/a.png"}},'
+      '{"t":0,"type":"set","path":"image.zoom","value":1.5},'
+      '{"t":4,"type":"picture","source":{"kind":"image","file":"media/b.png"},"transition":{"effect":"fade","s":2}},'
+      '{"t":4,"type":"set","path":"image.zoom","value":1.0}',
+    );
+    expect(previewAt(f, 4.4).picture!.look!['zoom'], 1.5);
+  });
 }

@@ -135,9 +135,13 @@ class PreviewView extends StatelessWidget {
             'image' => FutureBuilder<Uint8List>(
               future: bytes('${src['file']}'),
               builder: (_, snap) => snap.hasData
-                  ? Transform.scale(
-                      scale: under ? 1 : st.number('image.zoom', 1),
-                      child: StillEye(bytes: snap.data!, layout: '${src['layout'] ?? 'mono'}'),
+                  ? FramedStill(
+                      bytes: snap.data!,
+                      layout: '${src['layout'] ?? 'mono'}',
+                      // a picture going out keeps the framing it had; the others follow the settings
+                      zoom: p.look?['zoom'] ?? st.number('image.zoom', 1),
+                      x: p.look?['x'] ?? st.number('image.x', 0),
+                      y: p.look?['y'] ?? st.number('image.y', 0),
                     )
                   : const SizedBox.expand(),
             ),
@@ -155,7 +159,10 @@ class PreviewView extends StatelessWidget {
                     ),
             _ => const SizedBox.expand(),
           };
-          if (src['kind'] == 'file') key = keyFor('${src['file']}');
+          // Every kind of picture is known by what it shows, not by its place in the stack: when the one going out leaves
+          // at the end of a dissolve, the one that stays must not take over its pane (a still would show the old picture
+          // until its own had loaded).
+          key = keyFor(src['kind'] == 'file' ? '${src['file']}' : '${src['kind']}:${src['file'] ?? src['rgb'] ?? ''}');
           return Opacity(key: key, opacity: under ? 1 : p.alpha.clamp(0.0, 1.0), child: w);
         }
 

@@ -46,7 +46,11 @@ class PreviewPicture {
 
   /// A video that is held (paused by a cue).
   final bool held;
-  const PreviewPicture(this.source, this.alpha, this.videoAt, [this.held = false]);
+
+  /// How a still was framed (zoom, x, y) when it started to go out under a dissolve or a fade: the picture going out keeps
+  /// the framing it had, while the settings are already the next picture's (null: the settings as they are).
+  final Map<String, double>? look;
+  const PreviewPicture(this.source, this.alpha, this.videoAt, [this.held = false, this.look]);
 }
 
 /// A sound that is on at a moment: where it is in its file, how loud (the cue's gain, its fades and the
@@ -151,6 +155,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
   double? videoStart;
   var beforeHeld = false;
   var beforeAt = 0.0; // where the video that was on had got to when the picture changed
+  Map<String, double>? beforeLook; // how a still was framed when the picture changed
 
   void settle(double now) {
     ramps.removeWhere((path, r) {
@@ -202,6 +207,7 @@ PreviewState previewAt(TimelineDoc doc, double t) {
           entry.value.clearFade = fade;
         }
       case 'picture':
+        beforeLook = {for (final k in const ['zoom', 'x', 'y']) k: valueNow('image.$k', et)};
         before = picture;
         final old = picture?['source'] as Map?;
         beforeAt = old?['kind'] == 'file'
@@ -332,13 +338,14 @@ PreviewState previewAt(TimelineDoc doc, double t) {
           1,
           playing ? beforeAt + (t - (picture['t'] as double)) : beforeAt,
           !playing,
+          beforeLook,
         );
       }
     } else if (fading && p < 0.5) {
       // still the old one on its way out
       shownPicture = oldSrc == null
           ? null
-          : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, beforeAt, true);
+          : PreviewPicture(Map<String, dynamic>.from(oldSrc), 1 - p * 2, beforeAt, true, beforeLook);
     } else {
       final a = fading ? (p - 0.5) * 2 : 1.0;
       var at = 0.0;
