@@ -83,6 +83,10 @@ String effectSummary(Map<String, dynamic> e) {
   };
 }
 
+/// A recording's title without any "(edited)" the editor put on the end (however many times): what a copy is named from.
+String titleWithoutEdited(String title) =>
+    title.replaceAll(RegExp(r'(\s*\(edited\))+\s*$', caseSensitive: false), '').trim();
+
 /// Words for a clip, one line: [cueSummary] of its cue, but a words clip that has lines typed on to it later says all of them.
 String clipSummary(Clip c) {
   final base = cueSummary(c.cue);
