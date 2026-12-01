@@ -24,15 +24,21 @@ abstract final class HiveSightSettings {
   /// What to do when a recording that stops at its end gets there: wait ("Stop and wait", as it always has),
   /// or begin again after [loopGap] seconds. A recording its author made to loop starts again at once, with
   /// no gap, whatever this says.
-  static Future<bool> loopAtEnd() async => (await SharedPreferences.getInstance()).getBool(_loopKey) ?? false;
+  /// The view's transport controls change this too (in the same file, from Kotlin), so it is read afresh.
+  static Future<SharedPreferences> _fresh() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    return p;
+  }
+
+  static Future<bool> loopAtEnd() async => (await _fresh()).getBool(_loopKey) ?? false;
 
   static Future<void> setLoopAtEnd(bool on) async => (await SharedPreferences.getInstance()).setBool(_loopKey, on);
 
   static const defaultLoopGap = 5;
   static const loopGaps = [2, 5, 10, 20, 30, 60];
 
-  static Future<int> loopGap() async =>
-      (await SharedPreferences.getInstance()).getInt(_loopGapKey) ?? defaultLoopGap;
+  static Future<int> loopGap() async => (await _fresh()).getInt(_loopGapKey) ?? defaultLoopGap;
 
   static Future<void> setLoopGap(int seconds) async =>
       (await SharedPreferences.getInstance()).setInt(_loopGapKey, seconds);
