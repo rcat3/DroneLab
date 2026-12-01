@@ -77,6 +77,14 @@ event. `events` are sorted by `t` (seconds):
   and when the viewer is left.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
+A still picture's cue can carry `motion: {"from": {zoom, x, y}, "to": {zoom, x, y}}`: how it is framed when it appears and when
+it goes (zoom 0.2 to 4, x and y -1 to 1; a missing value is at rest: 1, 0, 0). The Vessel doesn't read it. The writers make it
+into `set` and `ramp` cues of `image.zoom`, `image.x` and `image.y` right after the picture's cue, tagged `"mg": true`, lasting as long
+as the picture shows, and the Guide's editor drops the tagged cues when it opens a file and makes them again from `motion`
+(hivesight_clips.dart `_motion`, tools/hivesight-sender/effects.py `motion_cues`). Effects on the editor's Effects track are
+written the same way: `set` and `ramp` cues tagged `fxg`, the first carrying the whole clip as `fxclip`. Both are only for the
+editor; any player just follows the `set` and `ramp` cues.
+
 `on_end` (beside `start` and `events`, optional) is what the player does when it gets there: `stop`
 (the default: the above) or `loop`, which begins again at once, with no fade and no "End of Recording",
 so the author makes the join (end on the look and picture it starts with). Each time round, the settings

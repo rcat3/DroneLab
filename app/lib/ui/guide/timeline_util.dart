@@ -25,7 +25,7 @@ String cueSummary(Map<String, dynamic> e) {
     'picture' => switch ((e['source'] as Map?)?['kind']) {
       'color' => 'Colour',
       'black' => 'Black',
-      final k => '${k == 'file' ? 'Video' : 'Picture'} ${(e['source'] as Map?)?['file'] ?? ''}'.trim(),
+      final k => '${k == 'file' ? 'Video' : 'Picture'} ${(e['source'] as Map?)?['file'] ?? ''}'.trim() + (e['motion'] is Map ? ' (moves)' : ''),
     },
     'video' =>
       e['paused'] == null

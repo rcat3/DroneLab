@@ -714,4 +714,76 @@ void main() {
       expect(s.canFadeOut, isTrue);
     });
   });
+
+  group('what the authoring tool writes', () {
+    test('a picture\'s motion is made into tagged settings, and is read back as the picture\'s own motion', () {
+      final doc = _d([
+        {
+          ..._pic(0, {'kind': 'image', 'file': 'media/a.png', 'layout': 'mono'}),
+          'motion': {
+            'from': {'zoom': 1.0},
+            'to': {'zoom': 1.2, 'x': 0.5},
+          },
+        },
+        {'t': 10.0, 'type': 'end'},
+      ]);
+      final out = ClipDoc.fromTimeline(doc).toTimeline();
+      final mg = [for (final e in out.events) if (e['mg'] == true) e];
+      expect([for (final e in mg) '${e['type']} ${e['path']}'], [
+        'set image.zoom',
+        'ramp image.zoom',
+        'set image.x',
+        'ramp image.x',
+        'set image.y',
+      ]);
+      expect(mg[1]['to'], 1.2);
+      expect(mg[1]['s'], 10.0);
+      final picAt = out.events.indexWhere((e) => e['type'] == 'picture');
+      expect(out.events.indexOf(mg.first) > picAt, isTrue, reason: 'the move comes after its picture');
+      // reading it back: the tagged cues are not clips of their own, the move is on the picture
+      final back = ClipDoc.fromTimeline(out);
+      expect(back.clips.where((c) => c.kind == ClipKind.look), isEmpty);
+      final pic = back.clips.singleWhere((c) => c.kind == ClipKind.visual);
+      expect((pic.cue['motion'] as Map)['to'], {'zoom': 1.2, 'x': 0.5});
+      expect(back.toTimeline().toText(), out.toText());
+    });
+
+    test('effect cues written outside the editor (a fade in from black) are read as an effect clip', () {
+      // exactly what tools/hivesight-sender/effects.py writes for {dim, t 0, length 3, fx.fade 0, fade_out 3}
+      final doc = _d([
+        {
+          't': 0.0,
+          'type': 'set',
+          'path': 'fx.fade',
+          'value': 0.0,
+          'fxg': 1,
+          'fxclip': {
+            'kind': 'effect',
+            'start': 0.0,
+            'length': 3.0,
+            'cue': {
+              'type': 'effect',
+              'effect': 'dim',
+              'params': {'fx.fade': 0.0},
+            },
+            'fadeOut': 3.0,
+          },
+        },
+        {'t': 0.0, 'type': 'ramp', 'path': 'fx.fade', 'to': 1.0, 's': 3.0, 'fxg': 1},
+        {'t': 3.0, 'type': 'set', 'path': 'fx.fade', 'value': 1.0, 'fxg': 1},
+        {'t': 10.0, 'type': 'end'},
+      ]);
+      final clips = ClipDoc.fromTimeline(doc);
+      expect(clips.clips.where((c) => c.kind == ClipKind.look), isEmpty);
+      final fx = clips.clips.singleWhere((c) => c.kind == ClipKind.effect);
+      expect((fx.cue['effect'], fx.length, fx.fadeOut), ('dim', 3.0, 3.0));
+      // and the editor writes it back as the same settings
+      final out = clips.toTimeline().events.where((e) => e['path'] == 'fx.fade').toList();
+      expect([for (final e in out) (e['type'], e['value'] ?? e['to'], e['t'])], [
+        ('set', 0.0, 0.0),
+        ('ramp', 1.0, 0.0),
+        ('set', 1.0, 3.0),
+      ]);
+    });
+  });
 }

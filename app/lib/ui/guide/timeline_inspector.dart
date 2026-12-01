@@ -91,7 +91,11 @@ class _InspectorState extends State<Inspector> {
       ],
       ClipKind.effect => [_Panel('Settings', () => _effect(e)), timing],
       ClipKind.music || ClipKind.voice => [_Panel('Sound', () => _audio(e)), timing],
-      ClipKind.visual => [_Panel('Picture', () => _rest(e)), timing],
+      ClipKind.visual => [
+        _Panel('Picture', () => _rest(e)),
+        if (_isStill(e)) _Panel('Camera move', () => _camera(e)),
+        timing,
+      ],
       ClipKind.look => [_Panel('Setting', () => _look(e)), timing],
       ClipKind.toys => [_Panel('Toys', () => _rest(e)), timing],
     };
@@ -182,8 +186,72 @@ class _InspectorState extends State<Inspector> {
     ClipKind.effect => {'type', 'effect', 'params'},
     ClipKind.music || ClipKind.voice => {'type', 'track', 'file', 'gain', 'from_s', 'fade_s'},
     ClipKind.look => {'type', 'path', 'value', 'to', 's'},
+    ClipKind.visual => {'type', 'layer', 's', 'motion'},
     _ => {'type', 'layer', 's'},
   };
+
+  bool _isStill(Map<String, dynamic> e) => (e['source'] as Map?)?['kind'] == 'image';
+
+  /// How the picture moves while it shows: where it starts and where it ends, zoom and place. Written into the picture's cue
+  /// (`motion`), and made into settings when the recording is kept (hivesight_clips.dart `_motion`).
+  List<Widget> _camera(Map<String, dynamic> e) {
+    final m = e['motion'] as Map?;
+    double get(String end, String k, double rest) => (((m?[end]) as Map?)?[k] as num?)?.toDouble() ?? rest;
+    void set(String end, String k, double v) {
+      final next = {
+        'from': Map<String, dynamic>.from((m?['from'] as Map?) ?? const {}),
+        'to': Map<String, dynamic>.from((m?['to'] as Map?) ?? const {}),
+      };
+      (next[end] as Map)[k] = v;
+      e['motion'] = next;
+    }
+
+    const presets = <(String, Map<String, Map<String, double>>?)>[
+      ('Still', null),
+      ('Push in', {'to': {'zoom': 1.25}}),
+      ('Pull out', {'from': {'zoom': 1.25}}),
+      ('Pan left', {'from': {'zoom': 1.2, 'x': 0.7}, 'to': {'zoom': 1.2, 'x': -0.7}}),
+      ('Pan right', {'from': {'zoom': 1.2, 'x': -0.7}, 'to': {'zoom': 1.2, 'x': 0.7}}),
+      ('Rise', {'from': {'zoom': 1.2, 'y': -0.6}, 'to': {'zoom': 1.2, 'y': 0.6}}),
+    ];
+    String z(double v) => '${v.toStringAsFixed(2)}x';
+    String p(double v) => v == 0 ? 'centre' : (v < 0 ? '${(-v * 100).round()}% left/down' : '${(v * 100).round()}% right/up');
+    return [
+      const Text(
+        'The picture starts framed one way and ends framed another, over as long as it shows. A dissolve or fade into the '
+        'next picture carries on from where it has got to.',
+        style: TextStyle(color: Kc.muted, fontSize: 12),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final (label, mv) in presets)
+            ActionChip(
+              label: Text(label),
+              onPressed: () => onEdit(() {
+                if (mv == null) {
+                  e.remove('motion');
+                } else {
+                  e['motion'] = {'from': {...?mv['from']}, 'to': {...?mv['to']}};
+                }
+              }),
+            ),
+        ],
+      ),
+      const SizedBox(height: 8),
+      const Text('Start', style: TextStyle(fontWeight: FontWeight.w600)),
+      _slider('Zoom', get('from', 'zoom', 1), 0.2, 4, (v) => set('from', 'zoom', v), show: z),
+      _slider('Left / right', get('from', 'x', 0), -1, 1, (v) => set('from', 'x', v), show: p),
+      _slider('Down / up', get('from', 'y', 0), -1, 1, (v) => set('from', 'y', v), show: p),
+      const SizedBox(height: 8),
+      const Text('End', style: TextStyle(fontWeight: FontWeight.w600)),
+      _slider('Zoom', get('to', 'zoom', 1), 0.2, 4, (v) => set('to', 'zoom', v), show: z),
+      _slider('Left / right', get('to', 'x', 0), -1, 1, (v) => set('to', 'x', v), show: p),
+      _slider('Down / up', get('to', 'y', 0), -1, 1, (v) => set('to', 'y', v), show: p),
+    ];
+  }
 
   /// Everything a words cue can say about how it looks and moves (what the Guide's words panel can set).
   static final _wordsKeys = WordsLook().toJson().keys.toSet();

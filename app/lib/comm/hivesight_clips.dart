@@ -502,6 +502,8 @@ class ClipDoc {
     };
     for (final e in d.events) {
       final t = _t(e);
+      // a picture's move is kept on its picture cue (`motion`); the cues made from it are made again when it is written
+      if (e['mg'] == true) continue;
       if (e['fxg'] != null && carried.contains(e['fxg'])) {
         final carry = e['fxclip'];
         if (carry is Map) {
@@ -866,6 +868,7 @@ class ClipDoc {
           });
         }
         if (c.cue['source'] is Map && (c.cue['source'] as Map)['kind'] == 'file') subsOf(c, from: a, to: b);
+        _motion(c, a, put);
         continue;
       }
       // coming back after something above it: from where it has got to, with no transition
@@ -880,6 +883,28 @@ class ClipDoc {
       if (src['kind'] == 'file') {
         if (at.held) put(a, 2, {'type': 'video', 'paused': true});
         subsOf(c, from: a, to: b, incl: false);
+      }
+      _motion(c, a, put);
+    }
+  }
+
+  /// The framing a still starts with and the move it makes while it shows (the picture's `motion`), as the `set` and `ramp`
+  /// cues of image.zoom, image.x and image.y, put right after the picture's own cue (a picture going out under a
+  /// dissolve keeps the framing it had). Coming back at [at] part way through, it carries on from where the move had got to.
+  void _motion(Clip c, double at, void Function(double, int, Map<String, dynamic>) put) {
+    final src = c.cue['source'];
+    final m = c.cue['motion'];
+    if (src is! Map || src['kind'] != 'image' || m is! Map) return;
+    final span = c.length ?? math.max(length - c.start, 0.0);
+    if (span < _eps) return;
+    final done = ((at - c.start) / span).clamp(0.0, 1.0);
+    for (final (k, rest) in const [('zoom', 1.0), ('x', 0.0), ('y', 0.0)]) {
+      final from = (((m['from'] as Map?)?[k]) as num?)?.toDouble() ?? rest;
+      final to = (((m['to'] as Map?)?[k]) as num?)?.toDouble() ?? rest;
+      final now = from + (to - from) * done;
+      put(at, 2, {'type': 'set', 'path': 'image.$k', 'value': _r(now), 'mg': true});
+      if ((to - from).abs() > 1e-6 && done < 1.0) {
+        put(at, 2, {'type': 'ramp', 'path': 'image.$k', 'to': _r(to), 's': _r(span * (1 - done)), 'mg': true});
       }
     }
   }
