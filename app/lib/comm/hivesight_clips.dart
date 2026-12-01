@@ -164,6 +164,9 @@ class ClipDoc {
   /// Where the recording is set to end at the least (null: when the last clip does). The `end` cue is always made.
   double? end;
 
+  /// What a player does when it reaches the end: `stop` (wait there) or `loop` (start again at once, with no gap).
+  String onEnd;
+
   ClipDoc(
     this.start,
     this.tracks,
@@ -171,6 +174,7 @@ class ClipDoc {
     List<Map<String, dynamic>>? parts,
     List<Map<String, dynamic>>? others,
     this.end,
+    this.onEnd = 'stop',
   }) : parts = parts ?? [],
        others = others ?? [];
 
@@ -183,6 +187,7 @@ class ClipDoc {
     'parts': parts,
     'others': others,
     if (end != null) 'end': end,
+    if (onEnd != 'stop') 'on_end': onEnd,
   };
 
   factory ClipDoc.fromJson(Map<String, dynamic> j) => ClipDoc(
@@ -195,6 +200,7 @@ class ClipDoc {
     parts: [for (final p in j['parts'] as List) _clone(p) as Map<String, dynamic>],
     others: [for (final p in j['others'] as List) _clone(p) as Map<String, dynamic>],
     end: (j['end'] as num?)?.toDouble(),
+    onEnd: (j['on_end'] as String?) ?? 'stop',
   );
 
   String toText() => jsonEncode(toJson());
@@ -606,6 +612,7 @@ class ClipDoc {
       parts: parts,
       others: others,
       end: end,
+      onEnd: d.onEnd,
     );
     doc._layOut();
     // an end that is just where the last clip finishes isn't a choice: it goes with the clips
@@ -796,7 +803,7 @@ class ClipDoc {
     put(length, 3, {'type': 'end'});
 
     ops.sort();
-    return TimelineDoc(Map<String, dynamic>.from(_clone(start) as Map), [for (final o in ops) o.event]);
+    return TimelineDoc(Map<String, dynamic>.from(_clone(start) as Map), [for (final o in ops) o.event], onEnd: onEnd);
   }
 
   void _visuals(

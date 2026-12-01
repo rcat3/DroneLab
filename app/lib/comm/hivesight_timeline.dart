@@ -28,7 +28,11 @@ class TimelineDoc {
   final Map<String, dynamic> start;
   final List<Map<String, dynamic>> events;
 
-  TimelineDoc(this.start, this.events);
+  /// What a player does at the end: `stop` (wait there) or `loop` (begin again at once, with no gap, so the
+  /// author makes the join).
+  String onEnd;
+
+  TimelineDoc(this.start, this.events, {this.onEnd = 'stop'});
 
   /// Reads the text of a timeline.json. Throws [FormatException] if it isn't one.
   factory TimelineDoc.parse(String text) {
@@ -36,11 +40,11 @@ class TimelineDoc {
     if (m is! Map || m['events'] is! List) throw const FormatException('Not a timeline');
     return TimelineDoc(Map<String, dynamic>.from((m['start'] as Map?) ?? const {}), [
       for (final e in m['events'] as List) Map<String, dynamic>.from(e as Map),
-    ]);
+    ], onEnd: m['on_end'] == 'loop' ? 'loop' : 'stop');
   }
 
   /// The timeline.json text (the format number is added when it's signed).
-  String toText() => jsonEncode({'format': 1, 'start': start, 'events': events});
+  String toText() => jsonEncode({'format': 1, 'start': start, 'events': events, if (onEnd == 'loop') 'on_end': onEnd});
 
   TimelineDoc copy() => TimelineDoc.parse(toText());
 

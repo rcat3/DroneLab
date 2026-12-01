@@ -77,6 +77,21 @@ event. `events` are sorted by `t` (seconds):
   and when the viewer is left.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
+`on_end` (beside `start` and `events`, optional) is what the player does when it gets there: `stop`
+(the default: the above) or `loop`, which begins again at once, with no fade and no "End of Recording",
+so the author makes the join (end on the look and picture it starts with). Each time round, the settings
+go back to their defaults and the `start` state is applied again, the picture goes to black, the words
+and the voice and music are cleared, and the cues run from 0 (hivesight/HiveSightActivity.kt, `restartRun`;
+`Player.loops`). Toys aren't stopped by the restart: end the recording with its own `toys {stop}` if they
+shouldn't run into the next round. A player that doesn't know `on_end` just stops, so it isn't in `requires`.
+The Guide's editor writes it from the save box ("When it ends") and the recordings manager's
+"Title, description and ending"; the authoring server's `new_draft` and `set_info` take `on_end`.
+
+A recording that stops can also be looped by the person playing it, from HiveSight → Settings → *When a
+recording ends* → Loop, with a gap (2 to 60 s, 5 to begin with): at the end it fades out as it does for a
+stop, waits the gap and begins again, with the same restart as above. The phone's choice reaches the view as
+the `loopGap` extra (0: wait); a recording that loops by its author ignores it.
+
 A recording can only set the sections `mix`, `beats`, `fx`, `spiral`, `photic`,
 `image` (the still's `zoom`, `x`, `y` and `fit`: placed in the eye's frame the way the
 Guide's sender does) and `color` (`rgb`, for a color on the picture). The lens calibration (`view.*`), the stream and the preview are

@@ -381,6 +381,7 @@ class Draft:
     def __init__(self, name: str, o: Options, title: str = "", description: str = ""):
         self.name, self.o = name, o
         self.title, self.description = title or name, description
+        self.on_end = "stop"                 # "loop": it begins again at once when it ends
         self.start: dict[str, dict[str, Any]] = {}
         self.events: list[dict] = []
         self.media: dict[str, str] = {}      # "media/x.mp4" -> the file it comes from
@@ -393,7 +394,7 @@ class Draft:
     def keep(self) -> None:
         self.o.work_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.path().with_suffix(".part")
-        tmp.write_text(json.dumps({"title": self.title, "description": self.description, "start": self.start,
+        tmp.write_text(json.dumps({"title": self.title, "description": self.description, "on_end": self.on_end, "start": self.start,
                                    "events": self.events, "media": self.media}, indent=1))
         tmp.replace(self.path())
 
@@ -401,7 +402,7 @@ class Draft:
     def load(cls, name: str, o: Options) -> "Draft":
         d = cls(name, o)
         j = json.loads(d.path().read_text())
-        d.title, d.description = j["title"], j.get("description", "")
+        d.title, d.description, d.on_end = j["title"], j.get("description", ""), j.get("on_end", "stop")
         d.start, d.events, d.media = j["start"], j["events"], j.get("media", {})
         return d
 
@@ -410,7 +411,7 @@ class Draft:
         return sorted(p.name[:-len(".draft.json")] for p in o.work_dir.glob("*.draft.json")) if o.work_dir.is_dir() else []
 
     # ---- the pieces
-    def set_info(self, title: str | None = None, description: str | None = None) -> None:
+    def set_info(self, title: str | None = None, description: str | None = None, on_end: str | None = None) -> None:
         if title is not None:
             if not isinstance(title, str) or not title.strip() or len(title) > 120:
                 raise RecordingError("the title is some words, up to 120 characters")
@@ -419,6 +420,10 @@ class Draft:
             if not isinstance(description, str) or len(description) > recording.MAX_DESCRIPTION:
                 raise RecordingError(f"the description is text up to {recording.MAX_DESCRIPTION} characters")
             self.description = description
+        if on_end is not None:
+            if on_end not in recording.ON_END:
+                raise RecordingError(f"on_end is one of {', '.join(recording.ON_END)}")
+            self.on_end = on_end
         self.keep()
 
     def gate(self, path: str) -> None:
@@ -679,7 +684,10 @@ class Draft:
 
     # ---- checking the whole
     def timeline(self) -> dict:
-        return {"format": recording.FORMAT, "start": self.start, "events": self.events}
+        tl = {"format": recording.FORMAT, "start": self.start, "events": self.events}
+        if self.on_end != "stop":
+            tl["on_end"] = self.on_end
+        return tl
 
     def problems(self) -> tuple[list[str], list[str]]:
         """(things that stop it being saved, things worth a second look)."""
@@ -746,7 +754,7 @@ class Draft:
     def summary(self) -> dict:
         tl = self.timeline()
         errors, warn = self.problems()
-        return {"draft": self.name, "title": self.title, "cues": len(self.events),
+        return {"draft": self.name, "title": self.title, "on_end": self.on_end, "cues": len(self.events),
                 "length_s": round(recording.length_of(tl), 3), "features": recording.features_of(tl),
                 "media": sorted(self.media), "errors": errors, "warnings": warn}
 

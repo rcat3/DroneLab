@@ -42,6 +42,7 @@ from authoring import Draft, Options
 from recording import RecordingError
 
 DRAFT = {"type": "string", "description": "the draft's name (default: the one used last)"}
+ONEND = {"type": "string", "enum": ["stop", "loop"], "description": "what it does at its end: stop (fade out and wait: the default) or loop (begin again at once, with no gap and no fade: make the end flow into the start)"}
 T = {"type": "number", "minimum": 0, "description": "seconds from the start of the recording"}
 
 
@@ -58,11 +59,12 @@ TOOLS: dict[str, tuple[str, dict]] = {
     "new_draft": ("Start a recording (or replace a draft of the same name with an empty one).",
                   obj({"name": {"type": "string", "description": "a short name for the draft"},
                        "title": {"type": "string", "description": "the recording's title, shown to the person"},
-                       "description": {"type": "string", "description": "a note the person reads before it plays (up to 2000 characters)"}},
+                       "description": {"type": "string", "description": "a note the person reads before it plays (up to 2000 characters)"},
+                       "on_end": ONEND},
                       ["name"])),
     "list_drafts": ("The drafts kept, with their size.", obj({})),
-    "set_info": ("Change the draft's title or the note the person reads before it plays.",
-                 obj({"draft": DRAFT, "title": {"type": "string"}, "description": {"type": "string"}})),
+    "set_info": ("Change the draft's title, the note the person reads before it plays, or what it does at its end.",
+                 obj({"draft": DRAFT, "title": {"type": "string"}, "description": {"type": "string"}, "on_end": ONEND})),
     "set_start": ("Set how the recording starts, before the first cue: {section.key: value}. A recording starts from "
                   "the defaults in `reference`, with the picture black.",
                   obj({"draft": DRAFT, "values": {"type": "object", "description": "{\"fx.fade\": 0, \"beats.on\": true}"}},
@@ -230,6 +232,10 @@ def reference(o: Options) -> str:
         "- A person watches this in a headset, alone: give things time. Fade the picture in at the start (`fx.fade` 0 -> 1) and "
         "out before the `end`; hold words long enough to read slowly (about 0.3 s a word plus a few seconds).",
         "- Put a note in `description` saying what it is and what it uses; the person reads it first.",
+        "- `on_end` (new_draft / set_info): `stop` (the default) fades out at the end and waits; `loop` begins again at once, with "
+        "no fade and no gap, so make the end flow into the start (end on the picture and look it starts with, and don't fade "
+        "out). Settings are put back to the start state each time round. A person can also set their own phone to loop a "
+        "recording that stops, after a gap of their choosing.",
         "- Look before saving: preview a sheet of moments across the piece, and the moment just before the end. The preview is "
         "one eye drawn the way the Vessel does it, so words that run past its edge, a picture too small or too big, or a spiral "
         "that swamps the words show up there.",
@@ -350,7 +356,7 @@ class Author:
             d = Draft(name.strip(), o, a.get("title") or name.strip())
             self.drafts[d.name] = d
             self.last = d.name
-            d.set_info(a.get("title"), a.get("description"))
+            d.set_info(a.get("title"), a.get("description"), a.get("on_end"))
             return d.summary()
         if tool == "list_drafts":
             return [{"draft": n, "current": n == self.last} for n in Draft.names(o)]
@@ -385,7 +391,7 @@ class Author:
             return self._added(a, self.make_speech(a))
         d = self.get(a.get("draft"))
         if tool == "set_info":
-            d.set_info(a.get("title"), a.get("description"))
+            d.set_info(a.get("title"), a.get("description"), a.get("on_end"))
             return d.summary()
         if tool == "set_start":
             return d.set_start(a.get("values"))

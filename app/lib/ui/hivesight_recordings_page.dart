@@ -339,6 +339,8 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
       'length': r.length.round(),
       // The wait before it starts, with a countdown
       'delay': await HiveSightSettings.startDelay(),
+      // What to do at the end of one that stops there: wait, or begin again after a gap (in seconds, 0: wait)
+      'loopGap': await HiveSightSettings.loopAtEnd() ? await HiveSightSettings.loopGap() : 0,
     });
     comm.setVesselView(true);
   } on PlatformException catch (e) {

@@ -2523,6 +2523,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     final folder = await recordingsFolder();
     if (!mounted) return;
     var over = false, trim = false;
+    var loop = clips.onEnd == 'loop';
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
@@ -2546,6 +2547,19 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                     minLines: 2,
                     maxLines: 5,
                     maxLength: maxRecordingDescription,
+                  ),
+                  DropdownButtonFormField<bool>(
+                    initialValue: loop,
+                    decoration: const InputDecoration(
+                      labelText: 'When it ends',
+                      helperText: 'Loop starts again at once, with no gap: make the end flow into the start.',
+                      helperMaxLines: 2,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: false, child: Text('Stop and wait')),
+                      DropdownMenuItem(value: true, child: Text('Loop')),
+                    ],
+                    onChanged: (v) => setState(() => loop = v ?? loop),
                   ),
                   if (src != null)
                     RadioGroup<bool>(
@@ -2604,6 +2618,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     setState(() => _saving = true);
     TrimOutcome? cut;
     try {
+      clips.onEnd = loop ? 'loop' : 'stop';
+      doc.onEnd = clips.onEnd;
       var text = doc.toText();
       var files = _files.values.toList();
       if (trim) {
