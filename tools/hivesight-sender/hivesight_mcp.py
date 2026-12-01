@@ -1,6 +1,9 @@
 #!/usr/bin/python3
 """An MCP server for the HiveSight Guide API, so an AI can drive a session.
 
+NOTE: sessions are often adult. Hosted AI services forbid sexually explicit material and see everything this server hands
+back to them. Use a locally run AI for adult content: docs/hivesight/ai-guides.md.
+
 An AI client (Claude Code, Claude Desktop, ...) starts it over stdio. It
 connects to the Guide with a token, like `hivesight_client`, and offers one tool
 for each command the token may use, made from the Guide's own `describe()`,
