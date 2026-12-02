@@ -238,6 +238,13 @@ def run(check):
     dm.add_media("film.mp4", "my film.mp4")
     dm.add_media("tone.ogg")
     check("author: add_media names it under media/", info["name"] == "media/still.png" and "media/my film.mp4" in dm.media, info)
+    again = dm.add_media("media/still.png", "other.png")
+    check("author: adding what is already in the draft changes nothing", again.get("already_in_draft") and "media/other.png" not in dm.media, again)
+    check("author: a made file's draft name is not a library name for add_media",
+          dm.add_media("media/tone.ogg")["name"] == "media/tone.ogg", "")
+    check("author: a library name in a cue is added to the draft", dm.media_name("tone.ogg", ("sound",)) == "media/tone.ogg"
+          and "isn't in the draft or the library" in (raises(dm.media_name, "nothere.png", ("image",)) or ""), "")
+    check("author: a ramp with from says how to start it", "set` it first" in (raises(dm.add_events, [{"t": 1, "type": "ramp", "path": "fx.fade", "from": 0, "to": 1, "s": 2}]) or ""), "")
     check("author: a picture's file must be the right kind",
           "not video" in (raises(dm.add_events, [{"t": 1, "type": "picture", "source": {"kind": "file", "file": "still.png"}}]) or "")
           and "not sound" in (raises(dm.add_events, [{"t": 1, "type": "audio", "track": "music", "file": "still.png"}]) or ""), "")

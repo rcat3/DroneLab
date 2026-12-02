@@ -124,7 +124,7 @@ TOOLS: dict[str, tuple[str, dict]] = {
                          "speaker": {"type": "string", "description": "for voices with several speakers"},
                          "speed": {"type": "number", "minimum": 0.5, "maximum": 2, "description": "1 normal, 0.85 slow"},
                          "gap_s": {"type": "number", "minimum": 0, "maximum": 10, "description": "seconds between sentences (default 0.4)"},
-                         "name": {"type": "string", "description": "file name (default: made from the request)"},
+                         "name": {"type": "string", "description": "file name without extension (default: made from the request)"},
                          "add_to_draft": {"type": "boolean", "description": "default true"}}, ["text"])),
     "make_asset": ("Make a simple picture, video or sound with no outside tools, into the library, and add it to the draft. "
                    "kind is still:<solid|gradient|radial|noise|pattern|text_card>, video:<colorcycle|breathing> (loops that "
@@ -221,6 +221,11 @@ def reference(o: Options) -> str:
         "## Media (pictures, videos, sound)",
         "Files come from the library (`list_library`); `describe_media` says what one is and `look_at_media` shows it. "
         "Make new ones, all into the library and (unless add_to_draft is false) added to the draft, then used by name:",
+        "- Two kinds of name. A LIBRARY name is what list_library shows, e.g. `generated/calm.ogg`; only add_media takes it. "
+        "A DRAFT name is what add_media (or a make_* tool with add_to_draft) returns as `media`, e.g. `media/calm.ogg`; "
+        "cues use that (with or without `media/`). Anything made with add_to_draft is already in the draft: do not add_media it again. "
+        "A `name` given to add_media needs the file's extension.",
+        "- Made files never overwrite: if a name is taken (an `is already there` error), use another name or reuse that file.",
         "- make_asset: simple ones with no outside tools. " + "; ".join(f"{k}: {v}" for k, v in assets.ASSET_DOC.items())
         + ". Add `layout: sbs` to a still or video to repeat it for both eyes. Stills are 1920x1080 by default (width, height up to 3840x2160), "
         "videos 1280x720 (up to 1920x1080), 24 fps.",
