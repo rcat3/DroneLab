@@ -644,6 +644,12 @@ def main():
     recorder_test.run(check)
     import trim_test
     trim_test.run(check)
+    try:
+        import composite_test
+    except ImportError:          # torch is not installed everywhere
+        pass
+    else:
+        composite_test.run(check)
     import api_test
     api_test.run(check)
     import mcp_test

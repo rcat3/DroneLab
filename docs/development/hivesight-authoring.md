@@ -91,6 +91,17 @@ same thing again returns the file already made instead of making it twice.
   is renamed into place when the command succeeds, and a command that fails or writes nothing is reported with its error
   text. The extension decides what kind of file it is. The AI sees the generators and their params, nothing of the command.
 
+- **Your own footage over a generated background** (`composite.py`). Film against any plain, evenly lit backdrop (mid-grey or
+  off-white; not black behind black latex, and nothing the colour of your outfit). No green screen: green spills onto shiny
+  surfaces, and a network that cuts out a person doesn't care what colour the backdrop is. `composite.py FILM BACKGROUND OUT`
+  mattes the person with Robust Video Matting (`rvm_resnet50_fp32.torchscript`, from the project's v1.0.0 release; put it in
+  `~/ai-dl/rvm` or set `HS_RVM_MODEL`), then dresses the result so it isn't pasted on: a softened background, light wrap and a
+  tint from the background onto the subject, lifted blacks, a contact shadow under the feet (only when the feet are in the
+  frame) and grain. `--scale/--x/--y` place the subject; `--matte-out` writes the matte so it can be checked. The output is
+  flat: run `hs-stereo-video` on it for 3D. Light the shoot with big soft sources and keep the room around you plain, so the
+  reflections in latex read as a studio and fit most backgrounds. As a generator it is `composite` (`/home/greg/bin/hs-composite`
+  takes the options as one string). The tests are `tests/composite_test.py` (synthetic pictures; skipped without torch).
+
 - **Background jobs** (`jobs.py`; `run_generator` with `background: true`, `job_status`, `cancel_job`). A generator that
   takes minutes or more (a picture animated into a video can take most of an hour) is marked `"slow": true` in the
   generators file, and then runs as a job unless the call says `background: false`; any generator can be run as a job
