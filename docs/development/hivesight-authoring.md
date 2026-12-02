@@ -150,3 +150,16 @@ state rules cue by cue and the pixels of colors, stills in each layout, zoom, sp
 - Custom toy patterns, and the voice effects of a live voice track.
 - Opening the saved file in the editor from the tool; open it in the Guide's editor to look before sharing.
 - Playing it on a Vessel: the preview is a drawing, not the player.
+
+## Driving it with a local model
+
+`tools/hivesight-sender/local_agent.py` is a small chat CLI that connects an Ollama model to the same stdio MCP servers any MCP client uses (authoring, and optionally the live Guide one). It reads `~/.config/hivesight-author/local-agent.json` (Ollama address, model, `num_ctx`, and the servers with their environment); the file stays outside the repo because it holds addresses and tokens. See the docstring for the format.
+
+- Input is a proper multi-line box when `prompt_toolkit` is available (the shebang is `env python3`, so the conda one is used): Enter sends, Ctrl-J or `\` + Enter makes a newline, pasted text stays together, Ctrl-C interrupts a request, Ctrl-D leaves. Replies stream as they are made; each tool call shows as `● name(args)` with a one-line result. Without it, plain readline is used.
+- `local_agent.py` opens a chat; `-p "request"` does one request and exits; `--servers author,live` picks servers; `-v` shows the start of each tool result.
+- Planning is optional: type `/plan` before a request (or set `"plan_first": true` in the config to always plan) and the model may only look things up (`reference`, `list_library`, `describe_media`, `list_voices`, `list_generators`) and replies with scenes, times, assets and questions. Reply with changes to revise it, or say `go` (changes may follow: `go, but make scene 3 longer`) to build. `/build` drops planning, `--plan` plans a `-p` run.
+- An `add_events` batch with a bad cue would block its good cues, and a small model loops on that. The agent drops the cue the error names, adds the rest and tells the model which cues were left out and why, so only those are fixed.
+- Conversations are saved after every step (`~/.local/state/hivesight-local-agent/sessions`). `--resume`, `--resume ID` or `--resume DRAFT` carries one on after a restart; the recording itself lives in the draft either way. `/status`, `/log [N|errors]` and `/resume` do the same inside a session.
+- Every request ends with a summary (why it stopped, the draft's cues, length, errors and whether it is saved, and the resume line). Steps print one line each, `✓`/`✗` with a short result; Ctrl-O during a request shows them in full. Near a full context window, older tool results are shortened automatically.
+- The model cannot see pictures: `preview` and `look_at_media` images are replaced by a note.
+- Tested with `qwen3:30b-a3b-instruct-2507-q4_K_M` (MoE, 3B active): about 23 tokens/s on a 12 GB GPU plus RAM, and it built and validated a 30 s recording in two minutes. It does not read `reference` first unless pushed, and fixes its calls from the error text.
