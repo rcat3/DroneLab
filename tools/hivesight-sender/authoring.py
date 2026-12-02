@@ -446,7 +446,17 @@ class Draft:
         return self.start
 
     def add_media(self, file: str, name: str | None = None) -> dict:
-        src = self.lib.resolve(file)
+        if isinstance(file, str):                        # already in the draft (a make_* with add_to_draft): nothing to do
+            key = file if file.startswith("media/") else f"media/{file}"
+            if key in self.media:
+                src = Path(self.media[key])
+                return {"name": key, "kind": media_kind(key), "size": src.stat().st_size, "already_in_draft": True, **probe(src)}
+        try:
+            src = self.lib.resolve(file)
+        except RecordingError:                           # a draft-style name for a generated file
+            if not (isinstance(file, str) and file.startswith("media/")):
+                raise
+            src = self.lib.resolve("generated/" + file[len("media/"):])
         base = re.sub(r"[^A-Za-z0-9._ -]", "_", name or src.name)
         if not media_kind(base):
             raise RecordingError(f"{base!r} needs the extension of what it is (.mp4, .png, .ogg ...)")
@@ -463,7 +473,11 @@ class Draft:
             raise RecordingError("a file is the name add_media gave")
         key = ref if ref.startswith("media/") else f"media/{ref}"
         if key not in self.media:
-            raise RecordingError(f"{ref!r} hasn't been added: add_media first ({', '.join(self.media) or 'none yet'})")
+            try:                                   # a library name used straight in a cue: bring it into the draft
+                key = self.add_media(ref)["name"]
+            except RecordingError:
+                raise RecordingError(f"{ref!r} isn't in the draft or the library: see list_library, then add_media "
+                                     f"(in the draft now: {', '.join(self.media) or 'none yet'})") from None
         if media_kind(key) not in kinds:
             raise RecordingError(f"{key} is {media_kind(key)}, not {' or '.join(kinds)}")
         return key
@@ -521,7 +535,10 @@ class Draft:
                 raise RecordingError(f"words {k} is true or false")
         for k, ok in (("font", WORD_FONTS), ("mode", WORD_MODES), ("distort", WORD_DISTORT)):
             if k in e and e[k] not in ok:
-                raise RecordingError(f"words {k} is one of {', '.join(ok)}")
+                hint = ""
+                if isinstance(e[k], str) and e[k] in WORD_BOOL:
+                    hint = f" ({e[k]} is not a {k}: it is a true/false field, so write \"{e[k]}\": true next to the others)"
+                raise RecordingError(f"words {k} is one of {', '.join(ok)}{hint}")
         if "color" in e and parse_color(e["color"]) is None:
             raise RecordingError("words color is \"#rrggbb\"")
         if isinstance(e.get("color"), (int, float)):
@@ -604,7 +621,8 @@ class Draft:
 
     def _check_audio_stop(self, e):
         if e.get("track") != "music":
-            raise RecordingError("audio_stop track is music")
+            raise RecordingError("audio_stop stops the music track only (track: \"music\"); a voice line cannot be stopped, "
+                                 "it plays out. To change the music, start another `audio` cue or ramp mix.music_vol")
         f = _num(e.get("fade_s", 0))
         if f is None or not 0 <= f <= 120:
             raise RecordingError("audio_stop fade_s is 0 to 120")
@@ -612,7 +630,9 @@ class Draft:
 
     def _check_audio_ctl(self, e):
         if e.get("track") != "music":
-            raise RecordingError("audio_ctl track is music")
+            raise RecordingError(f"audio_ctl pauses or seeks the music track only (track: \"music\"), you gave "
+                                 f"{e.get('track')!r}. Voice lines cannot be paused or seeked. You do not need audio_ctl "
+                                 f"to play sound: an `audio` cue starts it")
         self._control(e)
 
     def _check_video(self, e):
@@ -621,7 +641,9 @@ class Draft:
     def _control(self, e):
         has_p, has_s = "paused" in e, "seek" in e
         if has_p == has_s:
-            raise RecordingError(f"{e['type']} has paused (true/false) or seek (seconds), one of them")
+            raise RecordingError(f"{e['type']} pauses or seeks what is already playing, and takes `paused` (true/false) OR `seek` "
+                                 f"(seconds), exactly one of them. You do not need it to start or change a picture or video: "
+                                 f"a `picture` cue starts a video, and the next `picture` cue replaces it")
         if has_p and not isinstance(e["paused"], bool):
             raise RecordingError("paused is true or false")
         if has_s and (_num(e["seek"]) is None or e["seek"] < 0):
@@ -648,7 +670,11 @@ class Draft:
     def _only(e: dict, allowed, what: str = "cue"):
         extra = sorted(set(e) - set(allowed))
         if extra:
-            raise RecordingError(f"{what} has no field {extra[0]!r} (it has {', '.join(sorted(allowed))})")
+            hint = ""
+            if extra[0] == "from" and "path" in allowed and "to" in allowed:
+                hint = (". A ramp starts from the value the setting has now: `set` it first at the same time, or for a "
+                        "picture's zoom/pan put `motion: {from: {...}, to: {...}}` on the picture cue instead")
+            raise RecordingError(f"{what} has no field {extra[0]!r} (it has {', '.join(sorted(allowed))}){hint}")
 
     def add_events(self, events: list) -> list[int]:
         """All of [events] go in (kept in time order, same-time ones in the order given), or none do.
