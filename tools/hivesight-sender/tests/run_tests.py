@@ -668,6 +668,8 @@ def main():
     assets_test.run(check)
     import jobs_test
     jobs_test.run(check)
+    import stereo_calibration_test
+    stereo_calibration_test.run(check)
     if "--no-switcher" not in sys.argv:
         import switcher_test
         switcher_test.run(check)
