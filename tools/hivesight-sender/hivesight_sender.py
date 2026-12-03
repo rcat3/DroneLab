@@ -1991,6 +1991,9 @@ def main():
     ap.add_argument("--layout", choices=["sbs", "mono"], default="sbs",
                     help="sbs: left half = left eye; mono: same image to both eyes")
     ap.add_argument("--test-pattern", action="store_true", help="synthetic SBS source instead of a camera")
+    ap.add_argument("--no-camera-calibration", action="store_true",
+                    help="don't line up the eyes of a stereo camera that has a calibration "
+                         "(tools/hivesight-sender/calibrate_stereo.py)")
     ap.add_argument("--encoder", choices=["auto"] + ENCODER_ORDER, default="auto")
     ap.add_argument("--bitrate", type=int, default=None, help="video kbit/s (default 8000; 20000 for a 360 session)")
     ap.add_argument("--program", choices=["stereo", "360"], default="stereo",
