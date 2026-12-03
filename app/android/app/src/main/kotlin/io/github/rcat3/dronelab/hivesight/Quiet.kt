@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.NotificationManager.Policy
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -73,7 +74,12 @@ object Quiet {
                 nm.notificationPolicy = Policy(
                     j.getInt("cats"), j.getInt("calls"), j.getInt("msgs"), j.getInt("fx"), j.getInt("conv"),
                 )
-                nm.setInterruptionFilter(j.getInt("filter"))
+                // Android 15 and up give each app its own Do Not Disturb rule, which is what our change
+                // made. Setting the saved filter back (Priority, if the phone's own schedule was on when
+                // we started) would keep our rule on, under DroneLab's name, long after the schedule
+                // ended. "All" turns only our rule off; the person's own rules carry on.
+                val filter = if (Build.VERSION.SDK_INT >= 35) NotificationManager.INTERRUPTION_FILTER_ALL else j.getInt("filter")
+                nm.setInterruptionFilter(filter)
             }
             prefs(c).edit().remove(KEY).commit()
         } catch (e: Exception) {
