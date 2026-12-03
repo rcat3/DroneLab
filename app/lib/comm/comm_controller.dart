@@ -336,6 +336,10 @@ class CommController extends ChangeNotifier {
     channel = p.getString('channel');
     _talkTo = TalkTarget.fromPref(p.getString('talkTo'));
     talkTones = p.getBool('talkTones') ?? true;
+    autoOffMinutes = p.getInt('autoOffMinutes') ?? 0;
+    _audio.stopWhenIdle = p.getBool('powerIdleAudio') ?? true;
+    holdWakeLock = p.getBool('powerWakeLock') ?? true;
+    holdWifiLock = p.getBool('powerWifiLock') ?? false;
     developerOptions = p.getBool('developerOptions') ?? false;
     voiceResponder.on = developerOptions && (p.getBool('voiceResponder') ?? false);
     textResponder.on = developerOptions && (p.getBool('textResponder') ?? false);
@@ -425,6 +429,7 @@ class CommController extends ChangeNotifier {
     _talkingTimer ??= Timer.periodic(const Duration(milliseconds: 100), (_) {
       final now = DateTime.now().millisecondsSinceEpoch;
       _updateTalking(now);
+      _checkAutoOff(now);
       _fixTalkTo();
       // The phone's mic, as links come and go (direct switched on or off)
       _checkPhoneTalk();
@@ -1204,6 +1209,58 @@ class CommController extends ChangeNotifier {
     m.sendVoice(_seq, opus, last: last);
     _seq += max(1, opusPacketMs(opus) ~/ 10);
     return true;
+  }
+
+  // ----- Power saving (experimental) -----
+
+  bool get stopAudioWhenIdle => _audio.stopWhenIdle;
+
+  Future<void> setStopAudioWhenIdle(bool on) async {
+    _audio.stopWhenIdle = on;
+    await _prefs?.setBool('powerIdleAudio', on);
+    notifyListeners();
+  }
+
+  Future<void> setHoldWakeLock(bool on) async {
+    holdWakeLock = on;
+    await _prefs?.setBool('powerWakeLock', on);
+    await applyBackgroundLocks();
+    await _updateBackground();
+    notifyListeners();
+  }
+
+  Future<void> setHoldWifiLock(bool on) async {
+    holdWifiLock = on;
+    await _prefs?.setBool('powerWifiLock', on);
+    await applyBackgroundLocks();
+    await _updateBackground();
+    notifyListeners();
+  }
+
+  // ----- Switching off when forgotten -----
+
+  /// Minutes without anything happening (the app not on screen, nobody
+  /// talking, no texts) after which HiveMind switches itself off, so a
+  /// forgotten app doesn't run the battery down. 0: never.
+  int autoOffMinutes = 0;
+  int _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
+
+  Future<void> setAutoOffMinutes(int minutes) async {
+    autoOffMinutes = minutes;
+    _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
+    await _prefs?.setInt('autoOffMinutes', minutes);
+    notifyListeners();
+  }
+
+  void _checkAutoOff(int now) {
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed || talking.isNotEmpty || sendingNow) {
+      _lastActiveMs = now;
+      return;
+    }
+    if (autoOffMinutes <= 0 || now - _lastActiveMs < autoOffMinutes * 60000) return;
+    _lastActiveMs = now;
+    if (_serverWanted) unawaited(disconnectServer());
+    if (board.state != BoardState.off) unawaited(disconnectBoard());
   }
 
   // ----- Tones for talking -----
@@ -3763,6 +3820,7 @@ class CommController extends ChangeNotifier {
 
   /// A text's come in: a notification, unless its conversation's on screen.
   void _notifyText(Conversation c) {
+    _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
     // A HiveSight session: it's there, unread, with nothing to say so meanwhile
     if (hushed) return;
     // In the headphones, whether it's on screen or not; and on the unit
@@ -4058,6 +4116,7 @@ class CommController extends ChangeNotifier {
       _heard(v.session, v.last, alone: v.alone);
       if (!heard) return;
       if (talkTo.kind == TalkTo.server) voiceResponder.heard(v.session, direct: false, opus: v.opus, last: v.last);
+      _audio.start();   // it stops after a minute of quiet
       mixer.receive(v.session, v.seq, v.opus, v.last, DateTime.now().millisecondsSinceEpoch);
     }));
     _mumbleSubs.add(m.texts.listen(_onServerText));
