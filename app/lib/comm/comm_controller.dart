@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../toys/phone_toys.dart';
 import 'audio_out.dart';
 import 'auto_responder.dart';
 import 'avatars.dart';
@@ -229,6 +230,9 @@ class CommController extends ChangeNotifier {
   final Conversations conversations = Conversations();
   final PatternLibrary patterns = PatternLibrary();
 
+  /// The toys the phone runs itself, when there's no unit to (toys/phone_toys.dart).
+  final PhoneToys phoneToys = PhoneToys();
+
   /// Who may control what of ours, and the requests to (permissions.dart).
   late final Permissions permissions = Permissions(board);
 
@@ -371,7 +375,11 @@ class CommController extends ChangeNotifier {
       ])];
       return who != null && nameClash(who) != null;
     };
-    permissions.onRulesChanged = permissions.syncUnit;
+    phoneToys.mapping = () => permissions.rules.toys;
+    permissions.onRulesChanged = () {
+      permissions.syncUnit();
+      phoneToys.remap();
+    };
     try {
       final saved = jsonDecode(p.getString('unitSounds') ?? '{}') as Map<String, dynamic>;
       for (final e in UnitSoundEvent.values) {
@@ -4254,6 +4262,7 @@ class CommController extends ChangeNotifier {
 
   @override
   void dispose() {
+    phoneToys.dispose();
     _callTimer?.cancel();
     _soundSub?.cancel();
     _directSoundSub?.cancel();
