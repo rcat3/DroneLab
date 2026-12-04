@@ -53,7 +53,7 @@ HiveSight isn't a medical or therapeutic product, and it makes no claims about w
 | **Recordings** | Nothing but a phone to play them.  To make or edit them: the Guide's computer, or a script or AI with the [authoring server](ai-guides.md). |
 | **Same network** | A live session runs over the local network: a router, even one with no internet, or a phone's hotspot.  There's no server in between, so it keeps working far from the internet. |
 
-For a minimalist configuration, the display unit isn't needed for HiveSight at all, nor is a server: it's the app, a phone and a headset.  The display unit is required to be nearby to control most toys, though.
+For a minimalist configuration, the display unit isn't needed for HiveSight at all, nor is a server: it's the app, a phone and a headset.  Toys work without it too: the phone runs them itself over Bluetooth (see [Pairing and Mapping](../app/control.md#setup-pairing-and-mapping)).
 
 ## Where next
 
