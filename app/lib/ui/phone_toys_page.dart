@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../comm/board_protocol.dart';
 import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
+import '../comm/phone_mic.dart' show thisDevice;
 import '../toys/phone_toys.dart';
 import '../toys/toy_driver.dart';
 import 'theme.dart';
@@ -78,7 +79,7 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
         title: t.model,
         subtitle: switch (t.state) {
           ToyState.connected => '${t.name == t.model ? 'Connected' : '${t.name} · Connected'}'
-              '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''} · Controlled through this phone',
+              '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''} · Controlled through this $thisDevice',
           ToyState.connecting => 'Connecting…',
           ToyState.lost || ToyState.failed || ToyState.found when _toys.waiting(t) =>
             'Not seen: turned off, out of range, or connected elsewhere',
@@ -128,7 +129,7 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
             padding: const EdgeInsets.all(16),
             children: [
               Explained(
-                help: 'With no Display unit, your phone runs your toys itself, over Bluetooth, up to '
+                help: 'With no Display unit, your $thisDevice runs your toys itself, over Bluetooth, up to '
                     '${PhoneToys.maxConnected} at a time. Others (a HiveSight Guide, say) control them by channel, '
                     "V1 to V6: choose which channel each of your toys' outputs follows. None leaves an output to "
                     'your own controls. With a unit connected, its toys are used instead.',
@@ -136,9 +137,9 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
               ),
               if (_toys.error != null) Text(_toys.error!, style: const TextStyle(color: Kc.pink, fontSize: 13)),
               if (_toys.toys.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
-                  child: Text('No toys found yet. Turn one on near your phone, then look for it.', style: small),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('No toys found yet. Turn one on near your $thisDevice, then look for it.', style: small),
                 ),
               for (final t in _toys.toys) ...[_toyPanel(t), const SizedBox(height: 8)],
               Align(
@@ -160,7 +161,7 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
               Panel(children: [
                 Explained(
           help: 'Toys you have connected come back by themselves when you turn them on, as with their '
-              "maker's app: while one's missing, your phone looks for it for a few seconds every 15 seconds or so. "
+              "maker's app: while one's missing, your $thisDevice looks for it for a few seconds every 15 seconds or so. "
               'Turn this off to save battery; you can still connect them by hand. Disconnecting a toy by hand '
               'makes it forget it either way.',
           builder: (context, info) => PanelRow(
