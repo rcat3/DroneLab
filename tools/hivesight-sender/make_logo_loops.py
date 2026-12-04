@@ -97,8 +97,24 @@ def katcorp(fonts: Path) -> Image.Image:
     orb.set_variation_by_axes([900])
     name = text_mask((w, h), "KATCORP", orb, (x, cy - 10 * SS), "ls")
     art.alpha_composite(gradient(name, [(0, PINK_HI), (0.6, PINK), (1, PINK_LO)]))
+    # A line under the name, then the division's name spread to its full width
+    F = 300 * SS * k
+    nx0, _, nx1, _ = name.getbbox()
+    base = cy - 10 * SS
+    rule_y = int(base + 0.17 * F)
+    rule = Image.new("L", (w, h), 0)
+    ImageDraw.Draw(rule).rectangle([nx0, rule_y, nx1, rule_y + int(0.035 * F)], fill=255)
+    art.alpha_composite(gradient(rule, [(0, PINK_HI), (1, PINK)]))
     mono = ImageFont.truetype(str(fonts / "ShareTechMono-Regular.ttf"), int(112 * SS * k))
-    sub = text_mask((w, h), "DRONE SYSTEMS DIVISION", mono, (x + 6 * SS, cy + 125 * SS * k), "ls")
+    title = "DRONE SYSTEMS DIVISION"
+    widths = [mono.getlength(ch) for ch in title]
+    gap = (nx1 - nx0 - sum(widths)) / (len(title) - 1)
+    sub = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(sub)
+    px = nx0
+    for ch, cw in zip(title, widths):
+        d.text((px, base + 0.62 * F), ch, font=mono, fill=255, anchor="ls")
+        px += cw + gap
     # Thin letters need weight to stand as a slab
     sub = sub.filter(__import__("PIL.ImageFilter", fromlist=["MaxFilter"]).MaxFilter(5))
     art.alpha_composite(gradient(sub, [(0, (240, 200, 230)), (1, (235, 190, 225))]))

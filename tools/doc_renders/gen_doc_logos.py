@@ -268,7 +268,22 @@ def katcorp_logo(fonts):
     name = c.text("KATCORP", font(orbitron, 96, 900), (x, my - 12 * SS), anchor="ls")
     c.glow(name, PINK, (8, 3), (0.3, 0.7))
     c.gradient(name, [(0, PINK_BRIGHT), (0.6, PINK), (1, (200, 40, 150))])
-    sub = c.text("DRONE SYSTEMS DIVISION", font(mono, 34), (x + 4 * SS, my + 40 * SS), anchor="ls")
+    # A line under the name, then the division's name spread to its full width
+    nx0, _, nx1, _ = name.getbbox()
+    rule = c.mask()
+    ImageDraw.Draw(rule).rectangle([nx0, my + 6 * SS, nx1, my + 6 * SS + 3 * SS], fill=255)
+    c.glow(rule, PINK, (5,), (0.5,))
+    c.gradient(rule, [(0, PINK_BRIGHT), (1, PINK)])
+    sub = c.mask()
+    draw = ImageDraw.Draw(sub)
+    sub_font = font(mono, 34)
+    title = "DRONE SYSTEMS DIVISION"
+    widths = [sub_font.getlength(ch) for ch in title]
+    gap = (nx1 - nx0 - sum(widths)) / (len(title) - 1)
+    cx = nx0
+    for ch, w in zip(title, widths):
+        draw.text((cx, my + 52 * SS), ch, font=sub_font, fill=255, anchor="ls")
+        cx += w + gap
     c.paint(sub, (235, 190, 225))
     return c.finish(scan=False)
 
