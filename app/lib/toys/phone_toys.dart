@@ -24,8 +24,9 @@ const toyDrivers = <ToyDriver>[LovenseDriver()];
 
 /// How a connection to a toy is made, for tests to stand in for Bluetooth.
 abstract class ToyRadio {
-  /// Start looking: [onFound] for each device (its id, advertised name).
-  Future<void> scan(void Function(String id, String name) onFound);
+  /// Start looking: [onFound] for each device (its id, advertised name). With
+  /// [ask] false it doesn't ask for Bluetooth permission, and throws without it.
+  Future<void> scan(void Function(String id, String name) onFound, {bool ask = true});
   Future<void> stopScan();
 
   /// Connect to [toy] and find its service with [driver]; [onData] gets what
@@ -39,8 +40,9 @@ class BleToyRadio implements ToyRadio {
   final _subs = <String, List<StreamSubscription<dynamic>>>{};
 
   @override
-  Future<void> scan(void Function(String id, String name) onFound) async {
+  Future<void> scan(void Function(String id, String name) onFound, {bool ask = true}) async {
     if (!await UniversalBle.hasPermissions()) {
+      if (!ask) throw StateError('Bluetooth permission is needed');
       await UniversalBle.requestPermissions();
       if (!await UniversalBle.hasPermissions()) throw StateError('Bluetooth permission is needed');
     }
@@ -149,6 +151,12 @@ class _Slot {
 
   /// When it was told to stop before disconnecting, or 0.
   int stopAt = 0;
+
+  /// Being connected to because it was seen after being remembered.
+  bool auto = false;
+
+  /// Not before this (ms) is another go made at a remembered toy that didn't connect.
+  int retryAt = 0;
 }
 
 /// The phone's toys: found, connected, and run by commands.
@@ -172,10 +180,117 @@ class PhoneToys extends ChangeNotifier {
   bool _disposed = false;
   String? error;
 
+  /// Toys connected by hand come back by themselves when they're turned on, as
+  /// with their makers' apps: by [Toy.key]. Disconnecting one by hand
+  /// forgets it. [onRememberedChanged] keeps them.
+  final Set<String> remembered = {};
+  void Function(Set<String>)? onRememberedChanged;
+
+  /// Whether remembered toys come back by themselves: a look for them costs some battery.
+  bool autoReconnect = true;
+
+  /// Whether a unit's connected: its toys are used, and ours let go so it can have them.
+  bool Function() unitUp = () => false;
+
+  /// Whether the Bluetooth radio's free for a look: not while the unit's being found or connected.
+  bool Function() radioFree = () => true;
+
+  /// How often a look for remembered toys is made, and how long it lasts.
+  static const slowEvery = Duration(seconds: 3);
+  static const autoEveryTicks = 5;
+  static const autoScanFor = Duration(seconds: 4);
+  Timer? _slow;
+  int _slowTicks = 0;
+  bool _windowing = false;
+
   /// A toy's channels by its key (12 hex digits): the wearer's mapping, from
   /// the rules. A toy not in it has the usual one: its first output V1, its
   /// second V2, and so on.
   Map<String, List<int>> Function() mapping = () => const {};
+
+  /// Start with the toys remembered from before.
+  void loadRemembered(Iterable<String> ids) {
+    remembered
+      ..clear()
+      ..addAll(ids.where((k) => RegExp(r'^[0-9a-f]{12}$').hasMatch(k))); // (not the ids kept before there were keys)
+    _startSlow();
+  }
+
+  void _remember(String key) {
+    if (remembered.add(key)) onRememberedChanged?.call(remembered);
+    _startSlow();
+  }
+
+  void _forget(String key) {
+    if (remembered.remove(key)) onRememberedChanged?.call(remembered);
+  }
+
+  /// A toy connected on the unit (by its key, as the unit says it) is ours to
+  /// take over once the unit's gone, and one the wearer disconnected there isn't.
+  void rememberFromUnit(String key) => _remember(key);
+  void forgetFromUnit(String key) => _forget(key);
+
+  void _startSlow() {
+    if (remembered.isEmpty || _disposed) return;
+    _slow ??= Timer.periodic(slowEvery, (_) => _slowTick());
+  }
+
+  void _slowTick() {
+    if (_disposed) return;
+    if (unitUp()) {
+      if (inUse) releaseAll();
+      return;
+    }
+    if (++_slowTicks % autoEveryTicks == 0) autoWindow(autoScanFor);
+  }
+
+  /// A unit's here: our toys let go, still remembered, for it to find.
+  Future<void> releaseAll() async {
+    stopAll();
+    for (final s in List.of(_slots)) {
+      if (s.toy.state == ToyState.connected || s.toy.state == ToyState.connecting) await _drop(s, ToyState.found);
+    }
+  }
+
+  bool get _missing => remembered.any(
+      (key) => !_slots.any((s) => s.toy.key == key && (s.toy.state == ToyState.connected || s.toy.state == ToyState.connecting)));
+
+  /// Whether a remembered toy isn't there to be had: not seen advertising lately, so it's off, out
+  /// of range, or connected to something else (the unit, say).
+  bool waiting(Toy t) =>
+      remembered.contains(t.key) &&
+      (t.state == ToyState.found || t.state == ToyState.lost || t.state == ToyState.failed) &&
+      _clock() - t.seenAt > 8000;
+
+  /// Look for remembered toys in a moment, as after the unit hands them over.
+  void lookSoon() {
+    Future<void>.delayed(const Duration(seconds: 2), () => autoWindow(autoScanFor));
+  }
+
+  /// Look for remembered toys for [window], connecting to those that are
+  /// turned on; nothing if they're all here, or the radio's wanted.
+  Future<void> autoWindow(Duration window) async {
+    if (!autoReconnect) return;
+    if (_windowing || _scanning || _disposed || unitUp() || !radioFree() || !_missing) {
+      if (remembered.isNotEmpty && _missing) {
+        debugPrint('toys: no look for remembered toys (windowing $_windowing, scanning $_scanning, unit ${unitUp()}, '
+            'radio ${radioFree()})');
+      }
+      return;
+    }
+    debugPrint('toys: looking for ${remembered.length} remembered toys');
+    _windowing = true;
+    try {
+      await _radio.scan(_found, ask: false);
+    } catch (e) {
+      debugPrint('toys: the look failed: $e');
+      _windowing = false;
+      return;
+    }
+    await Future<void>.delayed(window);
+    if (_windowing && !_scanning) await _radio.stopScan();
+    _windowing = false;
+  }
 
   bool get scanning => _scanning;
   List<Toy> get toys => [for (final s in _slots) s.toy];
@@ -229,11 +344,39 @@ class PhoneToys extends ChangeNotifier {
   }
 
   void _found(String id, String name) {
-    if (_slots.any((s) => s.toy.id == id)) return;
-    final driver = _driverFor(name);
-    if (driver == null) return;
-    _slots.add(_Slot(Toy(id, name, driver)));
-    notifyListeners();
+    var s = _slots.where((s) => s.toy.id == id).firstOrNull;
+    if (s == null) {
+      // A look for remembered toys keeps to them
+      if (_windowing && !_scanning && !remembered.contains(Toy(id, name, const LovenseDriver()).key)) return;
+      final driver = _driverFor(name);
+      if (driver == null) return;
+      s = _Slot(Toy(id, name, driver));
+      _slots.add(s);
+      notifyListeners();
+    }
+    s.toy.seenAt = _clock();
+    if (remembered.contains(s.toy.key)) _autoConnect(s);
+  }
+
+  /// A remembered toy's been seen: connect.
+  Future<void> _autoConnect(_Slot s) async {
+    final st = s.toy.state;
+    if (!autoReconnect || s.auto || unitUp() || (st != ToyState.found && st != ToyState.failed && st != ToyState.lost)) return;
+    if (_linked >= maxConnected || _slots.any((o) => o.toy.state == ToyState.connecting)) return;
+    final now = _clock();
+    if (now < s.retryAt) return;
+    s.retryAt = now + 5000;
+    s.auto = true;
+    debugPrint('toys: ${s.toy.name} is back: connecting');
+    try {
+      // Not while looking: connecting's easier without
+      if (_windowing && !_scanning) await _radio.stopScan();
+      if (s.toy.state == ToyState.found || s.toy.state == ToyState.failed || s.toy.state == ToyState.lost) {
+        await _connect(s);
+      }
+    } finally {
+      s.auto = false;
+    }
   }
 
   /// Connect to a found toy, or stop and disconnect a connected one. False if
@@ -243,9 +386,11 @@ class PhoneToys extends ChangeNotifier {
     if (s == null) return false;
     switch (toy.state) {
       case ToyState.connecting:
+        _forget(toy.key);
         await _drop(s, ToyState.found);
         return true;
       case ToyState.connected:
+        _forget(toy.key);
         if (s.stopAt == 0) {
           s.session?.stop();
           for (final o in toy.outputs) {
@@ -256,6 +401,7 @@ class PhoneToys extends ChangeNotifier {
         return true;
       case ToyState.found || ToyState.failed || ToyState.lost:
         if (_linked >= maxConnected) return false;
+        _remember(toy.key);
         _connect(s);
         return true;
     }
@@ -296,6 +442,7 @@ class PhoneToys extends ChangeNotifier {
 
   void _dropped(_Slot s) {
     if (s.toy.state == ToyState.connected || s.toy.state == ToyState.connecting) {
+      debugPrint('toys: ${s.toy.name} dropped');
       s.link = null;
       s.session = null;
       s.stopAt = 0;
@@ -303,6 +450,9 @@ class PhoneToys extends ChangeNotifier {
       for (final o in s.toy.outputs) {
         o.level = 0;
       }
+      // Let go of the dead link (Android keeps its connection object till it's closed, and
+      // a new connection to the same toy can fail while it's there)
+      _radio.disconnect(s.toy);
       if (!_disposed) notifyListeners();
     }
   }
@@ -412,6 +562,7 @@ class PhoneToys extends ChangeNotifier {
     _disposed = true;
     stopAll();
     _timer?.cancel();
+    _slow?.cancel();
     for (final s in _slots) {
       if (s.link != null) _radio.disconnect(s.toy);
     }

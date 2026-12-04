@@ -28,7 +28,7 @@ class FakeRadio implements ToyRadio {
   void Function(String, String)? found;
 
   @override
-  Future<void> scan(void Function(String id, String name) onFound) async => found = onFound;
+  Future<void> scan(void Function(String id, String name) onFound, {bool ask = true}) async => found = onFound;
   @override
   Future<void> stopScan() async {}
   @override
@@ -220,7 +220,7 @@ void main() {
     radio.found!('11:22:33:44:55:77', 'Some Watch');
     expect(toys.toys.length, 1);
     final toy = toys.toys.single;
-    expect(toy.key, '112233445566');
+    expect(toy.key, '665544332211'); // as the unit says it: the low byte first
     expect(await toys.toggle(toy), isTrue);
     expect(toy.state, ToyState.connecting);
     await Future<void>.delayed(Duration.zero);
@@ -248,11 +248,121 @@ void main() {
     toys.dispose();
   });
 
+  test('host: a toy connected by hand comes back when it is seen again, and one let go does not', () async {
+    final radio = FakeRadio();
+    var now = 1000;
+    final saved = <Set<String>>[];
+    final toys = PhoneToys(radio: radio, clock: () => now)..onRememberedChanged = (ids) => saved.add({...ids});
+    await toys.startScan();
+    radio.found!('11:22:33:44:55:66', 'LVS-P36');
+    final toy = toys.toys.single;
+    await toys.toggle(toy);
+    await Future<void>.delayed(Duration.zero);
+    expect(saved.last, {'665544332211'});
+    toys.tick(now);
+    radio.onData[toy.id]!(reply('P:37:aa;'));
+    now += 600;
+    toys.tick(now);
+    expect(toy.state, ToyState.connected);
+    await toys.stopScan();
+    // It's turned off: the link drops
+    radio.dropped[toy.id]!();
+    expect(toy.state, ToyState.lost);
+    // A look for remembered toys; it's turned on again and seen
+    now += 10000;
+    final look = toys.autoWindow(const Duration(milliseconds: 20));
+    await Future<void>.delayed(Duration.zero);
+    radio.found!('11:22:33:44:55:77', 'LVS-P99'); // someone else's: ignored
+    expect(toys.toys.length, 1);
+    radio.found!('11:22:33:44:55:66', 'LVS-P36');
+    await Future<void>.delayed(Duration.zero);
+    expect(toy.state, ToyState.connecting);
+    await look;
+    // Disconnecting by hand forgets it: it isn't connected to again
+    toys.tick(now);
+    radio.onData[toy.id]!(reply('P:37:aa;'));
+    now += 600;
+    toys.tick(now);
+    expect(toy.state, ToyState.connected);
+    await toys.toggle(toy);
+    expect(saved.last, isEmpty);
+    now += 1000;
+    toys.tick(now);
+    expect(toy.state, ToyState.found);
+    now += 10000;
+    radio.found!('11:22:33:44:55:66', 'LVS-P36');
+    await Future<void>.delayed(Duration.zero);
+    expect(toy.state, ToyState.found);
+    toys.dispose();
+  });
+
+  test('host: a unit connecting makes the phone let its toys go, still remembered', () async {
+    final radio = FakeRadio();
+    var now = 1000;
+    final toys = PhoneToys(radio: radio, clock: () => now);
+    await toys.startScan();
+    radio.found!('11:22:33:44:55:66', 'LVS-P36');
+    final toy = toys.toys.single;
+    await toys.toggle(toy);
+    await Future<void>.delayed(Duration.zero);
+    toys.tick(now);
+    radio.onData[toy.id]!(reply('P:37:aa;'));
+    now += 600;
+    toys.tick(now);
+    expect(toy.state, ToyState.connected);
+    await toys.releaseAll();
+    expect(toy.state, ToyState.found);
+    expect(toys.remembered, {'665544332211'});
+    toys.dispose();
+  });
+
+  test('host: a toy connected on the unit is taken over when it is seen with the unit gone', () async {
+    final radio = FakeRadio();
+    final now = 1000;
+    final toys = PhoneToys(radio: radio, clock: () => now);
+    toys.rememberFromUnit('665544332211'); // as the unit says it
+    final look = toys.autoWindow(const Duration(milliseconds: 20));
+    await Future<void>.delayed(Duration.zero);
+    radio.found!('11:22:33:44:55:66', 'LVS-P36');
+    await Future<void>.delayed(Duration.zero);
+    expect(toys.toys.single.state, ToyState.connecting);
+    await look;
+    toys.forgetFromUnit('665544332211');
+    expect(toys.remembered, isEmpty);
+    toys.dispose();
+  });
+
+  test('host: a remembered toy not seen lately is waiting, and one just seen is not', () async {
+    final radio = FakeRadio();
+    var now = 100000;
+    final toys = PhoneToys(radio: radio, clock: () => now)..autoReconnect = false;
+    toys.loadRemembered(['665544332211', 'aa:bb:cc:dd:ee:ff']);
+    expect(toys.remembered, {'665544332211'});
+    await toys.startScan();
+    radio.found!('11:22:33:44:55:66', 'LVS-P36');
+    final toy = toys.toys.single;
+    expect(toys.waiting(toy), isFalse);
+    now += 20000;
+    expect(toys.waiting(toy), isTrue);
+    radio.found!('11:22:33:44:55:66', 'LVS-P36');
+    expect(toys.waiting(toy), isFalse);
+    toys.dispose();
+  });
+
+  test('host: with automatic reconnecting off, remembered toys are not looked for', () async {
+    final radio = FakeRadio();
+    final toys = PhoneToys(radio: radio, clock: () => 1000)..autoReconnect = false;
+    toys.rememberFromUnit('665544332211');
+    await toys.autoWindow(const Duration(milliseconds: 20));
+    expect(radio.found, isNull); // no scan was started
+    toys.dispose();
+  });
+
   test('host: a mapping from the rules, and no more than three at once', () async {
     final radio = FakeRadio();
     var now = 0;
     final toys = PhoneToys(radio: radio, clock: () => now);
-    toys.mapping = () => {'112233445566': [2, -1]};
+    toys.mapping = () => {'665544332211': [2, -1]};
     await toys.startScan();
     for (var i = 0; i < 4; i++) {
       radio.found!('11:22:33:44:55:6$i', 'LVS-P3$i');

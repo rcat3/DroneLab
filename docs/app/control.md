@@ -62,7 +62,9 @@ It's separate from who can [put words on your display](text.md#who-can-put-words
 
 ## Setup: Pairing and Mapping
 
-Setup's **Pairing and Mapping**, under *Toys*, sets up your own toys for HiveMind Control.  It's there while the app's connected to the unit, and needs the unit's firmware from this release on.
+Setup's **Pairing and Mapping**, under *Toys*, sets up your own toys for HiveMind Control.  With your unit connected, it sets up the unit's toys, and needs the unit's firmware from this release on.  Without one, it sets up toys your **phone** runs itself over Bluetooth, up to three, which is enough for a [HiveSight](../hivesight/being-guided.md) Guide to drive them, with the same channels, mapping and permissions.  The phone doesn't have the unit's React (it follows your voice or movement as the unit senses it), and what the unit's own screen shows isn't there either.  Connect the unit and your phone lets its toys go, so the unit can have them.
+
+A toy you've connected comes back by itself when you turn it on, on the unit or the phone, as with its maker's app: it looks for it for a few seconds every 15 seconds or so while the toy's missing.  **Disconnect** makes it forget the toy until you connect it again; turning it off, or walking out of range, doesn't.  Looking for toys uses a little battery, mostly the unit's, so *Reconnect toys automatically*, on this page, turns it off for both: you can still connect them by hand.  Disconnecting the app from a unit that has toys connected asks whether the unit keeps them (others can still control them while your phone's away) or hands them to your phone, which then looks for them straight away.  A toy the phone hasn't seen lately says *Not seen: turned off, out of range, or connected elsewhere*, as a toy that's connected to the unit can't be reached.
 
 <img src="../images/app/setup_toys.png" width="300" alt="Setup's Toys: an Edge on V1 and V2, a Nora vibrating on V1 and rotating on V3, and screen controls V1, V2 and V3">
 

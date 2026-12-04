@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../comm/comm_controller.dart';
+
 import 'theme.dart';
 
 /// "> A HEADING", in the Terminal's letters, with anything after it on the
@@ -254,4 +256,28 @@ class StopBar extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Disconnect the unit, asking first, when it has toys connected, whether it keeps them (others can
+/// still control them while the phone's away) or hands them to the phone.
+Future<void> disconnectUnit(BuildContext context, CommController comm) async {
+  if (comm.myToys.isEmpty) return comm.disconnectBoard();
+  final keep = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Your unit has toys connected'),
+      content: const Text('Keep them on the unit, so others can still control them while your phone is away, '
+          'or give them to your phone, which runs them itself.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Keep on unit')),
+        FilledButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: const Text('Give to phone')),
+      ],
+    ),
+  );
+  if (keep == null) return;
+  if (!keep) await comm.handToysToPhone();
+  await comm.disconnectBoard();
+  if (!keep) comm.phoneToys.lookSoon();
 }

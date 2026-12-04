@@ -340,6 +340,8 @@ class CommController extends ChangeNotifier {
     channel = p.getString('channel');
     _talkTo = TalkTarget.fromPref(p.getString('talkTo'));
     talkTones = p.getBool('talkTones') ?? true;
+    autoReconnectToys = p.getBool('autoReconnectToys') ?? true;
+    phoneToys.autoReconnect = autoReconnectToys;
     autoOffMinutes = p.getInt('autoOffMinutes') ?? 0;
     _audio.stopWhenIdle = p.getBool('powerIdleAudio') ?? true;
     holdWakeLock = p.getBool('powerWakeLock') ?? true;
@@ -376,6 +378,10 @@ class CommController extends ChangeNotifier {
       return who != null && nameClash(who) != null;
     };
     phoneToys.mapping = () => permissions.rules.toys;
+    phoneToys.unitUp = () => board.state == BoardState.connected;
+    phoneToys.radioFree = () => board.state != BoardState.scanning && board.state != BoardState.connecting;
+    phoneToys.onRememberedChanged = (ids) => p.setStringList('phoneToysRemembered', ids.toList());
+    phoneToys.loadRemembered(p.getStringList('phoneToysRemembered') ?? const []);
     permissions.onRulesChanged = () {
       permissions.syncUnit();
       phoneToys.remap();
@@ -559,6 +565,16 @@ class CommController extends ChangeNotifier {
     await _updateBackground();
   }
 
+  /// Hand the unit's toys to the phone: the unit lets them go, still remembered, and the phone looks
+  /// for them straight away. Call it before disconnecting the unit.
+  Future<void> handToysToPhone() async {
+    if (board.state != BoardState.connected) return;
+    try {
+      await board.request('POST', '/api/releasetoys');
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(seconds: 1)); // for their stop to go out
+  }
+
   Future<void> disconnectBoard() async {
     await _prefs?.setBool('boardWanted', false);
     await board.disconnect();
@@ -596,6 +612,7 @@ class CommController extends ChangeNotifier {
       _setMyCaps(null);
       myVibeChannels = 0;
       myToys = const [];
+      _autoToysSent = null;
       permissions.boardGone();
       _unitFavourites = null;
       _sentFavourites = null;
@@ -1276,6 +1293,26 @@ class CommController extends ChangeNotifier {
   /// Two short notes up as talking starts, and down as it ends, in the
   /// headphones, for push to talk (not voice mode). Kept for next time.
   bool talkTones = true;
+
+  /// Whether toys connected by hand come back by themselves when turned on, on the phone and on the
+  /// unit (it costs some battery to look for them). The app keeps it and tells the unit. On to start with.
+  bool autoReconnectToys = true;
+  bool? _autoToysSent;
+
+  Future<void> setAutoReconnectToys(bool on) async {
+    autoReconnectToys = on;
+    phoneToys.autoReconnect = on;
+    await _prefs?.setBool('autoReconnectToys', on);
+    _syncAutoToys();
+    notifyListeners();
+  }
+
+  /// The unit has it as it's set here.
+  void _syncAutoToys() {
+    if (board.state != BoardState.connected || _autoToysSent == autoReconnectToys) return;
+    _autoToysSent = autoReconnectToys;
+    board.request('POST', '/api/autotoys?on=${autoReconnectToys ? 1 : 0}').catchError((_) => RemoteAnswer(0, ''));
+  }
 
   Future<void> setTalkTones(bool on) async {
     talkTones = on;
@@ -3566,11 +3603,18 @@ class CommController extends ChangeNotifier {
       final j = jsonDecode(json);
       if (j is! Map<String, dynamic> || j['mapped'] is! num) return;
       final mapped = (j['mapped'] as num).toInt() & OthersCommand.allChannels;
+      // The unit's own look for toys is as it's set here
+      if (_autoToysSent == null || (j['auto'] is num && ((j['auto'] as num) != 0) != autoReconnectToys)) {
+        _autoToysSent = null;
+        _syncAutoToys();
+      }
       final toys = <(String, int)>[];
       for (final d in (j['devices'] as List? ?? const [])) {
         if (d is! Map || d['state'] != 'connected') continue;
         final name = '${d['model'] ?? d['name'] ?? ''}'.trim();
         if (name.isEmpty) continue;
+        // The phone can take it over when the unit's gone
+        if (d['addr'] case final String addr when addr.length == 12) phoneToys.rememberFromUnit(addr.toLowerCase());
         var level = 0;
         for (final o in (d['outputs'] as List? ?? const [])) {
           if (o is! Map) continue;

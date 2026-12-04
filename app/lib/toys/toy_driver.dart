@@ -52,14 +52,20 @@ class Toy {
   /// e.g. "Edge", once known; the advertised name before.
   late String model = name;
   int battery = -1;
+
+  /// When it was last seen advertising (ms), or 0.
+  int seenAt = 0;
   final List<ToyOutput> outputs = [];
 
   String get maker => driver.maker;
 
-  /// Its mapping key: 12 hex digits, as the rules keep them, from the id (a
-  /// Bluetooth address on most platforms; the last 12 digits of the UUID
-  /// where there's no address).
+  /// Its key: 12 hex digits, as the rules keep them and the unit says them, so what's set for a toy
+  /// holds whichever of them runs it. The unit has a Bluetooth address's bytes the low one first;
+  /// where there's no address (an iPhone's UUID), the last 12 digits of the id.
   String get key {
+    final mac = RegExp(r'^([0-9a-fA-F]{2}):([0-9a-fA-F]{2}):([0-9a-fA-F]{2}):([0-9a-fA-F]{2}):([0-9a-fA-F]{2}):([0-9a-fA-F]{2})$')
+        .firstMatch(id);
+    if (mac != null) return [for (var i = 6; i >= 1; i--) mac.group(i)!].join().toLowerCase();
     final hex = id.replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toLowerCase();
     return hex.length <= 12 ? hex.padLeft(12, '0') : hex.substring(hex.length - 12);
   }
