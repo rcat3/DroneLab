@@ -78,7 +78,7 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
         title: t.model,
         subtitle: switch (t.state) {
           ToyState.connected => '${t.name == t.model ? 'Connected' : '${t.name} · Connected'}'
-              '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''}',
+              '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''} · Controlled through this phone',
           ToyState.connecting => 'Connecting…',
           ToyState.lost || ToyState.failed || ToyState.found when _toys.waiting(t) =>
             'Not seen: turned off, out of range, or connected elsewhere',

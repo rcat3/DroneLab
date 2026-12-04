@@ -38,7 +38,14 @@ class Capabilities {
 
   /// The Vibe channels their toys follow, a bit for each, V1 the lowest; 0
   /// if they haven't said.
-  int get vibeChannels => data[vibe] ?? 0;
+  int get vibeChannels => (data[vibe] ?? 0) & 0x3F;
+
+  /// Vibe's byte also says, in this bit, that their toys don't follow reactions (to their voice or
+  /// movement), as with toys run by their phone alone; a unit leaves it clear.
+  static const noReact = 0x80;
+
+  /// Whether their toys can react: not known not to.
+  bool get reacts => (data[vibe] ?? 0) & noReact == 0;
 
   /// As it's sent: how many, then each one's id, how, and data.
   Uint8List encode() => Uint8List.fromList([
