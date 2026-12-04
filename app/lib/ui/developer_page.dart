@@ -1,11 +1,41 @@
 import 'package:flutter/material.dart';
 
 import '../comm/board_link.dart';
+import '../comm/background.dart' show holdWakeLock, holdWifiLock;
 import '../comm/board_protocol.dart';
 import '../comm/comm_controller.dart';
 import '../comm/text_responder.dart';
 import 'theme.dart';
 import 'widgets.dart';
+
+/// Switch off after a while of nothing, for an app left running.
+class AutoOffRow extends StatelessWidget {
+  final CommController comm;
+  const AutoOffRow({super.key, required this.comm});
+
+  static const _choices = [(0, 'Never'), (60, '1 hour'), (120, '2 hours'), (240, '4 hours'), (480, '8 hours')];
+
+  @override
+  Widget build(BuildContext context) => Explained(
+        help: 'Switches HiveMind off (the server and the board) after this long with the app off screen, '
+            'nobody talking and no texts. For when it gets left running: it uses the battery all that time.',
+        builder: (context, info) => PanelRow(
+          title: 'Switch off when idle',
+          trailing: [
+            info,
+            DropdownButton<int>(
+              value: _choices.any((c) => c.$1 == comm.autoOffMinutes) ? comm.autoOffMinutes : 0,
+              underline: const SizedBox.shrink(),
+              dropdownColor: Kc.raised,
+              onChanged: (m) {
+                if (m != null) comm.setAutoOffMinutes(m);
+              },
+              items: [for (final c in _choices) DropdownMenuItem(value: c.$1, child: Text(c.$2))],
+            ),
+          ],
+        ),
+      );
+}
 
 /// Developer options: shown in Setup once the app's version on the About
 /// page has been tapped ten times, and hidden again from here.
@@ -26,6 +56,36 @@ class DeveloperPage extends StatelessWidget {
           body: ListView(
             padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + MediaQuery.paddingOf(context).bottom),
             children: [
+              const SectionHeader('Power saving (experimental)'),
+              Panel(children: [
+                Explained(
+                  help: 'Plays silence between voices for a minute, then stops the sound output until the next '
+                      'voice or tone. Off keeps it playing the whole time the server is connected: it wakes the '
+                      'phone 50 times a second. With Bluetooth headphones, the first moment of the next voice '
+                      'might be clipped while they wake up.',
+                  builder: (context, info) => PanelRow(
+                    title: 'Stop idle sound output',
+                    trailing: [info, Switch(value: comm.stopAudioWhenIdle, onChanged: comm.setStopAudioWhenIdle)],
+                  ),
+                ),
+                Explained(
+                  help: 'Keeps the phone\'s CPU awake while HiveMind is on, so voices and texts arrive with the '
+                      'screen off. Costs battery. Restarts the background service when changed.',
+                  builder: (context, info) => PanelRow(
+                    title: 'Hold CPU wake lock',
+                    trailing: [info, Switch(value: holdWakeLock, onChanged: comm.setHoldWakeLock)],
+                  ),
+                ),
+                Explained(
+                  help: 'Keeps the Wi-Fi radio fully awake while HiveMind is on, for the lowest delay. Costs '
+                      'battery. Restarts the background service when changed.',
+                  builder: (context, info) => PanelRow(
+                    title: 'Hold Wi-Fi lock',
+                    trailing: [info, Switch(value: holdWifiLock, onChanged: comm.setHoldWifiLock)],
+                  ),
+                ),
+                AutoOffRow(comm: comm),
+              ]),
               const SectionHeader('Auto responders'),
               Panel(children: [
                 Explained(

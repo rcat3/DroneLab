@@ -278,8 +278,19 @@ static void lovense_stop(toy_link_t *t)
     {
         char command[24];
         output_command(t, zero, i, command, sizeof(command));
-        send(t, command);
-        l->sent[i] = 0;
+        // Only what went out counts as sent: a refused one is sent again by
+        // the next poll, which sees the output differ from what the toy has.
+        if (send(t, command))
+        {
+            if (l->model->style == STYLE_MULTI)
+            {
+                memset(l->sent, 0, sizeof(l->sent));
+            }
+            else
+            {
+                l->sent[i] = 0;
+            }
+        }
         if (l->model->style == STYLE_MULTI)
         {
             break;      // one command does them all

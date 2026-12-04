@@ -9,6 +9,12 @@ import 'package:universal_ble/universal_ble.dart';
 
 bool _initialised = false;
 
+/// Power saving experiments (developer options): whether the service holds
+/// the CPU awake and the Wi-Fi radio fully on. Changes apply from the next
+/// start of the service.
+bool holdWakeLock = true;
+bool holdWifiLock = false;
+
 void _init() {
   if (_initialised) return;
   FlutterForegroundTask.init(
@@ -22,8 +28,8 @@ void _init() {
     foregroundTaskOptions: ForegroundTaskOptions(
       eventAction: ForegroundTaskEventAction.nothing(),
       autoRunOnBoot: false,
-      allowWakeLock: true,
-      allowWifiLock: true,
+      allowWakeLock: holdWakeLock,
+      allowWifiLock: holdWifiLock,
     ),
   );
   _initialised = true;
@@ -75,6 +81,15 @@ Future<void> startBackground({bool microphone = false}) async {
     notificationText: 'Tap to open DroneLab',
     callback: _startCallback,
   );
+}
+
+/// Take the locks' settings now: the service restarts if it's running.
+Future<void> applyBackgroundLocks() async {
+  if (defaultTargetPlatform != TargetPlatform.android) return;
+  final running = await FlutterForegroundTask.isRunningService;
+  _initialised = false;
+  _init();
+  if (running) await FlutterForegroundTask.stopService();
 }
 
 Future<void> stopBackground() async {

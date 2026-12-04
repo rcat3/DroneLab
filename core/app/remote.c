@@ -22,6 +22,8 @@
  *     POST /api/react?c=<channels>&m=<mode, 0 to stop>
  *     POST /api/speed?c=<channels>&v=<percent>   patterns' speed, each channel's own
  *     POST /api/scan?on=<1 or 0>
+ *     POST /api/autotoys?on=<1 or 0>  whether connected toys come back by themselves
+ *     POST /api/releasetoys           let every toy go, still remembered, for the phone to take
  *     POST /api/connect?d=<slot>      connect, or disconnect if connected
  *     POST /api/stop                  everything, as the Stop button
  *     POST /api/show?f=<feature>&p=<page>     bring a page on screen
@@ -462,8 +464,8 @@ static void write_state(json_t *j)
     {
         reactive_status((reactive_mode_t)reaction, status, sizeof(status));
     }
-    jprintf(j, "{\"scan\":%d,\"speed\":%u,\"hold\":%d,\"react\":%d,\"status\":", toys_scanning() ? 1 : 0,
-            toys_speed(TOYS_ALL_CHANNELS), settings_get()->toy_release_to_zero ? 0 : 1, (int)reaction);
+    jprintf(j, "{\"scan\":%d,\"auto\":%d,\"speed\":%u,\"hold\":%d,\"react\":%d,\"status\":", toys_scanning() ? 1 : 0,
+            toys_auto() ? 1 : 0, toys_speed(TOYS_ALL_CHANNELS), settings_get()->toy_release_to_zero ? 0 : 1, (int)reaction);
     jstring(j, status);
     jprintf(j, ",\"notice\":");
     jstring(j, notice != NULL ? notice : "");
@@ -1126,6 +1128,14 @@ static bool run_command(const char *name, const char *query, const char *body, s
             scan_ours = false;
             scan_until = 0;
         }
+    }
+    else if (strcmp(name, "releasetoys") == 0)
+    {
+        toys_release_all();
+    }
+    else if (strcmp(name, "autotoys") == 0)
+    {
+        toys_set_auto(query_int(query, "on", 1) != 0);
     }
     else if (strcmp(name, "connect") == 0)
     {

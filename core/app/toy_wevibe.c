@@ -243,8 +243,10 @@ static void wevibe_stop(toy_link_t *t)
         return;
     }
     static const uint8_t stop[COMMAND_LEN] = { 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
-    send(t, stop);
-    memset(w->sent, 0, sizeof(w->sent));
+    if (send(t, stop))      // a refused one is sent again by the next poll
+    {
+        memset(w->sent, 0, sizeof(w->sent));
+    }
 }
 
 const toy_driver_t toy_wevibe = {

@@ -284,7 +284,7 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                               child: const Text('Start')),
                         b.state == BoardState.off || b.state == BoardState.scanning
                             ? FilledButton(onPressed: () => pickBoard(context, comm), child: const Text('Find'))
-                            : OutlinedButton(onPressed: comm.disconnectBoard, child: const Text('Disconnect')),
+                            : OutlinedButton(onPressed: () => disconnectUnit(context, comm), child: const Text('Disconnect')),
                       ],
                     ),
                     PanelRow(

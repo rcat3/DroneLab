@@ -326,6 +326,9 @@ class Mixer {
 
   void remove(int session) => speakers.remove(session)?.dispose();
 
+  /// Nobody's talking and no tone's waiting.
+  bool get idle => speakers.isEmpty && _tones.isEmpty;
+
   /// The next [count] samples of everyone together.
   Int16List pull(int count, int nowMs) {
     final sum = Int32List(count);

@@ -15,6 +15,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../toys/phone_toys.dart';
 import 'audio_out.dart';
 import 'auto_responder.dart';
 import 'avatars.dart';
@@ -24,6 +25,7 @@ import 'unit_storage.dart';
 import 'board_protocol.dart';
 import 'calls.dart';
 import 'capabilities.dart';
+import 'rules.dart';
 import 'invites.dart';
 import 'sent_sounds.dart';
 import 'hivesight_invite.dart';
@@ -229,6 +231,9 @@ class CommController extends ChangeNotifier {
   final Conversations conversations = Conversations();
   final PatternLibrary patterns = PatternLibrary();
 
+  /// The toys the phone runs itself, when there's no unit to (toys/phone_toys.dart).
+  final PhoneToys phoneToys = PhoneToys();
+
   /// Who may control what of ours, and the requests to (permissions.dart).
   late final Permissions permissions = Permissions(board);
 
@@ -336,6 +341,12 @@ class CommController extends ChangeNotifier {
     channel = p.getString('channel');
     _talkTo = TalkTarget.fromPref(p.getString('talkTo'));
     talkTones = p.getBool('talkTones') ?? true;
+    autoReconnectToys = p.getBool('autoReconnectToys') ?? true;
+    phoneToys.autoReconnect = autoReconnectToys;
+    autoOffMinutes = p.getInt('autoOffMinutes') ?? 0;
+    _audio.stopWhenIdle = p.getBool('powerIdleAudio') ?? true;
+    holdWakeLock = p.getBool('powerWakeLock') ?? true;
+    holdWifiLock = p.getBool('powerWifiLock') ?? false;
     developerOptions = p.getBool('developerOptions') ?? false;
     voiceResponder.on = developerOptions && (p.getBool('voiceResponder') ?? false);
     textResponder.on = developerOptions && (p.getBool('textResponder') ?? false);
@@ -367,7 +378,17 @@ class CommController extends ChangeNotifier {
       ])];
       return who != null && nameClash(who) != null;
     };
-    permissions.onRulesChanged = permissions.syncUnit;
+    phoneToys.mapping = () => permissions.rules.toys;
+    phoneToys.unitUp = () => board.state == BoardState.connected;
+    phoneToys.radioFree = () => board.state != BoardState.scanning && board.state != BoardState.connecting;
+    phoneToys.onRememberedChanged = (ids) => p.setStringList('phoneToysRemembered', ids.toList());
+    phoneToys.loadRemembered(p.getStringList('phoneToysRemembered') ?? const []);
+    permissions.onRulesChanged = () {
+      permissions.syncUnit();
+      phoneToys.remap();
+      _syncPhoneCaps();
+    };
+    phoneToys.addListener(_syncPhoneCaps);
     try {
       final saved = jsonDecode(p.getString('unitSounds') ?? '{}') as Map<String, dynamic>;
       for (final e in UnitSoundEvent.values) {
@@ -425,6 +446,7 @@ class CommController extends ChangeNotifier {
     _talkingTimer ??= Timer.periodic(const Duration(milliseconds: 100), (_) {
       final now = DateTime.now().millisecondsSinceEpoch;
       _updateTalking(now);
+      _checkAutoOff(now);
       _fixTalkTo();
       // The phone's mic, as links come and go (direct switched on or off)
       _checkPhoneTalk();
@@ -546,6 +568,16 @@ class CommController extends ChangeNotifier {
     await _updateBackground();
   }
 
+  /// Hand the unit's toys to the phone: the unit lets them go, still remembered, and the phone looks
+  /// for them straight away. Call it before disconnecting the unit.
+  Future<void> handToysToPhone() async {
+    if (board.state != BoardState.connected) return;
+    try {
+      await board.request('POST', '/api/releasetoys');
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(seconds: 1)); // for their stop to go out
+  }
+
   Future<void> disconnectBoard() async {
     await _prefs?.setBool('boardWanted', false);
     await board.disconnect();
@@ -580,9 +612,10 @@ class CommController extends ChangeNotifier {
       _settingsTimer = null;
       boardSettings = null;
       _boardNameSent = null;
-      _setMyCaps(null);
+      _setMyCaps(board.state == BoardState.connected ? null : _phoneCaps());
       myVibeChannels = 0;
       myToys = const [];
+      _autoToysSent = null;
       permissions.boardGone();
       _unitFavourites = null;
       _sentFavourites = null;
@@ -885,6 +918,24 @@ class CommController extends ChangeNotifier {
   void _askBoardState() {
     if ((board.status?.version ?? 0) < commVersionRemote) return;
     board.request('GET', '/api/state').catchError((_) => RemoteAnswer(0, ''));
+  }
+
+  /// What we let others control with no unit: our Vibe toys, the phone's own, as the rules say (the
+  /// unit says it from its own state). Null for none connected, or Vibe off.
+  Capabilities? _phoneCaps() {
+    if (phoneToys.connected.isEmpty) return null;
+    final how = switch (permissions.rules.policy(RuleClass.vibe)) {
+      Policy.off => null,
+      Policy.ask => CapOpen.ask,
+      Policy.anyone => CapOpen.open,
+    };
+    if (how == null) return null;
+    final mapped = phoneToys.channelsMapped;
+    return Capabilities({Capabilities.vibe: how}, {Capabilities.vibe: mapped | Capabilities.noReact});
+  }
+
+  void _syncPhoneCaps() {
+    if (board.state != BoardState.connected) _setMyCaps(_phoneCaps());
   }
 
   void _setMyCaps(Capabilities? c) {
@@ -1206,11 +1257,83 @@ class CommController extends ChangeNotifier {
     return true;
   }
 
+  // ----- Power saving (experimental) -----
+
+  bool get stopAudioWhenIdle => _audio.stopWhenIdle;
+
+  Future<void> setStopAudioWhenIdle(bool on) async {
+    _audio.stopWhenIdle = on;
+    await _prefs?.setBool('powerIdleAudio', on);
+    notifyListeners();
+  }
+
+  Future<void> setHoldWakeLock(bool on) async {
+    holdWakeLock = on;
+    await _prefs?.setBool('powerWakeLock', on);
+    await applyBackgroundLocks();
+    await _updateBackground();
+    notifyListeners();
+  }
+
+  Future<void> setHoldWifiLock(bool on) async {
+    holdWifiLock = on;
+    await _prefs?.setBool('powerWifiLock', on);
+    await applyBackgroundLocks();
+    await _updateBackground();
+    notifyListeners();
+  }
+
+  // ----- Switching off when forgotten -----
+
+  /// Minutes without anything happening (the app not on screen, nobody
+  /// talking, no texts) after which HiveMind switches itself off, so a
+  /// forgotten app doesn't run the battery down. 0: never.
+  int autoOffMinutes = 0;
+  int _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
+
+  Future<void> setAutoOffMinutes(int minutes) async {
+    autoOffMinutes = minutes;
+    _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
+    await _prefs?.setInt('autoOffMinutes', minutes);
+    notifyListeners();
+  }
+
+  void _checkAutoOff(int now) {
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed || talking.isNotEmpty || sendingNow) {
+      _lastActiveMs = now;
+      return;
+    }
+    if (autoOffMinutes <= 0 || now - _lastActiveMs < autoOffMinutes * 60000) return;
+    _lastActiveMs = now;
+    if (_serverWanted) unawaited(disconnectServer());
+    if (board.state != BoardState.off) unawaited(disconnectBoard());
+  }
+
   // ----- Tones for talking -----
 
   /// Two short notes up as talking starts, and down as it ends, in the
   /// headphones, for push to talk (not voice mode). Kept for next time.
   bool talkTones = true;
+
+  /// Whether toys connected by hand come back by themselves when turned on, on the phone and on the
+  /// unit (it costs some battery to look for them). The app keeps it and tells the unit. On to start with.
+  bool autoReconnectToys = true;
+  bool? _autoToysSent;
+
+  Future<void> setAutoReconnectToys(bool on) async {
+    autoReconnectToys = on;
+    phoneToys.autoReconnect = on;
+    await _prefs?.setBool('autoReconnectToys', on);
+    _syncAutoToys();
+    notifyListeners();
+  }
+
+  /// The unit has it as it's set here.
+  void _syncAutoToys() {
+    if (board.state != BoardState.connected || _autoToysSent == autoReconnectToys) return;
+    _autoToysSent = autoReconnectToys;
+    board.request('POST', '/api/autotoys?on=${autoReconnectToys ? 1 : 0}').catchError((_) => RemoteAnswer(0, ''));
+  }
 
   Future<void> setTalkTones(bool on) async {
     talkTones = on;
@@ -2972,9 +3095,42 @@ class CommController extends ChangeNotifier {
         if (cmd.scope == OthersCommand.scopeOne) _onInvitation(who, Uint8List.sublistView(cmd.body, at + 1));
         return;
       }
-      if (!boardTakesCommands) return;
-      board.send(commandFromServer(u.name, cmd.body));
+      if (boardTakesCommands) {
+        board.send(commandFromServer(u.name, cmd.body));
+      } else if (board.state != BoardState.connected) {
+        _phoneCommand(u.name, cmd);
+      }
     });
+  }
+
+  /// Commands already taken or refused here (by whose and which), so one that comes again isn't done twice.
+  final Set<String> _phoneSeen = {};
+  final Map<String, int> _phoneCounters = {};
+
+  /// A command for our toys with no unit to take it, decided as the unit does (core/app/others.c):
+  /// by the rules, then done on the phone's own toys, and said like any other heard. Only Vibe
+  /// toys: the display and sounds are the unit's.
+  void _phoneCommand(String from, ReadCommand cmd) {
+    const at = OthersCommand.headerLength;
+    if (cmd.body.length <= at) return;
+    final what = Uint8List.sublistView(cmd.body, at);
+    final op = what[0];
+    if (op != OthersCommand.vibeStop && op != OthersCommand.vibeSet && op != OthersCommand.vibePart) return;
+    final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    if (!_phoneSeen.add('$hex:${cmd.counter}')) return;
+    if (_phoneSeen.length > 128) _phoneSeen.remove(_phoneSeen.first);
+    if (op != OthersCommand.vibePart) {
+      // Newer than the last, or it's an old one played back
+      if (cmd.counter <= (_phoneCounters[hex] ?? 0)) return;
+      _phoneCounters[hex] = cmd.counter;
+    }
+    final done = permissions.rules.decide(RuleClass.vibe, hex,
+            muted: false,
+            everyone: cmd.scope == OthersCommand.scopeEveryone,
+            channel: cmd.scope == OthersCommand.scopeChannel) ==
+        Decision.taken;
+    if (done && op != OthersCommand.vibePart) phoneToys.apply(what);
+    _onHeard(Heard(false, done, Heard.vibe, cmd.scope, from, cmd.key, what, cmd.counter));
   }
 
   // ----- Conversations -----
@@ -3501,11 +3657,18 @@ class CommController extends ChangeNotifier {
       final j = jsonDecode(json);
       if (j is! Map<String, dynamic> || j['mapped'] is! num) return;
       final mapped = (j['mapped'] as num).toInt() & OthersCommand.allChannels;
+      // The unit's own look for toys is as it's set here
+      if (_autoToysSent == null || (j['auto'] is num && ((j['auto'] as num) != 0) != autoReconnectToys)) {
+        _autoToysSent = null;
+        _syncAutoToys();
+      }
       final toys = <(String, int)>[];
       for (final d in (j['devices'] as List? ?? const [])) {
         if (d is! Map || d['state'] != 'connected') continue;
         final name = '${d['model'] ?? d['name'] ?? ''}'.trim();
         if (name.isEmpty) continue;
+        // The phone can take it over when the unit's gone
+        if (d['addr'] case final String addr when addr.length == 12) phoneToys.rememberFromUnit(addr.toLowerCase());
         var level = 0;
         for (final o in (d['outputs'] as List? ?? const [])) {
           if (o is! Map) continue;
@@ -3763,6 +3926,7 @@ class CommController extends ChangeNotifier {
 
   /// A text's come in: a notification, unless its conversation's on screen.
   void _notifyText(Conversation c) {
+    _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
     // A HiveSight session: it's there, unread, with nothing to say so meanwhile
     if (hushed) return;
     // In the headphones, whether it's on screen or not; and on the unit
@@ -4058,6 +4222,7 @@ class CommController extends ChangeNotifier {
       _heard(v.session, v.last, alone: v.alone);
       if (!heard) return;
       if (talkTo.kind == TalkTo.server) voiceResponder.heard(v.session, direct: false, opus: v.opus, last: v.last);
+      _audio.start();   // it stops after a minute of quiet
       mixer.receive(v.session, v.seq, v.opus, v.last, DateTime.now().millisecondsSinceEpoch);
     }));
     _mumbleSubs.add(m.texts.listen(_onServerText));
@@ -4195,6 +4360,7 @@ class CommController extends ChangeNotifier {
 
   @override
   void dispose() {
+    phoneToys.dispose();
     _callTimer?.cancel();
     _soundSub?.cancel();
     _directSoundSub?.cancel();
