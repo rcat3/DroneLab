@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../comm/comm_controller.dart';
+import '../comm/phone_mic.dart' show thisDevice;
 
 import 'theme.dart';
 
@@ -267,12 +268,12 @@ Future<void> disconnectUnit(BuildContext context, CommController comm) async {
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Your unit has toys connected'),
-      content: const Text('Keep them on the unit, so others can still control them while your phone is away, '
-          'or give them to your phone, which runs them itself.'),
+      content: Text('Keep them on the unit, so others can still control them while your $thisDevice is away, '
+          'or give them to your $thisDevice, which runs them itself.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Keep on unit')),
-        FilledButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: const Text('Give to phone')),
+        FilledButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: Text('Give to $thisDevice')),
       ],
     ),
   );

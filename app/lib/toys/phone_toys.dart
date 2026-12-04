@@ -15,12 +15,15 @@ import 'package:flutter/foundation.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 import '../comm/board_protocol.dart';
+import 'kiiroo_driver.dart';
 import 'lovense_driver.dart';
+import 'magic_motion_driver.dart';
 import 'toy_driver.dart';
 import 'toy_engine.dart';
+import 'wevibe_driver.dart';
 
 /// The drivers, by maker.
-const toyDrivers = <ToyDriver>[LovenseDriver()];
+const toyDrivers = <ToyDriver>[LovenseDriver(), WeVibeDriver(), MagicMotionDriver(), KiirooDriver()];
 
 /// How a connection to a toy is made, for tests to stand in for Bluetooth.
 abstract class ToyRadio {
@@ -74,8 +77,28 @@ class BleToyRadio implements ToyRadio {
     subs.add(UniversalBle.connectionChangeStream(id).listen((c) {
       if (!c.isConnected) onDropped();
     }));
-    await UniversalBle.connect(id, timeout: const Duration(seconds: 15));
+    // Linux (BlueZ) connects only while looking, as the board's connect does (BleTransport)
+    final linux = defaultTargetPlatform == TargetPlatform.linux;
+    var scanned = false;
+    if (linux && _scan == null) {
+      try {
+        await UniversalBle.startScan();
+        scanned = true;
+      } catch (_) {}
+    }
+    try {
+      await UniversalBle.connect(id, timeout: Duration(seconds: linux ? 30 : 15));
+    } finally {
+      if (scanned && _scan == null) {
+        try {
+          await UniversalBle.stopScan();
+        } catch (_) {}
+      }
+    }
     final services = await UniversalBle.discoverServices(id).timeout(const Duration(seconds: 15));
+    // BlueZ gives the services it kept from before at once, before they're checked
+    final ready = servicesReady;
+    if (ready != null && !await ready(id, const Duration(seconds: 15))) throw StateError("Couldn't connect to it");
     BleService? service;
     for (final s in services) {
       if (toy.driver.service(s.uuid)) {
@@ -93,7 +116,7 @@ class BleToyRadio implements ToyRadio {
           c.properties.contains(CharacteristicProperty.notify) || c.properties.contains(CharacteristicProperty.indicate);
       if (chars != null) {
         if (BleUuidParser.compareStrings(c.uuid, chars.send)) out = c;
-        if (BleUuidParser.compareStrings(c.uuid, chars.receive)) notify = c;
+        if (chars.receive.isNotEmpty && BleUuidParser.compareStrings(c.uuid, chars.receive)) notify = c;
       } else {
         if (out == null && canWrite) out = c;
         if (notify == null && canNotify) notify = c;
@@ -120,7 +143,13 @@ class BleToyRadio implements ToyRadio {
     try {
       await UniversalBle.disconnect(toy.id);
     } catch (_) {}
+    await letGo?.call(toy.id);
   }
+
+  /// Linux's (linux_pairing.dart): wait for BlueZ to have the services, and let go of a link that's
+  /// connecting or up, which UniversalBle's disconnect doesn't while a connect is pending.
+  Future<bool> Function(String id, Duration timeout)? servicesReady;
+  Future<void> Function(String id)? letGo;
 }
 
 class _BleLink implements ToyLink {
@@ -165,6 +194,15 @@ class PhoneToys extends ChangeNotifier {
       : _radio = radio ?? BleToyRadio(),
         engine = engine ?? ToyEngine(),
         _clock = clock ?? _wallClock;
+
+  /// For Linux: what BlueZ needs beyond UniversalBle (see BleToyRadio).
+  void useBluez({required Future<bool> Function(String, Duration) servicesReady, required Future<void> Function(String) letGo}) {
+    final r = _radio;
+    if (r is BleToyRadio) {
+      r.servicesReady = servicesReady;
+      r.letGo = letGo;
+    }
+  }
 
   static int _wallClock() => DateTime.now().millisecondsSinceEpoch;
   static const maxConnected = 3;

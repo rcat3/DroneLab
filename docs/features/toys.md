@@ -19,7 +19,7 @@ It runs toys over Bluetooth itself, without any maker's app, up to three at once
 | **Magic Motion** | *Probably works, untested.* | The Smart Mini Vibe, Smart Bean, Flamingo, Eidolon and the rest of their app-controlled line. |
 | **Kiiroo** (and OhMiBod toys built on it) | *Probably works, untested.* | Kiiroo's vibrators, such as the Pearl, and OhMiBod's such as the Lumen. |
 
-The untested ones are written from the [Buttplug project](https://github.com/buttplugio/buttplug)'s descriptions of the toys, which are widely used, but nobody has tried one with a unit yet.
+The untested ones are written from the [Buttplug project](https://github.com/buttplugio/buttplug)'s descriptions of the toys, which are widely used, but nobody has tried one yet.  Your phone runs the same makers when there's no unit (see [HiveMind Control](../app/control.md#setup-pairing-and-mapping)), with its own copy of each driver, so these are untested there too.
 
 **Exceptions:**
 
