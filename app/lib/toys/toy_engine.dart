@@ -101,7 +101,8 @@ class ToyEngine {
     }
     if (what[0] != OthersCommand.vibeSet) return false;
     final cue = ToyCue.parse(base64Encode(what));
-    if (cue.kind != ToyKind.set) return false;
+    // A reaction follows the wearer's voice or movement, which only a unit senses: nothing to do
+    if (cue.kind != ToyKind.set || cue.react != 0) return false;
     set(cue.mask, cue.levels, speed: cue.speed, builtIn: cue.builtIn, hash: cue.custom ? cue.hashHex : null);
     return true;
   }

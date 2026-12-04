@@ -207,7 +207,7 @@ class _ToysSetupPageState extends State<ToysSetupPage> {
           title: t.model,
           subtitle: switch (t.state) {
             'connected' => '${t.name == t.model ? 'Connected' : '${t.name} · Connected'}'
-                '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''}',
+                '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''} · Controlled through the display unit',
             'connecting' => 'Connecting…',
             'lost' => 'Lost: reconnecting',
             'failed' => "Couldn't connect",

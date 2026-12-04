@@ -25,6 +25,7 @@ import 'unit_storage.dart';
 import 'board_protocol.dart';
 import 'calls.dart';
 import 'capabilities.dart';
+import 'rules.dart';
 import 'invites.dart';
 import 'sent_sounds.dart';
 import 'hivesight_invite.dart';
@@ -385,7 +386,9 @@ class CommController extends ChangeNotifier {
     permissions.onRulesChanged = () {
       permissions.syncUnit();
       phoneToys.remap();
+      _syncPhoneCaps();
     };
+    phoneToys.addListener(_syncPhoneCaps);
     try {
       final saved = jsonDecode(p.getString('unitSounds') ?? '{}') as Map<String, dynamic>;
       for (final e in UnitSoundEvent.values) {
@@ -609,7 +612,7 @@ class CommController extends ChangeNotifier {
       _settingsTimer = null;
       boardSettings = null;
       _boardNameSent = null;
-      _setMyCaps(null);
+      _setMyCaps(board.state == BoardState.connected ? null : _phoneCaps());
       myVibeChannels = 0;
       myToys = const [];
       _autoToysSent = null;
@@ -915,6 +918,24 @@ class CommController extends ChangeNotifier {
   void _askBoardState() {
     if ((board.status?.version ?? 0) < commVersionRemote) return;
     board.request('GET', '/api/state').catchError((_) => RemoteAnswer(0, ''));
+  }
+
+  /// What we let others control with no unit: our Vibe toys, the phone's own, as the rules say (the
+  /// unit says it from its own state). Null for none connected, or Vibe off.
+  Capabilities? _phoneCaps() {
+    if (phoneToys.connected.isEmpty) return null;
+    final how = switch (permissions.rules.policy(RuleClass.vibe)) {
+      Policy.off => null,
+      Policy.ask => CapOpen.ask,
+      Policy.anyone => CapOpen.open,
+    };
+    if (how == null) return null;
+    final mapped = phoneToys.channelsMapped;
+    return Capabilities({Capabilities.vibe: how}, {Capabilities.vibe: mapped | Capabilities.noReact});
+  }
+
+  void _syncPhoneCaps() {
+    if (board.state != BoardState.connected) _setMyCaps(_phoneCaps());
   }
 
   void _setMyCaps(Capabilities? c) {
@@ -3074,9 +3095,42 @@ class CommController extends ChangeNotifier {
         if (cmd.scope == OthersCommand.scopeOne) _onInvitation(who, Uint8List.sublistView(cmd.body, at + 1));
         return;
       }
-      if (!boardTakesCommands) return;
-      board.send(commandFromServer(u.name, cmd.body));
+      if (boardTakesCommands) {
+        board.send(commandFromServer(u.name, cmd.body));
+      } else if (board.state != BoardState.connected) {
+        _phoneCommand(u.name, cmd);
+      }
     });
+  }
+
+  /// Commands already taken or refused here (by whose and which), so one that comes again isn't done twice.
+  final Set<String> _phoneSeen = {};
+  final Map<String, int> _phoneCounters = {};
+
+  /// A command for our toys with no unit to take it, decided as the unit does (core/app/others.c):
+  /// by the rules, then done on the phone's own toys, and said like any other heard. Only Vibe
+  /// toys: the display and sounds are the unit's.
+  void _phoneCommand(String from, ReadCommand cmd) {
+    const at = OthersCommand.headerLength;
+    if (cmd.body.length <= at) return;
+    final what = Uint8List.sublistView(cmd.body, at);
+    final op = what[0];
+    if (op != OthersCommand.vibeStop && op != OthersCommand.vibeSet && op != OthersCommand.vibePart) return;
+    final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    if (!_phoneSeen.add('$hex:${cmd.counter}')) return;
+    if (_phoneSeen.length > 128) _phoneSeen.remove(_phoneSeen.first);
+    if (op != OthersCommand.vibePart) {
+      // Newer than the last, or it's an old one played back
+      if (cmd.counter <= (_phoneCounters[hex] ?? 0)) return;
+      _phoneCounters[hex] = cmd.counter;
+    }
+    final done = permissions.rules.decide(RuleClass.vibe, hex,
+            muted: false,
+            everyone: cmd.scope == OthersCommand.scopeEveryone,
+            channel: cmd.scope == OthersCommand.scopeChannel) ==
+        Decision.taken;
+    if (done && op != OthersCommand.vibePart) phoneToys.apply(what);
+    _onHeard(Heard(false, done, Heard.vibe, cmd.scope, from, cmd.key, what, cmd.counter));
   }
 
   // ----- Conversations -----
