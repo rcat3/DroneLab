@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../comm/board_protocol.dart';
@@ -25,8 +27,20 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
   PhoneToys get _toys => widget.comm.phoneToys;
   final List<int> _levels = List.filled(OthersCommand.vibeChannels, 0);
 
+  Timer? _refresh;
+
+  @override
+  void initState() {
+    super.initState();
+    // What's been seen lately changes without a notice
+    _refresh = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   void dispose() {
+    _refresh?.cancel();
     // Looking stops with the page; connected toys stay connected
     _toys.stopScan();
     super.dispose();
@@ -66,6 +80,8 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
           ToyState.connected => '${t.name == t.model ? 'Connected' : '${t.name} · Connected'}'
               '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''}',
           ToyState.connecting => 'Connecting…',
+          ToyState.lost || ToyState.failed || ToyState.found when _toys.waiting(t) =>
+            'Not seen: turned off, out of range, or connected elsewhere',
           ToyState.lost => 'Lost the connection',
           ToyState.failed => "Couldn't connect",
           ToyState.found => 'Found',
@@ -140,6 +156,21 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
                       ? 'No connected toy follows a channel: nothing can control your toys.'
                       : 'Others can control ${channelNames(mapped)}.',
                   style: small),
+              const SizedBox(height: 8),
+              Panel(children: [
+                Explained(
+          help: 'Toys you have connected come back by themselves when you turn them on, as with their '
+              "maker's app: while one's missing, your phone looks for it for a few seconds every 15 seconds or so. "
+              'Turn this off to save battery; you can still connect them by hand. Disconnecting a toy by hand '
+              'makes it forget it either way.',
+          builder: (context, info) => PanelRow(
+            leading: const Icon(Icons.autorenew, color: Kc.muted),
+            title: 'Reconnect toys automatically',
+            subtitle: 'When you turn a connected toy back on',
+            trailing: [info, Switch(value: widget.comm.autoReconnectToys, onChanged: widget.comm.setAutoReconnectToys)],
+          ),
+        ),
+              ]),
               if (mapped != 0) ...[
                 const SectionHeader('Try them'),
                 Panel(children: [
