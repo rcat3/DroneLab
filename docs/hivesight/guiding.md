@@ -62,7 +62,7 @@ Your voice goes to the Vessel through the effect you pick, made on your computer
 
 ## Toys
 
-The Vessel's toys run through their display unit, nearby and on, under the permissions they've set.  Pick a Vessel in the Toys panel, then a level per channel or a pattern with a speed.  Toys stop when the session ends, the Vessel leaves, or the link drops, and **STOP TOYS** stops every Vessel's at once.  See [Toys](../features/toys.md) for the channels.
+The Vessel's toys run through their display unit, nearby and on, or, with no unit, from their phone, under the permissions they've set.  Pick a Vessel in the Toys panel, then a level per channel or a pattern with a speed.  Toys stop when the session ends, the Vessel leaves, or the link drops, and **STOP TOYS** stops every Vessel's at once.  See [Toys](../features/toys.md) for the channels.
 
 ## Recording what you do
 

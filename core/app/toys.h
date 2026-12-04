@@ -115,6 +115,18 @@ bool toys_scanning(void);
 const toy_t *toys_device(size_t slot);
 size_t toys_connected_count(void);
 
+/* Whether toys connected by hand come back by themselves when they're turned
+ * on, which takes a short scan every so often while one's missing. On to
+ * start with; kept. */
+void toys_set_auto(bool on);
+bool toys_auto(void);
+
+/* Let every toy go, as the app does when it hands them to the phone: they stop
+ * and disconnect, but stay remembered, and the unit leaves them alone for a
+ * while (until something's set, or the app's in touch again) so the phone can
+ * have them. */
+void toys_release_all(void);
+
 /* Connect to a found toy, or stop and disconnect a connected one. Returns
  * false if it can't connect now: too many connected, or one is still
  * connecting. */

@@ -67,6 +67,7 @@ def generated_dir(o: Options) -> Path:
 
 def new_path(o: Options, stem: str, ext: str, explicit: bool) -> Path:
     """A new file in generated/. With an explicit name an existing file is an error (never over another)."""
+    stem = re.sub(r"\.(mp4|webm|mov|mkv|png|jpe?g|webp|ogg|wav|mp3|flac|m4a|opus)$", "", stem, flags=re.I)  # the extension is added
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._") or "asset"
     d = generated_dir(o)
     d.mkdir(parents=True, exist_ok=True)
