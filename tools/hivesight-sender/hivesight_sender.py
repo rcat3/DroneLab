@@ -1460,9 +1460,10 @@ class Sender:
         elif t == "stats":
             info["stats"] = msg.get("stats")
         elif t == "toys_state":
-            # What a Vessel's unit and permissions allow the Guide, as it says
+            # What a Vessel's toys (on their unit, or run by their phone) and permissions allow the Guide, as it says
+            host = str(msg.get("host", "none"))
             info["toys"] = {
-                "unit": bool(msg.get("unit")),
+                "host": host if host in ("unit", "phone") else "none",
                 "mapped": int(msg.get("mapped", 0)) & 0x3F,
                 "allowed": bool(msg.get("allowed")),
                 "why": str(msg.get("why", ""))[:40],

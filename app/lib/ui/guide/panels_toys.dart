@@ -90,10 +90,10 @@ class _ToysTabState extends State<ToysTab> {
             padding: EdgeInsets.only(top: 8),
             child: Text("Waiting for their phone to say…", style: gSmall),
           )
-        else if (!info.unit)
+        else if (info.host == ToyHost.none)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text('${g.nameOf(v)} has no display unit connected, so no toys.', style: gSmall),
+            child: Text('${g.nameOf(v)} has no toys connected, so none to drive.', style: gSmall),
           )
         else if (!info.allowed)
           Padding(
@@ -107,7 +107,7 @@ class _ToysTabState extends State<ToysTab> {
         else if (info.mapped == 0)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text("${g.nameOf(v)}'s unit has no toys connected.", style: gSmall),
+            child: Text("${g.nameOf(v)}'s toys aren't set up on any channel.", style: gSmall),
           ),
         if (playable) ...[
           gGroup('Levels'),

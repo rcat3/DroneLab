@@ -28,6 +28,7 @@ class HiveSightGuidePage extends StatefulWidget {
 class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
   late final HiveSightGuide g = HiveSightGuide.of(widget.comm);
   StreamSubscription<String>? _notices;
+  StreamSubscription<String>? _presence;
   final _focus = FocusNode();
   bool _ptt = false; // push-to-talk mode: the mic's live only while held
 
@@ -45,6 +46,19 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     super.initState();
     _notices = g.notices.stream.listen((t) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+    });
+    _presence = g.presence.stream.listen((t) {
+      if (!mounted) return;
+      // Brief and out of the way: a small floating note at the bottom left
+      final m = ScaffoldMessenger.of(context);
+      m.removeCurrentSnackBar();
+      m.showSnackBar(SnackBar(
+        content: Text(t),
+        duration: const Duration(milliseconds: 2500),
+        behavior: SnackBarBehavior.floating,
+        width: 280,
+        dismissDirection: DismissDirection.none,
+      ));
     });
     g.addListener(_offerPrep);
     g.addListener(_offerSave);
@@ -68,6 +82,7 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     g.removeListener(_offerPrep);
     g.removeListener(_offerSave);
     _notices?.cancel();
+    _presence?.cancel();
     _focus.dispose();
     final was = _windowBefore;
     if (was != null) DesktopWindow.resize(was);

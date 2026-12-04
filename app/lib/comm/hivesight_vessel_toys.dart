@@ -1,15 +1,18 @@
 /// The Vessel's side of a Guide's toys in a HiveSight session: the Guide's
 /// commands (the bytes of an others.h Vibe command, relayed by the sender)
-/// go to our unit as our own, but only as the Vibe class's permissions and
-/// the HiveSight "Ignore toys" option say: Vibe not off, the Guide allowed
-/// there by their key, and toys not ignored.
+/// go to our unit as our own, or, with no unit, to the toys the phone runs
+/// itself (toys/phone_toys.dart), but only as the Vibe class's permissions
+/// and the HiveSight "Ignore toys" option say: Vibe not off, the Guide
+/// allowed there by their key, and toys not ignored.
 ///
-/// Toys must never outlast the session. The unit holds a lease on them
+/// Toys must never outlast the session. With a unit, it holds a lease on them
 /// (comm message 0x1E): kept up from here every couple of seconds while
 /// the Guide has anything playing, and if it lapses, the unit stops every
 /// toy itself, whether the app, the phone or the Bluetooth link is what's
-/// gone. Leaving, being removed, the session ending and the link to the
-/// Guide dropping all stop them at once as well (hivesight/HiveSightActivity.kt).
+/// gone. The phone's own toys have no such lease: if the app dies, its
+/// toys' links drop, and what they do then is up to each toy. Leaving, being
+/// removed, the session ending and the link to the Guide dropping all stop
+/// them at once as well (hivesight/HiveSightActivity.kt).
 library;
 
 import 'dart:async';
@@ -20,11 +23,13 @@ import 'package:flutter/services.dart';
 import 'board_link.dart';
 import 'board_protocol.dart';
 import 'comm_controller.dart';
+import 'hivesight_toys.dart' show ToyHost;
 import 'rules.dart';
 
 class VesselToys {
   VesselToys(this.comm, this.guideKey, this._channel) {
     comm.addListener(_report);
+    comm.phoneToys.addListener(_report);
     _report();
   }
 
@@ -43,8 +48,18 @@ class VesselToys {
   /// Whether the unit's here and new enough to hold a lease.
   bool get hasUnit => comm.board.state == BoardState.connected && (comm.board.status?.version ?? 0) >= commVersionLease;
 
+  /// Who runs the toys: the unit when it's here and new enough, else the
+  /// phone's own, if it has any connected.
+  ToyHost get host => hasUnit
+      ? ToyHost.unit
+      : comm.phoneToys.connected.isNotEmpty
+          ? ToyHost.phone
+          : ToyHost.none;
+
+  bool _phonePlaying = false;
+
   /// Whether the Guide's toys play now: running a command.
-  bool get playing => _lease != null;
+  bool get playing => _lease != null || _phonePlaying;
 
   /// Whether the Guide may use our toys, and if not, why.
   (bool, String) get permission {
@@ -59,11 +74,15 @@ class VesselToys {
   void _report() {
     if (_disposed) return;
     final (ok, why) = permission;
-    final unit = hasUnit;
-    if (playing && (!ok || !unit)) stop();
+    final host = this.host;
+    if (playing && (!ok || host == ToyHost.none)) stop();
     final json = jsonEncode({
-      'unit': unit,
-      'mapped': unit ? comm.myVibeChannels : 0,
+      'host': host.name,
+      'mapped': switch (host) {
+        ToyHost.unit => comm.myVibeChannels,
+        ToyHost.phone => comm.phoneToys.channelsMapped,
+        ToyHost.none => 0,
+      },
       'allowed': ok,
       'why': why,
     });
@@ -86,9 +105,21 @@ class VesselToys {
       case OthersCommand.vibeStop:
         stop(); // always, whatever's allowed
       case OthersCommand.vibeSet || OthersCommand.vibePart:
-        if (!permission.$1 || !hasUnit) return;
-        comm.board.send(commandOwn(what));
-        if (what[0] == OthersCommand.vibeSet) _keepLease();
+        if (!permission.$1) return;
+        switch (host) {
+          case ToyHost.unit:
+            comm.board.send(commandOwn(what));
+            if (what[0] == OthersCommand.vibeSet) _keepLease();
+          case ToyHost.phone:
+            if (what[0] == OthersCommand.vibePart) {
+              // A custom pattern's part: kept once it's all here, for the sets that play it
+              comm.patterns.heardPart(Uint8List.sublistView(what, 1), guideKey);
+            } else if (comm.phoneToys.apply(what)) {
+              _phonePlaying = true;
+            }
+          case ToyHost.none:
+            return;
+        }
     }
   }
 
@@ -100,6 +131,10 @@ class VesselToys {
 
   /// Everything the Guide has playing stops, on the unit, and the lease ends.
   void stop() {
+    if (_phonePlaying) {
+      _phonePlaying = false;
+      comm.phoneToys.stopAll();
+    }
     if (_lease == null) return;
     _lease!.cancel();
     _lease = null;
@@ -112,5 +147,6 @@ class VesselToys {
     stop();
     _disposed = true;
     comm.removeListener(_report);
+    comm.phoneToys.removeListener(_report);
   }
 }

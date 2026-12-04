@@ -6,7 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -285,6 +285,12 @@ class BoardLink extends ChangeNotifier {
   }
 
   void _lost(String why) {
+    // A virtual unit whose window's been closed isn't coming back: stop trying
+    final id = deviceId;
+    if (_wanted && id != null && id.startsWith(socketIdPrefix) && !File(id.substring(socketIdPrefix.length)).existsSync()) {
+      _wanted = false;
+      why = 'The virtual unit has closed';
+    }
     state = _wanted ? BoardState.connecting : BoardState.off;
     error = why;
     status = null;
