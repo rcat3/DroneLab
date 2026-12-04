@@ -21,6 +21,7 @@ import 'server_page.dart';
 import 'status_strip.dart';
 import 'patterns_page.dart';
 import 'theme.dart';
+import 'phone_toys_page.dart';
 import 'toys_setup_page.dart';
 import 'widgets.dart';
 
@@ -241,6 +242,15 @@ class SetupPage extends StatelessWidget {
                     trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
                     onTap: () =>
                         Navigator.of(context).push(MaterialPageRoute(builder: (_) => ToysSetupPage(comm: comm))),
+                  )
+                else
+                  PanelRow(
+                    leading: const Icon(Icons.vibration, color: Kc.muted),
+                    title: 'Pairing and Mapping',
+                    subtitle: "Connect your toys to this phone, and which channel each one's outputs follow",
+                    trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
+                    onTap: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => PhoneToysPage(comm: comm))),
                   ),
                 PanelRow(
                   leading: const Icon(Icons.graphic_eq, color: Kc.muted),

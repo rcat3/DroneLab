@@ -85,5 +85,5 @@ The Vessel doesn't wear a display unit or a mask: neither fits under a headset. 
 - **The invitation says the session has ended.**  The Guide ended it, or its 12 hours ran out.  Ask for a new one.
 - **It joins but there's no picture.**  The phone and the Guide's computer need to be on the same network, and some routers stop devices on the same network talking to each other ("client isolation").  A phone hotspot always works.
 - **"HiveSight is set to Nobody."**  *Open HiveSight permissions* and change it.
-- **The toys don't run.**  Is the display unit on, connected and updated?  Did the Guide's author get allowed on Vibe?  Is *Ignore toys* off?
+- **The toys don't run.**  Is the display unit on, connected and updated, or, with no unit, are the toys connected to your phone in *Setup → Toys → Pairing and Mapping*?  Did the Guide's author get allowed on Vibe?  Is *Ignore toys* off?
 - **It says "update the app" for a recording.**  The recording needs something this version of the app can't do yet.  Install the latest release.

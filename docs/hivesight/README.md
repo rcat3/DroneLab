@@ -29,7 +29,7 @@ Everything the Guide controls is drawn or played on the Vessel's phone, so it wo
 - **Words**: phrases that appear on the view, in several styles, typing themselves out, or drifting, fading and pulsing, in front of the picture at a depth the Guide chooses.  Perfect for subliminal messages.
 - **Sound**: the Guide's voice, with voice effects, music and video sound, binaural beats, and noise to carry them.
 - **Light pulse**: a flashing light at a rate the Guide sets.  It's off unless the Vessel turns it on (see [Safety](#safety)).
-- **Toys**: the Vessel's [toys](../features/toys.md), through their display unit, at levels or patterns the Guide sets, if the Vessel allows it.
+- **Toys**: the Vessel's [toys](../features/toys.md), through their display unit or their phone, at levels or patterns the Guide sets, if the Vessel allows it.
 
 ## Safety
 
