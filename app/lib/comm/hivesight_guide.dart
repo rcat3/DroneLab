@@ -709,6 +709,11 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// Something the sender said for the Guide to see.
   final notices = StreamController<String>.broadcast();
 
+  /// Who comes and goes: "Pup joined", "Pup left", for a brief note that doesn't get in the way.
+  final presence = StreamController<String>.broadcast();
+  bool _clientsSeen = false;
+  final Set<String> _saidLeft = {};
+
   /// The sender is recording what's done (Record in the top bar), and for how long.
   bool recording = false;
   double recordElapsed = 0;
@@ -826,7 +831,8 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
       case 'vessel_left':
         // They used the exit gesture in the headset
         final who = vessels.where((v) => v.id == m['id']);
-        notices.add('${who.isEmpty ? 'A Vessel' : nameOf(who.first)} left the session');
+        _saidLeft.add('${m['id']}');
+        presence.add('${who.isEmpty ? 'A Vessel' : nameOf(who.first)} left the session');
       case 'clients':
         _onClients(m);
     }
@@ -834,10 +840,23 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   void _onClients(Map<String, dynamic> m) {
     final s = _session;
+    final before = vessels;
     vessels = [
       for (final c in m['clients'] as List<dynamic>)
         if ((c as Map<String, dynamic>)['role'] == 'vessel') _vessel(c, s),
     ];
+    // Those who came or went since the last list; the first one's only what was already here
+    if (_clientsSeen) {
+      final was = {for (final v in before) v.id};
+      final now = {for (final v in vessels) v.id};
+      for (final v in vessels) {
+        if (!was.contains(v.id)) presence.add('${nameOf(v)} joined');
+      }
+      for (final v in before) {
+        if (!now.contains(v.id) && !_saidLeft.remove(v.id)) presence.add('${nameOf(v)} left');
+      }
+    }
+    _clientsSeen = true;
     final api = m['api'];
     if (api is Map<String, dynamic>) scripts = ScriptsState.fromJson(api);
     scenes = [for (final x in m['scenes'] as List<dynamic>? ?? const []) x as String];

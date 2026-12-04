@@ -105,6 +105,9 @@ class _ToysPageState extends State<ToysPage> {
   /// known (a group, or they haven't said).
   int get _theirs => capabilitiesOfConversation(comm, widget.target)?.vibeChannels ?? 0;
 
+  /// Whether their toys can react to their voice or movement: not if they're run by their phone alone.
+  bool get _theyReact => capabilitiesOfConversation(comm, widget.target)?.reacts ?? true;
+
   /// The channels our own toys follow, while they follow along; 0 if not.
   int get _mine => comm.followingAlong ? comm.myVibeChannels : 0;
 
@@ -643,12 +646,12 @@ class _ToysPageState extends State<ToysPage> {
                   children: [
                     SegmentedButton<_Section>(
                       showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: _Section.levels, label: Text('LEVELS')),
-                        ButtonSegment(value: _Section.patterns, label: Text('PATTERNS')),
-                        ButtonSegment(value: _Section.react, label: Text('REACT')),
+                      segments: [
+                        const ButtonSegment(value: _Section.levels, label: Text('LEVELS')),
+                        const ButtonSegment(value: _Section.patterns, label: Text('PATTERNS')),
+                        ButtonSegment(value: _Section.react, label: const Text('REACT'), enabled: _theyReact),
                       ],
-                      selected: {_section},
+                      selected: {_theyReact || _section != _Section.react ? _section : _Section.levels},
                       onSelectionChanged: (sel) => setState(() => _section = sel.first),
                     ),
                   ],

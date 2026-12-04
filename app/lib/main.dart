@@ -45,6 +45,7 @@ void main(List<String> args) {
     comm.board.pairFirst = (id) async => await pairing.pair(id) ? true : pairing.cancelled ? null : false;
     comm.board.letGo = pairing.letGo;
     comm.board.servicesReady = pairing.servicesReady;
+    comm.phoneToys.useBluez(servicesReady: pairing.servicesReady, letGo: pairing.letGo);
   }
   comm.notifier.opens.listen((key) => _openConversation(comm, key));
   comm.incomingCalls.listen((call) => showIncomingCall(comm, call.personId));
