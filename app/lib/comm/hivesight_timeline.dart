@@ -22,6 +22,11 @@ const timelineEventTypes = [
   'video',
   'toys',
   'end',
+  // an interactive recording's (hivesight_story.dart)
+  'marker',
+  'set_var',
+  'jump',
+  'choice',
 ];
 
 class TimelineDoc {
