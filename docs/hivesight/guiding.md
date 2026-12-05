@@ -20,6 +20,10 @@ A session stays open for 12 hours, shown beside it ("Open until...").  The *Vess
 
 Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.
 
+## Playing 360° pictures and videos live
+
+A 360° video or picture has to be played in a **360° session**: turn on *360° session* in the Session panel's *Sender* tab.  (If you play a 2:1 file in an ordinary session, the Guide offers to switch.)  Switching restarts the sender, so the Vessels drop and reconnect by themselves within a minute or so.  In a 360 session a 2:1 video or picture is a 360° one, a square one is a stereo pair of them (only one eye is shown), and ordinary and 3D video and pictures still play, in a corner of the frame.  The Vessel looks around with the phone's motion, and a double tap recenters.  The picture's *Shown as* setting is *Guess* to begin with: if a picture looks stretched or has a seam, check it isn't set to a stereo layout.  A 360 session uses a bigger picture, so it needs a faster network (the bit rate defaults to 20 Mb/s).
+
 ## The Guide's page
 
 <img src="../images/hivesight/guide_setup.png" alt="The Guide's page in the Setup layout: the session with a Vessel's picture, and the Session, Picture and Sound panels">
@@ -39,7 +43,7 @@ The window is built to stay open for a whole session, and everything important i
 | Panel | What's in it |
 |---|---|
 | **Session** | *Session* (start, invite, end), *Vessels*, *Sender* (voice, microphone, folders, restart) and *Calibrate* (see below). |
-| **Picture** | *Source*: what's on air, with a next one cued.  Black, Camera, Color, Image, File and Built-in (a test pattern, the KatCorp and DroneLab logos), with a Fade or a dissolve between them, and a file's play, pause and seek.  *Look*: color treatment and dimming.  *Screen and video*: the stereo layout and quality. |
+| **Picture** | *Source*: what's on air (a 360° video or picture too: see below), with a next one cued.  Black, Camera, Color, Image, File and Built-in (a test pattern, the KatCorp and DroneLab logos), with a Fade or a dissolve between them, and a file's play, pause and seek.  *Look*: color treatment and dimming.  *Screen and video*: the stereo layout and quality. |
 | **Sound** | *Voice*: your voice, through a voice effect preset or your own adjustments (pitch, formant, robot, echo, reverb), with noise suppression.  *Mix*: the levels and left–right balance.  *Beats*: binaural beats and noise.  *Music*: tracks from a folder, crossfaded. |
 | **Visuals** | *Spiral*: how much, how fast, how many arms, its color.  *Light pulse*: rate, depth and color, off by default and shown only to Vessels who allow it. |
 | **Words** | *Cues*: phrase lists you step through; *Phrase*: how one looks and moves (typed out like a terminal, drifting, fading, pulsing), with where it floats in depth, and what should come next after a pause. |

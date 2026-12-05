@@ -25,11 +25,7 @@ It also offers to **keep only the part used** of each video you played: if you u
 
 ### Edit one
 
-The pencil in the top bar opens the recordings tools:
-
-- **My recordings** lists the recordings in your folder.  For each one: open it in the editor, share it with a code, change its title and note, trim its videos, show it in the folder, export it as a video, delete it.
-- **Open a recording to edit** takes any `.hivesight` file.
-- **Make a new recording** starts from black.
+The pencil in the top bar opens **My recordings**, which lists the recordings in your folder.  For each one: open it in the editor, share it with a code, change its title and note, trim its videos, show it in the folder, export it as a video, delete it.  Its top bar has **New recording** (starts from black) and **Open recording…** (takes any `.hivesight` file).
 
 <img src="../images/hivesight/guide_editor.png" alt="The timeline editor: the media panel at the top left, the clip's settings beside it, the preview at the top right with its transport, and the timeline below with tracks for Picture, Words, Effects, Music, Voice, Toys and Settings">
 
@@ -43,6 +39,16 @@ The editor works like a video editor.  The **media** panel has your files and th
 The preview is an approximation: binaural beats and the typing sounds are made up for it, and the motion of words, the light pulse, toys, panning and voice effects aren't shown.  The light pulse is never flashed in the editor.  The real thing is drawn on the Vessel's phone, so play it there before you share it.
 
 **Save** writes a new recording signed with your key.  The recording is yours from then on, even if someone else made the first version.
+
+### 360° videos and pictures
+
+A video or a picture can be a **360° (equirectangular) one**, such as from a 360 camera.  The Vessel shows the part of the sphere the phone is facing, so they look around by turning their head; a double tap makes where they're facing the front again.  Set the clip's *Made for* to **360°** (a 2:1 picture is guessed to be one), or to **Stereo 360°, top / bottom** or **side by side** if it holds a picture for each eye (a square file is guessed to be a top-bottom pair).  Pictures and videos of a different kind can be mixed in the same recording.
+
+360 files are large, and a phone decodes about 3840 × 1920 (mono) or 2880 × 2880 (a stereo pair) smoothly.  A bigger source is fine to import, but scale it down first for a long recording.  Importing a multi-gigabyte file takes a while before it shows up.
+
+The editor's preview and an exported video show a flat view of the sphere, facing the front.
+
+`tools/mono2stereo` can make a 3D 360 video from a mono one (`mono2stereo.py --equirect FILE`).  The depth is estimated, so it is a mild effect and ragged at the edges of near things; it is worth trying on a short clip first.  The file it writes is marked as a 360 video, so YouTube and VR players treat it as one too.
 
 ### Have a script or an AI make it
 

@@ -24,9 +24,11 @@ class ClipWriter:
         self._t0 = time.monotonic()
         self._thread: threading.Thread | None = None
         w, h, fps = switcher.W, switcher.H, switcher.FPS
+        # A 360 session's frame has the camera's two eyes along its top (the rest is the sphere): keep just those
+        crop = f"videocrop bottom={h - switcher.EYE_H} ! " if switcher.PROGRAM_360 else ""
         self.pipeline = Gst.parse_launch(
             f"appsrc name=src format=time is-live=true do-timestamp=false caps=video/x-raw,format=I420,width={w},"
-            f"height={h},framerate={fps}/1 ! x264enc tune=zerolatency speed-preset=veryfast bitrate={kbps} "
+            f"height={h},framerate={fps}/1 ! {crop}x264enc tune=zerolatency speed-preset=veryfast bitrate={kbps} "
             f"key-int-max={fps * 2} ! h264parse ! mp4mux ! filesink location=\"{path}\"")
         self.src = self.pipeline.get_by_name("src")
         self.pipeline.set_state(Gst.State.PLAYING)
