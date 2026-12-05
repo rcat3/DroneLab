@@ -6,9 +6,11 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:path_provider/path_provider.dart';
 
 import 'hivesight_vars.dart';
 import 'identity.dart';
@@ -410,29 +412,175 @@ class EditedMedia {
   final int? crc32;
   const EditedMedia(this.name, this.path, this.offset, this.size, this.sha256, {this.crc32});
 
-  /// Reads [path] (all of it) to find its hash, for a file added to a recording.
+  /// Reads [path] (all of it) to find its hash, for a file added to a recording. A file seen
+  /// before (same path, size and time) comes straight from [_hashCache]. Otherwise the work is
+  /// off the UI isolate: the CRC (slicing-by-8) in one, the SHA-256 by the system's own tool
+  /// where there is one (about ten times Dart's speed), else in Dart.
   static Future<EditedMedia> fromFile(String name, String path, {void Function(double done)? onProgress}) async {
-    final f = await File(path).open();
+    final stat = await File(path).stat();
+    if (stat.type != FileSystemEntityType.file) throw FileSystemException('Not a file', path);
+    final size = stat.size;
+    final key = '$path|$size|${stat.modified.millisecondsSinceEpoch}';
+    final hit = await _hashCache.get(key);
+    if (hit != null) {
+      onProgress?.call(1);
+      return EditedMedia(name, path, 0, size, hit.$1, crc32: hit.$2);
+    }
+    final native = _nativeSha256(path);
+    final scan = _scan(path, size, wantSha: false, onProgress: onProgress);
+    var sha = await native;
+    final (dartSha, crc) = await scan;
+    sha ??= dartSha ?? (await _scan(path, size, wantSha: true, wantCrc: false)).$1!;
+    await _hashCache.put(key, sha, crc);
+    return EditedMedia(name, path, 0, size, sha, crc32: crc);
+  }
+
+  /// SHA-256 of [path] by `sha256sum` / `shasum` / `certutil`, or null if that isn't there or fails.
+  static Future<String?> _nativeSha256(String path) async {
     try {
-      final size = await f.length();
-      final sink = _DigestOut();
-      final input = crypto.sha256.startChunkedConversion(sink);
-      var crc = 0xFFFFFFFF;
-      for (var left = size; left > 0;) {
-        final b = await f.read(left < (1 << 20) ? left : (1 << 20));
-        if (b.isEmpty) throw const FileSystemException('The file is cut short');
-        input.add(b);
-        crc = _crcUpdate(crc, b);
-        left -= b.length;
-        if (onProgress != null && size > 0) onProgress(1 - left / size);
-      }
-      input.close();
-      return EditedMedia(name, path, 0, size, sink.digest.toString(), crc32: crc ^ 0xFFFFFFFF);
-    } finally {
-      await f.close();
+      final (exe, args, re) = Platform.isWindows
+          ? ('certutil', ['-hashfile', path, 'SHA256'], RegExp(r'^[0-9a-fA-F ]{64,}$', multiLine: true))
+          : Platform.isMacOS
+              ? ('shasum', ['-a', '256', path], RegExp(r'^[0-9a-f]{64}'))
+              : ('sha256sum', ['--binary', '--', path], RegExp(r'^[0-9a-f]{64}'));
+      final r = await Process.run(exe, args);
+      if (r.exitCode != 0) return null;
+      final m = re.firstMatch('${r.stdout}'.trimLeft());
+      final h = m?.group(0)?.replaceAll(' ', '').toLowerCase();
+      return h != null && h.length == 64 ? h : null;
+    } catch (_) {
+      return null;
     }
   }
+
+  /// Reads [path] in an isolate for its CRC-32 and (if [wantSha]) SHA-256.
+  static Future<(String?, int)> _scan(String path, int size,
+      {required bool wantSha, bool wantCrc = true, void Function(double done)? onProgress}) async {
+    final port = ReceivePort();
+    await Isolate.spawn(_scanMain, [port.sendPort, path, size, wantSha, wantCrc]);
+    try {
+      await for (final m in port) {
+        if (m is double) {
+          onProgress?.call(m);
+        } else if (m is List) {
+          return (m[0] as String?, m[1] as int);
+        } else if (m is String) {
+          throw FileSystemException(m, path);
+        }
+      }
+    } finally {
+      port.close();
+    }
+    throw FileSystemException('The file could not be read', path);
+  }
 }
+
+void _scanMain(List<Object?> a) {
+  final out = a[0] as SendPort;
+  final path = a[1] as String, size = a[2] as int;
+  final wantSha = a[3] as bool, wantCrc = a[4] as bool;
+  try {
+    final f = File(path).openSync();
+    try {
+      final sink = _DigestOut();
+      final input = wantSha ? crypto.sha256.startChunkedConversion(sink) : null;
+      var crc = 0xFFFFFFFF, lastSent = 0.0, left = size;
+      final buf = Uint8List(1 << 20);
+      while (left > 0) {
+        final n = f.readIntoSync(buf, 0, left < buf.length ? left : buf.length);
+        if (n <= 0) throw const FileSystemException('The file is cut short');
+        final view = Uint8List.sublistView(buf, 0, n);
+        input?.add(view);
+        if (wantCrc) crc = _crcFast(crc, view);
+        left -= n;
+        final done = 1 - left / size;
+        if (done - lastSent >= 0.01) {
+          lastSent = done;
+          out.send(done);
+        }
+      }
+      input?.close();
+      out.send([wantSha ? sink.digest.toString() : null, crc ^ 0xFFFFFFFF]);
+    } finally {
+      f.closeSync();
+    }
+  } on FileSystemException catch (e) {
+    out.send(e.osError?.message ?? e.message);
+  } catch (e) {
+    out.send('$e');
+  }
+}
+
+/// [_crcUpdate], eight bytes a step.
+final List<Uint32List> _crcTables = () {
+  final t = [Uint32List.fromList(_crcTable)];
+  for (var k = 1; k < 8; k++) {
+    final p = t[k - 1], c = Uint32List(256);
+    for (var i = 0; i < 256; i++) {
+      c[i] = (p[i] >> 8) ^ t[0][p[i] & 0xFF];
+    }
+    t.add(c);
+  }
+  return t;
+}();
+
+int _crcFast(int crc, Uint8List d) {
+  final t0 = _crcTables[0], t1 = _crcTables[1], t2 = _crcTables[2], t3 = _crcTables[3];
+  final t4 = _crcTables[4], t5 = _crcTables[5], t6 = _crcTables[6], t7 = _crcTables[7];
+  var i = 0;
+  final n8 = d.length - d.length % 8;
+  for (; i < n8; i += 8) {
+    final lo = crc ^ (d[i] | d[i + 1] << 8 | d[i + 2] << 16 | d[i + 3] << 24);
+    crc = t7[lo & 0xFF] ^ t6[(lo >> 8) & 0xFF] ^ t5[(lo >> 16) & 0xFF] ^ t4[(lo >> 24) & 0xFF] ^
+        t3[d[i + 4]] ^ t2[d[i + 5]] ^ t1[d[i + 6]] ^ t0[d[i + 7]];
+  }
+  for (; i < d.length; i++) {
+    crc = t0[(crc ^ d[i]) & 0xFF] ^ (crc >> 8);
+  }
+  return crc;
+}
+
+/// Hashes of files already read, by "path|size|modified", kept in the app's support folder so
+/// adding the same big clip again (or after a restart) is instant.
+class _HashCache {
+  Map<String, List<Object>>? _m;
+  File? _file;
+
+  Future<Map<String, List<Object>>> _load() async {
+    if (_m != null) return _m!;
+    _m = {};
+    try {
+      _file = File('${(await getApplicationSupportDirectory()).path}/media-hashes.json');
+      if (await _file!.exists()) {
+        final j = jsonDecode(await _file!.readAsString()) as Map;
+        for (final e in j.entries) {
+          final v = e.value as List;
+          if (v.length == 2 && v[0] is String && v[1] is int) _m![e.key as String] = [v[0] as String, v[1] as int];
+        }
+      }
+    } catch (_) {}
+    return _m!;
+  }
+
+  Future<(String, int)?> get(String key) async {
+    final v = (await _load())[key];
+    return v == null ? null : (v[0] as String, v[1] as int);
+  }
+
+  Future<void> put(String key, String sha, int crc) async {
+    final m = await _load();
+    m.remove(key);
+    m[key] = [sha, crc];
+    while (m.length > 200) {
+      m.remove(m.keys.first);
+    }
+    try {
+      await _file?.writeAsString(jsonEncode(m));
+    } catch (_) {}
+  }
+}
+
+final _hashCache = _HashCache();
 
 class _DigestOut implements Sink<crypto.Digest> {
   late crypto.Digest digest;
