@@ -97,7 +97,7 @@ SETTINGS: dict[str, dict] = {
     "photic.sat": _n(0.8, 0, 1),
     "photic.hue_cycle_s": _n(0.0, 0, 120),
     "photic.alternate": _b(False),
-    "image.layout": _c("mono", LAYOUTS, "how a still is laid out for the eyes"),
+    "image.layout": _c("auto", ("auto",) + tuple(LAYOUTS), "how a still is laid out for the eyes (auto: guessed in a 360 session)"),
     "image.fit": _c("fit", ("fit", "fill", "stretch")),
     "image.zoom": _n(1.0, 0.2, 8),
     "image.x": _n(0.0, -1, 1),
