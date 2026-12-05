@@ -43,7 +43,7 @@ object Params {
         "photic.amount" to 0.3, "photic.hue" to 0.6, "photic.sat" to 0.8, "photic.hue_cycle_s" to 0.0,
         "photic.alternate" to false,
         // A recording's still picture (zoom, place, fit) and colour, which it can change as it plays
-        "image.layout" to "mono", "image.fit" to "fit", "image.zoom" to 1.0, "image.x" to 0.0, "image.y" to 0.0,
+        "image.layout" to "auto", "image.fit" to "fit", "image.zoom" to 1.0, "image.x" to 0.0, "image.y" to 0.0,
         "color.rgb" to 0x202020,
         "preview.video" to false, "preview.audio" to false, "preview.fps" to 10,
                 "stream.layout" to "sbs", "stream.width" to 2560, "stream.height" to 720,

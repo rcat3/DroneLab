@@ -310,6 +310,7 @@ class _SourceTabState extends State<SourceTab> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       GChoice(g, 'image.layout', 'Shown as', const [
+        ('auto', 'Guess'),
         ('mono', 'Same in both eyes'),
         ('sbs', 'Side by side'),
         ('tb', 'Top / bottom'),

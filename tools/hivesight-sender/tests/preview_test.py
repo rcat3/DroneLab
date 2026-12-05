@@ -244,6 +244,10 @@ def run(check):
         allowed = True
     except RecordingError:
         allowed = False
+    check("360: a layout that doesn't fit the picture's shape is explained, and a right one isn't",
+          "isn't 2:1" in (media.shape_note("eq", 2880, 2880) or "")
+          and media.shape_note("eqtb", 3840, 1920) and media.shape_note("eqsbs", 5760, 1440) is None
+          and media.shape_note("eq", 3840, 1920) is None and media.shape_note("mono", 100, 100) is None, "")
     check("360: a still can be 360, and is drawn looked into like a video", allowed, "")
     sph = Image.new("RGB", (1440, 720))
     sph.paste((255, 255, 255), (0, 0, 1440, 180))

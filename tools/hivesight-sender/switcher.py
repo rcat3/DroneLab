@@ -520,15 +520,22 @@ class ImageSource(Source):
     def __init__(self, name: str, path: Path, layout: str, zoom: float, x: float, y: float, fit: str = "fit"):
         self.name = self.ident = name
         self.im = stills.load(path)
-        if PROGRAM_360 and layout == "mono":       # a 360 session's pictures: a 2:1 one is a 360 picture, a square one a pair
-            layout = "eq" if 1.95 <= self.im.width / self.im.height <= 2.05 else (
-                "eqtb" if 0.95 < self.im.width / self.im.height < 1.05 else layout)
-        self.layout = layout
+        self.layout = self._resolve(layout)
         self.fit = fit
         self.zoom, self.x, self.y = zoom, x, y
         self.buf = None
         self._timer = None
         self._render()
+
+    def _resolve(self, layout: str) -> str:
+        """The layout "auto" comes to: in a 360 session a 2:1 picture is a 360 one and a square one a stereo pair of
+        them; otherwise the same in both eyes."""
+        if layout != "auto":
+            return layout
+        ratio = self.im.width / self.im.height
+        if PROGRAM_360:
+            return "eq" if 1.95 <= ratio <= 2.05 else ("eqtb" if 0.95 < ratio < 1.05 else "mono")
+        return "mono"
 
     def _render(self):
         if PROGRAM_360 and self.layout.startswith("eq"):
@@ -544,7 +551,7 @@ class ImageSource(Source):
         self.buf = Gst.Buffer.new_wrapped(stills.to_i420(rgb))
 
     def place(self, zoom: float, x: float, y: float, layout: str | None = None, fit: str | None = None):
-        layout, fit = layout or self.layout, fit or self.fit
+        layout, fit = self._resolve(layout) if layout else self.layout, fit or self.fit
         if (zoom, x, y, layout, fit) == (self.zoom, self.x, self.y, self.layout, self.fit):
             return
         self.zoom, self.x, self.y, self.layout, self.fit = zoom, x, y, layout, fit

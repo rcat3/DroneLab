@@ -153,9 +153,9 @@ DEFAULT_STATE = {
     # How the picture changes over: fade (out to black, then in), dissolve, or cut
     "switch": {"effect": "fade", "secs": 1.5},
     "color": {"rgb": 0x202020},
-    # A still picture: laid out for the eyes (mono: the same in both; or a stereo pair: sbs, hsbs,
-    # tb, htb), fitted (fit: all of it, fill: covers, stretch), then zoomed; x, y -1..1
-    "image": {"layout": "mono", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0},
+    # A still picture: laid out for the eyes (auto: guessed from its shape in a 360 session, else mono; mono: the
+    # same in both; or a stereo pair: sbs, hsbs, tb, htb; or 360: eq, eqtb, eqsbs), fitted (fit: all of it, fill: covers, stretch), then zoomed; x, y -1..1
+    "image": {"layout": "auto", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0},
     # The music: volume, how long one track crossfades into the next, and what's
     # done when the queue is empty: stop or loop
     "music": {"vol": 0.8, "xfade_s": 4.0, "at_end": "stop"},
@@ -579,6 +579,8 @@ class Sender:
         layout = self.state["media"]["layout"]
         if layout not in media.LAYOUTS:
             layout = media.guess_layout(name, mi.width, mi.height)
+        if note := media.shape_note(layout, mi.width, mi.height):
+            await self.notify(f"{name}: {note}")
         if layout.startswith("eq") and not switcher.PROGRAM_360:
             await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
             layout = {"eqtb": "tb", "eqsbs": "sbs"}.get(layout, "mono")
@@ -604,8 +606,11 @@ class Sender:
             await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
             layout = {"eqtb": "tb", "eqsbs": "sbs"}.get(layout, "mono")
         try:
-            return await asyncio.get_running_loop().run_in_executor(
+            src = await asyncio.get_running_loop().run_in_executor(
                 None, lambda: switcher.ImageSource(name, p, layout, im["zoom"], im["x"], im["y"], im["fit"]))
+            if note := media.shape_note(src.layout, src.im.width, src.im.height):
+                await self.notify(f"{name}: {note}")
+            return src
         except Exception as e:
             await self.notify(f"can't show {name}: {e}")
             return None
