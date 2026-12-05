@@ -315,6 +315,9 @@ class _SourceTabState extends State<SourceTab> {
         ('tb', 'Top / bottom'),
         ('hsbs', 'Half side by side'),
         ('htb', 'Half top / bottom'),
+        ('eq', '360°'),
+        ('eqtb', 'Stereo 360°, top / bottom'),
+        ('eqsbs', 'Stereo 360°, side by side'),
       ], enabled: en),
       GChoice(g, 'image.fit', 'Fitted', const [
         ('fit', 'All of it'),

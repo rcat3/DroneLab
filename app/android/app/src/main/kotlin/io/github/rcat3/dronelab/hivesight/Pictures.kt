@@ -190,7 +190,9 @@ class Pictures(
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+            // A 360 picture is spread over the whole sphere, so it gets more pixels (a stereo pair is two of them)
+            val limit = when (src.optString("layout", "mono")) { "eq" -> 6144; else -> 4096 }
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit) sample *= 2
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             if (bmp == null) { sl.mode = 0; return }
             // Placed in the eye's frame as the Guide had it: zoom, place and fit are settings (image.*)
