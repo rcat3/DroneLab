@@ -13,6 +13,11 @@ shifted sideways by an amount that depends on depth. Videos keep their audio; th
 --width     width of each eye in pixels (default: the source's, up to 1280)
 --smooth    0..0.95, how much of the previous frame's depth is kept (default 0.85)
 --anaglyph  also write a red/cyan version, for a quick look without a headset
+
+--equirect  for 360 pictures and videos (equirectangular, 2:1). The result is one eye above the other (left eye on top,
+            HiveSight's eqtb layout), each eye --width wide (default 2880, so the file is 2880x2880: about the biggest a
+            phone plays). --strength is then the nearest-to-farthest depth in % of the width (default 1.2) and falls to
+            nothing at the poles. --start and --duration cut a test clip first. Needs ffmpeg; the work is on the GPU.
 """
 import sys
 sys.modules["torchvision"] = None      # the conda torchvision here is broken and transformers trips on it
@@ -161,14 +166,29 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+")
     p.add_argument("-o", "--out", default="stereo")
-    p.add_argument("--strength", type=float, default=3.0)
+    p.add_argument("--strength", type=float, default=None)
     p.add_argument("--zero", type=float, default=0.5)
     p.add_argument("--width", type=int, default=0)
     p.add_argument("--smooth", type=float, default=0.85)
     p.add_argument("--anaglyph", action="store_true")
+    p.add_argument("--equirect", action="store_true", help="the pictures are 360 (equirectangular, 2:1): see the end of this help")
+    p.add_argument("--depth-every", type=int, default=1, help="--equirect video: ask the model for depth every Nth frame (2 is nearly twice as fast)")
+    p.add_argument("--start", type=float, default=0, help="--equirect video: start this many seconds in")
+    p.add_argument("--duration", type=float, default=0, help="--equirect video: only this many seconds")
     a = p.parse_args()
+    a.strength = a.strength if a.strength is not None else (1.2 if a.equirect else 3.0)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    if a.equirect:
+        import equirect
+        model = DepthAnythingForDepthEstimation.from_pretrained(MODEL).cuda().half().eval()
+        conv = equirect.Stereo360(a, a.width or 2880, model)
+        for f in a.files:
+            src = Path(f)
+            print(src.name, flush=True)
+            (equirect.photo if src.suffix.lower() in PHOTOS else equirect.video)(conv, src, out, a)
+        print("written to", out.resolve())
+        return
     conv = Converter(a)
     for f in a.files:
         src = Path(f)
