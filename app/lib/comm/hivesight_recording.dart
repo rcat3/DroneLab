@@ -264,10 +264,10 @@ class Recording {
       if (e.key.startsWith('media/')) e.key: [e.value.offset, e.value.size],
   };
 
-  /// The timeline's JSON text. A story has none (it has scenes): the editor and the manager's
-  /// edits are for single timelines until the story editor is built.
+  /// The timeline's JSON text. A story has none (it has scenes): the story editor reads those through [storyGraph],
+  /// and the manager's title-and-ending and trim work on single timelines.
   Future<String> timelineText() async {
-    if (isStory) throw const RecordingException("This is an interactive recording. It can't be edited here yet");
+    if (isStory) throw const RecordingException('This is an interactive recording: it has scenes, not one timeline');
     return _text('timeline.json');
   }
 
@@ -283,8 +283,9 @@ class Recording {
   }
 
   /// A story's graph and scenes, read and checked: errors in it (a goto to a scene that isn't there...) are a
-  /// [RecordingException]; warnings are left to the editor. Throws for a recording that isn't a story.
-  Future<StoryGraph> storyGraph() async {
+  /// [RecordingException]; warnings are left to the editor. With [lenient] the errors are left to the editor too (it
+  /// opens a story to put its mistakes right). A recording that isn't a story is one scene.
+  Future<StoryGraph> storyGraph({bool lenient = false}) async {
     if (!isStory) return StoryGraph.single(TimelineDoc.parse(await _text('timeline.json')));
     final texts = <String, String>{};
     for (final name in _entries.keys) {
@@ -297,7 +298,7 @@ class Recording {
         return t;
       });
       final bad = g.validate(media: mediaInfo.keys.toSet()).where((i) => i.error).toList();
-      if (bad.isNotEmpty) throw RecordingException('This story has a mistake in it: ${bad.first}');
+      if (bad.isNotEmpty && !lenient) throw RecordingException('This story has a mistake in it: ${bad.first}');
       return g;
     } on FormatException catch (e) {
       throw RecordingException("This story can't be read (${e.message})");

@@ -242,7 +242,8 @@ class Player(
                         "audio" -> soundsOf()?.play(e)
                         "audio_stop" -> soundsOf()?.stop(e)
                         "audio_ctl" -> soundsOf()?.control(e)
-                        "end" -> { ended = true }
+                        // in a story an `end` cue only sets how long its scene is: the story's own exits say what comes next
+                        "end" -> { if (runner.story.isSingle) ended = true }
                         "set_var" -> runner.setVar(e)
                         "jump", "choice" -> {
                             runner.facts = factsOf()

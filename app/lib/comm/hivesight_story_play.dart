@@ -9,6 +9,7 @@
 /// vars: {'score': 5})`.
 library;
 
+import 'hivesight_condition.dart';
 import 'hivesight_story.dart';
 import 'hivesight_timeline.dart';
 
@@ -22,6 +23,16 @@ class StoryEvent {
   const StoryEvent(this.at, this.step);
   @override
   String toString() => '${at.toStringAsFixed(1)} s: $step';
+}
+
+/// A line for the simulate panel: what a cue did (a variable set, which option a choice took).
+class StoryNote {
+  final double at;
+  final String scene;
+  final String text;
+  const StoryNote(this.at, this.scene, this.text);
+  @override
+  String toString() => '${at.toStringAsFixed(1)} s, $scene: $text';
 }
 
 class StoryPlayback {
@@ -42,6 +53,9 @@ class StoryPlayback {
 
   /// Where it has been, from the entry scene on.
   final List<StoryEvent> log = [];
+
+  /// What the cues did on the way, in words: `set_var`s and which way each `choice` or `jump` went.
+  final List<StoryNote> notes = [];
 
   int _next = 0;
 
@@ -127,8 +141,26 @@ class StoryPlayback {
     switch (e['type']) {
       case 'set_var':
         runner.setVar(e);
+        notes.add(StoryNote(clock, scene, '${e['name']} is now ${runner.vars[e['name']]}'));
       case 'jump' || 'choice':
+        final from = scene;
+        if (e['type'] == 'choice') {
+          final v = runner.values;
+          final opts = (e['options'] as List? ?? const []);
+          final i = opts.indexWhere((o) => Cond.parse('${(o as Map)['when']}').holds(v));
+          notes.add(
+            StoryNote(clock, from, i < 0 ? 'choice: nothing held, took the default' : 'choice: took "${(opts[i] as Map)['when']}"'),
+          );
+        }
         _take(runner.cue(e));
+    }
+  }
+
+  /// Plays on until the next scene change or the end, or [limit] seconds pass. For stepping through a story.
+  void step({double limit = 3600, double slice = 0.25}) {
+    final before = log.length;
+    for (var spent = 0.0; !over && log.length == before && spent < limit; spent += slice) {
+      advance(slice);
     }
   }
 

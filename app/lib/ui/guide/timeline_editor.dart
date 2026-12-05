@@ -20,6 +20,7 @@ import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_media_probe.dart';
 import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_recording.dart';
+import '../../comm/hivesight_story_edit.dart';
 import '../../comm/hivesight_synth.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
@@ -29,6 +30,8 @@ import '../theme.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
 import 'eye_box.dart';
+import 'story_editor.dart';
+import 'story_forms.dart';
 import 'timeline_inspector.dart';
 import 'timeline_view.dart';
 import 'timeline_preview.dart';
@@ -37,6 +40,20 @@ import 'timeline_util.dart';
 
 export 'timeline_preview.dart' show PreviewView, VideoPane, SoundBank, PreRoll;
 export 'timeline_util.dart' show mediaKindOf, cueSummary, clipSummary, titleWithoutEdited;
+
+/// A scene of a story being edited here: the editor hands the timeline back (and any files added) instead of saving.
+class SceneEditing {
+  final StoryDraft draft;
+  final String id;
+  const SceneEditing(this.draft, this.id);
+}
+
+/// What the editor hands back for a scene: its timeline and every file the story's recording holds now.
+class SceneEdit {
+  final TimelineDoc doc;
+  final List<EditedMedia> files;
+  const SceneEdit(this.doc, this.files);
+}
 
 /// The editor's start: a recording to open, or a new one from nothing.
 Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool create}) async {
@@ -75,6 +92,15 @@ Future<void> openInEditor(BuildContext context, HiveSightGuide g, String path) a
   final messenger = ScaffoldMessenger.of(context);
   try {
     final r = await Recording.open(path);
+    if (r.isStory) {
+      final graph = await r.storyGraph(lenient: true);
+      await nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => StoryEditorPage(g: g, source: r, draft: StoryDraft.fromGraph(graph), files: r.mediaFiles),
+        ),
+      );
+      return;
+    }
     final doc = TimelineDoc.parse(await r.timelineText());
     await nav.push(
       MaterialPageRoute<void>(
@@ -140,6 +166,9 @@ class TimelineEditorPage extends StatefulWidget {
 
   /// What is known about the files already (null: a new one finds out as it goes).
   final MediaProbe? probe;
+
+  /// Set when this is a scene of a story: Done hands the timeline back to the story map instead of saving a recording.
+  final SceneEditing? scene;
   const TimelineEditorPage({
     super.key,
     required this.g,
@@ -147,6 +176,7 @@ class TimelineEditorPage extends StatefulWidget {
     required this.doc,
     this.initialFiles = const [],
     this.probe,
+    this.scene,
   });
 
   @override
@@ -172,6 +202,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   /// several (choosing with Shift or Ctrl, or a box drawn on the tracks).
   set _sel(int? v) {
     _selRaw = v;
+    if (v != null) _storySel = null;
     _picked
       ..clear()
       ..addAll([?v]);
@@ -191,7 +222,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   double _zoom = 40; // pixels a second
   bool _dirty = false;
   bool _saving = false;
-  bool _mediaTab = true;
+  /// The left panel: 0 media, 1 cues, 2 the story's (only in a scene).
+  int _leftTab = 0;
+
+  /// The story cue being edited (one of [ClipDoc.others]), in a scene.
+  Map<String, dynamic>? _storySel;
+  DateTime? _lastStoryEdit;
   bool _snap = true;
 
   // A drag in progress: the clip as it was and the whole recording as it was (for undo)
@@ -386,6 +422,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       doc = clips.toTimeline();
       _sel = null;
       _selT = null;
+      _storySel = null;
       _version++;
       _dirty = true;
     });
@@ -572,7 +609,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   /// Whether it is all right to leave: nothing has changed, or the person saved or threw the changes away. Asks if there
   /// are changes that haven't been kept.
   Future<bool> _leave() async {
-    if (!_dirty) return true;
+    if (!_dirty || widget.scene != null) return true;
     final choice = await showDialog<String>(
       context: context,
       builder: (d) => AlertDialog(
@@ -605,14 +642,38 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
-        if (!didPop && await _leave() && context.mounted) Navigator.of(context).pop();
+        if (didPop) return;
+        if (widget.scene != null) {
+          _done(); // the story keeps what has been done here, and its own checks say what is wrong
+        } else if (await _leave() && context.mounted) {
+          Navigator.of(context).pop();
+        }
       },
       child: Scaffold(
         appBar: AppBar(
           title: Text(
-            _source == null ? 'New recording' : 'Edit: ${_source!.title.isEmpty ? 'Untitled' : _source!.title}',
+            widget.scene != null
+                ? 'Scene ${widget.scene!.id}'
+                : _source == null
+                ? 'New recording'
+                : 'Edit: ${_source!.title.isEmpty ? 'Untitled' : _source!.title}',
           ),
           actions: [
+            if (widget.scene != null)
+              FilledButton.icon(
+                onPressed: _done,
+                icon: const Icon(Icons.account_tree_outlined),
+                label: const Text('Back to the story map'),
+              )
+            else ...[
+              TextButton.icon(
+                onPressed: problems.isNotEmpty ? null : _makeInteractive,
+                icon: const Icon(Icons.account_tree_outlined),
+                label: const Text('Make interactive…'),
+              ),
+              const SizedBox(width: 8),
+            ],
+            if (widget.scene == null)
             FilledButton.icon(
               onPressed: _saving || problems.isNotEmpty || widget.g.comm.identity == null ? null : _save,
               icon: const Icon(Icons.save_outlined),
@@ -664,6 +725,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   }
 
   Widget _inspectorPanel() {
+    if (_storySel != null && clips.others.any((c) => identical(c, _storySel))) return _storyInspector(_storySel!);
     if (_selT != null && _selT! < clips.clips.length) return _transitionInspector(_selT!);
     if (_picked.length > 1) return _multiInspector();
     final c = _clip;
@@ -743,17 +805,25 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     children: [
       Padding(
         padding: const EdgeInsets.all(8),
-        child: SegmentedButton<bool>(
+        child: SegmentedButton<int>(
           showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: true, label: Text('Media'), icon: Icon(Icons.perm_media_outlined, size: 16)),
-            ButtonSegment(value: false, label: Text('Cues'), icon: Icon(Icons.add_box_outlined, size: 16)),
+          segments: [
+            const ButtonSegment(value: 0, label: Text('Media'), icon: Icon(Icons.perm_media_outlined, size: 16)),
+            const ButtonSegment(value: 1, label: Text('Cues'), icon: Icon(Icons.add_box_outlined, size: 16)),
+            if (widget.scene != null)
+              const ButtonSegment(value: 2, label: Text('Story'), icon: Icon(Icons.account_tree_outlined, size: 16)),
           ],
-          selected: {_mediaTab},
-          onSelectionChanged: (v) => setState(() => _mediaTab = v.first),
+          selected: {_leftTab},
+          onSelectionChanged: (v) => setState(() => _leftTab = v.first),
         ),
       ),
-      Expanded(child: _mediaTab ? _mediaList() : _cueList()),
+      Expanded(
+        child: switch (_leftTab) {
+          0 => _mediaList(),
+          1 => _cueList(),
+          _ => _storyList(),
+        },
+      ),
     ],
   );
 
@@ -2118,6 +2188,17 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           onMarquee: _marquee,
           markers: _markers,
           onMarkerRemove: (m) => setState(() => _markers.remove(m)),
+          storyCues: [
+            for (final c in clips.others)
+              if (isStoryCue(c)) c,
+          ],
+          selectedStoryCue: _storySel,
+          onStoryCue: (c) => setState(() {
+            _sel = null;
+            _selT = null;
+            _storySel = c;
+            _leftTab = widget.scene != null ? 2 : _leftTab;
+          }),
           selectedTransition: _selT,
           onSelectTransition: (i) => setState(() {
             _selT = i;
@@ -2563,6 +2644,138 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           ),
         );
       },
+    );
+  }
+
+  // ------------------------------------------------------------------------ story
+  /// What the scene is checked against: the story, with this scene as it is now (not as it was when it was opened).
+  StoryDraft get _story => widget.scene!.draft.withSceneDoc(widget.scene!.id, doc);
+
+  /// A change to a story cue. Typing makes many changes: those close together are one step to undo.
+  void _storyEdit(void Function() change) {
+    final now = DateTime.now();
+    final close = _lastStoryEdit != null && now.difference(_lastStoryEdit!) < const Duration(seconds: 1) && _undo.isNotEmpty;
+    _lastStoryEdit = now;
+    if (!close) {
+      _edit(change);
+      return;
+    }
+    setState(() {
+      change();
+      doc = clips.toTimeline();
+      _dirty = true;
+    });
+  }
+
+  void _addStoryCue(String type) {
+    final cue = newStoryCue(_story, widget.scene!.id, type, double.parse(_t.toStringAsFixed(2)));
+    _lastStoryEdit = null;
+    _edit(() => clips.others.add(cue));
+    setState(() {
+      _sel = null;
+      _storySel = cue;
+    });
+  }
+
+  Widget _storyList() {
+    final cues = [
+      for (final c in clips.others)
+        if (isStoryCue(c)) c,
+    ]..sort((a, b) => TimelineDoc.timeOf(a).compareTo(TimelineDoc.timeOf(b)));
+    return ListView(
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Text(
+            'Cues that run the story. They go at the playhead, and show as flags on the ruler.',
+            style: TextStyle(color: Kc.dim, fontSize: 12),
+          ),
+        ),
+        for (final (type, label) in const [
+          ('marker', 'Marker: a place to jump to'),
+          ('set_var', 'Set a variable'),
+          ('jump', 'Jump to another scene'),
+          ('choice', 'Choice: go by a condition'),
+        ])
+          ListTile(
+            dense: true,
+            leading: Icon(storyCueIcon(type)),
+            title: Text(label),
+            onTap: () => _addStoryCue(type),
+          ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 2),
+          child: Text('In this scene', style: TextStyle(color: Kc.muted, fontSize: 12)),
+        ),
+        if (cues.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Text('None yet.', style: TextStyle(color: Kc.dim, fontSize: 12)),
+          ),
+        for (final c in cues)
+          ListTile(
+            dense: true,
+            selected: identical(c, _storySel),
+            leading: Icon(storyCueIcon('${c['type']}'), color: Kc.pink),
+            title: Text(storyCueSummary(c), overflow: TextOverflow.ellipsis),
+            subtitle: Text(clock(TimelineDoc.timeOf(c))),
+            trailing: IconButton(
+              tooltip: 'Remove',
+              icon: const Icon(Icons.delete_outline, size: 18),
+              onPressed: () {
+                _lastStoryEdit = null;
+                _edit(() => clips.others.removeWhere((o) => identical(o, c)));
+                if (identical(_storySel, c)) setState(() => _storySel = null);
+              },
+            ),
+            onTap: () => setState(() {
+              _sel = null;
+              _selT = null;
+              _storySel = c;
+              _seek(TimelineDoc.timeOf(c));
+            }),
+          ),
+      ],
+    );
+  }
+
+  Widget _storyInspector(Map<String, dynamic> cue) => ListView(
+    key: ValueKey('story-${identityHashCode(cue)}-$_version'),
+    padding: const EdgeInsets.all(16),
+    children: [
+      StoryCueEditor(
+        draft: _story,
+        scene: widget.scene!.id,
+        cue: cue,
+        edit: _storyEdit,
+        onTime: (t) => _storyEdit(() => cue['t'] = double.parse(t.toStringAsFixed(3))),
+      ),
+    ],
+  );
+
+  /// Hands the timeline back to the story map.
+  void _done() {
+    clips.onEnd = 'stop';
+    doc.onEnd = 'stop';
+    Navigator.of(context).pop(SceneEdit(TimelineDoc.parse(doc.toText()), _files.values.toList()));
+  }
+
+  /// Makes this recording the first scene of a story, and opens the story map on it.
+  Future<void> _makeInteractive() async {
+    final draft = StoryDraft.promote(TimelineDoc.parse(doc.toText()));
+    final nav = Navigator.of(context);
+    await nav.push(
+      MaterialPageRoute<void>(
+        builder: (_) => StoryEditorPage(
+          g: widget.g,
+          source: null,
+          draft: draft,
+          files: _files.values.toList(),
+          title: _source == null ? 'New story' : '${titleWithoutEdited(_source!.title)} (interactive)',
+          about: _source?.description ?? '',
+          startDirty: true,
+        ),
+      ),
     );
   }
 

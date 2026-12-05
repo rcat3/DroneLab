@@ -14,8 +14,11 @@ import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_clips.dart';
 import '../../comm/hivesight_media_probe.dart';
+import '../../comm/hivesight_story_edit.dart' show storyCueSummary;
+import '../../comm/hivesight_timeline.dart' show TimelineDoc;
 import '../theme.dart';
 import 'eye_box.dart';
+import 'story_forms.dart' show storyCueIcon;
 import 'timeline_util.dart';
 
 const timelineLabelWidth = 112.0;
@@ -148,6 +151,12 @@ class TimelineView extends StatelessWidget {
   /// Zoom by [factor] with the time at [dx] pixels in staying where it is (Ctrl and the wheel).
   final void Function(double factor, double dx) onZoom;
 
+  /// A story's cues (marker, set_var, jump, choice) in the scene being edited: flags on the ruler, the chosen one
+  /// lit, and a click on one. They are cues of the recording, not clips.
+  final List<Map<String, dynamic>> storyCues;
+  final Map<String, dynamic>? selectedStoryCue;
+  final void Function(Map<String, dynamic> cue)? onStoryCue;
+
   const TimelineView({
     super.key,
     required this.doc,
@@ -176,6 +185,9 @@ class TimelineView extends StatelessWidget {
     this.onEndStart,
     this.onEndDrag,
     this.onEndEnd,
+    this.storyCues = const [],
+    this.selectedStoryCue,
+    this.onStoryCue,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -233,6 +245,7 @@ class TimelineView extends StatelessWidget {
                           children: [
                             _ruler(width),
                             for (final m in markers) _marker(m),
+                            for (final c in storyCues) _storyCue(c),
                             for (var i = 0; i < rows; i++) _rowBackground(i, width),
                             Positioned(
                               left: 0,
@@ -395,6 +408,45 @@ class TimelineView extends StatelessWidget {
       ),
     ),
   );
+
+  Widget _storyCue(Map<String, dynamic> c) {
+    final at = TimelineDoc.timeOf(c);
+    final sel = identical(c, selectedStoryCue);
+    return Positioned(
+      left: at * zoom - 2,
+      top: 3,
+      height: timelineRulerHeight - 8,
+      child: Tooltip(
+        message: '${clock(at)}  ${storyCueSummary(c)}',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onStoryCue?.call(c),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: BoxDecoration(
+              color: sel ? Kc.pink : Kc.raised,
+              border: Border.all(color: Kc.pink, width: 1),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(storyCueIcon('${c['type']}'), size: 12, color: sel ? Colors.black : Kc.pink),
+                if (c['type'] == 'marker')
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2),
+                    child: Text(
+                      '${c['name'] ?? ''}',
+                      style: TextStyle(fontSize: 10, color: sel ? Colors.black : Kc.text),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _ruler(double width) {
     final step = labelStep(zoom);

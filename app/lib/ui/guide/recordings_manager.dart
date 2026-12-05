@@ -12,6 +12,7 @@ import '../../comm/hivesight_export.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
+import '../../comm/hivesight_story_edit.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_trim.dart';
 import '../hivesight_share_dialog.dart';
@@ -19,6 +20,7 @@ import '../theme.dart';
 import 'export_video_dialog.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
+import 'story_editor.dart';
 import 'timeline_editor.dart' show openInEditor, startEditor;
 
 Future<void> showRecordingsManager(BuildContext context, HiveSightGuide g) =>
@@ -133,6 +135,33 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
 
   Future<void> _share(Recording r) => showShareDialog(context, r);
 
+  /// Opens the story map with this recording as its first scene.
+  Future<void> _makeInteractive(_Item i) async {
+    final r = i.r!;
+    try {
+      final draft = StoryDraft.promote(TimelineDoc.parse(await r.timelineText()));
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => StoryEditorPage(
+            g: g,
+            source: null,
+            draft: draft,
+            files: r.mediaFiles,
+            title: '${r.title} (interactive)',
+            about: r.description,
+            startDirty: true,
+          ),
+        ),
+      );
+    } on RecordingException catch (e) {
+      _say("Can't open that: $e");
+    } on FormatException {
+      _say("Can't open that: its timeline can't be read");
+    }
+    await _load();
+  }
+
   Future<void> _showInFolder(_Item i) async {
     try {
       await Process.run('xdg-open', [File(i.path).parent.path]);
@@ -180,8 +209,9 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     final title = TextEditingController(text: r.title);
     final about = TextEditingController(text: r.description);
     var rename = true;
-    final timelineText = await r.timelineText();
-    final wasLoop = TimelineDoc.parse(timelineText).onEnd == 'loop';
+    final story = r.isStory;
+    final timelineText = story ? '' : await r.timelineText();
+    final wasLoop = !story && TimelineDoc.parse(timelineText).onEnd == 'loop';
     var loop = wasLoop;
     if (!mounted) return;
     final ok = await showDialog<bool>(
@@ -210,6 +240,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                   maxLines: 6,
                   maxLength: maxRecordingDescription,
                 ),
+                if (!story)
                 DropdownButtonFormField<bool>(
                   initialValue: loop,
                   decoration: const InputDecoration(
@@ -258,6 +289,22 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     try {
       await runWithProgress(context, 'Saving', (report) async {
         report('Writing the recording again', null);
+        if (story) {
+          final draft = StoryDraft.fromGraph(await r.storyGraph(lenient: true));
+          await writeStoryRecording(
+            i.path,
+            me: me,
+            authorName: g.comm.server.username,
+            title: t,
+            description: a,
+            graphText: draft.graphText(),
+            sceneTexts: draft.sceneTexts(),
+            media: r.mediaFiles,
+            origin: r.origin,
+            created: r.created,
+            progress: (done, total) => report('Writing the recording', done / total),
+          );
+        } else {
         await writeEditedRecording(
           i.path,
           me: me,
@@ -273,6 +320,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           progress: (done, total) =>
               report('Writing the recording', done / total),
         );
+        }
         if (rename) {
           final dir = File(i.path).parent.path;
           final to = await _freePath(dir, _safeName(t), except: i.path);
@@ -412,6 +460,14 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           ),
           TextButton.icon(
             onPressed: () async {
+              await startNewStory(context, g);
+              await _load();
+            },
+            icon: const Icon(Icons.account_tree_outlined),
+            label: const Text('New story'),
+          ),
+          TextButton.icon(
+            onPressed: () async {
               await startEditor(context, g, create: false);
               await _load();
             },
@@ -511,6 +567,8 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                 _share(r);
               case 'rename':
                 _rename(i);
+              case 'interactive':
+                _makeInteractive(i);
               case 'trim':
                 _trim(i);
               case 'export':
@@ -539,14 +597,19 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                     : 'Title and description… (yours only)',
               ),
             ),
+            if (!r.isStory)
+              const PopupMenuItem(
+                value: 'interactive',
+                child: Text('Make interactive…'),
+              ),
             PopupMenuItem(
               value: 'trim',
-              enabled: r.features.contains('video') && canTrimVideos,
+              enabled: r.features.contains('video') && canTrimVideos && !r.isStory,
               child: const Text('Trim videos…'),
             ),
             PopupMenuItem(
               value: 'export',
-              enabled: canExportVideo,
+              enabled: canExportVideo && !r.isStory,
               child: const Text('Export as video (3D or one eye)…'),
             ),
             const PopupMenuItem(

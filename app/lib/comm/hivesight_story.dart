@@ -194,7 +194,10 @@ class StoryGraph {
   final Map<String, Object?> vars;
   final Map<String, StoryScene> scenes;
 
-  StoryGraph(this.entry, this.vars, this.scenes);
+  /// Where the story map editor draws each scene (x, y). Only the editor reads it; players ignore it.
+  final Map<String, (double, double)> layout;
+
+  StoryGraph(this.entry, this.vars, this.scenes, {this.layout = const {}});
 
   /// One scene, played as it is.
   factory StoryGraph.single(TimelineDoc doc, {String file = 'timeline.json'}) =>
@@ -219,7 +222,17 @@ class StoryGraph {
     }
     final entry = m['entry'];
     if (entry is! String) throw const FormatException('A story needs an entry scene');
-    return StoryGraph(entry, Map<String, Object?>.from((m['vars'] as Map?) ?? const {}), scenes);
+    final layout = <String, (double, double)>{};
+    final lay = m['layout'];
+    if (lay is Map) {
+      for (final e in lay.entries) {
+        final v = e.value;
+        if (scenes.containsKey('${e.key}') && v is List && v.length == 2 && v[0] is num && v[1] is num) {
+          layout['${e.key}'] = ((v[0] as num).toDouble(), (v[1] as num).toDouble());
+        }
+      }
+    }
+    return StoryGraph(entry, Map<String, Object?>.from((m['vars'] as Map?) ?? const {}), scenes, layout: layout);
   }
 
   /// graph.json's text (the timelines are their own files).
@@ -231,6 +244,7 @@ class StoryGraph {
       for (final s in scenes.values)
         s.id: {'timeline': s.file, if (s.next != null) 'next': s.next!.toJson()},
     },
+    if (layout.isNotEmpty) 'layout': {for (final e in layout.entries) e.key: [e.value.$1, e.value.$2]},
   });
 
   /// The names of the Ends, in no particular order.
