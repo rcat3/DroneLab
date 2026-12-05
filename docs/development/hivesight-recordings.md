@@ -276,7 +276,7 @@ in the test environment; `SoundBank` respects it too).
 
 A recording can also be made from nothing (the pencil menu, "Make a new recording"): it starts on black with an
 end at 10 seconds. "Pictures, videos and sound…" and the media panel add files from disk (a picture, a video or sound the
-phone plays, found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`) and goes in
+phone plays, found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`: the system's `sha256sum`/`shasum`/`certutil` with a Dart fallback, the CRC-32 in an isolate, results cached by path+size+mtime in `media-hashes.json` in the support folder) and goes in
 under `media/<name>`. Files no cue uses are left out when it is saved. "Built-in logo…" adds one of the sender's built-in
 videos (the logos, from `hivesight-sender/builtin`) as a looping picture, the way a recording made live keeps them.
 
@@ -328,7 +328,7 @@ one at `alpha`. A video that was on keeps playing under the dissolve (muted), un
 
 ## 360 videos (layout `eq`)
 
-A picture cue's video can have `layout: "eq"`: one equirectangular (360°) video for both eyes, videos only (a still with `eq` is refused). Export one from Insta360 Studio as an ordinary MP4 (the X4's own `.insv` files are dual-fisheye, not equirectangular).
+A picture cue's video can have `layout: "eq"`: one equirectangular (360°) video for both eyes (a still can be `eq` too; stills decode up to 6144 px wide for `eq`). Export one from Insta360 Studio as an ordinary MP4 (the X4's own `.insv` files are dual-fisheye, not equirectangular).
 
 - Vessel: `StereoRenderer` turns each lens position (the tan-angle point `q`, after the lens correction) into a direction, takes it through `uHead` into the world and wraps the video round the sphere (`uEq`, in `pic()`). The words, spiral and light pulse stay head-locked. `HeadTracker` supplies `uHead` from the game rotation vector (no compass), remapped for the screen's rotation. A 360 picture starts straight ahead (it recenters when it comes on), and a double tap recenters.
 - Preview and export have no head: `Renderer._equirect` looks along `Renderer.view` (yaw, pitch degrees; `export.py --look YAW,PITCH`, default straight ahead). Mono only; the picture's field is the same as for flat pictures.
