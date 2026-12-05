@@ -43,6 +43,7 @@ class SenderOptions {
   final bool audio; // the Guide's voice at all
   final String mediaDir; // '' for ~/Videos
   final String musicDir; // '' for ~/Music
+  final bool program360; // a 360 session: one equirectangular picture, not two eyes side by side
 
   const SenderOptions({
     this.camera = '',
@@ -55,6 +56,7 @@ class SenderOptions {
     this.audio = true,
     this.mediaDir = '',
     this.musicDir = '',
+    this.program360 = false,
   });
 
   SenderOptions copyWith({
@@ -68,6 +70,7 @@ class SenderOptions {
     bool? audio,
     String? mediaDir,
     String? musicDir,
+    bool? program360,
   }) => SenderOptions(
     camera: camera ?? this.camera,
     format: format ?? this.format,
@@ -79,6 +82,7 @@ class SenderOptions {
     audio: audio ?? this.audio,
     mediaDir: mediaDir ?? this.mediaDir,
     musicDir: musicDir ?? this.musicDir,
+    program360: program360 ?? this.program360,
   );
 
   Map<String, Object> toJson() => {
@@ -92,6 +96,7 @@ class SenderOptions {
     'audio': audio,
     'mediaDir': mediaDir,
     'musicDir': musicDir,
+    'program360': program360,
   };
 
   static SenderOptions fromJson(Map<String, dynamic> j) => SenderOptions(
@@ -105,6 +110,7 @@ class SenderOptions {
     audio: j['audio'] as bool? ?? true,
     mediaDir: j['mediaDir'] as String? ?? '',
     musicDir: j['musicDir'] as String? ?? '',
+    program360: j['program360'] as bool? ?? false,
   );
 
   List<String> get args => [
@@ -120,6 +126,7 @@ class SenderOptions {
     if (!audio) '--no-audio' else if (mic.isNotEmpty) ...['--mic', mic],
     if (mediaDir.isNotEmpty) ...['--media-dir', mediaDir],
     if (musicDir.isNotEmpty) ...['--music-dir', musicDir],
+    if (program360) ...['--program', '360'],
   ];
 }
 
@@ -259,7 +266,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     options = o;
     await _prefs!.setString('hiveSightSender', jsonEncode(o.toJson()));
     notifyListeners();
-    if (state == SenderState.running && linked && o.audio == old.audio) {
+    if (state == SenderState.running && linked && o.audio == old.audio && o.program360 == old.program360) {
       _send({
         'type': 'capture',
         'device': o.camera,
@@ -709,6 +716,9 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// Something the sender said for the Guide to see.
   final notices = StreamController<String>.broadcast();
 
+  /// A 2:1 video was picked in an ordinary session: the file's name, so the page can offer a 360° session.
+  final offer360 = StreamController<String>.broadcast();
+
   /// Who comes and goes: "Pup joined", "Pup left", for a brief note that doesn't get in the way.
   final presence = StreamController<String>.broadcast();
   bool _clientsSeen = false;
@@ -794,6 +804,8 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         });
       case 'notice':
         notices.add(m['text'] as String? ?? '');
+      case 'offer_360':
+        offer360.add(m['file'] as String? ?? '');
       case 'recording_prep':
         final of = (m['of'] as num?)?.toDouble() ?? 0;
         preparing = (

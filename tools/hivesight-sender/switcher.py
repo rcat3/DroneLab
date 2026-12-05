@@ -26,6 +26,7 @@ gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst  # noqa: E402
 
 import audiomix  # noqa: E402
+import numpy as np  # noqa: E402
 import stills  # noqa: E402
 
 log = logging.getLogger("hivesight")
@@ -34,6 +35,18 @@ EYE_W, EYE_H, FPS = 1280, 720, 30
 W, H = EYE_W * 2, EYE_H
 PROGRAM_CAPS = f"video/x-raw,format=I420,width={W},height={H},framerate={FPS}/1"
 TICK_MS = 33
+PROGRAM_360 = False     # a 360 session: the program is one equirectangular picture, not two eyes side by side
+
+
+def configure_program(w: int, h: int) -> None:
+    """Makes the program one mono 360 picture of w x h (an equirectangular frame is 2:1) instead of the two eyes
+    side by side. Call it before anything is built; the sources then fit what they play to it."""
+    global EYE_W, EYE_H, W, H, PROGRAM_CAPS, PROGRAM_360
+    # A 360 video fills the frame. Anything else (flat, or a stereo pair) is two 16:9 eyes side by side along its
+    # top, as big as they go, and the Vessel crops to them (layout "psbs")
+    EYE_W, W, H, PROGRAM_360 = w // 2, w, h, True
+    EYE_H = EYE_W * 9 // 16 // 2 * 2
+    PROGRAM_CAPS = f"video/x-raw,format=I420,width={W},height={H},framerate={FPS}/1"
 
 
 # ---------------------------------------------------------- transitions
@@ -112,6 +125,9 @@ def program_desc(encoder_chain: str, dscp: int, latency_ms: int = 60) -> str:
 def arrange(layout: str, sw: int, sh: int) -> str:
     """Pipeline text from a decoded I420 picture of sw x sh to one program
     frame, ending in the appsink 'vsink' (the caller sets its sync)."""
+    if PROGRAM_360 and layout == "eq":     # one picture for both eyes, whole: the phone looks into it
+        return (f"queue max-size-buffers=3 ! videoscale add-borders=true ! "
+                f"video/x-raw,width={W},height={H},pixel-aspect-ratio=1/1 ! ")
     left, right, stretch = stills.eye_regions(layout, sw, sh)
 
     def eye(r, n):
@@ -276,7 +292,11 @@ class CameraSource(_PipelineSource):
 
     def __init__(self, args, on_error):
         self.name = "test pattern" if args.test_pattern else args.device
-        if args.test_pattern:
+        if args.test_pattern and PROGRAM_360:
+            desc = (f"videotestsrc is-live=true pattern=ball ! video/x-raw,width={W},height={H},framerate={FPS}/1 ! "
+                    "textoverlay text=360 font-desc=\"Sans 72\" valignment=center ! timeoverlay font-desc=\"Sans 48\" ! "
+                    f"videoconvert ! {PROGRAM_CAPS} ! appsink name=vsink")
+        elif args.test_pattern:
             eyes = "".join(
                 f" videotestsrc is-live=true pattern=ball ! video/x-raw,width={EYE_W},height={EYE_H},"
                 f"framerate={FPS}/1 ! textoverlay text={label} font-desc=\"Sans 36\" valignment=top ! "
@@ -505,6 +525,10 @@ class ImageSource(Source):
 
     def _render(self):
         rgb = stills.render_program(self.im, self.layout, EYE_W, EYE_H, self.zoom, self.x, self.y, self.fit)
+        if rgb.shape[0] < H:        # a 360 session's frame is taller than the eyes: black below them
+            rgb = np.vstack([rgb, np.zeros((H - rgb.shape[0], rgb.shape[1], 3), np.uint8)])
+        if rgb.shape[1] < W:
+            rgb = np.hstack([rgb, np.zeros((rgb.shape[0], W - rgb.shape[1], 3), np.uint8)])
         self.buf = Gst.Buffer.new_wrapped(stills.to_i420(rgb))
 
     def place(self, zoom: float, x: float, y: float, layout: str | None = None, fit: str | None = None):
@@ -607,7 +631,7 @@ class Switcher:
         return False
 
     # ---- a look at the program ----
-    PROGRAM_JPEG_STEP = 2               # every 2nd pixel: 1280x360, both eyes
+    PROGRAM_JPEG_STEP = 2               # every 2nd pixel: 1280x360, both eyes (a 360 program: every 4th)
     PROGRAM_JPEG_QUALITIES = (70, 55, 40)
 
     def program_jpeg(self, max_bytes: int, timeout_s: float = 0.4) -> bytes | None:
@@ -626,7 +650,7 @@ class Switcher:
             return None
         try:
             for q in self.PROGRAM_JPEG_QUALITIES:
-                jpeg = stills.i420_to_jpeg(info.data, W, H, step=self.PROGRAM_JPEG_STEP, quality=q)
+                jpeg = stills.i420_to_jpeg(info.data, W, H, step=self.PROGRAM_JPEG_STEP * (2 if PROGRAM_360 else 1), quality=q)
                 if len(jpeg) <= max_bytes:
                     break
             return jpeg
@@ -650,10 +674,26 @@ class Switcher:
                 "transition": None if t is None else {"to": t["src"].spec(), "phase": t["phase"],
                                                      "progress": round(t.get("p", 0.0), 2)}}
 
+    @staticmethod
+    def packing(src: "Source | None") -> str:
+        """How a source fills the program in a 360 session: eq (the whole frame) or psbs (eyes along the top)."""
+        return "eq" if PROGRAM_360 and getattr(src, "layout", None) == "eq" else "psbs"
+
+    def shown(self) -> "Source | None":
+        """The source whose picture is on screen now, for telling the Vessels how it is packed: the new one once a
+        fade has gone through black."""
+        t = self.trans
+        if t is not None and t["phase"] == "ramp" and (t["p"] >= 0.5 or t["effect"] != "fade"):
+            return t["src"]
+        return self.on_air
+
     def take(self, src: Source, effect: str | None = None, secs: float | None = None):
         """Put [src] on air by [effect]. Nothing on air yet: a cut."""
         effect = effect if effect in EFFECTS else self.effect
         secs = self.secs if secs is None else max(0.0, float(secs))
+        cur_src = self.slots[self.program].source
+        if PROGRAM_360 and cur_src is not None and self.packing(cur_src) != self.packing(src):
+            effect, secs = "fade", max(secs, 0.6)      # the frame is packed another way: through black, never mixed
         if self.pv is not None and (src.kind == "camera" or self.pv.kind == src.kind == "camera"):
             self.preview(None)          # the camera's wanted for the program
         if self.trans is not None:
@@ -704,6 +744,9 @@ class Switcher:
         p = 1.0 if secs <= 0 else min(1.0, (now - t["t0"]) / secs)
         t["p"] = p
         TRANSITIONS[t["effect"]].apply(p, cur, free)
+        if PROGRAM_360 and p >= 0.5 and not t.get("flipped"):
+            t["flipped"] = True
+            self.on_change()                        # halfway through the fade: the Vessels are told the new packing
         if p >= 1.0:
             self._finish()
             return False
