@@ -28,9 +28,20 @@ import org.json.JSONObject
  * [startAt] carries on from a place in it: what has been set, said, shown and
  * played by then is brought up to date first (a video or a track starts at the
  * right point in itself), then the clock runs on from there.
+ *
+ * An interactive recording ([Story]) is several of these timelines; the [runner] says which one plays and what
+ * its `jump` and `choice` cues and its end lead to. A scene swap replaces the events and the clock and does
+ * nothing else, so a jump carries on by default: sound, toys, settings and ramps go on from where they were
+ * and the new scene's cues change what they say. A jump to a place in the scene (`at`) first brings up what
+ * the scene's own cues before it said (catchUp), still without stopping what they say nothing about. A
+ * `cut` jump stops everything ([onCut]), sets the scene's `start` and then does the same. Everything a
+ * scene sets goes through the same paths as a single timeline's: [Params] (and the light pulse's consent),
+ * the Vessel's toy permissions behind [HiveSightActivity.onToys], so no branch can get past a limit.
+ * Scene changes keep the position ([position], [duration]) in the scene playing.
  */
 class Player(
-    timeline: String,
+    /** Which scene is playing and what comes next: one run of the story, kept by the view across pauses and seeks. */
+    private val runner: StoryRunner,
     private val wordsOf: () -> Words,
     /** The pictures of this recording (null for one with none). */
     private val picturesOf: () -> Pictures? = { null },
@@ -39,34 +50,33 @@ class Player(
     /** The Vessel has agreed to the recording's toys (the app still checks its permissions). */
     private val toysOn: Boolean = false,
     private val startAt: Double = 0.0,
-    /** The recording ended (the last event, or its `end`); the view fades out. */
+    /** The recording ended (the last event, or its `end`, or an End of the story); the view fades out. */
     private val onEnd: () -> Unit,
     /** Bring the state at [startAt] up (settings, words, picture) and stop there, with no sound and no toys: a seek while paused. */
     private val startHeld: Boolean = false,
+    /** A `cut` jump: stop the sound and toys, clear the words and picture and put the settings back, before the new scene is set up. */
+    private val onCut: () -> Unit = {},
+    /** What conditions see of the phone, as [Vars.storyFacts] has it. */
+    private val factsOf: () -> Map<String, Any?> = { emptyMap() },
+    /** A scene starts playing (its length is what `remaining` counts down to). */
+    private val onScene: (Scene) -> Unit = {},
 ) {
-    private val start: JSONObject
-    private val events: List<JSONObject>
-    /** The author made it to loop (`on_end: loop`): at its end it begins again at once, with no gap. */
-    val loops: Boolean
+    private var scene: Scene = runner.current
+    private var events: List<JSONObject> = scene.events
+    /** The author made it to loop (`on_end: loop`): at its end it begins again at once, with no gap. A story goes round by its own loops. */
+    val loops: Boolean get() = runner.story.isSingle && scene.loops
+    /** The End the story came to, if it came to one. */
+    @Volatile var endName: String? = null; private set
     @Volatile private var running = false
     @Volatile private var t0 = 0L
     @Volatile var ended = false; private set
     /** Where a held player ([startHeld]) is, in seconds; -1 when it isn't held. */
     @Volatile private var heldAt = if (startHeld) startAt else -1.0
-    /** How long the recording runs: its last cue, or the end of the last ramp. */
-    val duration: Double
+    /** How long the scene playing runs: its last cue, or the end of the last ramp. */
+    @Volatile var duration: Double = scene.length; private set
     private var thread: Thread? = null
 
     private class Ramp(val path: String, val from: Float, val to: Float, val t0: Long, val ms: Long)
-
-    init {
-        val j = JSONObject(timeline)
-        start = j.optJSONObject("start") ?: JSONObject()
-        loops = j.optString("on_end") == "loop"
-        val a = j.optJSONArray("events") ?: JSONArray()
-        events = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
-        duration = events.maxOfOrNull { it.optDouble("t", 0.0) + (if (it.optString("type") == "ramp") it.optDouble("s", 0.0) else 0.0) } ?: 0.0
-    }
 
     /** Where it has got to, in seconds. */
     fun position(): Double = if (heldAt >= 0) heldAt else if (!running && t0 == 0L) startAt else (System.nanoTime() / 1_000_000L - t0) / 1000.0
@@ -157,11 +167,43 @@ class Player(
         return next
     }
 
-    private fun run() {
-        for (section in start.keys()) {
-            val sec = start.optJSONObject(section) ?: continue
+    /** The scene's `start` state, set. */
+    private fun applyStart(s: Scene) {
+        for (section in s.start.keys()) {
+            val sec = s.start.optJSONObject(section) ?: continue
             for (k in sec.keys()) setValue("$section.$k", sec.opt(k))
         }
+    }
+
+    /**
+     * Swaps to the scene [go] says, from where it says. Carrying on keeps everything going (the ramps too); a cut
+     * stops it all and sets the scene's start first. Returns where in the new scene's events the clock
+     * has got to: after a place in it, what its cues said before are brought up to date (cues that only run
+     * the story, `set_var`, `jump` and `choice`, are not run again).
+     */
+    private fun enter(go: Go, ramps: ArrayList<Ramp>, now: Long): Int {
+        scene = runner.story.scenes.getValue(go.scene)
+        events = scene.events
+        duration = scene.length
+        onScene(scene)
+        if (go.cut) {
+            ramps.clear()
+            onCut()
+            applyStart(scene)
+        }
+        t0 = now - (go.at * 1000).toLong()
+        return if (go.at > 0) catchUp(go.at, ramps, now) else 0
+    }
+
+    /** Does what the runner decided; false when the recording is over. */
+    private fun take(step: Step, ramps: ArrayList<Ramp>, now: Long): Int? = when (step) {
+        is Go -> enter(step, ramps, now)
+        is Ended -> { endName = step.name; ended = true; null }
+        else -> { ended = true; null }
+    }
+
+    private fun run() {
+        applyStart(scene)
         val ramps = ArrayList<Ramp>()
         val begin = System.nanoTime() / 1_000_000L
         t0 = begin - (startAt * 1000).toLong()
@@ -171,6 +213,7 @@ class Player(
             while (running) {
                 val now = System.nanoTime() / 1_000_000L
                 val t = (now - t0) / 1000.0
+                var swapped = false
                 while (next < events.size && events[next].optDouble("t", 0.0) <= t) {
                     val e = events[next++]
                     when (e.optString("type")) {
@@ -200,7 +243,14 @@ class Player(
                         "audio_stop" -> soundsOf()?.stop(e)
                         "audio_ctl" -> soundsOf()?.control(e)
                         "end" -> { ended = true }
+                        "set_var" -> runner.setVar(e)
+                        "jump", "choice" -> {
+                            runner.facts = factsOf()
+                            val n = take(runner.cue(e), ramps, now)
+                            if (n != null) { next = n; swapped = true }
+                        }
                     }
+                    if (swapped || ended) break
                 }
                 val it = ramps.iterator()
                 while (it.hasNext()) {
@@ -209,7 +259,12 @@ class Player(
                     setValue(r.path, (r.from + (r.to - r.from) * p).toDouble())
                     if (p >= 1f) it.remove()
                 }
-                if (ended || (next >= events.size && ramps.isEmpty())) break
+                if (!ended && !swapped && next >= events.size && ramps.isEmpty()) {
+                    runner.facts = factsOf()
+                    val n = take(runner.sceneEnded(), ramps, now)
+                    if (n != null) { next = n; swapped = true }
+                }
+                if (ended) break
                 Thread.sleep(20)
             }
         } catch (_: InterruptedException) {
