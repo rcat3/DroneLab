@@ -46,7 +46,7 @@ A video or a picture can be a **360° (equirectangular) one**, such as from a 36
 
 360 files are large, and a phone decodes about 3840 × 1920 (mono) or 2880 × 2880 (a stereo pair) smoothly.  A bigger source is fine to import, but scale it down first for a long recording.  Importing a multi-gigabyte file takes a while before it shows up.
 
-The editor's preview and an exported video show a flat view of the sphere, facing the front.
+The editor's preview and an ordinary exported video show a flat view of the sphere, facing the front.  To export the sphere itself, see below.
 
 `tools/mono2stereo` can make a 3D 360 video from a mono one (`mono2stereo.py --equirect FILE`).  The depth is estimated, so it is a mild effect and ragged at the edges of near things; it is worth trying on a short clip first.  The file it writes is marked as a 360 video, so YouTube and VR players treat it as one too.
 
@@ -57,6 +57,8 @@ An AI can build a recording from an idea, check it, preview it and save it, with
 ### Export a video
 
 A recording can be exported as an ordinary MP4 video, for sharing where there's no headset: **both eyes (3D)**, side by side, or **left eye only**.  It's in the recordings manager.  It can take a while for a long one.
+
+Tick **A 360° video** to export the whole sphere instead of a flat view: a 2:1 MP4 (1920 × 960 up to 3840 × 1920 for each eye) marked as 360, which YouTube and VR players let you look round.  360 pictures and videos fill the frame as they are, in stereo too (top and bottom, or side by side).  What a viewer sees locked to their head in the Vessel, such as flat pictures, words, the spiral and the vignette, is placed on the sphere straight ahead, in the middle of the frame, since a file can't follow a head.  Words in a 360 file are large and fixed in place, so check how they look.
 
 ## Sharing
 

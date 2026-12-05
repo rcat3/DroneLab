@@ -313,7 +313,7 @@ one at `alpha`. A video that was on keeps playing under the dissolve (muted), un
 
 ## Exporting as a video
 
-`tools/hivesight-sender/export.py RECORDING OUT.mp4 [--eye left|right|both] [--layout sbs|hsbs|tb|htb] [--size 1280x720] [--fps 30] [--frame picture|vessel] [--to S]` plays a recording offline into an ordinary H.264 + AAC MP4. A recording is a script, so nothing is captured: `preview.Renderer` draws every frame (one eye, no lens distortion), `exportaudio.Mixer` mixes the sound, and ffmpeg encodes both.
+`tools/hivesight-sender/export.py RECORDING OUT.mp4 [--eye left|right|both] [--layout sbs|hsbs|tb|htb] [--size 1280x720] [--fps 30] [--frame picture|vessel] [--projection flat|equirect] [--to S]` plays a recording offline into an ordinary H.264 + AAC MP4. A recording is a script, so nothing is captured: `preview.Renderer` draws every frame (one eye, no lens distortion), `exportaudio.Mixer` mixes the sound, and ffmpeg encodes both.
 
 - Frames are drawn in parallel by stretches of the timeline, each into its own MP4, then joined with the sound. Videos in the recording are read in order from one ffmpeg each (`VideoFrames`).
 - Sound follows the Vessel's AudioEngine: voice (pan, auto-pan), music, a video's own sound, tone or noise binaural beats, pink noise, with the settings looked at 20 times a second. Not included: the sound of typed words, toys.
@@ -323,6 +323,7 @@ one at `alpha`. A video that was on keeps playing under the dissolve (muted), un
 - A stereo file gets an `st3d` box (`stereo3d.py`, ffmpeg 4.4 can't write one from a filter), which is what YouTube and 3D players look for to offer it in 3D. Without it they show two flat pictures side by side.
 - In the app: the recordings manager's menu has "Export as video (3D or one eye)…" (`ui/guide/export_video_dialog.dart`, `comm/hivesight_export.dart`): eyes, layout, size, frame rate, fill the frame, then a save dialog and a progress box with Cancel. It runs `export.py --json` and reads its progress lines, like Trim does. Linux only, as the Guide is.
 - Needs only numpy, PIL and ffmpeg (the system Python has no scipy, so the noise is made with FFTs).
+- `--projection equirect` (the dialog's "A 360° video") makes each eye a whole 2:1 sphere (`--size 3840x1920`; `sbs`/`tb` for both eyes, never squeezed; tagged `st3d` + `sv3d`). `export.SphereDrawer` draws two parts with `Renderer.part`: `sphere` is the 360 pictures alone, resized to the frame (no words, spiral, vignette, fade, `fx.rotate180`); `front` is everything head-locked (flat pictures, words, spiral, vignette) as one flat view in the usual field. The front view is drawn over black and over white (`Renderer.bg`), which gives its coverage per pixel (alpha = 1 - (white - black)) and its premultiplied colour, so it is laid over the sphere with the inverse of `_equirect`'s direction maths, aimed by `--look` (default straight ahead). The fade applies to the whole frame at the end. Costs two flat draws plus a resize per frame.
 - Not done yet: a start time.
 
 ## 360 videos (layout `eq`)
