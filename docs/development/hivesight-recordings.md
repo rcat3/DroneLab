@@ -119,7 +119,7 @@ limits as in a live session.
 - The view: `Player.kt` is the clock; `HiveSightActivity` runs in a player
   mode when started with a timeline (no sockets, no decoder), and
   `StereoRenderer` has a `blank` mode that draws everything on black.
-  Leaving (volume-down held, or the app going to the background) ends the
+  Leaving (from the long-press menu, or the app going to the background) ends the
   recording for good.
 
 ## Recording from a live session

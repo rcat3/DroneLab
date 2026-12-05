@@ -218,26 +218,9 @@ class HiveSightActivity : Activity() {
         super.onPause()
     }
 
-    // ------------------------------------------------------------ exit gesture
-    // Holding volume-down for 1.5 s leaves the session, with the headset on:
-    // the view goes black at once, the Guide is told, and the Activity closes.
-    // There's no confirmation, on purpose.
-    private val exitNow = Runnable { leaveSession() }
-
-    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (e.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) ui.postDelayed(exitNow, EXIT_HOLD_MS)
-            if (e.action == KeyEvent.ACTION_UP) ui.removeCallbacks(exitNow)
-            return true // no volume change either: it's a button, not a volume control
-        }
-        if (e.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-            // Volume up shows or hides the stats
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) Params.set("view.stats", !Params.b("view.stats"))
-            return true
-        }
-        return super.dispatchKeyEvent(e)
-    }
-
+    // The volume buttons are the phone's volume (the headset's controls use them for other things);
+    // leaving is from the long-press menu: the view goes black at once, the Guide is told, and the
+    // Activity closes. There's no confirmation, on purpose.
     private fun leaveSession() {
         if (!::renderer.isInitialized || isFinishing) return
         renderer.exiting = true
@@ -313,6 +296,15 @@ class HiveSightActivity : Activity() {
             orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0)
             addView(TextView(context).apply { text = if (playing) "Playing $playTitle" else "Guided by ${session.guide}" })
             addView(reverse)
+            addView(CheckBox(context).apply {
+                text = "Show the stats"
+                isChecked = Params.b("view.stats")
+                setOnCheckedChangeListener { _, on -> Params.set("view.stats", on) }
+            })
+            addView(TextView(context).apply {
+                text = "\nVolume"
+            })
+            addView(volumeBar(this@HiveSightActivity))
             addView(TextView(context).apply {
                 text = "\nLens calibration is adjusted from the Guide page and saved on this phone."
             })
@@ -323,6 +315,7 @@ class HiveSightActivity : Activity() {
                 applyOrientation()
             }
             .setNegativeButton("Cancel", null)
+            .setNeutralButton("Leave HiveSight") { _, _ -> leaveSession() }
             .setOnDismissListener { hideSystemUi() }
             .show()
     }
@@ -361,7 +354,7 @@ class HiveSightActivity : Activity() {
         val about = intent.getStringExtra("description")?.takeIf { it.isNotEmpty() }
             ?.let { "\n\n" + if (it.length > 260) it.take(257) + "…" else it } ?: ""
         val len = intent.getIntExtra("length", 0).let { if (it > 0) "  ·  ${it / 60}:${"%02d".format(it % 60)}" else "" }
-        return "$title$by$len$about\n\nStarts in ${left / 60}:${"%02d".format(left % 60)}\nHold volume-down to leave"
+        return "$title$by$len$about\n\nStarts in ${left / 60}:${"%02d".format(left % 60)}\nLong press for the controls"
     }
 
     private fun beginPlayback() {
@@ -377,7 +370,7 @@ class HiveSightActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     /** The recording is over: fade to black, stop the toys and the light pulse and beats, and
-     *  stay in the view with a message until the usual exit (volume-down held) is used. */
+     *  stay in the view with a message until you leave from the long-press menu. */
     /** Where a recording was left, for "Carry on from": kept until it's played to its end. */
     private fun saveResume() {
         val id = intent.getStringExtra("id") ?: return
@@ -408,7 +401,7 @@ class HiveSightActivity : Activity() {
         if (isFinishing) return@Runnable
         for (l in labels) {
             l.textSize = 18f
-            l.text = "End of Recording\n\nLong press for the controls, or volume down held to exit HiveSight"
+            l.text = "End of Recording\n\nLong press for the controls, where you can leave HiveSight"
             l.alpha = 0f
             l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
         }
@@ -586,8 +579,6 @@ class HiveSightActivity : Activity() {
             current?.takeIf { it::control.isInitialized }?.control?.sendToysState(json)
         }
 
-        /** How long volume-down is held to leave the session. */
-        const val EXIT_HOLD_MS = 1500L
 
         /** A recording's info text fades over this, and it begins this long after. */
         private const val INFO_FADE_MS = 1500L
