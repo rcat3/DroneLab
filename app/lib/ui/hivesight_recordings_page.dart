@@ -344,6 +344,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   try {
     await _channel.invokeMethod<void>('play', {
       'timeline': await r.stageTimeline(),
+      'story': r.isStory,
       'id': r.id,
       'from': from,
       'file': r.path,

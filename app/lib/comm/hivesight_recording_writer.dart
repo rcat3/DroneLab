@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:path_provider/path_provider.dart';
 
+import 'hivesight_story.dart' show storyRequirement;
 import 'hivesight_vars.dart';
 import 'identity.dart';
 
@@ -87,34 +88,128 @@ Future<SignedRecording> signRecording({
   String origin = 'live',
   DateTime? created,
 }) async {
-  if (description.length > maxRecordingDescription) throw ArgumentError('The description is too long');
   final timeline = Map<String, dynamic>.from(jsonDecode(timelineText) as Map);
   timeline['format'] = 1;
   final text = jsonEncode(timeline);
   final tl = Uint8List.fromList(utf8.encode(text));
   final length = recordingLength(timeline);
+  final (manifest, sig) = await _signManifest(
+    me: me,
+    authorName: authorName,
+    title: title,
+    description: description,
+    idBytes: tl,
+    length: length,
+    features: recordingFeatures(timeline),
+    requires: recordingRequires(timeline),
+    files: {
+      'timeline.json': {'kind': 'timeline', 'size': tl.length, 'sha256': crypto.sha256.convert(tl).toString()},
+      for (final e in media.entries) e.key: {'kind': 'media', 'size': e.value['size'], 'sha256': e.value['sha256']},
+    },
+    origin: origin,
+    created: created,
+  );
+  return SignedRecording(manifest, sig, text, length);
+}
+
+Future<(Uint8List, String)> _signManifest({
+  required Identity me,
+  required String authorName,
+  required String title,
+  required String description,
+  required List<int> idBytes,
+  required double length,
+  required Set<String> features,
+  required List<String> requires,
+  required Map<String, Map<String, dynamic>> files,
+  required String origin,
+  DateTime? created,
+}) async {
+  if (description.length > maxRecordingDescription) throw ArgumentError('The description is too long');
   final manifest = Uint8List.fromList(
     utf8.encode(
       const JsonEncoder.withIndent(' ').convert({
         'format': 1,
-        'id': crypto.sha256.convert([...tl, ...utf8.encode(title)]).toString().substring(0, 16),
+        'id': crypto.sha256.convert([...idBytes, ...utf8.encode(title)]).toString().substring(0, 16),
         'title': title,
         'description': description,
         'author': {'key': _hex(me.publicKey), 'name': authorName},
         'created': (created ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000,
         'origin': origin,
         'length_s': double.parse(length.toStringAsFixed(3)),
-        'features': (recordingFeatures(timeline).toList()..sort()),
-        if (recordingRequires(timeline).isNotEmpty) 'requires': recordingRequires(timeline),
-        'files': {
-          'timeline.json': {'kind': 'timeline', 'size': tl.length, 'sha256': crypto.sha256.convert(tl).toString()},
-          for (final e in media.entries) e.key: {'kind': 'media', 'size': e.value['size'], 'sha256': e.value['sha256']},
-        },
+        'features': (features.toList()..sort()),
+        if (requires.isNotEmpty) 'requires': requires,
+        'files': files,
       }),
     ),
   );
-  final sig = _hex(await me.sign([..._domain, ...manifest]));
-  return SignedRecording(manifest, sig, text, length);
+  return (manifest, _hex(await me.sign([..._domain, ...manifest])));
+}
+
+/// An interactive recording's manifest made and signed: [graph] is graph.json's text and [scenes] the scene
+/// timelines' (file name in the recording -> text), as they will be written.
+class SignedStory {
+  final Uint8List manifest;
+  final String sig; // hex
+  final String graph;
+  final Map<String, String> scenes;
+
+  /// The scenes' lengths added up (a story's own length depends on its choices and loops).
+  final double length;
+  const SignedStory(this.manifest, this.sig, this.graph, this.scenes, this.length);
+}
+
+/// Makes and signs the manifest for a story: [graphText] (graph.json, whose scenes name the files of
+/// [sceneTexts]) and [media], as [signRecording] does for one timeline. `requires` names `branching`.
+Future<SignedStory> signStory({
+  required Identity me,
+  required String authorName,
+  required String title,
+  required String description,
+  required String graphText,
+  required Map<String, String> sceneTexts,
+  Map<String, Map<String, dynamic>> media = const {},
+  String origin = 'hand',
+  DateTime? created,
+}) async {
+  final graph = Uint8List.fromList(utf8.encode(graphText));
+  final scenes = <String, String>{};
+  final files = <String, Map<String, dynamic>>{
+    'graph.json': {'kind': 'story', 'size': graph.length, 'sha256': crypto.sha256.convert(graph).toString()},
+  };
+  final id = <int>[...graph];
+  final features = <String>{};
+  final requires = <String>{storyRequirement};
+  var length = 0.0;
+  for (final name in sceneTexts.keys.toList()..sort()) {
+    final timeline = Map<String, dynamic>.from(jsonDecode(sceneTexts[name]!) as Map);
+    timeline['format'] = 1;
+    final text = jsonEncode(timeline);
+    final bytes = Uint8List.fromList(utf8.encode(text));
+    scenes[name] = text;
+    files[name] = {'kind': 'timeline', 'size': bytes.length, 'sha256': crypto.sha256.convert(bytes).toString()};
+    id.addAll(bytes);
+    features.addAll(recordingFeatures(timeline));
+    requires.addAll(recordingRequires(timeline));
+    length += recordingLength(timeline);
+  }
+  for (final e in media.entries) {
+    files[e.key] = {'kind': 'media', 'size': e.value['size'], 'sha256': e.value['sha256']};
+  }
+  final (manifest, sig) = await _signManifest(
+    me: me,
+    authorName: authorName,
+    title: title,
+    description: description,
+    idBytes: id,
+    length: length,
+    features: features,
+    requires: requires.toList()..sort(),
+    files: files,
+    origin: origin,
+    created: created,
+  );
+  return SignedStory(manifest, sig, graphText, scenes, length);
 }
 
 /// Writes [path] as a recording with no media, here (the sender writes ones with media: it
@@ -634,6 +729,61 @@ Future<double> writeEditedRecording(
       'manifest.json': r.manifest,
       'manifest.sig': Uint8List.fromList(utf8.encode(r.sig)),
       'timeline.json': Uint8List.fromList(utf8.encode(r.timeline)),
+    },
+    [for (final m in keep) ZipSource(m.name, m.path, m.offset, m.size, m.crc32)],
+    forceZip64: forceZip64,
+    progress: progress,
+  );
+  return r.length;
+}
+
+/// A story written to [path]: [graphText] and its scenes' timelines ([sceneTexts], by the file names the graph
+/// gives them), signed by [me], with those of [media] the scenes use copied in. Returns the scenes' lengths added up.
+Future<double> writeStoryRecording(
+  String path, {
+  required Identity me,
+  required String authorName,
+  required String title,
+  required String description,
+  required String graphText,
+  required Map<String, String> sceneTexts,
+  List<EditedMedia> media = const [],
+  String origin = 'hand',
+  DateTime? created,
+  bool forceZip64 = false,
+  void Function(int done, int total)? progress,
+}) async {
+  final used = <String>{};
+  for (final text in sceneTexts.values) {
+    for (final e in ((jsonDecode(text) as Map)['events'] as List)) {
+      if ((e as Map)['type'] == 'audio' && e['file'] is String) used.add(e['file'] as String);
+      if (e['type'] == 'picture' && (e['source'] as Map?)?['file'] is String) used.add((e['source'] as Map)['file'] as String);
+    }
+  }
+  final keep = [
+    for (final m in media)
+      if (used.contains(m.name)) m,
+  ];
+  final r = await signStory(
+    me: me,
+    authorName: authorName,
+    title: title,
+    description: description,
+    graphText: graphText,
+    sceneTexts: sceneTexts,
+    media: {
+      for (final m in keep) m.name: {'size': m.size, 'sha256': m.sha256},
+    },
+    origin: origin,
+    created: created,
+  );
+  await writeStoredZip(
+    path,
+    {
+      'manifest.json': r.manifest,
+      'manifest.sig': Uint8List.fromList(utf8.encode(r.sig)),
+      'graph.json': Uint8List.fromList(utf8.encode(r.graph)),
+      for (final e in r.scenes.entries) e.key: Uint8List.fromList(utf8.encode(e.value)),
     },
     [for (final m in keep) ZipSource(m.name, m.path, m.offset, m.size, m.crc32)],
     forceZip64: forceZip64,
