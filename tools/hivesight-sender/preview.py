@@ -413,6 +413,12 @@ class Renderer:
         self._pic_eye = eye
         self.view = (0.0, 0.0)         # where a 360 picture is looked into: yaw (right) and pitch (up), degrees; the Vessel's head sets this
         self._eq_maps: dict[tuple, tuple] = {}
+        # For a 360 export, a frame is drawn in two parts: "sphere" is the 360 pictures alone, filling the frame as they are
+        # (no words, spiral, vignette or fade); "front" is all the rest, a flat view, over [bg] (0 or 1) where nothing is
+        # drawn, so two draws (over black and over white) give what covers what. "all" is the usual one view.
+        self.part = "all"
+        self.bg = 0.0
+        self.last_fade = 1.0
         self.video_frame = video_frame or ffmpeg_frame
         self._stills: dict[str, Image.Image] = {}
         self._durations: dict[Path, float] = {}
@@ -432,7 +438,7 @@ class Renderer:
         kind = src["kind"]
         black = np.zeros((self.h, self.w, 3), np.float32)
         none = np.zeros((self.h, self.w), np.float32)
-        if kind == "black":
+        if kind == "black" or (kind == "color" and self.part == "sphere"):
             return black, none
         look = p.get("look")        # a picture going out keeps the framing it had when it started to go
         zoom = look["zoom"] if look else (1.0 if frozen else float(values["image.zoom"]))
@@ -444,6 +450,8 @@ class Renderer:
         file = src.get("file")
         path = self.media.get(file)
         layout = src.get("layout", "mono")
+        if (self.part == "front" and layout.startswith("eq")) or (self.part == "sphere" and not layout.startswith("eq")):
+            return black, none
         if kind == "image":
             if path is None or not path.is_file():
                 notes.append(f"{file}: file not found")
@@ -458,7 +466,8 @@ class Renderer:
             else:
                 fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
             if layout.startswith("eq"):
-                return self._equirect(img.crop(eye_box(layout, *img.size, self._pic_eye)))
+                region = img.crop(eye_box(layout, *img.size, self._pic_eye))
+                return self._sphere(region) if self.part == "sphere" else self._equirect(region)
             return self._still(img, layout, fit, zoom, x, y)
         at, ended = p["video_at"], False
         if path and path.is_file() and at > 0:
@@ -479,8 +488,15 @@ class Renderer:
                    font=self.font("sans", 22, False, False), align="center")
             return np.asarray(card, np.float32) / 255, np.ones((self.h, self.w), np.float32)
         if layout.startswith("eq"):
-            return self._equirect(frame.crop(eye_box(layout, *frame.size, self._pic_eye)))
+            region = frame.crop(eye_box(layout, *frame.size, self._pic_eye))
+            return self._sphere(region) if self.part == "sphere" else self._equirect(region)
         return self._video(frame, layout)
+
+    def _sphere(self, img: "Image.Image"):
+        """A 360 picture as the frame itself (a 360 export): it is the frame, so only its size changes."""
+        if img.size != (self.w, self.h):
+            img = img.resize((self.w, self.h), Image.Resampling.LANCZOS)
+        return np.asarray(img.convert("RGB"), np.float32) / 255, np.ones((self.h, self.w), np.float32)
 
     def _equirect(self, img: "Image.Image"):
         """A 360 picture (equirectangular) seen through the eye's field: each pixel's direction (the Vessel's shader does the
@@ -601,24 +617,25 @@ class Renderer:
                 self._pic_eye = "right" if self.eye == "left" else "left"
             if v["fx.mono"]:
                 self._pic_eye = "left"
-        c = np.zeros((self.h, self.w, 3), np.float32)
+        c = np.full((self.h, self.w, 3), self.bg, np.float32)
         pic, under = st["picture"], st["under"]
+        sphere = self.part == "sphere"
         if pic:
             rgb, m = self._picture(pic, v, notes, False)
-            new = self._adjust(rgb, v) * m[..., None]
+            new = self._adjust(rgb, v) * m[..., None] + self.bg * (1 - m[..., None])
             if under:
                 rgb_u, m_u = self._picture(under, v, notes, True)
-                old = self._adjust(rgb_u, v) * m_u[..., None]
+                old = self._adjust(rgb_u, v) * m_u[..., None] + self.bg * (1 - m_u[..., None])
                 c = old * (1 - pic["alpha"]) + new * pic["alpha"]
             else:
-                c = new * pic["alpha"]
-            if v["fx.rotate180"]:
+                c = new * pic["alpha"] + self.bg * (1 - pic["alpha"])
+            if v["fx.rotate180"] and not sphere:
                 c = c[::-1, ::-1]
             if v["fx.mirror"]:
                 c = c[:, ::-1]
         c = c.copy()
         amount = float(np.clip(v["spiral.amount"], 0, 1))
-        if amount > 0.001:
+        if amount > 0.001 and not sphere:
             spin = (2 * math.pi * path_integral(timeline, "spiral.speed", t)) % (2 * math.pi)
             zoom_phase = path_integral(timeline, "spiral.zoom_hz", t) % 1.0
             r = np.maximum(np.hypot(self.qx, self.qy), 1e-4)
@@ -632,14 +649,16 @@ class Renderer:
         if v["photic.on"]:
             notes.append("the light pulse is on here; it is never drawn in a preview")
         edge = np.hypot(self.qx, self.qy) / self.field
-        c = c * (1.0 - float(v["fx.vignette"]) * _smooth(0.55, 1.05, edge))[..., None]
-        c = np.clip(c, 0, 1) * float(np.clip(v["fx.fade"], 0, 1))
+        if not sphere:
+            c = c * (1.0 - float(v["fx.vignette"]) * _smooth(0.55, 1.05, edge))[..., None]
+        self.last_fade = float(np.clip(v["fx.fade"], 0, 1))
+        fade = self.last_fade if self.part == "all" else 1.0       # a 360 export fades the whole frame at the end
+        c = np.clip(c, 0, 1) * fade
         img = Image.fromarray((c * 255 + 0.5).astype(np.uint8), "RGB")
-        fade = float(np.clip(v["fx.fade"], 0, 1))
-        for w in st["words"]:
+        for w in ([] if sphere else st["words"]):
             if w["alpha"] > 0 and w["text"]:
                 self._words(img, w, t, v, fade, notes, timeline)
-        if st["ended"]:
+        if st["ended"] and not sphere:
             ImageDraw.Draw(img).text((self.w / 2, self.h / 2), "End of Recording", fill=(150, 160, 170), anchor="mm",
                                      font=self.font("sans", 26, False, False))
         return img, notes

@@ -31,6 +31,7 @@ Future<void> exportRecordingVideo(
   var size = 720;
   var fps = 30;
   var fill = true;
+  var sphere = false;
   final ok = await showDialog<bool>(
     context: context,
     builder: (d) => StatefulBuilder(
@@ -74,8 +75,24 @@ Future<void> exportRecordingVideo(
                       ],
                     ),
                   ),
+                  CheckboxListTile(
+                    value: sphere,
+                    onChanged: (v) => setState(() {
+                      sphere = v ?? sphere;
+                      size = sphere ? 1440 : 720;
+                      if (sphere && layout.startsWith('h')) layout = layout == 'hsbs' ? 'sbs' : 'tb';
+                    }),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text('A 360° video'),
+                    subtitle: const Text(
+                      'A whole sphere you can look round (YouTube VR, headsets): 360 pictures fill it as they are, '
+                      'and flat pictures and words sit in front of you, where you start.',
+                    ),
+                  ),
                   const SizedBox(height: 4),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('layout$sphere'),
                     initialValue: layout,
                     decoration: InputDecoration(
                       labelText: 'Layout',
@@ -83,7 +100,8 @@ Future<void> exportRecordingVideo(
                     ),
                     items: [
                       for (final e in _layouts.entries)
-                        DropdownMenuItem(value: e.key, child: Text(e.value)),
+                        if (!sphere || !e.key.startsWith('h'))
+                          DropdownMenuItem(value: e.key, child: Text(e.value)),
                     ],
                     onChanged: both
                         ? (v) => setState(() => layout = v ?? layout)
@@ -94,24 +112,22 @@ Future<void> exportRecordingVideo(
                     children: [
                       Expanded(
                         child: DropdownButtonFormField<int>(
+                          key: ValueKey('size$sphere'),
                           initialValue: size,
                           decoration: const InputDecoration(
                             labelText: 'Size (each eye)',
                           ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 540,
-                              child: Text('960 × 540'),
-                            ),
-                            DropdownMenuItem(
-                              value: 720,
-                              child: Text('1280 × 720'),
-                            ),
-                            DropdownMenuItem(
-                              value: 1080,
-                              child: Text('1920 × 1080'),
-                            ),
-                          ],
+                          items: sphere
+                              ? const [
+                                  DropdownMenuItem(value: 960, child: Text('1920 × 960')),
+                                  DropdownMenuItem(value: 1440, child: Text('2880 × 1440')),
+                                  DropdownMenuItem(value: 1920, child: Text('3840 × 1920')),
+                                ]
+                              : const [
+                                  DropdownMenuItem(value: 540, child: Text('960 × 540')),
+                                  DropdownMenuItem(value: 720, child: Text('1280 × 720')),
+                                  DropdownMenuItem(value: 1080, child: Text('1920 × 1080')),
+                                ],
                           onChanged: (v) => setState(() => size = v ?? size),
                         ),
                       ),
@@ -168,7 +184,7 @@ Future<void> exportRecordingVideo(
       .trim()
       .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
       .replaceAll(RegExp(r'\s+'), ' ');
-  final suffix = eye == 'both' ? ' (3D)' : '';
+  final suffix = '${sphere ? ' (360)' : ''}${eye == 'both' ? ' (3D)' : ''}';
   final where = await getSaveLocation(
     suggestedName: '${safe.isEmpty ? 'HiveSight' : safe}$suffix.mp4',
     initialDirectory: File(recordingPath).parent.path,
@@ -192,10 +208,11 @@ Future<void> exportRecordingVideo(
         options: VideoExportOptions(
           eye: eye,
           layout: layout,
-          width: size * 16 ~/ 9,
+          width: sphere ? size * 2 : size * 16 ~/ 9,
           height: size,
           fps: fps,
           frame: fill ? 'picture' : 'vessel',
+          projection: sphere ? 'equirect' : 'flat',
         ),
         job: job,
         progress: report,

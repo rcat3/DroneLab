@@ -20,6 +20,9 @@ class VideoExportOptions {
   final int height;
   final int fps;
   final String frame;
+
+  /// `flat` (one view) or `equirect` (a 360 video: [width] x [height] is each eye's whole sphere).
+  final String projection;
   const VideoExportOptions({
     this.eye = 'both',
     this.layout = 'sbs',
@@ -27,6 +30,7 @@ class VideoExportOptions {
     this.height = 720,
     this.fps = 30,
     this.frame = 'picture',
+    this.projection = 'flat',
   });
 }
 
@@ -72,6 +76,8 @@ Future<int> exportVideo({
     '${options.fps}',
     '--frame',
     options.frame,
+    '--projection',
+    options.projection,
   ]);
   job._p = p;
   if (job.cancelled) p.kill();
