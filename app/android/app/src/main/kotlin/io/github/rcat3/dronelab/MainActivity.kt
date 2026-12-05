@@ -171,6 +171,7 @@ class MainActivity : FlutterActivity() {
                 "play" -> if (Build.VERSION.SDK_INT >= 30) {
                     val i = Intent(this, io.github.rcat3.dronelab.hivesight.HiveSightActivity::class.java)
                     i.putExtra("timeline", call.argument<String>("timeline"))
+                    i.putExtra("story", call.argument<Boolean>("story") ?: false)
                     i.putExtra("title", call.argument<String>("title") ?: "")
                     i.putExtra("lightPulse", call.argument<Boolean>("lightPulse") ?: false)
                     i.putExtra("author", call.argument<String>("author") ?: "")
