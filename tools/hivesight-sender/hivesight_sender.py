@@ -579,9 +579,11 @@ class Sender:
         layout = self.state["media"]["layout"]
         if layout not in media.LAYOUTS:
             layout = media.guess_layout(name, mi.width, mi.height)
-        if layout == "eq" and not switcher.PROGRAM_360:
+        if layout.startswith("eq") and not switcher.PROGRAM_360:
             await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
-            layout = "mono"
+            layout = {"eqtb": "tb", "eqsbs": "sbs"}.get(layout, "mono")
+        elif layout in ("eqtb", "eqsbs"):
+            await self.notify(f"{name} is a stereo 360 video: a live session shows one eye of it, for now")
         # Back where it was left, unless it had come to the end
         start = spec["start"] if isinstance(spec.get("start"), (int, float)) else self.switcher.resume.get(name, 0.0)
         if mi.duration_s and start > mi.duration_s - 1.5:

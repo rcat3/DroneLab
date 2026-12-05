@@ -26,7 +26,8 @@ MAX_W, MAX_H = 2560, 1440
 #   tb    - full top-bottom (left eye on top)
 #   htb   - half top-bottom (each eye squeezed vertically)
 #   eq    - a 360 picture (equirectangular), one for both eyes: the phone's head tracking looks into it
-LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb", "eq")
+#   eqtb, eqsbs - a stereo 360 picture: left eye on top / on the left, right eye below / on the right
+LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb", "eq", "eqtb", "eqsbs")
 
 
 @dataclass
@@ -130,6 +131,8 @@ def guess_layout(name: str, width: int, height: int) -> str:
         return "tb"
     if 1.95 <= aspect <= 2.05:     # exactly 2:1: a 360 picture (equirectangular), which no flat video is
         return "eq"
+    if 0.95 < aspect < 1.05:       # square: two 2:1 equirectangular eyes, one above the other
+        return "eqtb"
     return "mono"
 
 

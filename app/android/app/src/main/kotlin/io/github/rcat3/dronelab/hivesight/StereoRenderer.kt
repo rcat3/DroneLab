@@ -429,7 +429,9 @@ class StereoRenderer(
                     if (uMirror > 0.5) e.x = -e.x;
                     vec3 w = uHead * normalize(vec3(e, -1.0));
                     vec2 eq = vec2(atan(w.x, w.y) / 6.2831853 + 0.5, asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5);
-                    return vec4(texture2D(uTex@@, (uTexMat@@ * vec4(eq, 0.0, 1.0)).xy).rgb, 1.0);
+                    // this eye's part of the frame (all of it for a mono picture, a half for a stereo one)
+                    vec2 tc = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y, uEyeRect@@.z + clamp(eq.y, 0.002, 0.998) * uEyeRect@@.w);
+                    return vec4(texture2D(uTex@@, (uTexMat@@ * vec4(tc, 0.0, 1.0)).xy).rgb, 1.0);
                 }
                 vec2 uv = q / (2.0 * uImgHalf@@) + 0.5 + uShift;
                 if (uRot > 0.5) uv = 1.0 - uv;
@@ -574,11 +576,11 @@ class PictureSlot {
 /** The shape of a picture's frame: how its layout splits into eyes. */
 private class Geo(val layout: String, vw: Int, vh: Int) {
     /** A 360 picture (equirectangular, one picture for both eyes). */
-    val equirect = layout == "eq"
+    val equirect = layout == "eq" || layout == "eqtb" || layout == "eqsbs"
     /** A 360 session's flat or 3D picture: 16:9 eyes side by side along the top of a taller frame. */
     val packed = layout == "psbs"
-    val sideBySide = layout == "sbs" || layout == "hsbs" || packed
-    val topBottom = layout == "tb" || layout == "htb"
+    val sideBySide = layout == "sbs" || layout == "hsbs" || layout == "eqsbs" || packed
+    val topBottom = layout == "tb" || layout == "htb" || layout == "eqtb"
     val subW = if (sideBySide) 0.5f else 1f
     val subH = if (topBottom) 0.5f else if (packed) minOf(1f, vw * 0.5f * 9f / 16f / vh) else 1f
     val aspect = when (layout) {
