@@ -19,7 +19,7 @@ import '../theme.dart';
 import 'export_video_dialog.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
-import 'timeline_editor.dart' show openInEditor;
+import 'timeline_editor.dart' show openInEditor, startEditor;
 
 Future<void> showRecordingsManager(BuildContext context, HiveSightGuide g) =>
     Navigator.of(context).push(
@@ -402,6 +402,22 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
       appBar: AppBar(
         title: const Text('Recordings'),
         actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await startEditor(context, g, create: true);
+              await _load();
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('New recording'),
+          ),
+          TextButton.icon(
+            onPressed: () async {
+              await startEditor(context, g, create: false);
+              await _load();
+            },
+            icon: const Icon(Icons.folder_open),
+            label: const Text('Open recording…'),
+          ),
           IconButton(
             tooltip: 'Look again',
             icon: const Icon(Icons.refresh),

@@ -164,6 +164,12 @@ class Transport(private val a: Activity, private val h: Host) {
                 }
             }
         }
+        box.addView(LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), 0)
+            addView(label("🔊", 20f).apply { contentDescription = "Volume" })
+            addView(volumeBar(a), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
         // Loop (its symbol with the switch right beside it), the display settings and Exit, in both
         val loopGroup = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -209,4 +215,21 @@ class Transport(private val a: Activity, private val h: Host) {
     }
 
     fun dismiss() { dialog?.dismiss() }
+}
+
+/** A slider for the phone's media volume (what the session's sound plays on), kept level with the volume buttons. */
+fun volumeBar(c: android.content.Context): SeekBar {
+    val am = c.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    return SeekBar(c).apply {
+        max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        progress = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        contentDescription = "Volume"
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser) am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, p, 0)
+            }
+            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStopTrackingTouch(s: SeekBar) {}
+        })
+    }
 }

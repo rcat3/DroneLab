@@ -66,7 +66,7 @@ The other person scans it with *HiveSight → Get a recording from a code*.  Bef
 
 - **Every recording is signed** by its author's identity key (the same one that makes their [identity](../app/connecting.md#3-identity) in HiveMind).  If the file has been changed since, the phone refuses it.  The signature says who made it, not that they're trustworthy: a recording from someone you don't know is marked as such.
 - **A recording can't do more than you've allowed.**  It can only use the light pulse if you haven't chosen *Ignore light pulses*, and only run toys if you say *Use my toys* and haven't chosen *Ignore toys*.  Both are asked before it plays.
-- **You can always leave**: hold volume-down, or press Back.
+- **You can always leave**: long-press for the menu and tap Leave, or press Back. The volume buttons are the phone's volume.
 - **The author's note is theirs.**  It's their description.  The list of what a recording uses (words, video, toys, light pulse) comes from the recording's own signed record, and it's shown above their note.
 
 For what's in the file and how it's made, see [the recording format](../development/hivesight-recordings.md).

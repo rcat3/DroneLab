@@ -105,7 +105,7 @@ object Params {
 
     fun viewJson(): JSONObject {
         val j = JSONObject()
-        // The stats overlay (volume-up) is for this session only: never kept, so a view never opens showing it
+        // The stats overlay (Guide toggle or the long-press menu) is for this session only: never kept, so a view never opens showing it
         for ((k, v) in map) if (k.startsWith("view.") && k != "view.stats") j.put(k.removePrefix("view."), v)
         return j
     }

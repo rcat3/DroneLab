@@ -281,7 +281,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
                 ),
             ],
             const SizedBox(height: 8),
-            const Text('Holding volume-down leaves it.', style: TextStyle(color: Kc.muted)),
+            const Text('Long-press for the controls, which include leaving.', style: TextStyle(color: Kc.muted)),
           ],
         ),
       ),

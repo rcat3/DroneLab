@@ -12,7 +12,6 @@ import '../theme.dart';
 import 'guide_layout.dart';
 import 'recordings_manager.dart';
 import 'scripts_dialog.dart';
-import 'timeline_editor.dart';
 
 class GuideTopBar extends StatelessWidget {
   final HiveSightGuide g;
@@ -136,16 +135,10 @@ class GuideTopBar extends StatelessWidget {
         const SizedBox(width: 4),
         IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
         IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
-        PopupMenuButton<String>(
-          tooltip: 'Recordings: manage, edit or make one',
+        IconButton(
+          tooltip: 'My recordings: open, make or manage them',
           icon: const Icon(Icons.edit_note),
-          onSelected: (v) =>
-              v == 'manage' ? showRecordingsManager(context, g) : startEditor(context, g, create: v == 'new'),
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'manage', child: Text('My recordings…')),
-            PopupMenuItem(value: 'open', child: Text('Open a recording to edit…')),
-            PopupMenuItem(value: 'new', child: Text('Make a new recording')),
-          ],
+          onPressed: () => showRecordingsManager(context, g),
         ),
         const SizedBox(width: 4),
         LayoutMenu(compact: compact),

@@ -36,7 +36,7 @@ When you join, the view opens: put the phone into the headset.  Your Guide takes
 
 <p align="center"><img src="../images/hivesight/headset_words.png" width="560" alt="The view in the headset: two copies of the picture side by side, with the DroneLab logo, a spiral and a few words over it"></p>
 
-**Leaving.**  Hold the volume-down button for a second and a half, or press Back.  The view closes, and your toys stop.  A Guide can end the session, too.  An invitation is good for 12 hours, which is as long as a session can last.
+**Leaving.**  Long-press the screen and choose Leave HiveSight, or press Back.  The volume buttons change the phone's volume (so does the slider in that menu).  The view closes, and your toys stop.  A Guide can end the session, too.  An invitation is good for 12 hours, which is as long as a session can last.
 
 ## Playing a recording
 

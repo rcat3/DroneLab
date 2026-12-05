@@ -36,7 +36,7 @@ Everything the Guide controls is drawn or played on the Vessel's phone, so it wo
 HiveSight puts someone else in charge of what you see and hear, so it asks first, and keeps you in control:
 
 - **A Guide only guides you if you let them.**  A first invitation, or a recording from someone new, asks whether you want to allow that person.  *HiveSight* in [Permissions](../app/permissions.md) can be set to *Nobody* to refuse everyone.
-- **You can leave at any moment**: hold the volume-down button for a second and a half, or press Back.  It works with the headset on, and stops the toys.
+- **You can leave at any moment**: long-press and choose Leave, or press Back.  It works with the headset on, and stops the toys.
 - **The flashing light pulse is off unless you turn it on.**  *Ignore light pulses*, in Setup → Permissions → HiveSight, never shows it, whoever guides you.  A recording that uses it says so before it plays, with a warning that flashing lights can trigger seizures in people with photosensitive epilepsy.  Don't play it with the pulse if that might be you.
 - **Your toys are separate.**  A Guide can only use them if you've allowed them on *Vibe*, and *Ignore toys* stops it altogether.  They stop when the session ends, you leave, or the link drops.
 - **The Guide has a BLACKOUT button** that takes everything off the view at once, and a STOP TOYS button for the toys.
