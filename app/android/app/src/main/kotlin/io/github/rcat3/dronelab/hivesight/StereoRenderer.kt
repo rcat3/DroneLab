@@ -29,6 +29,8 @@ class StereoRenderer(
     private val beatHz: () -> Float,
     private val onSurfaceReady: (Surface) -> Unit,
     private val requestRender: () -> Unit,
+    /** Head orientation for 360 pictures (layout "eq"); null: they look straight ahead. */
+    private val head: HeadTracker? = null,
 ) : GLSurfaceView.Renderer {
 
     private var program = 0
@@ -223,6 +225,14 @@ class StereoRenderer(
         }
         slotUniforms(sa, ga, "", if (blank) sa.mode.toFloat() else 1f)
         slotUniforms(sb, gb, "B", if (dissolving) sb.mode.toFloat() else 0f)
+        val eqA = ga.equirect && (!blank || sa.mode == 1)
+        val eqB = gb.equirect && sb.mode == 1 && dissolving
+        GLES20.glUniform1f(u["uEq"]!!, if (eqA) 1f else 0f)
+        GLES20.glUniform1f(u["uEqB"]!!, if (eqB) 1f else 0f)
+        head?.want(eqA) // the sensor runs only while a 360 picture shows, and it starts straight ahead
+        val hm = head?.matrix() ?: IDENTITY3
+        // Row-major in, column-major out (a transpose, which ES 2.0 can't do for us)
+        GLES20.glUniformMatrix3fv(u["uHead"]!!, 1, false, floatArrayOf(hm[0], hm[3], hm[6], hm[1], hm[4], hm[7], hm[2], hm[5], hm[8]), 0)
         GLES20.glUniform1f(u["uMixB"]!!, if (dissolving) mixB.coerceIn(0f, 1f) else 0f)
         GLES20.glUniform1f(u["uPic"]!!, if (blank) pictureMix.coerceIn(0f, 1f) else 1f)
         GLES20.glUniform1f(u["uMirror"]!!, if (Params.b("fx.mirror")) 1f else 0f)
@@ -268,7 +278,7 @@ class StereoRenderer(
                 if (leftOnly || !(g.sideBySide || g.topBottom)) srcEye = 0
                 val u0 = if (g.sideBySide) srcEye * 0.5f else 0f
                 // Texture v runs bottom-up, so the top half (left eye) starts at 0.5.
-                val v0 = if (g.topBottom) (if (srcEye == 0) 0.5f else 0f) else 0f
+                val v0 = if (g.topBottom) (if (srcEye == 0) 0.5f else 0f) else if (g.packed) 1f - g.subH else 0f
                 GLES20.glUniform4f(u["uEyeRect$sfx"]!!, u0, g.subW, v0, g.subH)
             }
             val sign = if (eye == 0) 1f else -1f
@@ -363,11 +373,13 @@ class StereoRenderer(
         /** Lens-to-screen distance used to convert screen mm into tan-angle units. */
         const val EYE_RELIEF_MM = 39f
 
+        private val IDENTITY3 = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+
         private val UNIFORMS = listOf(
             "uTex", "uTexMat", "uOrigin", "uLens", "uR", "uK", "uImgHalf", "uEyeRect", "uShift",
             "uMode", "uColor", "uPic", "uStill", "uStillSize", "uStillA", "uStillPos", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
             "uVignette", "uGrid", "uEdge", "uSpiral", "uSpiral2", "uSpiralColor",
-            "uPhotic", "uPhoticColor", "uMixB",
+            "uPhotic", "uPhoticColor", "uMixB", "uEq", "uEqB", "uHead",
             "uTexB", "uTexMatB", "uImgHalfB", "uEyeRectB", "uModeB", "uColorB", "uStillB", "uStillSizeB", "uStillAB", "uStillPosB",
         )
 
@@ -406,8 +418,19 @@ class StereoRenderer(
             uniform vec2 uImgHalf@@;  // half extent of the image, tan-angle units
             uniform vec4 uEyeRect@@;  // u0, width, v0, height of this eye in the texture
             uniform float uMode@@;
+            uniform float uEq@@;      // 1: the video is a 360 picture (equirectangular), looked into by where the head points
 
             vec4 pic@@(vec2 q) {
+                if (uEq@@ > 0.5 && uMode@@ > 0.5 && uMode@@ < 1.5) {
+                    // q is a tan-angle position in the eye's view: that is a direction, which the head's
+                    // orientation takes into the world, where the picture is wrapped round
+                    vec2 e = q;
+                    if (uRot > 0.5) e = -e;
+                    if (uMirror > 0.5) e.x = -e.x;
+                    vec3 w = uHead * normalize(vec3(e, -1.0));
+                    vec2 eq = vec2(atan(w.x, w.y) / 6.2831853 + 0.5, asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5);
+                    return vec4(texture2D(uTex@@, (uTexMat@@ * vec4(eq, 0.0, 1.0)).xy).rgb, 1.0);
+                }
                 vec2 uv = q / (2.0 * uImgHalf@@) + 0.5 + uShift;
                 if (uRot > 0.5) uv = 1.0 - uv;
                 if (uMirror > 0.5) uv.x = 1.0 - uv.x;
@@ -447,6 +470,7 @@ class StereoRenderer(
             uniform vec2 uShift;    // convergence / vertical alignment (image units)
             uniform float uPic, uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
             uniform float uMixB;    // how much of the picture coming in shows (a dissolve)
+            uniform mat3 uHead;     // screen directions -> world, for 360 pictures
             uniform vec3 uTint;
             uniform vec4 uSpiral;       // amount, spin angle, arms, twist
             uniform vec2 uSpiral2;      // edge softness, zoom phase (0..1)
@@ -549,11 +573,16 @@ class PictureSlot {
 
 /** The shape of a picture's frame: how its layout splits into eyes. */
 private class Geo(val layout: String, vw: Int, vh: Int) {
-    val sideBySide = layout == "sbs" || layout == "hsbs"
+    /** A 360 picture (equirectangular, one picture for both eyes). */
+    val equirect = layout == "eq"
+    /** A 360 session's flat or 3D picture: 16:9 eyes side by side along the top of a taller frame. */
+    val packed = layout == "psbs"
+    val sideBySide = layout == "sbs" || layout == "hsbs" || packed
     val topBottom = layout == "tb" || layout == "htb"
     val subW = if (sideBySide) 0.5f else 1f
-    val subH = if (topBottom) 0.5f else 1f
+    val subH = if (topBottom) 0.5f else if (packed) minOf(1f, vw * 0.5f * 9f / 16f / vh) else 1f
     val aspect = when (layout) {
+        "psbs" -> 16f / 9f
         "sbs" -> vw * 0.5f / vh
         "tb" -> vw / (vh * 0.5f)
         else -> vw.toFloat() / vh // mono, and half-* formats stretch back to full

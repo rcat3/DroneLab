@@ -411,6 +411,8 @@ class Renderer:
         self.eye = eye                 # which eye of a stereo picture (left, right) this draws
         self.stereo = stereo           # one of two eyes seen together: words get the Vessel's depth offset, fx.swap and fx.mono apply
         self._pic_eye = eye
+        self.view = (0.0, 0.0)         # where a 360 picture is looked into: yaw (right) and pitch (up), degrees; the Vessel's head sets this
+        self._eq_maps: dict[tuple, tuple] = {}
         self.video_frame = video_frame or ffmpeg_frame
         self._stills: dict[str, Image.Image] = {}
         self._durations: dict[Path, float] = {}
@@ -455,6 +457,8 @@ class Renderer:
                 fit, x, y = look["fit"], look["x"], look["y"]
             else:
                 fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
+            if layout == "eq":
+                return self._equirect(img)
             return self._still(img, layout, fit, zoom, x, y)
         at, ended = p["video_at"], False
         if path and path.is_file() and at > 0:
@@ -474,7 +478,36 @@ class Renderer:
             d.text((self.w / 2, self.h / 2), f"{str(file).split('/')[-1]}\n{p['video_at']:.1f} s in", fill=(150, 160, 170), anchor="mm",
                    font=self.font("sans", 22, False, False), align="center")
             return np.asarray(card, np.float32) / 255, np.ones((self.h, self.w), np.float32)
+        if layout == "eq":
+            return self._equirect(frame)
         return self._video(frame, layout)
+
+    def _equirect(self, img: "Image.Image"):
+        """A 360 picture (equirectangular) seen through the eye's field: each pixel's direction (the Vessel's shader does the
+        same from the lens's tan-angle position) looked up in the sphere, turned by [view]."""
+        key = self.view
+        if key not in self._eq_maps:
+            yaw, pitch = np.radians(key[0]), np.radians(key[1])
+            x, y, z = self.qx, np.ones_like(self.qx), self.qy
+            n = np.sqrt(x * x + y * y + z * z)
+            x, y, z = x / n, y / n, z / n
+            cp, sp = np.cos(pitch), np.sin(pitch)
+            y, z = y * cp - z * sp, y * sp + z * cp
+            cy, sy = np.cos(yaw), np.sin(yaw)
+            x, y = x * cy + y * sy, -x * sy + y * cy
+            u = (np.arctan2(x, y) / (2 * np.pi) + 0.5) % 1.0
+            v = 0.5 - np.arcsin(np.clip(z, -1, 1)) / np.pi        # row from the top, 0..1
+            self._eq_maps[key] = (u.astype(np.float32), v.astype(np.float32))
+        u, v = self._eq_maps[key]
+        a = np.asarray(img.convert("RGB"), np.float32) / 255
+        h, w = a.shape[:2]
+        fx, fy = u * w - 0.5, np.clip(v * h - 0.5, 0, h - 1)
+        x0, y0 = np.floor(fx).astype(np.int32), np.floor(fy).astype(np.int32)
+        tx, ty = (fx - x0)[..., None], (fy - y0)[..., None]
+        x1, y1 = (x0 + 1) % w, np.minimum(y0 + 1, h - 1)
+        x0 %= w
+        rgb = (a[y0, x0] * (1 - tx) + a[y0, x1] * tx) * (1 - ty) + (a[y1, x0] * (1 - tx) + a[y1, x1] * tx) * ty
+        return rgb, np.ones((self.h, self.w), np.float32)
 
     def _duration(self, path: Path) -> float:
         if path not in self._durations:
