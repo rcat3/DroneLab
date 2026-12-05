@@ -21,8 +21,9 @@ manifest    "requires": ["branching", ...], "features": the scenes' together, "l
 
 All of it is signed as for one timeline: the manifest names every file's size and hash. Writers:
 `writeStoryRecording` (hivesight_recording_writer.dart) and `build_story` (tools/hivesight-sender/recording.py;
-`make_test_recordings.py` makes a test story). A story is not editable in the timeline editor yet:
-`Recording.timelineText()` refuses, and the manager's edits are for single timelines.
+`make_test_recordings.py` makes a test story). `graph.json` may also hold `"layout": {"<scene>": [x, y]}`, where the
+story map editor drew each scene; players ignore it. `Recording.timelineText()` refuses a story (it has scenes, not one
+timeline): the story editor reads it with `Recording.storyGraph(lenient: true)`.
 
 ## Leaving a scene
 
@@ -56,6 +57,43 @@ A missing value fails every comparison except `!=`/`== null`. Text ignores case.
 
 Later phases: head/IMU, speech (`in.*` inputs, answer windows). See the plan in the notes.
 
+## The story map editor
+
+Guide, on a computer: Recordings → **New story**, **Open** on a story, or **Make interactive…** on a linear recording
+(its timeline becomes the entry scene; `on_end: loop` becomes a scene that loops for ever, otherwise the scene ends the
+story, so it plays as it did). Code: `app/lib/ui/guide/story_editor.dart` (the map), `story_forms.dart` (the forms),
+`timeline_editor.dart` (a scene open in the timeline editor) and, with no widgets, `hivesight_story_edit.dart` (the
+model and what it checks: `StoryDraft`, tested in `hivesight_story_edit_test.dart`).
+
+- **The map**: scenes are boxes in columns by steps from the entry (drag to place them; positions are saved as `layout`).
+  A solid arrow is how a scene ends (`next`); a dashed one comes from a cue in it (`jump`, a `choice`'s options and
+  default). Ends, waits and returns are pills under the scene. Drag a box's round handle onto another scene to make the
+  scene go there (onto empty space: a new scene). Ctrl+Z / Ctrl+Shift+Z undo and redo.
+- **Inspector**: with nothing chosen, the entry scene and the story's variables (and what they start as). With a
+  scene chosen: rename, open the timeline, duplicate, delete, move in the list, how it ends (goto, call, loop N times or
+  for ever with what follows, return, End by name, wait; `cut` per jump; the place to start at is the start, a marker
+  of the target scene picked from a list, or seconds) and its story cues, each edited in place: marker, set_var (set or
+  add), jump, choice (options with conditions tried in order, and the default every choice must have).
+- **Conditions** are checked as they are typed (`conditionError`), names nothing sets are flagged, and the names the story
+  knows (phone facts, variables, `visits.<scene>`) can be inserted from a list.
+- **Checks** are live in the bar: errors block Save (`StoryDraft.review`: the graph's own checks plus an option with no
+  condition), warnings don't: a scene nothing leads to, a story with no End and no endless loop, a condition on a name
+  nothing sets. Deleting a scene leaves what led to it as errors (shown as a red "No scene" pill) to be pointed elsewhere.
+- **Simulate** (bottom panel) plays the story on a clock with the phone facts and the variables' starting values you set:
+  Step goes to the next scene change, Run goes to the end (an endless story stops after an hour of story). The scene it is in
+  is lit on the map; the log lists each scene change, variable set and the option each choice took; it says which End
+  was reached, and which scenes were not visited. It plays the story as the player does (`StoryPlayback`).
+- **A scene in the timeline editor**: double-click it (or Open the timeline). The editor works as for any recording, with
+  a **Story** tab to add marker, set_var, jump and choice cues at the playhead, and flags for them on the ruler (click one
+  to edit it; they are cues, not clips, and shift with Cut and Trim). "Back to the story map" hands the timeline back
+  (and any files added); nothing is written until the map is saved. A scene's `end` cue only sets how long it is: the
+  story's own exits say where it goes (the player ignores it in a story).
+- **Saving** writes a signed story through `writeStoryRecording` (the story's files shared by all its scenes), as a new
+  file or over your own. Videos are not trimmed.
+- **Limits**: a scene is still a timeline, held to the same checks as any recording's (`TimelineDoc.problems`: settings
+  a recording may set, toys, media), and the player still applies the settings, light-pulse consent and toy permissions
+  to every scene. Nothing in the editor can write a cue that gets round them, and a branch can't either.
+
 ## What the phone does
 
 `Player.kt` plays one scene at a time on a clock that restarts in each scene (so `position` and `duration` are
@@ -76,6 +114,8 @@ the scene's), and asks the runner what a `jump` or `choice` cue, or the scene's 
 - **Limits hold whatever a branch does**: every scene sets settings through `Params` (the light pulse only with the
   Vessel's consent), and toys through the app's permission checks and the unit's lease, exactly as a single
   recording does. A scene cannot reach past them, and a jump does not reset them.
+- **An `end` cue in a scene** (the timeline editor always writes one, at the scene's length) only counts towards the
+  scene's length in a story; in a recording of one scene it ends it, as before.
 - **The end**: an End, or a scene with no way out, finishes the recording like a plain one's last cue (fade out,
   the End screen); `on_end: loop` applies only to a recording of one scene. A story that loops for ever has no end.
 - **Pause, seek and resume** (long press) keep the story's place: the runner, with its variables, visits and calls,
