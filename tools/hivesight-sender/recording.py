@@ -35,7 +35,7 @@ SETTING_SECTIONS = ("mix", "beats", "fx", "spiral", "photic", "image", "color")
 EVENT_TYPES = ("set", "ramp", "words", "words_append", "words_clear", "picture", "audio", "audio_stop", "audio_ctl", "video", "toys", "end")
 AUDIO_TRACKS = ("voice", "music")
 PICTURE_KINDS = ("file", "image", "color", "black")
-LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb")
+LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb", "eq")
 TRANSITIONS = ("cut", "fade", "dissolve")
 ON_END = ("stop", "loop")   # the timeline's `on_end`: wait at the end (the default), or begin again at once
 MAX_PHOTIC_HZ = 30.0
@@ -136,6 +136,8 @@ def check_picture(n: int, e: dict) -> None:
             raise RecordingError(f"event {n}: a picture's file lives under media/")
         if src.get("layout", "mono") not in LAYOUTS:
             raise RecordingError(f"event {n}: unknown layout {src.get('layout')!r}")
+        if src.get("layout") == "eq" and src["kind"] != "file":
+            raise RecordingError(f"event {n}: a 360 picture (eq) has to be a video")
     tr = e.get("transition") or {}
     if tr.get("effect", "cut") not in TRANSITIONS or not 0 <= float(tr.get("s", 0)) <= 60:
         raise RecordingError(f"event {n}: unknown transition")

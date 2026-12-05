@@ -583,6 +583,8 @@ class Draft:
             src["file"] = self.media_name(src.get("file"), ("image",) if kind == "image" else ("video",))
             if src.setdefault("layout", "mono") not in LAYOUTS:
                 raise RecordingError(f"layout is one of {', '.join(LAYOUTS)}")
+            if src["layout"] == "eq" and kind != "file":
+                raise RecordingError("a 360 picture (eq) has to be a video")
             allowed = ["kind", "file", "layout"] + (["from_s", "loop"] if kind == "file" else [])
             self._only(src, allowed, "picture source")
             if kind == "file":

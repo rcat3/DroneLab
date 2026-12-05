@@ -22,6 +22,7 @@ const eyeLayouts = <String, String>{
   'hsbs': 'Half side by side',
   'tb': 'Top and bottom',
   'htb': 'Half top and bottom',
+  'eq': '360° picture (head tracking)',
 };
 
 /// Width over height of one eye's picture, for a file whose frames are [frame] wide over high.

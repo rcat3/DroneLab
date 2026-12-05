@@ -33,6 +33,7 @@ import org.json.JSONObject
 class HiveSightActivity : Activity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: StereoRenderer
+    private lateinit var head: HeadTracker
     private lateinit var labels: List<TextView>
     private lateinit var control: ControlClient
     private lateinit var video: RtpVideoReceiver
@@ -104,7 +105,8 @@ class HiveSightActivity : Activity() {
             onNeedKeyframe = { if (::control.isInitialized) control.requestKeyframe() },
             onVideoSize = { w, h -> renderer.videoW = w; renderer.videoH = h },
         )
-        renderer = StereoRenderer(pxPerMm, blank = playing,
+        head = HeadTracker(this) { @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation }
+        renderer = StereoRenderer(pxPerMm, blank = playing, head = head,
             beatHz = { if (::audio.isInitialized) audio.currentBeatHz else 0f },
             onSurfaceReady = { decoder.surface = it },
             requestRender = { glView.requestRender() })
@@ -145,6 +147,8 @@ class HiveSightActivity : Activity() {
         // happen too easily putting the phone in the viewer or taking it out.
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(e: MotionEvent) = if (playing) showTransport() else showSettings()
+            // A 360 picture: two quick taps take where the phone points as straight ahead
+            override fun onDoubleTap(e: MotionEvent): Boolean { head.recenter(); return true }
         })
         glView.setOnTouchListener { _, e -> gestures.onTouchEvent(e); true }
 
@@ -209,6 +213,7 @@ class HiveSightActivity : Activity() {
             control.stop(); video.stop(); audio.stop(); decoder.stop()
         }
         wifiLock?.release()
+        head.want(false)
         glView.onPause()
         super.onPause()
     }
@@ -284,7 +289,14 @@ class HiveSightActivity : Activity() {
                         "voice buf ${audio.bufferedMs} ms  out ${audio.outLatencyMs} ms\n${decoder.resolution}"
                 else -> ""
             }
-            for (l in labels) l.text = text
+            // What needs reading in the viewer (not connected, ended, waiting) is big and white; the stats stay small and quiet
+            val notice = ended != null || control.connectedHost == null || !videoLive
+            for (l in labels) {
+                l.text = text
+                l.textSize = if (notice) 26f else 13f
+                l.setTextColor(if (notice) Color.WHITE else Color.rgb(170, 170, 170))
+                l.setTypeface(null, if (notice) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
             ui.postDelayed(this, 1000)
         }
     }

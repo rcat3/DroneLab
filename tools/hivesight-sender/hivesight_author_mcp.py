@@ -201,7 +201,7 @@ def reference(o: Options) -> str:
         "- picture {source, transition}: what is on the picture. source is {kind: black} | {kind: color, rgb: \"#rrggbb\"} | "
         "{kind: image, file, layout} | {kind: file, file, layout, from_s, loop} (a video). `file` is a name from add_media. "
         f"layout is how the file is laid out for the two eyes: {'|'.join(authoring.LAYOUTS)} (mono: the same in both; sbs/hsbs: "
-        "left|right; tb/htb: top/bottom). transition is {effect: cut|fade|dissolve, s}: fade goes out through black and in "
+        "left|right; tb/htb: top/bottom; eq: a 360 equirectangular video or photo, which the Vessel looks round with head tracking, starting straight ahead; the exported MP4 and the preview look straight ahead). transition is {effect: cut|fade|dissolve, s}: fade goes out through black and in "
         "again in `s` seconds in all; dissolve crosses over with no dip. A new picture cue replaces the last. A still can "
         "move for as long as it shows: add `motion: {from: {zoom, x, y}, to: {zoom, x, y}}` to its picture cue (zoom 0.2..4, x and "
         "y -1..1, each left out is at rest: 1, 0, 0; x moves the picture left (-) or right (+), y up (-) or down (+), and they only have room when it is zoomed in), e.g. a slow push in is {to: {zoom: 1.2}}, a pan is {from: {zoom: 1.2, x: -0.6}, "

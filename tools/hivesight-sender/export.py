@@ -137,6 +137,8 @@ def render_frames(timeline: dict, media: dict[str, Path], out_pipe, frames: rang
     both = eye == "both"
     eyes = ["left", "right"] if both else [eye]
     rs = [preview.Renderer(media, size, video_frame=video, field_half_h=field, eye=e, stereo=both) for e in eyes]
+    for r in rs:
+        r.view = _LOOK
     try:
         for i in frames:
             imgs = [r.render(timeline, i / fps)[0] for r in rs]
@@ -147,6 +149,7 @@ def render_frames(timeline: dict, media: dict[str, Path], out_pipe, frames: rang
         video.close()
 
 
+_LOOK = (0.0, 0.0)              # where a 360 picture is looked into (yaw, pitch degrees): set by export() before the workers fork
 _DONE = None                    # frames each worker has drawn, shared by the fork
 
 
@@ -167,10 +170,12 @@ def _chunk(args):
 
 def export(recording_path: str | Path, out_path: str | Path, *, eye: str = "left", size: tuple[int, int] = (1280, 720), fps: float = 30,
            frame: str = "picture", layout: str = "sbs", end: float | None = None, jobs: int | None = None, photic: bool = False,
-           progress: Callable[[str, float], None] | None = None) -> dict:
+           look: tuple[float, float] = (0.0, 0.0), progress: Callable[[str, float], None] | None = None) -> dict:
     """Makes the video. [progress] is called with (what it's doing, 0..1). Returns a small report."""
     if eye not in ("left", "right", "both"):
         raise ValueError("eye is left, right or both")
+    global _LOOK
+    _LOOK = (float(look[0]), float(look[1]))
     if layout not in ("sbs", "hsbs", "tb", "htb"):
         raise ValueError("layout is sbs, hsbs, tb or htb")
     if not shutil.which("ffmpeg"):
@@ -241,6 +246,7 @@ def main(argv=None):
     ap.add_argument("--fps", type=float, default=30)
     ap.add_argument("--frame", default="picture", choices=["picture", "vessel"])
     ap.add_argument("--to", dest="end", type=float, default=None)
+    ap.add_argument("--look", default="0,0", help="where a 360 picture is looked into: yaw,pitch in degrees (yaw to the right, pitch up); head tracking does this on the Vessel")
     ap.add_argument("--jobs", type=int, default=None)
     ap.add_argument("--json", action="store_true", help="progress and the result as JSON lines on stdout, for the app")
     a = ap.parse_args(argv)
@@ -255,7 +261,7 @@ def main(argv=None):
             last[0], prog.q = what, int(x * 20)
             print(f"{what} {x * 100:.0f}%", file=sys.stderr, flush=True)
 
-    rep = export(a.recording, a.out, eye=a.eye, size=(w, h), fps=a.fps, frame=a.frame, layout=a.layout, end=a.end, jobs=a.jobs, progress=prog)
+    rep = export(a.recording, a.out, eye=a.eye, size=(w, h), fps=a.fps, frame=a.frame, layout=a.layout, end=a.end, jobs=a.jobs, look=tuple(float(x) for x in a.look.split(",")), progress=prog)
     print(json.dumps({"result": rep}) if a.json else rep)
 
 
