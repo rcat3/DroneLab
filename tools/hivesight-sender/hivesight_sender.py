@@ -599,9 +599,13 @@ class Sender:
             await self.notify(f"not found in media folder: {name}")
             return None
         im = self.state["image"]
+        layout = im["layout"]
+        if layout.startswith("eq") and not switcher.PROGRAM_360:
+            await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
+            layout = {"eqtb": "tb", "eqsbs": "sbs"}.get(layout, "mono")
         try:
             return await asyncio.get_running_loop().run_in_executor(
-                None, lambda: switcher.ImageSource(name, p, im["layout"], im["zoom"], im["x"], im["y"], im["fit"]))
+                None, lambda: switcher.ImageSource(name, p, layout, im["zoom"], im["x"], im["y"], im["fit"]))
         except Exception as e:
             await self.notify(f"can't show {name}: {e}")
             return None

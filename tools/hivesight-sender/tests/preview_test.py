@@ -241,10 +241,22 @@ def run(check):
     try:
         import recording
         recording.check_timeline(tl(ev))
-        refused = False
+        allowed = True
     except RecordingError:
-        refused = True
-    check("360: a still can't be 360", refused, "")
+        allowed = False
+    check("360: a still can be 360, and is drawn looked into like a video", allowed, "")
+    sph = Image.new("RGB", (1440, 720))
+    sph.paste((255, 255, 255), (0, 0, 1440, 180))
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as td:
+        sph.save(Path(td) / "sph.png")
+        rr = preview.Renderer({"media/sph.png": str(Path(td) / "sph.png")}, (160, 90))
+        rr.view = (0, 60)
+        pic = tl([{"t": 0, "type": "picture", "source": {"kind": "image", "file": "media/sph.png", "layout": "eq"}}])
+        img = rr.render(pic, 1.0)[0]
+        px = img.convert("L")
+        check("360: a 360 still looked up at shows its top", px.getpixel((80, 10)) > 200 and px.getpixel((80, 80)) < 60,
+              (px.getpixel((80, 10)), px.getpixel((80, 80))))
     d.set_start({"fx.fade": 0.5})
     d.events.append({"t": 1, "type": "explode"})
     check("preview: a draft with errors is not drawn", "fix these first" in (_raises(d.preview, [1]) or ""), "")

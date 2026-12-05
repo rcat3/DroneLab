@@ -225,8 +225,8 @@ class StereoRenderer(
         }
         slotUniforms(sa, ga, "", if (blank) sa.mode.toFloat() else 1f)
         slotUniforms(sb, gb, "B", if (dissolving) sb.mode.toFloat() else 0f)
-        val eqA = ga.equirect && (!blank || sa.mode == 1)
-        val eqB = gb.equirect && sb.mode == 1 && dissolving
+        val eqA = ga.equirect && (!blank || sa.mode == 1 || sa.mode == 2)
+        val eqB = gb.equirect && (sb.mode == 1 || sb.mode == 2) && dissolving
         GLES20.glUniform1f(u["uEq"]!!, if (eqA) 1f else 0f)
         GLES20.glUniform1f(u["uEqB"]!!, if (eqB) 1f else 0f)
         head?.want(eqA) // the sensor runs only while a 360 picture shows, and it starts straight ahead
@@ -421,7 +421,7 @@ class StereoRenderer(
             uniform float uEq@@;      // 1: the video is a 360 picture (equirectangular), looked into by where the head points
 
             vec4 pic@@(vec2 q) {
-                if (uEq@@ > 0.5 && uMode@@ > 0.5 && uMode@@ < 1.5) {
+                if (uEq@@ > 0.5 && uMode@@ > 0.5 && uMode@@ < 2.5) {
                     // q is a tan-angle position in the eye's view: that is a direction, which the head's
                     // orientation takes into the world, where the picture is wrapped round
                     vec2 e = q;
@@ -430,7 +430,14 @@ class StereoRenderer(
                     vec3 w = uHead * normalize(vec3(e, -1.0));
                     vec2 eq = vec2(atan(w.x, w.y) / 6.2831853 + 0.5, asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5);
                     // this eye's part of the frame (all of it for a mono picture, a half for a stereo one)
-                    vec2 tc = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y, uEyeRect@@.z + clamp(eq.y, 0.002, 0.998) * uEyeRect@@.w);
+                    float ey = clamp(eq.y, 0.002, 0.998);
+                    if (uMode@@ > 1.5) {
+                        // a still: its rows run top down, the eye's part of it starts at 1 - (v0 + height)
+                        vec2 st = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y,
+                                       1.0 - (uEyeRect@@.z + uEyeRect@@.w) + (1.0 - ey) * uEyeRect@@.w);
+                        return vec4(texture2D(uStill@@, st).rgb, 1.0);
+                    }
+                    vec2 tc = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y, uEyeRect@@.z + ey * uEyeRect@@.w);
                     return vec4(texture2D(uTex@@, (uTexMat@@ * vec4(tc, 0.0, 1.0)).xy).rgb, 1.0);
                 }
                 vec2 uv = q / (2.0 * uImgHalf@@) + 0.5 + uShift;

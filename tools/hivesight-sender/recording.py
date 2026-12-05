@@ -136,8 +136,6 @@ def check_picture(n: int, e: dict) -> None:
             raise RecordingError(f"event {n}: a picture's file lives under media/")
         if src.get("layout", "mono") not in LAYOUTS:
             raise RecordingError(f"event {n}: unknown layout {src.get('layout')!r}")
-        if str(src.get("layout", "")).startswith("eq") and src["kind"] != "file":
-            raise RecordingError(f"event {n}: a 360 picture (eq) has to be a video")
     tr = e.get("transition") or {}
     if tr.get("effect", "cut") not in TRANSITIONS or not 0 <= float(tr.get("s", 0)) <= 60:
         raise RecordingError(f"event {n}: unknown transition")

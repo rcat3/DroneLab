@@ -27,6 +27,7 @@ from gi.repository import GLib, Gst  # noqa: E402
 
 import audiomix  # noqa: E402
 import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
 import stills  # noqa: E402
 
 log = logging.getLogger("hivesight")
@@ -519,6 +520,9 @@ class ImageSource(Source):
     def __init__(self, name: str, path: Path, layout: str, zoom: float, x: float, y: float, fit: str = "fit"):
         self.name = self.ident = name
         self.im = stills.load(path)
+        if PROGRAM_360 and layout == "mono":       # a 360 session's pictures: a 2:1 one is a 360 picture, a square one a pair
+            layout = "eq" if 1.95 <= self.im.width / self.im.height <= 2.05 else (
+                "eqtb" if 0.95 < self.im.width / self.im.height < 1.05 else layout)
         self.layout = layout
         self.fit = fit
         self.zoom, self.x, self.y = zoom, x, y
@@ -527,7 +531,12 @@ class ImageSource(Source):
         self._render()
 
     def _render(self):
-        rgb = stills.render_program(self.im, self.layout, EYE_W, EYE_H, self.zoom, self.x, self.y, self.fit)
+        if PROGRAM_360 and self.layout.startswith("eq"):
+            # a 360 picture fills the frame (a stereo pair gives its left eye: the frame has room for one)
+            x, y, w, h = stills.eye_regions(self.layout, self.im.width, self.im.height)[0]
+            rgb = np.asarray(self.im.crop((x, y, x + w, y + h)).resize((W, H), Image.LANCZOS))
+        else:
+            rgb = stills.render_program(self.im, self.layout, EYE_W, EYE_H, self.zoom, self.x, self.y, self.fit)
         if rgb.shape[0] < H:        # a 360 session's frame is taller than the eyes: black below them
             rgb = np.vstack([rgb, np.zeros((H - rgb.shape[0], rgb.shape[1], 3), np.uint8)])
         if rgb.shape[1] < W:
