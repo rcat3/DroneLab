@@ -125,8 +125,11 @@ def program_desc(encoder_chain: str, dscp: int, latency_ms: int = 60) -> str:
 def arrange(layout: str, sw: int, sh: int) -> str:
     """Pipeline text from a decoded I420 picture of sw x sh to one program
     frame, ending in the appsink 'vsink' (the caller sets its sync)."""
-    if PROGRAM_360 and layout == "eq":     # one picture for both eyes, whole: the phone looks into it
-        return (f"queue max-size-buffers=3 ! videoscale add-borders=true ! "
+    if PROGRAM_360 and layout.startswith("eq"):     # one picture for both eyes, whole: the phone looks into it
+        # (a stereo one plays as its left eye: the live frame has room for one)
+        x, y, w, h = {"eqtb": (0, 0, sw, sh // 2), "eqsbs": (0, 0, sw // 2, sh)}.get(layout, (0, 0, sw, sh))
+        return (f"queue max-size-buffers=3 ! videocrop right={max(0, sw - x - w) // 2 * 2} bottom={max(0, sh - y - h) // 2 * 2} ! "
+                f"videoscale add-borders=true ! "
                 f"video/x-raw,width={W},height={H},pixel-aspect-ratio=1/1 ! ")
     left, right, stretch = stills.eye_regions(layout, sw, sh)
 
@@ -677,7 +680,7 @@ class Switcher:
     @staticmethod
     def packing(src: "Source | None") -> str:
         """How a source fills the program in a 360 session: eq (the whole frame) or psbs (eyes along the top)."""
-        return "eq" if PROGRAM_360 and getattr(src, "layout", None) == "eq" else "psbs"
+        return "eq" if PROGRAM_360 and str(getattr(src, "layout", "")).startswith("eq") else "psbs"
 
     def shown(self) -> "Source | None":
         """The source whose picture is on screen now, for telling the Vessels how it is packed: the new one once a

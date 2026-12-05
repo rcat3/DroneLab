@@ -390,9 +390,9 @@ def layout_aspect(layout: str, w: int, h: int) -> float:
 def eye_box(layout: str, w: int, h: int, eye: str = "left") -> tuple[int, int, int, int]:
     """One eye's part of the file, as a crop box."""
     right = eye == "right"
-    if layout in ("sbs", "hsbs"):
+    if layout in ("sbs", "hsbs", "eqsbs"):
         return (w // 2, 0, w // 2 * 2, h) if right else (0, 0, w // 2, h)
-    if layout in ("tb", "htb"):
+    if layout in ("tb", "htb", "eqtb"):
         return (0, h // 2, w, h // 2 * 2) if right else (0, 0, w, h // 2)
     return (0, 0, w, h)
 
@@ -457,8 +457,8 @@ class Renderer:
                 fit, x, y = look["fit"], look["x"], look["y"]
             else:
                 fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
-            if layout == "eq":
-                return self._equirect(img)
+            if layout.startswith("eq"):
+                return self._equirect(img.crop(eye_box(layout, *img.size, self._pic_eye)))
             return self._still(img, layout, fit, zoom, x, y)
         at, ended = p["video_at"], False
         if path and path.is_file() and at > 0:
@@ -478,8 +478,8 @@ class Renderer:
             d.text((self.w / 2, self.h / 2), f"{str(file).split('/')[-1]}\n{p['video_at']:.1f} s in", fill=(150, 160, 170), anchor="mm",
                    font=self.font("sans", 22, False, False), align="center")
             return np.asarray(card, np.float32) / 255, np.ones((self.h, self.w), np.float32)
-        if layout == "eq":
-            return self._equirect(frame)
+        if layout.startswith("eq"):
+            return self._equirect(frame.crop(eye_box(layout, *frame.size, self._pic_eye)))
         return self._video(frame, layout)
 
     def _equirect(self, img: "Image.Image"):

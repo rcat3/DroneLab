@@ -23,12 +23,14 @@ const eyeLayouts = <String, String>{
   'tb': 'Top and bottom',
   'htb': 'Half top and bottom',
   'eq': '360° picture (head tracking)',
+  'eqtb': 'Stereo 360°, top and bottom',
+  'eqsbs': 'Stereo 360°, side by side',
 };
 
 /// Width over height of one eye's picture, for a file whose frames are [frame] wide over high.
 double eyeAspect(String layout, double frame) => switch (layout) {
-  'sbs' => frame / 2,
-  'tb' => frame * 2,
+  'sbs' || 'eqsbs' => frame / 2,
+  'tb' || 'eqtb' => frame * 2,
   _ => frame, // mono, and the squeezed ones, which are stretched back to the frame's shape
 };
 
@@ -47,8 +49,8 @@ class EyeBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (fx, fy, alignment) = switch (layout) {
-      'sbs' || 'hsbs' => (2.0, 1.0, Alignment.centerLeft),
-      'tb' || 'htb' => (1.0, 2.0, Alignment.topCenter),
+      'sbs' || 'hsbs' || 'eqsbs' => (2.0, 1.0, Alignment.centerLeft),
+      'tb' || 'htb' || 'eqtb' => (1.0, 2.0, Alignment.topCenter),
       _ => (1.0, 1.0, Alignment.center),
     };
     return AspectRatio(
