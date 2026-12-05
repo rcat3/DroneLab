@@ -1235,6 +1235,38 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     final messenger = ScaffoldMessenger.of(context);
     final names = <String>[];
     setState(() => _saving = true);
+    // Reading a file to hash it takes a while for a big one: say so, with how far it has got
+    final status = ValueNotifier<(String, double)>(('', 0));
+    final nav = Navigator.of(context, rootNavigator: true);
+    // Only a big file takes long enough to need it
+    var big = false;
+    for (final f in picked) {
+      if (await f.length() > (100 << 20)) big = true;
+    }
+    if (big && mounted) {
+      showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Adding files'),
+          content: ValueListenableBuilder<(String, double)>(
+            valueListenable: status,
+            builder: (_, v, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Reading ${v.$1} so it can be signed…', maxLines: 2, overflow: TextOverflow.ellipsis),
+                const SizedBox(height: 12),
+                LinearProgressIndicator(value: v.$2),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    }
     try {
       for (final f in picked) {
         final base = f.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
@@ -1247,12 +1279,18 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           name = 'media/$n-$base';
           n++;
         }
-        _files[name] = await EditedMedia.fromFile(name, f.path);
+        status.value = (f.name, 0);
+        var last = 0.0;
+        _files[name] = await EditedMedia.fromFile(name, f.path, onProgress: (d) {
+          if (d - last >= 0.01) { last = d; status.value = (f.name, d); }
+        });
         names.add(name);
       }
     } on FileSystemException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Couldn't read it: ${e.osError?.message ?? e.message}")));
     } finally {
+      if (big) nav.pop();
+      status.dispose();
       if (mounted) setState(() => _saving = false);
     }
     if (names.isNotEmpty) setState(() => _dirty = true);

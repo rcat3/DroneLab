@@ -411,7 +411,7 @@ class EditedMedia {
   const EditedMedia(this.name, this.path, this.offset, this.size, this.sha256, {this.crc32});
 
   /// Reads [path] (all of it) to find its hash, for a file added to a recording.
-  static Future<EditedMedia> fromFile(String name, String path) async {
+  static Future<EditedMedia> fromFile(String name, String path, {void Function(double done)? onProgress}) async {
     final f = await File(path).open();
     try {
       final size = await f.length();
@@ -424,6 +424,7 @@ class EditedMedia {
         input.add(b);
         crc = _crcUpdate(crc, b);
         left -= b.length;
+        if (onProgress != null && size > 0) onProgress(1 - left / size);
       }
       input.close();
       return EditedMedia(name, path, 0, size, sink.digest.toString(), crc32: crc ^ 0xFFFFFFFF);
