@@ -23,7 +23,7 @@ class ClipWriter:
         self.frames = 0
         self._t0 = time.monotonic()
         self._thread: threading.Thread | None = None
-        w, h, fps = switcher.EYE_W * 2, switcher.EYE_H, switcher.FPS
+        w, h, fps = switcher.W, switcher.H, switcher.FPS
         self.pipeline = Gst.parse_launch(
             f"appsrc name=src format=time is-live=true do-timestamp=false caps=video/x-raw,format=I420,width={w},"
             f"height={h},framerate={fps}/1 ! x264enc tune=zerolatency speed-preset=veryfast bitrate={kbps} "

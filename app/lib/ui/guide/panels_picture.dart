@@ -198,6 +198,7 @@ class ScreenTab extends StatelessWidget {
         ('hsbs', 'Half SBS'),
         ('tb', 'Top/bottom'),
         ('htb', 'Half T/B'),
+        ('eq', '360°'),
       ], enabled: enabled),
     ]),
   ]);

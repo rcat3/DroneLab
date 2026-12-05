@@ -372,6 +372,7 @@ class _SenderTabState extends State<SenderTab> {
   // The voice and media folder, as being changed (the camera's in Source)
   late bool _audio = widget.g.options.audio;
   late String _mic = widget.g.options.mic;
+  late bool _threeSixty = widget.g.options.program360;
   late final _media = TextEditingController(text: widget.g.options.mediaDir);
   late final _music = TextEditingController(text: widget.g.options.musicDir);
 
@@ -387,7 +388,7 @@ class _SenderTabState extends State<SenderTab> {
     final g = widget.g;
     final o = g.options;
     final changed =
-        _audio != o.audio || _mic != o.mic || _media.text.trim() != o.mediaDir || _music.text.trim() != o.musicDir;
+        _audio != o.audio || _threeSixty != o.program360 || _mic != o.mic || _media.text.trim() != o.mediaDir || _music.text.trim() != o.musicDir;
     final row = gRow;
     return GCard(null, [
       if (g.missing.isNotEmpty || g.settingUp) ...[
@@ -435,6 +436,18 @@ class _SenderTabState extends State<SenderTab> {
             style: TextStyle(fontSize: 13, color: g.usesUnit && g.unitProblem != null ? Kc.softRed : Kc.muted),
           ),
         ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: const Text('360° session', style: TextStyle(fontSize: 14)),
+        subtitle: const Text(
+          'Plays 360° videos (equirectangular, 2:1) whole, and the Vessel looks round them by turning its head. '
+          'Not for flat or 3D videos, or pictures. Needs a phone that can play 3840×1920.',
+          style: gSmall,
+        ),
+        value: _threeSixty,
+        onChanged: (on) => setState(() => _threeSixty = on),
+      ),
       row(
         'Media folder',
         TextField(
@@ -458,7 +471,7 @@ class _SenderTabState extends State<SenderTab> {
             child: FilledButton(
               onPressed: changed
                   ? () => g.setOptions(
-                      o.copyWith(audio: _audio, mic: _mic, mediaDir: _media.text.trim(), musicDir: _music.text.trim()),
+                      o.copyWith(audio: _audio, program360: _threeSixty, mic: _mic, mediaDir: _media.text.trim(), musicDir: _music.text.trim()),
                     )
                   : null,
               child: const Text('Apply'),
@@ -474,7 +487,7 @@ class _SenderTabState extends State<SenderTab> {
       ),
       const SizedBox(height: 4),
       const Text(
-        'The camera is chosen under Picture → Source. A new microphone or folder applies at once; turning your voice on or '
+        'The camera is chosen under Picture → Source. A new microphone or folder applies at once; turning your voice or the 360° session on or '
         'off restarts the sender, and a session carries on.',
         style: gSmall,
       ),

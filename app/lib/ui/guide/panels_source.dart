@@ -366,6 +366,7 @@ class _SourceTabState extends State<SourceTab> {
           ('tb', 'Top / bottom'),
           ('hsbs', 'Half side by side'),
           ('htb', 'Half top / bottom'),
+          ('eq', '360° (needs a 360° session)'),
         ], enabled: widget.enabled),
         // Kept for where a video was left, so it can be taken from there again (or from the start)
         SizedBox(
