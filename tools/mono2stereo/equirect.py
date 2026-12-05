@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -133,10 +134,12 @@ def warp(fr: torch.Tensor, shift: torch.Tensor, near: torch.Tensor) -> torch.Ten
     return res[:, pad:pad + w]
 
 
-def disparity(near: torch.Tensor, strength: float, zero: float) -> torch.Tensor:
+def disparity(near: torch.Tensor, strength: float, zero: float, curve: float = 1.0) -> torch.Tensor:
     """Pixels between the eyes for every pixel of an equirectangular picture, + = nearer than the screen. [strength] is
     the whole depth range in per cent of the picture's width; it falls away as cos(latitude): at the poles there is no
-    sideways to look across."""
+    sideways to look across. [curve] below 1 lifts the middle distances toward the nearest (a camera's own depth is
+    1/distance, which leaves most of a scene with very little): 1 is as measured, 0.6 shows a lot more of it."""
+    near = near.clamp(0, 1) ** curve
     h, w = near.shape
     lat = (0.5 - (torch.arange(h, device=near.device) + 0.5) / h) * math.pi
     return (near - zero) * (strength / 100 * w) * torch.cos(lat)[:, None]
@@ -261,7 +264,7 @@ class Stereo360:
                 depth = self.depth = self.blend(d, ab)
             self.since += 1
         near = self.nearness(depth, gray, video)
-        disp = disparity(near, self.a.strength, self.a.zero)
+        disp = disparity(near, self.a.strength, self.a.zero, getattr(self.a, "curve", 1.0))
         f32 = fr.float()
         # a nearer thing is farther right in the left eye's picture, and farther left in the right's
         left = warp(f32, disp / 2, near)
@@ -313,4 +316,11 @@ def video(conv: Stereo360, src: Path, out_dir: Path, a):
     enc.stdin.close()
     enc.wait()
     dec.wait()
+    # Marked as a top-bottom stereo 360 video, so that YouTube and VR players show it as one
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hivesight-sender"))
+    try:
+        import stereo3d
+        stereo3d.tag_stereo(out, "tb", equirect=True)
+    except Exception as e:  # the video is fine without the marking
+        print(f"  (couldn't mark the video as 360: {e})", flush=True)
     print(f"  {n} frames -> {out.name}", flush=True)

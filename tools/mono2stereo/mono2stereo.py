@@ -18,7 +18,7 @@ shifted sideways by an amount that depends on depth. Videos keep their audio; th
             HiveSight's eqtb layout), each eye --width wide (default 2880, so the file is 2880x2880: about the biggest a
             phone plays). Like a real 360 stereo camera it puts the far distance at zero depth and everything nearer in
             front of the screen (--zero 0). --strength is the depth of the nearest things in % of the width (default 2;
-            raise it for more depth) and falls to nothing at the poles. --start and --duration cut a test clip first. Needs ffmpeg; the work is on the GPU.
+            raise it for more depth; --curve 0.6 lifts middle distances for more depth overall) and falls to nothing at the poles. --start and --duration cut a test clip first. Needs ffmpeg; the work is on the GPU.
 """
 import sys
 sys.modules["torchvision"] = None      # the conda torchvision here is broken and transformers trips on it
@@ -174,6 +174,7 @@ def main():
     p.add_argument("--anaglyph", action="store_true")
     p.add_argument("--equirect", action="store_true", help="the pictures are 360 (equirectangular, 2:1): see the end of this help")
     p.add_argument("--depth-every", type=int, default=1, help="--equirect video: ask the model for depth every Nth frame (2 is nearly twice as fast)")
+    p.add_argument("--curve", type=float, default=1.0, help="--equirect: below 1 (0.6) gives more depth to middle distances, for the same --strength")
     p.add_argument("--start", type=float, default=0, help="--equirect video: start this many seconds in")
     p.add_argument("--duration", type=float, default=0, help="--equirect video: only this many seconds")
     a = p.parse_args()

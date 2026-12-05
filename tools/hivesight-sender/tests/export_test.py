@@ -123,6 +123,13 @@ def run(check):
         st3d = subprocess.run(["ffprobe", "-v", "error", "-show_streams", str(s_out)], capture_output=True, text=True).stdout
         check("export: a stereo file is marked side by side for YouTube and 3D players, and still plays through", "side by side" in st3d
               and ff("-i", str(s_out), "-f", "null", "-").returncode == 0, st3d[-300:])
+        eq_in, eq_out = d / "eq_in.mp4", d / "eq.mp4"
+        ff("-f", "lavfi", "-i", "testsrc=size=640x640:rate=10:duration=1", "-pix_fmt", "yuv420p", str(eq_in))
+        import stereo3d
+        stereo3d.tag_stereo(eq_in, "tb", equirect=True)
+        meta = subprocess.run(["ffprobe", "-v", "error", "-show_streams", str(eq_in)], capture_output=True, text=True).stdout
+        check("a 360 file is marked equirectangular and top-bottom, and still plays through",
+              "equirectangular" in meta and "top and bottom" in meta and ff("-i", str(eq_in), "-f", "null", "-").returncode == 0, meta[-400:])
         h_out = d / "h.mp4"
         export.export(rec3, h_out, size=(320, 180), fps=10, jobs=1, eye="both", layout="htb")
         hi = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "json", str(h_out)],

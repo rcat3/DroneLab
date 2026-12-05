@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import sys
 
 import recording
 from dispatcher import GUI, Dispatcher, Origin, param as P
@@ -205,3 +207,17 @@ async def _run(check):
     cw.wait()
     data = out.read_bytes()
     check("the camera's clip is an MP4", data[4:8] == b"ftyp" and len(data) > 2000, f"{len(data)} bytes, {cw.frames} frames")
+
+    # In a 360 session the frame is the sphere with the camera's eyes along its top: the clip keeps just the eyes
+    import subprocess as _sp
+    out360 = Path(tempfile.mkdtemp()) / "cam360.mp4"
+    code = ("import sys; sys.path.insert(0, '.'); import switcher, clipwriter, time, gi; gi.require_version('Gst','1.0'); "
+            "from gi.repository import Gst; Gst.init(None); switcher.configure_program(3840, 1920); "
+            f"cw = clipwriter.ClipWriter({str(out360)!r}); n = 3840 * 1920 * 3 // 2\n"
+            "for i in range(12):\n cw.push(Gst.Buffer.new_wrapped(bytes([i * 20 % 256]) * n)); time.sleep(0.05)\n"
+            "cw.wait()")
+    _sp.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, '.')\n" + code], check=False, capture_output=True, text=True,
+            env={**os.environ, "PYTHONPATH": "."})
+    dims = _sp.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(out360)],
+                   capture_output=True, text=True).stdout.strip()
+    check("a camera clip made in a 360 session is just the two eyes (3840x1080), not the whole sphere frame", dims == "3840,1080", dims)
