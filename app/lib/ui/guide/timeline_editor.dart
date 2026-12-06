@@ -285,10 +285,26 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
 
   Clip? get _clip => _sel == null || _sel! >= clips.clips.length ? null : clips.clips[_sel!];
 
+  /// Editors open now. The video copies in the temporary folder go when their editor closes; a crash leaves them
+  /// behind (a story with a long video leaves gigabytes, in a folder that may be memory), so the first editor to open
+  /// clears what a crashed one left.
+  static int _open = 0;
+
+  static Future<void> _clearStaleCopies() async {
+    try {
+      await for (final e in Directory.systemTemp.list()) {
+        if (e is Directory && e.uri.pathSegments.where((s) => s.isNotEmpty).last.startsWith('hivesight-edit')) {
+          await e.delete(recursive: true).catchError((_) => e);
+        }
+      }
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     _exitGuard; // listens for the app being closed (see _exitGuard)
     super.initState();
+    if (_open++ == 0) _clearStaleCopies();
     HardwareKeyboard.instance.addHandler(_onKey);
     _probe.addListener(_onProbe);
     _src.addListener(_onProbe);
@@ -317,6 +333,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _timer?.cancel();
     _scroll.dispose();
     _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
+    _open--;
     super.dispose();
   }
 

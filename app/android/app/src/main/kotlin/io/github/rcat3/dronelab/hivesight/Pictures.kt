@@ -44,6 +44,8 @@ class Pictures(
     /** The video on the picture that shows, and the one coming in during a dissolve. */
     private var video: VideoPlayer? = null
     private var inVideo: VideoPlayer? = null
+    /** Every video started and not known to be over: one surface has one video decoding to it, whatever happened to the others. */
+    private val players = ArrayList<VideoPlayer>()
     /** A dissolve is waiting for its new picture or going on. */
     private var incoming = false
 
@@ -135,7 +137,7 @@ class Pictures(
 
     fun release() {
         h.removeCallbacksAndMessages(null)
-        h.post { video?.stop(); video = null; inVideo?.stop(); inVideo = null }
+        h.post { for (o in players) o.stop(); players.clear(); video = null; inVideo = null }
         thread.quitSafely()
     }
 
@@ -218,15 +220,22 @@ class Pictures(
         if (r == null) { sl.mode = 0; ready(); return }
         // The view's surface isn't made yet for a video at the very start: wait for it a moment
         sl.mode = 0
+        // A surface of its own: the last video's decoder may still be letting go of the old one
+        renderer.renewSurface(idx)
         PictureFlow.await({ surface(idx) }, { again -> h.postDelayed(again, PictureFlow.EVERY_MS) },
             { surf -> startVideo(src, r, surf, sl, ready, failed, soundIn) }, { ready() })
     }
 
     private fun startVideo(src: JSONObject, r: LongArray, surf: Surface, sl: PictureSlot, ready: () -> Unit,
                            failed: (() -> Unit)?, soundIn: Double) {
+        // A video that is still decoding to this picture's surface (one this class lost track of, or slow to stop) would
+        // keep the new one from connecting to it, and the picture would stay black: none stays
+        for (o in players.filter { it.slot === sl }) o.stop()
+        players.removeAll { it.slot === sl || !it.alive }
         val p = VideoPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
             src.optBoolean("loop"), sl, audio(), soundIn, failed?.let { f -> { h.post(f); Unit } }) { h.post(ready) }
         if (incoming) inVideo = p else video = p
+        players.add(p)
         p.start()
     }
 
@@ -234,7 +243,7 @@ class Pictures(
     private class VideoPlayer(
         private val zip: File, private val offset: Long, private val size: Long, private val surf: Surface,
         private val layout: String, private val from: Double, private val loop: Boolean,
-        private val slot: PictureSlot, private val audio: AudioEngine?,
+        val slot: PictureSlot, private val audio: AudioEngine?,
         /** The video's sound fades in over this long (0: at once). */
         private val soundInSecs: Double = 0.0,
         /** Called instead of [onShown] if the video can't start or has no picture in time; null: [onShown] anyway. */
@@ -257,11 +266,14 @@ class Pictures(
         /** Its sound glides out (a dissolve). */
         fun fadeSound(secs: Double) { sound?.track?.fadeTo(0f, secs.toFloat()) }
 
+        val alive get() = thread?.isAlive == true
+
         fun stop() {
             running = false
-            sound?.stop()
+            runCatching { sound?.stop() }
             thread?.interrupt()
-            thread?.join(1500)
+            thread?.join(3000)
+            if (alive) Log.w(TAG, "a video didn't stop in time")
         }
 
         private fun run() {
@@ -271,7 +283,7 @@ class Pictures(
                 }
             } catch (_: InterruptedException) {
             } catch (e: Exception) {
-                Log.w(TAG, "video failed: ${e.message}")
+                Log.w(TAG, "video failed: $e")
                 if (!told && running && onFailed != null) { told = true; onFailed.invoke() }
             } finally {
                 // A video that never got a picture still lets the fade go on
@@ -293,9 +305,24 @@ class Pictures(
                 slot.picH = fmt.getInteger(MediaFormat.KEY_HEIGHT)
                 slot.layout = layout
                 if (from > 0.0) ex.seekTo((from * 1e6).toLong(), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-                codec = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
-                codec.configure(fmt, surf, null, 0)
-                codec.start()
+                // The video before this one on the same surface may still be letting go of it (a hardware decoder drops
+                // its hold a moment after release()), and then configure fails: try again a few times before giving up
+                var tries = 0
+                while (true) {
+                    val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+                    try {
+                        c.configure(fmt, surf, null, 0)
+                        c.start()
+                        codec = c
+                        break
+                    } catch (e: Exception) {
+                        runCatching { c.release() }
+                        if (!running || ++tries >= CONFIGURE_TRIES) throw e
+                        Log.w(TAG, "decoder not ready ($e), trying again")
+                        Thread.sleep(CONFIGURE_WAIT_MS)
+                    }
+                }
+                val codec = codec!!
                 val info = MediaCodec.BufferInfo()
                 var inputDone = false
                 var firstPts = -1L
@@ -361,11 +388,14 @@ class Pictures(
                     }
                 }
             } finally {
-                // A video that has played to its end lets its sound finish (it's buffered a little ahead)
-                if (!running || loop) sound?.stop()
+                // The decoder and the extractor go first, and each step on its own: this thread has been interrupted by stop(),
+                // and stopping the sound waits (join), which throws at once on an interrupted thread; when it came first it
+                // skipped the rest, and the decoder was never released (a hardware decoder, held until the app closed)
                 runCatching { codec?.stop() }
                 runCatching { codec?.release() }
-                ex.release()
+                runCatching { ex.release() }
+                // A video that has played to its end lets its sound finish (it's buffered a little ahead)
+                runCatching { if (!running || loop) sound?.stop() }
             }
         }
     }
@@ -374,5 +404,8 @@ class Pictures(
         private const val TAG = "HiveSightPictures"
         /** How long a video coming in over another may take to show its first picture before it counts as not started. */
         private const val NO_PICTURE_NS = 2_000_000_000L
+        /** A decoder that won't configure on a surface the last one is still letting go of: how many tries, and how long between. */
+        private const val CONFIGURE_TRIES = 25
+        private const val CONFIGURE_WAIT_MS = 80L
     }
 }

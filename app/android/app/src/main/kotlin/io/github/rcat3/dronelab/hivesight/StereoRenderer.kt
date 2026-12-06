@@ -70,6 +70,17 @@ class StereoRenderer(
     private val slotLock = Any()
     fun promote() = synchronized(slotLock) { cur = 1 - cur; dissolveT = 0f }
     fun surfaceOf(i: Int): Surface? = slots[i].surface
+
+    /**
+     * Gives picture [i] a new surface for the next video (it is null until the next frame makes it). A hardware decoder
+     * that has been released can keep its hold on the surface it had for a second or more, and a new decoder can't
+     * connect to a surface that is still held, so each video gets a surface of its own.
+     */
+    fun renewSurface(i: Int) {
+        slots[i].surface = null
+        slots[i].renewWanted = true
+        requestRender()
+    }
     /** The exit gesture: black at once, whatever the Guide says. */
     @Volatile var exiting = false
     private lateinit var quad: FloatBuffer
@@ -126,6 +137,15 @@ class StereoRenderer(
     override fun onDrawFrame(gl: GL10?) {
         if (slots[0].texture == null) return
         for (sl in slots) {
+            if (sl.renewWanted) {
+                sl.renewWanted = false
+                sl.frameAvailable = false
+                sl.texture?.release()
+                val fresh = SurfaceTexture(sl.oesTex)
+                fresh.setOnFrameAvailableListener { sl.frameAvailable = true; requestRender() }
+                sl.texture = fresh
+                sl.surface = Surface(fresh)
+            }
             val st = sl.texture ?: continue
             if (sl.frameAvailable) {
                 sl.frameAvailable = false
@@ -570,6 +590,8 @@ class PictureSlot {
     internal var texture: SurfaceTexture? = null
     @Volatile var surface: Surface? = null; internal set
     @Volatile internal var frameAvailable = false
+    /** A new surface is wanted, made on the next frame ([StereoRenderer.renewSurface]). */
+    @Volatile internal var renewWanted = false
     internal val texMatrix = FloatArray(16)
 
     /** Empty again: black, no still held. */
