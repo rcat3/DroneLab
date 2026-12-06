@@ -38,6 +38,7 @@ object ControlsDialog {
             .setNegativeButton("Reset") { _, _ -> Controls.reset(); show(a, done) }
             .setOnCancelListener { done() }
             .create()
+        Controls.drive(dlg)
         dlg.show()
         dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { dlg.dismiss(); done() }
     }

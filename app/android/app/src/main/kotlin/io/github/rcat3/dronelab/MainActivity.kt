@@ -186,6 +186,11 @@ class MainActivity : FlutterActivity() {
         }
         hiveChannel.setMethodCallHandler { call, result ->
             when (call.method) {
+                // Which controller buttons mean what (the view's own dialogs, shown from here)
+                "controllerSetup" -> {
+                    io.github.rcat3.dronelab.hivesight.ControlsDialog.show(this) {}
+                    result.success(null)
+                }
                 "quietAccess" -> result.success(
                     Build.VERSION.SDK_INT >= 30 && io.github.rcat3.dronelab.hivesight.Quiet.hasAccess(this))
                 "quietSettings" -> if (Build.VERSION.SDK_INT >= 30) {

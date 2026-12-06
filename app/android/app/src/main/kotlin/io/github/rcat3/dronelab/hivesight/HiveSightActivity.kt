@@ -340,7 +340,7 @@ class HiveSightActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Leave HiveSight") { _, _ -> leaveSession() }
             .setOnDismissListener { hideSystemUi() }
-            .show()
+            .create().also { Controls.drive(it); it.show() }
     }
 
     // ------------------------------------------------------------ controllers
@@ -349,8 +349,8 @@ class HiveSightActivity : Activity() {
         val intent = Controls.intentFor(e.keyCode) ?: return super.dispatchKeyEvent(e)
         if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) when (intent) {
             ButtonIntent.CONFIRM -> renderer.menu.confirm()
-            ButtonIntent.NEXT -> renderer.menu.moveFocus(1)
-            ButtonIntent.PREVIOUS -> renderer.menu.moveFocus(-1)
+            ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
+            ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)
             ButtonIntent.RECENTER -> head.recenter()
             ButtonIntent.MENU -> if (playing) showTransport() else showSettings()
         }

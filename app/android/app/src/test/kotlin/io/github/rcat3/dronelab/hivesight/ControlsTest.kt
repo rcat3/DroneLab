@@ -19,7 +19,7 @@ class ControlsTest {
     @Test fun anIntentLeftOutKeepsItsDefault() {
         val m = Controls.parse("""{"CONFIRM":[30]}""")
         assertEquals(setOf(30), m.getValue(ButtonIntent.CONFIRM))
-        assertEquals(Controls.defaults.getValue(ButtonIntent.NEXT), m.getValue(ButtonIntent.NEXT))
+        assertEquals(Controls.defaults.getValue(ButtonIntent.RIGHT), m.getValue(ButtonIntent.RIGHT))
     }
 
     @Test fun phoneKeysAreNeverStored() {
