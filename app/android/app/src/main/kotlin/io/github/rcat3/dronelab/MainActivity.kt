@@ -37,7 +37,9 @@ class MainActivity : FlutterActivity() {
             null, io.github.rcat3.dronelab.hivesight.ButtonIntent.MENU, io.github.rcat3.dronelab.hivesight.ButtonIntent.RECENTER -> 0
             else -> io.github.rcat3.dronelab.hivesight.Controls.menuKey(intent)
         }
-        if (to == 0 || to == e.keyCode || e.isPrintingKey) return super.dispatchKeyEvent(e)
+        if (to == 0 || e.isPrintingKey) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN && !io.github.rcat3.dronelab.hivesight.Controls.accept(intent!!, e)) return true
+        if (to == e.keyCode) return super.dispatchKeyEvent(e)
         return super.dispatchKeyEvent(KeyEvent(e.downTime, e.eventTime, e.action, to, e.repeatCount))
     }
 
@@ -46,6 +48,7 @@ class MainActivity : FlutterActivity() {
     private var dev: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        io.github.rcat3.dronelab.hivesight.Controls.attach(this)
         super.onCreate(savedInstanceState)
         requestLocalNetworkIfNeeded()
         receive(intent)

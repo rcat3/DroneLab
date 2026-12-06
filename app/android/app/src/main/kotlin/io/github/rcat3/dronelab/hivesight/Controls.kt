@@ -54,8 +54,32 @@ object Controls {
     fun reserved(code: Int) = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_HOME ||
         code == KeyEvent.KEYCODE_POWER || code == KeyEvent.KEYCODE_APP_SWITCH
 
+    private var context: android.content.Context? = null
+
+    /** Where the mapping is kept: the same file as the view's other settings, reachable from the app's screens too. */
+    fun attach(c: android.content.Context) { if (context == null) { context = c.applicationContext; map = null } }
+
+    private fun prefs() = context?.getSharedPreferences("hivesight", android.content.Context.MODE_PRIVATE)
+
     fun current(): Map<ButtonIntent, Set<Int>> =
-        map ?: parse(Params.prefs()?.getString(KEY, null)).also { map = it }
+        map ?: parse(prefs()?.getString(KEY, null)).also { map = it }
+
+    private val lastDown = HashMap<ButtonIntent, Long>()
+
+    /**
+     * Whether a key press should act. A controller can send one press twice (as two devices, or a key and a hat), so a
+     * press of the same intent within [DOUBLE_MS] of the last one doesn't count; and a key held down repeats only where
+     * [repeats] asks for it (a slider being moved).
+     */
+    @Synchronized fun accept(i: ButtonIntent, ev: KeyEvent, repeats: Boolean = false): Boolean {
+        if (ev.repeatCount > 0) return repeats
+        val last = lastDown[i]
+        if (last != null && ev.eventTime - last in 0 until DOUBLE_MS) return false
+        lastDown[i] = ev.eventTime
+        return true
+    }
+
+    private const val DOUBLE_MS = 120L
 
     /** The intent a key means, or null if it isn't mapped (so the phone keeps it). */
     fun intentFor(code: Int): ButtonIntent? = if (reserved(code)) null else current().entries.firstOrNull { code in it.value }?.key
@@ -73,7 +97,7 @@ object Controls {
 
     private fun save(m: Map<ButtonIntent, Set<Int>>) {
         map = m
-        Params.prefs()?.edit()?.putString(KEY, toJson(m))?.apply()
+        prefs()?.edit()?.putString(KEY, toJson(m))?.apply()
     }
 
     /** What is stored → a mapping. Anything missing or unreadable falls back to the default for that intent. */
@@ -132,7 +156,9 @@ object Controls {
             val intent = intentFor(code)
             if (intent == null || intent == ButtonIntent.RECENTER) false
             else {
-                val down = ev.action == KeyEvent.ACTION_DOWN
+                val bar0 = editing
+                val down = ev.action == KeyEvent.ACTION_DOWN &&
+                    accept(intent, ev, repeats = bar0 != null && (intent == ButtonIntent.LEFT || intent == ButtonIntent.RIGHT))
                 val f = d.currentFocus
                 val bar = editing
                 when {
