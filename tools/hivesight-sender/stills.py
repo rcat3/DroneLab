@@ -25,10 +25,10 @@ def load(path: Path) -> Image.Image:
 def eye_regions(layout: str, w: int, h: int):
     """The part of a w x h source each eye sees, as (x, y, w, h), and whether
     it's stretched to fill the eye (the half layouts are squeezed)."""
-    if layout in ("sbs", "hsbs", "eqsbs"):
+    if layout in ("sbs", "hsbs", "eqsbs", "eq180sbs"):
         half = w // 2
         return (0, 0, half, h), (half, 0, half, h), layout == "hsbs"
-    if layout in ("tb", "htb", "eqtb"):
+    if layout in ("tb", "htb", "eqtb", "eq180tb"):
         half = h // 2
         return (0, 0, w, half), (0, half, w, half), layout == "htb"
     return (0, 0, w, h), (0, 0, w, h), False

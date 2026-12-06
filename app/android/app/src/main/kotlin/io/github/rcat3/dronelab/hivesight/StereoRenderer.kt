@@ -248,8 +248,8 @@ class StereoRenderer(
         slotUniforms(sb, gb, "B", if (dissolving) sb.mode.toFloat() else 0f)
         val eqA = ga.equirect && (!blank || sa.mode == 1 || sa.mode == 2)
         val eqB = gb.equirect && (sb.mode == 1 || sb.mode == 2) && dissolving
-        GLES20.glUniform1f(u["uEq"]!!, if (eqA) 1f else 0f)
-        GLES20.glUniform1f(u["uEqB"]!!, if (eqB) 1f else 0f)
+        GLES20.glUniform1f(u["uEq"]!!, if (eqA) (if (ga.half) 2f else 1f) else 0f)
+        GLES20.glUniform1f(u["uEqB"]!!, if (eqB) (if (gb.half) 2f else 1f) else 0f)
         // the sensor runs only while a 360 picture shows (including one dissolving in, or the view would jump when it became the
         // current picture and the sensor started), and it starts straight ahead
         if (eqA || eqB) head?.want()
@@ -461,7 +461,7 @@ class StereoRenderer(
             uniform vec4 uEyeRect@@;  // u0, width, v0, height of this eye in the texture
             uniform float uMode@@;
             uniform vec2 uAim@@;      // how far this 360 picture is turned (yaw, pitch in turns) so its action is where the author put it
-            uniform float uEq@@;      // 1: the video is a 360 picture (equirectangular), looked into by where the head points
+            uniform float uEq@@;      // 1: the video is a 360 picture (equirectangular), looked into by where the head points; 2: a 180 one (the front half, black behind)
 
             vec4 pic@@(vec2 q) {
                 if (uEq@@ > 0.5 && uMode@@ > 0.5 && uMode@@ < 2.5) {
@@ -475,14 +475,23 @@ class StereoRenderer(
                                    asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5 + uAim@@.y);
                     // this eye's part of the frame (all of it for a mono picture, a half for a stereo one)
                     float ey = clamp(eq.y, 0.002, 0.998);
+                    float edge = 1.0;
+                    if (uEq@@ > 1.5) {
+                        // a 180 picture covers the quarter turn either side of straight ahead (the frame holds only that);
+                        // it fades out over the last few degrees so the edge isn't a hard cut
+                        float d = 0.25 - abs(eq.x - 0.5);
+                        if (d <= 0.0) return vec4(0.0);
+                        edge = smoothstep(0.0, 0.03, d);
+                        eq.x = 0.5 + (eq.x - 0.5) * 2.0;
+                    }
                     if (uMode@@ > 1.5) {
                         // a still: its rows run top down, the eye's part of it starts at 1 - (v0 + height)
                         vec2 st = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y,
                                        1.0 - (uEyeRect@@.z + uEyeRect@@.w) + (1.0 - ey) * uEyeRect@@.w);
-                        return vec4(texture2D(uStill@@, st).rgb, 1.0);
+                        return vec4(texture2D(uStill@@, st).rgb * edge, 1.0);
                     }
                     vec2 tc = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y, uEyeRect@@.z + ey * uEyeRect@@.w);
-                    return vec4(texture2D(uTex@@, (uTexMat@@ * vec4(tc, 0.0, 1.0)).xy).rgb, 1.0);
+                    return vec4(texture2D(uTex@@, (uTexMat@@ * vec4(tc, 0.0, 1.0)).xy).rgb * edge, 1.0);
                 }
                 vec2 uv = q / (2.0 * uImgHalf@@) + 0.5 + uShift;
                 if (uRot > 0.5) uv = 1.0 - uv;
@@ -638,11 +647,13 @@ class PictureSlot {
 /** The shape of a picture's frame: how its layout splits into eyes. */
 private class Geo(val layout: String, vw: Int, vh: Int) {
     /** A 360 picture (equirectangular, one picture for both eyes). */
-    val equirect = layout == "eq" || layout == "eqtb" || layout == "eqsbs"
+    val equirect = layout.startsWith("eq")
+    /** A 180 picture: the front half of the sphere (the frame is that half only; the rest is black). */
+    val half = layout.startsWith("eq180")
     /** A 360 session's flat or 3D picture: 16:9 eyes side by side along the top of a taller frame. */
     val packed = layout == "psbs"
-    val sideBySide = layout == "sbs" || layout == "hsbs" || layout == "eqsbs" || packed
-    val topBottom = layout == "tb" || layout == "htb" || layout == "eqtb"
+    val sideBySide = layout == "sbs" || layout == "hsbs" || layout == "eqsbs" || layout == "eq180sbs" || packed
+    val topBottom = layout == "tb" || layout == "htb" || layout == "eqtb" || layout == "eq180tb"
     val subW = if (sideBySide) 0.5f else 1f
     val subH = if (topBottom) 0.5f else if (packed) minOf(1f, vw * 0.5f * 9f / 16f / vh) else 1f
     val aspect = when (layout) {

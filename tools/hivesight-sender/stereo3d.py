@@ -37,21 +37,22 @@ def _resize(data: bytearray, off: int, head: int, delta: int):
         struct.pack_into(">I", data, off, struct.unpack_from(">I", data, off)[0] + delta)
 
 
-def _sv3d() -> bytes:
+def _sv3d(span: int = 360) -> bytes:
     """The box that says the picture is equirectangular (spherical video v2): a header, then the projection
-    (a pose of zero, and the whole sphere)."""
+    (a pose of zero, and the whole sphere; for span 180 the front half: a quarter of the width cropped off each side)."""
     svhd = struct.pack(">I4sIB", 13, b"svhd", 0, 0)
     prhd = struct.pack(">I4sIiii", 24, b"prhd", 0, 0, 0, 0)
-    equi = struct.pack(">I4sIIIII", 28, b"equi", 0, 0, 0, 0, 0)
+    side = 0 if span >= 360 else int((360 - span) / 2 / 360 * 2**32)
+    equi = struct.pack(">I4sIIIII", 28, b"equi", 0, 0, 0, side, side)
     proj = struct.pack(">I4s", 8 + len(prhd) + len(equi), b"proj") + prhd + equi
     return struct.pack(">I4s", 8 + len(svhd) + len(proj), b"sv3d") + svhd + proj
 
 
-def tag_stereo(path: str | Path, layout: str, equirect: bool = False) -> bool:
+def tag_stereo(path: str | Path, layout: str, equirect: bool = False, span: int = 360) -> bool:
     """Adds the box to the first video track of [path]. [layout] is "sbs" (left-right), "tb" (top-bottom) or "mono".
     With [equirect] the picture (each eye of it) is also marked as a 360 one, which players that know spherical video
     (YouTube, VR players) then show as a sphere. Returns whether it did (False if the file has no such track or
-    already has the box)."""
+    already has the box). [span] 180 marks it as the front half of the sphere only (VR180)."""
     path = Path(path)
     data = bytearray(path.read_bytes())
     top = {k: (o, s, h) for o, s, k, h in _boxes(data, 0, len(data))}
@@ -87,7 +88,7 @@ def tag_stereo(path: str | Path, layout: str, equirect: bool = False) -> bool:
             return False
     box = struct.pack(">I4sIB", 13, b"st3d", 0, MODES[layout])
     if equirect:
-        box += _sv3d()
+        box += _sv3d(span)
     at = eo + es
     for o, h in trail + [(eo, eh)]:
         _resize(data, o, h, len(box))

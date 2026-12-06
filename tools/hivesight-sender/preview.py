@@ -382,6 +382,14 @@ def hsv(h: float, s: float, v: float = 1.0) -> tuple[float, float, float]:
     return [(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)][min(i, 5)]
 
 
+def half_edge(width: int) -> "np.ndarray":
+    """How much of a 180 picture shows across its width: 1, falling to 0 over the last 3% of a turn (6% of the width) at each
+    edge (the viewer's shader fades the same way)."""
+    d = np.minimum(np.arange(width) + 0.5, width - np.arange(width) - 0.5) / width / 2    # turns from the nearer edge
+    t = np.clip(d / 0.03, 0, 1)
+    return (t * t * (3 - 2 * t)).astype(np.float32)
+
+
 def layout_aspect(layout: str, w: int, h: int) -> float:
     """One eye's aspect in a file of w x h laid out as [layout] (the renderer's Geo)."""
     return {"sbs": w * 0.5 / h, "tb": w / (h * 0.5)}.get(layout, w / h)
@@ -390,9 +398,9 @@ def layout_aspect(layout: str, w: int, h: int) -> float:
 def eye_box(layout: str, w: int, h: int, eye: str = "left") -> tuple[int, int, int, int]:
     """One eye's part of the file, as a crop box."""
     right = eye == "right"
-    if layout in ("sbs", "hsbs", "eqsbs"):
+    if layout in ("sbs", "hsbs", "eqsbs", "eq180sbs"):
         return (w // 2, 0, w // 2 * 2, h) if right else (0, 0, w // 2, h)
-    if layout in ("tb", "htb", "eqtb"):
+    if layout in ("tb", "htb", "eqtb", "eq180tb"):
         return (0, h // 2, w, h // 2 * 2) if right else (0, 0, w, h // 2)
     return (0, 0, w, h)
 
@@ -496,7 +504,14 @@ class Renderer:
         """A 360 picture as the frame itself (a 360 export): it is the frame, so only its size changes, and it is turned about
         the vertical axis so that its action (heading_yaw) is in the middle of the frame, where the viewer faces at first (its
         heading_pitch is not used: a file has no pitch to aim)."""
-        if img.size != (self.w, self.h):
+        if (src or {}).get("layout", "").startswith("eq180"):
+            # a 180 picture is the middle half of the sphere: the rest of the frame is black, and the edge fades out
+            half = Image.new("RGB", (self.w, self.h))
+            part = img.resize((self.w // 2, self.h), Image.Resampling.LANCZOS)
+            a = np.asarray(part, np.float32) * half_edge(part.size[0])[None, :, None]
+            half.paste(Image.fromarray(a.astype(np.uint8)), (self.w // 4, 0))
+            img = half
+        elif img.size != (self.w, self.h):
             img = img.resize((self.w, self.h), Image.Resampling.LANCZOS)
         hy = float((src or {}).get("heading_yaw", 0.0))
         if hy:
@@ -507,7 +522,8 @@ class Renderer:
         """A 360 picture (equirectangular) seen through the eye's field: each pixel's direction (the Vessel's shader does the
         same from the lens's tan-angle position) looked up in the sphere, turned by [view] and the picture's heading (where its
         action is: the viewer facing straight ahead sees that)."""
-        key = (self.view[0] + float((src or {}).get("heading_yaw", 0.0)), self.view[1] + float((src or {}).get("heading_pitch", 0.0)))
+        half = (src or {}).get("layout", "").startswith("eq180")
+        key = (self.view[0] + float((src or {}).get("heading_yaw", 0.0)), self.view[1] + float((src or {}).get("heading_pitch", 0.0)), half)
         if key not in self._eq_maps:
             yaw, pitch = np.radians(key[0]), np.radians(key[1])
             x, y, z = self.qx, np.ones_like(self.qx), self.qy
@@ -518,17 +534,28 @@ class Renderer:
             cy, sy = np.cos(yaw), np.sin(yaw)
             x, y = x * cy + y * sy, -x * sy + y * cy
             u = (np.arctan2(x, y) / (2 * np.pi) + 0.5) % 1.0
+            edge = None
+            if half:     # the frame holds the quarter turn either side of straight ahead; the edge fades over 3% of a turn
+                d = 0.25 - np.abs(u - 0.5)
+                edge = (np.clip(d / 0.03, 0, 1) ** 2 * (3 - 2 * np.clip(d / 0.03, 0, 1)))[..., None].astype(np.float32)
+                u = 0.5 + (u - 0.5) * 2
             v = 0.5 - np.arcsin(np.clip(z, -1, 1)) / np.pi        # row from the top, 0..1
-            self._eq_maps[key] = (u.astype(np.float32), v.astype(np.float32))
-        u, v = self._eq_maps[key]
+            self._eq_maps[key] = (u.astype(np.float32), v.astype(np.float32), edge)
+        u, v, edge = self._eq_maps[key]
         a = np.asarray(img.convert("RGB"), np.float32) / 255
         h, w = a.shape[:2]
         fx, fy = u * w - 0.5, np.clip(v * h - 0.5, 0, h - 1)
         x0, y0 = np.floor(fx).astype(np.int32), np.floor(fy).astype(np.int32)
         tx, ty = (fx - x0)[..., None], (fy - y0)[..., None]
-        x1, y1 = (x0 + 1) % w, np.minimum(y0 + 1, h - 1)
-        x0 %= w
+        if half:
+            x0, x1 = np.clip(x0, 0, w - 1), np.clip(x0 + 1, 0, w - 1)
+        else:
+            x1 = (x0 + 1) % w
+            x0 %= w
+        y1 = np.minimum(y0 + 1, h - 1)
         rgb = (a[y0, x0] * (1 - tx) + a[y0, x1] * tx) * (1 - ty) + (a[y1, x0] * (1 - tx) + a[y1, x1] * tx) * ty
+        if edge is not None:
+            rgb = rgb * edge
         return rgb, np.ones((self.h, self.w), np.float32)
 
     def _duration(self, path: Path) -> float:
