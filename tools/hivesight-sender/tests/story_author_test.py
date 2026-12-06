@@ -174,3 +174,68 @@ def run(check):
     add = next(x for x in rep[1]["result"]["tools"] if x["name"] == "add_events")
     check("story author: add_events takes the story cues and a scene",
           "choice" in add["inputSchema"]["properties"]["events"]["items"]["properties"]["type"]["enum"] and "scene" in add["inputSchema"]["properties"], "")
+
+    # ---- opening a saved file again
+    listing = {x["file"]: x for x in call("list_recordings", {})}
+    check("story author: list_recordings shows what was saved, with its kind and whether it is yours",
+          listing["Tour layout.hivesight"]["kind"] == "story" and listing["Tour layout.hivesight"]["yours"] is True, str(listing))
+    before = call("story_map", {"draft": "tour"})
+
+    def shape(m):          # what a saved file keeps; a scene's cue count and length grow by the `end` cue save adds
+        return {"entry": m["entry"], "vars": m["vars"], "ends": m["ends"], "endless": m["endless_loop"],
+                "scenes": {k: {x: v[x] for x in ("markers", "exit", "cue_exits", "leads_to", "entered_from", "sets")}
+                           for k, v in m["scenes"].items()}}
+
+    o2 = srv.Author(opts())
+    r = o2.call("open_story", {"file": "Tour layout.hivesight", "name": "reopened"})
+    after = o2.call("story_map", {"draft": "reopened"})
+    check("story author: a saved story opens with its scenes, exits, markers and variables as they were",
+          r["author_is_you"] and not r["errors"] and shape(after) == shape(before), str(r)[:300])
+    again_story = o2.call("save", {"draft": "reopened", "filename": "Tour again"})
+    with zipfile.ZipFile(again_story["path"]) as z:
+        gj2 = json.loads(z.read("graph.json"))
+    check("story author: saving it again writes a new file, keeping the layout, and leaves the old one",
+          Path(again_story["path"]).name == "Tour again.hivesight" and (Path(again_story["path"]).parent / "Tour layout.hivesight").exists()
+          and gj2.get("layout") == {"intro": [0.0, 0.0], "core": [300.0, 120.0]}, str(gj2.get("layout")))
+    o2.call("add_events", {"draft": "reopened", "scene": "core", "events": [{"t": 5, "type": "words", "layer": 0, "text": "added later"}]})
+    o2.call("set_exit", {"draft": "reopened", "scene": "plain", "do": {"do": "end", "name": "early"}})
+    sim = o2.call("simulate", {"draft": "reopened", "facts": {"toy_count": 0}})
+    check("story author: a reopened story can be edited and simulated", sim["end"] == "early" and "core" in sim["not_visited"], str(sim["log"]))
+    check("story author: a draft with that name isn't thrown away unless asked",
+          refused(o2.call, "open_story", {"file": "Tour layout.hivesight", "name": "reopened"}) is not None
+          and o2.call("open_story", {"file": "Tour layout.hivesight", "name": "reopened", "replace": True})["scenes"], "")
+    check("story author: only a recording in the saves folder opens, by its bare name",
+          refused(o2.call, "open_story", {"file": "../x.hivesight"}) is not None
+          and refused(o2.call, "open_story", {"file": "nothere.hivesight"}) is not None
+          and refused(o2.call, "open_story", {"file": "x.png"}) is not None, "")
+
+    (work / "still.png").write_bytes(b"\x89PNG not really")
+    p1 = srv.Author(opts())
+    p1.call("new_draft", {"name": "plain", "title": "Plain one"})
+    p1.call("add_media", {"file": "still.png"})
+    p1.call("add_events", {"events": [{"t": 0, "type": "picture", "source": {"kind": "image", "file": "media/still.png"},
+                                        "motion": {"to": {"zoom": 1.3}}},
+                                       {"t": 1, "type": "words", "layer": 0, "text": "hi"}]})
+    p1.call("add_effect", {"effect": "spiral", "t": 1, "length": 6, "fade_in": 1, "fade_out": 1})
+    saved = p1.call("save", {})
+    with zipfile.ZipFile(saved["path"]) as z:
+        tl1 = json.loads(z.read("timeline.json"))
+    p3 = srv.Author(opts())
+    opened = p3.call("open_recording", {"file": Path(saved["path"]).name, "name": "plain-again"})
+    evs = p3.call("list_events", {})
+    check("story author: a recording opens with its effects as clips and its picture's move as `motion`, not as loose cues",
+          len(p3.call("list_effects", {})) == 1 and not opened["errors"] and any(e.get("motion") for e in evs)
+          and not any(e.get("fxg") or e.get("mg") for e in evs), str(opened)[:300])
+    check("story author: its media comes with it", opened["media_copied"] == ["media/still.png"], str(opened["media_copied"]))
+    again = p3.call("save", {"filename": "Plain two"})
+    with zipfile.ZipFile(again["path"]) as z:
+        names2 = z.namelist()
+        tl2 = json.loads(z.read("timeline.json"))
+    count = lambda tl, key: sum(1 for e in tl["events"] if e.get(key))
+    check("story author: saved again, the effect and the move are written once, as before, and the media is in the file",
+          "media/still.png" in names2 and count(tl2, "fxclip") == 1 and count(tl2, "fxclip") == count(tl1, "fxclip")
+          and count(tl2, "mg") == count(tl1, "mg") > 0 and count(tl2, "fxg") == count(tl1, "fxg") > 0,
+          f"{count(tl1, 'fxg')} {count(tl2, 'fxg')} {count(tl1, 'mg')} {count(tl2, 'mg')}")
+    check("story author: each opener refuses the other kind, pointing to the right one",
+          "open_recording" in (refused(p3.call, "open_story", {"file": Path(saved["path"]).name, "name": "z1"}) or "")
+          and "open_story" in (refused(p3.call, "open_recording", {"file": "Tour layout.hivesight", "name": "z2"}) or ""), "")

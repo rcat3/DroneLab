@@ -55,7 +55,7 @@ The **authoring server** lets an AI build a recording from nothing, on the compu
 
     claude mcp add hivesight-author -- /usr/bin/python3 /path/to/DroneLab/hivesight-sender/hivesight_author_mcp.py
 
-It can make a [story](stories.md), a recording that branches: `new_story`, `add_scene`, `set_exit` and the jump and choice cues build the graph, `story_map` shows it, `simulate` runs it with the facts you choose (to take every branch), and the checks are the editor's, including the light pulse and toy limits across jumps.  Its `reference` tool explains the story format to the AI.
+It can make a [story](stories.md), a recording that branches: `new_story`, `add_scene`, `set_exit` and the jump and choice cues build the graph, `story_map` shows it, `simulate` runs it with the facts you choose (to take every branch), and the checks are the editor's, including the light pulse and toy limits across jumps.  It can also open a recording or story you made in the editor (`list_recordings`, `open_story`, `open_recording`) to change it; it saves the result as a new file and leaves yours as it was.  Its `reference` tool explains the story format to the AI.
 
 It never connects to a session, so it can't send anything to a Vessel.  See [Making recordings offline](../development/hivesight-authoring.md) for how it works and what it can make.
 

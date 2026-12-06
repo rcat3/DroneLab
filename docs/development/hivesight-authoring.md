@@ -30,7 +30,7 @@ and nothing about how it was made. A Vessel sees the same author as for the Guid
 `new_draft`, `list_drafts`, `set_info` (title, the note the person reads before it plays), `set_start`,
 `list_library`, `describe_media`, `look_at_media`, `add_media`, `make_asset`, `make_speech`, `list_voices`, `run_generator`,
 `list_generators`, `add_events`, `list_events`, `remove_events`, `state_at`, `preview`, `validate`, `save`; and for
-[stories](#stories): `new_story`, `add_scene`, `remove_scene`, `rename_scene`, `set_story`, `set_exit`, `story_map`, `simulate`.
+[stories](#stories): `new_story`, `add_scene`, `remove_scene`, `rename_scene`, `set_story`, `set_exit`, `story_map`, `simulate`; and for changing a saved file: `list_recordings`, `open_recording`, `open_story`.
 
 - **Cues** are the recording format's own (`set`, `ramp`, `words`..., `picture`, `audio`, `toys`, `end`). Each
   is checked as it goes in, against the same rules as the Guide's editor and the Vessel's limits (ranges of
@@ -74,6 +74,13 @@ is shared by all scenes. A recording draft and a story can't share a name.
   is playing: **the light pulse** (if any scene turns `photic.on` on, no scene may set `photic.hz` or `beats.beat_hz` above 3 Hz, since
   a scene's own check starts from its own start state), and a warning for a scene that can end the story with toys running.
   `recording.build_story` runs the graph checks too, so a script that builds a story directly can't write a broken graph.
+- **Opening a saved file** (`open_story`, `open_recording`; `list_recordings` lists the folder `save` writes to): the file's
+  signature is verified, its media is copied out into `<drafts>/opened/<name>/`, and the timelines are read back the way the
+  editor reads them: the tagged effect cues (`fxg`, with the clip in `fxclip`) become effect clips again and a picture's move
+  cues (`mg`) are dropped, so they are written once on the next save. A story keeps its scenes, exits, variables and `layout`.
+  Files are named by their bare name in the saves folder, never a path. `save` always writes a new file (never over the old
+  one) signed with the Guide's key; for a file someone else made the answer warns that it will be signed as you. An existing
+  draft of the same name is only replaced with `replace: true`.
 - **`simulate`** plays `story.Playback` (a port of the app's `StoryPlayback`) with `facts`, `vars`, `visits` and `seconds`.
   It refuses a story with errors. `story_map` lists each scene's markers, exits, the cues that leave it, where it is entered from.
 - **Saving**: `save` writes each scene with an `end` cue at its length (as the editor does; it only sets a scene's length in a

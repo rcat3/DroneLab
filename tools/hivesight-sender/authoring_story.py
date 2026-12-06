@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -427,3 +429,107 @@ def _cue_actions(e: dict):
         for o in e["options"]:
             yield o["do"]
         yield e["default"]
+
+
+# ---------------------------------------------------------------- opening a saved file again
+def recordings_folder_listing(o: Options) -> list[dict]:
+    """The .hivesight files in the folder `save` writes to, with what each is (read, signature checked)."""
+    out = []
+    mine = None
+    try:
+        mine = recording.key_hex(authoring.load_key(o.identity))
+    except (RecordingError, OSError, ValueError):
+        pass
+    for p in sorted(o.out_dir.glob("*.hivesight")) if o.out_dir.is_dir() else []:
+        try:
+            m, _ = recording.verify(p)
+        except (RecordingError, OSError, ValueError, KeyError) as e:
+            out.append({"file": p.name, "problem": str(e)})
+            continue
+        with zipfile.ZipFile(p) as z:
+            story = "graph.json" in z.namelist()
+        out.append({"file": p.name, "title": m.get("title"), "kind": "story" if story else "recording",
+                    "length_s": m.get("length_s"), "yours": m["author"]["key"] == mine,
+                    "size_mb": round(p.stat().st_size / 1e6, 2)})
+    return out
+
+
+def _file_in_folder(o: Options, name: Any) -> Path:
+    if not isinstance(name, str) or not name or Path(name).name != name or not name.endswith(".hivesight"):
+        raise RecordingError("file is the name of a recording in the folder saves go to, as list_recordings shows (e.g. Tour.hivesight)")
+    p = o.out_dir / name
+    if not p.is_file():
+        raise RecordingError(f"no recording {name!r} in {o.out_dir} (list_recordings)")
+    return p
+
+
+def _split(tl: dict) -> tuple[dict, list[dict], list[dict]]:
+    """A saved timeline as a draft holds it: the effects' and picture moves' cues folded back into effect clips and
+    `motion` (what the editor does when it reads a file), so editing doesn't write them twice."""
+    events, clips = [], {}
+    for e in tl.get("events", []):
+        if e.get("mg"):
+            continue                                    # a picture's move: made again from its `motion`
+        g = e.get("fxg")
+        if g is not None:
+            if "fxclip" in e:
+                clips[g] = e["fxclip"]
+            continue
+        events.append(e)
+    return dict(tl.get("start") or {}), events, sorted(clips.values(), key=lambda c: c["start"])
+
+
+def open_file(o: Options, filename: str, name: str | None, expect: str, replace: bool,
+              exists: "callable") -> tuple[Draft | StoryDraft, dict]:
+    """Reads a saved recording or story into a draft that can be changed and saved again (as a new file). Its signature is
+    checked first; its media is copied out of the file into the drafts folder. Saving signs it with the Guide's key, so a
+    file somebody else made would be saved as yours: the answer says so."""
+    path = _file_in_folder(o, filename)
+    manifest, _ = recording.verify(path)
+    with zipfile.ZipFile(path) as z:
+        story = "graph.json" in z.namelist()
+        if expect == "story" and not story:
+            raise RecordingError(f"{filename} is a recording of one scene, not a story: open_recording opens it")
+        if expect == "recording" and story:
+            raise RecordingError(f"{filename} is a story: open_story opens it")
+        stem = re.sub(r"[^A-Za-z0-9._-]", "_", name or path.stem)[:60] or "opened"
+        if exists(stem) and not replace:
+            raise RecordingError(f"there is already a draft called {stem!r}; give another `name`, or `replace: true` to throw it away")
+        media_dir = o.work_dir / "opened" / stem
+        media: dict[str, str] = {}
+        for key in manifest["files"]:
+            parts = key.split("/")
+            if len(parts) != 2 or parts[0] != "media" or parts[1] in ("", ".", ".."):
+                continue
+            dest = media_dir / "media" / parts[1]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(key) as src, open(dest, "wb") as out:
+                shutil.copyfileobj(src, out)
+            media[key] = str(dest)
+        title, desc = manifest.get("title") or stem, manifest.get("description", "")
+        if story:
+            g = json.loads(z.read("graph.json"))
+            st = StoryDraft(stem, o, title, desc)
+            st.entry, st.vars = g["entry"], g.get("vars", {})
+            st.layout = {k: v for k, v in (g.get("layout") or {}).items() if k in g["scenes"]}
+            st.media = media
+            for sid, s in g["scenes"].items():
+                d = SceneDraft(st, sid)
+                d.start, d.events, d.effects = _split(json.loads(z.read(s["timeline"])))
+                st.scenes[sid], st.exits[sid] = d, s.get("next")
+            st.keep()
+            result: Draft | StoryDraft = st
+        else:
+            tl = json.loads(z.read("timeline.json"))
+            d = Draft(stem, o, title, desc)
+            d.start, d.events, d.effects = _split(tl)
+            d.on_end = tl.get("on_end", "stop")
+            d.media = media
+            d.keep()
+            result = d
+    mine = recording.key_hex(authoring.load_key(o.identity))
+    notes = {"opened": filename, "author": manifest["author"].get("name"), "author_is_you": manifest["author"]["key"] == mine,
+             "media_copied": sorted(media)}
+    if not notes["author_is_you"]:
+        notes["warning"] = "somebody else made this; saving it writes a new file signed with your key, under your name"
+    return result, notes
