@@ -125,7 +125,8 @@ class HiveSightActivity : Activity() {
                 val j = JSONObject(intent.getStringExtra("media") ?: "{}")
                 j.keys().asSequence().associateWith { k -> j.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } }
             }.getOrDefault(emptyMap())
-            if (zip != null && ranges.isNotEmpty()) {
+            // A recording with no media files still has pictures (colours, black): they are drawn by Pictures too
+            if (zip != null) {
                 pictures = Pictures(renderer, { renderer.surfaceOf(it) }, java.io.File(zip), ranges,
                     audio = { if (::audio.isInitialized) audio else null })
                 sounds = Sounds({ if (::audio.isInitialized) audio else null }, java.io.File(zip), ranges)
