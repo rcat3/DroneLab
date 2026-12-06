@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:fvp/fvp.dart' as fvp;
 import 'package:video_player/video_player.dart';
 
+import '../../comm/hivesight_media_server.dart' show MediaServer;
 import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_words.dart' show WordsLook;
 import '../theme.dart';
@@ -345,7 +346,7 @@ class _VideoPaneState extends State<VideoPane> {
         );
         _fvpReady = true;
       }
-      final c = VideoPlayerController.file(File(await widget.file));
+      final c = _controllerFor(await widget.file);
       await c.initialize();
       await c.setLooping(widget.loop);
       final p = _SafePlayer(c);
@@ -473,7 +474,7 @@ class _SoundBankState extends State<SoundBank> {
         );
         _fvpReady = true;
       }
-      final c = VideoPlayerController.file(File(await widget.file(s.file)));
+      final c = _controllerFor(await widget.file(s.file));
       await c.initialize();
       final p = _SafePlayer(c);
       if (!mounted || !_players.containsKey(s.id)) {
@@ -649,3 +650,7 @@ class _SafePlayer {
     Future<void>.delayed(const Duration(milliseconds: 250), () => c.dispose().catchError((_) {}));
   }
 }
+
+/// A player for a file on disk, or for one a [MediaServer] serves from inside a recording.
+VideoPlayerController _controllerFor(String location) =>
+    MediaServer.isUrl(location) ? VideoPlayerController.networkUrl(Uri.parse(location)) : VideoPlayerController.file(File(location));

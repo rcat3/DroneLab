@@ -78,17 +78,13 @@ Future<String?> getRecordingFromLink(BuildContext context, CommController comm, 
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            LinearProgressIndicator(
-              value: dl.checking || dl.total <= 0 ? null : (dl.received / dl.total).clamp(0.0, 1.0),
-            ),
+            LinearProgressIndicator(value: _fraction(dl)),
             const SizedBox(height: 8),
-            Text(
-              dl.checking
-                  ? 'Got all ${_size(dl.received)}. Checking the files…'
-                  : dl.total > 0
-                  ? '${_size(dl.received)} of ${_size(dl.total)}'
-                  : _size(dl.received),
-            ),
+            Text(_what(dl)),
+            if (!dl.checking && dl.bytesPerSecond > 0) ...[
+              const SizedBox(height: 4),
+              Text(_speed(dl), style: const TextStyle(color: Kc.muted)),
+            ],
           ],
         ),
       ),
@@ -157,6 +153,34 @@ Widget _about(CommController comm, Recording r, bool have) {
       ],
     ],
   );
+}
+
+/// How far along the bar is: the download, then the check; null if the length isn't known.
+double? _fraction(Download dl) {
+  if (dl.checking) return dl.checkTotal <= 0 ? null : (dl.checked / dl.checkTotal).clamp(0.0, 1.0);
+  return dl.total <= 0 ? null : (dl.received / dl.total).clamp(0.0, 1.0);
+}
+
+String _percent(double? f) => f == null ? '' : ' (${(f * 100).floor()}%)';
+
+String _what(Download dl) => dl.checking
+    ? 'Got all ${_size(dl.received)}. Checking the files…${_percent(_fraction(dl))}'
+    : dl.total > 0
+    ? '${_size(dl.received)} of ${_size(dl.total)}${_percent(_fraction(dl))}'
+    : _size(dl.received);
+
+String _speed(Download dl) {
+  final mb = dl.bytesPerSecond / (1 << 20);
+  final rate = mb >= 1 ? '${mb.toStringAsFixed(1)} MB/s' : '${(dl.bytesPerSecond / 1024).round()} KB/s';
+  final left = dl.timeLeft;
+  if (left == null) return rate;
+  final s = left.inSeconds;
+  final t = s >= 3600
+      ? '${s ~/ 3600} h ${(s % 3600) ~/ 60} min'
+      : s >= 60
+      ? '${s ~/ 60} min ${s % 60} s'
+      : '$s s';
+  return '$rate · about $t left';
 }
 
 String _size(int b) => b < 1 << 20

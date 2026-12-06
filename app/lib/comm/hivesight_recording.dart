@@ -12,6 +12,8 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path_provider/path_provider.dart';
 
 import 'hivesight_recording_writer.dart' show EditedMedia;
+import 'hivesight_story.dart';
+import 'hivesight_timeline.dart';
 import 'hivesight_vars.dart' show wordsVariablesRequirement;
 import 'identity.dart';
 import 'known_people.dart';
@@ -60,8 +62,8 @@ class _FileBytes implements ByteSource {
 
 /// A recording's manifest, checked.
 class Recording {
-  /// The manifest `requires` entries this app can play (none yet; see [fromSource]).
-  static const supportedRequires = <String>{wordsVariablesRequirement};
+  /// The manifest `requires` entries this app can play (see [fromSource]).
+  static const supportedRequires = <String>{wordsVariablesRequirement, storyRequirement};
 
   /// Where it is.
   final String path;
@@ -102,6 +104,9 @@ class Recording {
 
   bool get usesLightPulse => features.contains('light_pulse');
 
+  /// An interactive recording: graph.json and its scenes' timelines, not one timeline.json.
+  bool get isStory => _entries.containsKey('graph.json');
+
   /// The author's id as the people list knows them.
   String get authorId => KnownPerson.keyId(authorKey);
 
@@ -130,9 +135,10 @@ class Recording {
     try {
       final entries = await _readDirectory(
         f,
-        only: lookUpAll ? null : const {'manifest.json', 'manifest.sig', 'timeline.json'},
+        only: lookUpAll ? null : const {'manifest.json', 'manifest.sig', 'timeline.json', 'graph.json'},
       );
-      for (final need in ['manifest.json', 'manifest.sig', 'timeline.json']) {
+      final story = entries.containsKey('graph.json');
+      for (final need in ['manifest.json', 'manifest.sig', if (!story) 'timeline.json']) {
         if (!entries.containsKey(need)) throw RecordingException('$need is missing');
       }
       Future<Uint8List> read(String name) async => f.read(entries[name]!.offset, entries[name]!.size);
@@ -167,9 +173,22 @@ class Recording {
         for (final e in (m['files'] as Map<String, dynamic>? ?? const {}).entries)
           e.key: e.value as Map<String, dynamic>,
       };
-      final tl = files['timeline.json'];
-      if (tl == null || crypto.sha256.convert(await read('timeline.json')).toString() != tl['sha256']) {
-        throw const RecordingException('The timeline has been altered');
+      // The timeline (or, for a story, its graph and the scenes that can be read here) is checked now; the
+      // rest of the files' hashes are [verifyFiles]'s.
+      final main = story ? 'graph.json' : 'timeline.json';
+      final tl = files[main];
+      if (tl == null || crypto.sha256.convert(await read(main)).toString() != tl['sha256']) {
+        throw RecordingException(story ? 'The story has been altered' : 'The timeline has been altered');
+      }
+      if (story) {
+        for (final e in files.entries) {
+          if (e.key.startsWith('scenes/') &&
+              entries[e.key] != null &&
+              entries[e.key]!.offset >= 0 &&
+              crypto.sha256.convert(await read(e.key)).toString() != e.value['sha256']) {
+            throw RecordingException('${e.key} has been altered');
+          }
+        }
       }
       for (final name in files.keys) {
         if (!entries.containsKey(name)) throw RecordingException('$name is missing');
@@ -196,7 +215,11 @@ class Recording {
 
   /// Checks every file's size and hash (once, when imported): the media can
   /// be gigabytes, so it's read in pieces.
-  Future<void> verifyFiles() async {
+  ///
+  /// [onProgress] hears the bytes checked so far and the total.
+  Future<void> verifyFiles({void Function(int done, int total)? onProgress}) async {
+    final total = _files.keys.fold<int>(0, (a, k) => a + _entries[k]!.size);
+    var checked = 0;
     final f = await File(path).open();
     try {
       for (final e in _files.entries) {
@@ -210,6 +233,8 @@ class Recording {
           if (chunk.isEmpty) throw RecordingException('${e.key} is cut short');
           input.add(chunk);
           left -= chunk.length;
+          checked += chunk.length;
+          onProgress?.call(checked, total);
         }
         input.close();
         if (sink.digest.toString() != e.value['sha256']) throw RecordingException('${e.key} has been altered');
@@ -245,15 +270,44 @@ class Recording {
       if (e.key.startsWith('media/')) e.key: [e.value.offset, e.value.size],
   };
 
-  /// The timeline's JSON text.
+  /// The timeline's JSON text. A story has none (it has scenes): the story editor reads those through [storyGraph],
+  /// and the manager's title-and-ending and trim work on single timelines.
   Future<String> timelineText() async {
+    if (isStory) throw const RecordingException('This is an interactive recording: it has scenes, not one timeline');
+    return _text('timeline.json');
+  }
+
+  Future<String> _text(String name) async {
     final f = await File(path).open();
     try {
-      final e = _entries['timeline.json']!;
+      final e = _entries[name]!;
       await f.setPosition(e.offset);
       return utf8.decode(await f.read(e.size));
     } finally {
       await f.close();
+    }
+  }
+
+  /// A story's graph and scenes, read and checked: errors in it (a goto to a scene that isn't there...) are a
+  /// [RecordingException]; warnings are left to the editor. With [lenient] the errors are left to the editor too (it
+  /// opens a story to put its mistakes right). A recording that isn't a story is one scene.
+  Future<StoryGraph> storyGraph({bool lenient = false}) async {
+    if (!isStory) return StoryGraph.single(TimelineDoc.parse(await _text('timeline.json')));
+    final texts = <String, String>{};
+    for (final name in _entries.keys) {
+      if (name.startsWith('scenes/')) texts[name] = await _text(name);
+    }
+    try {
+      final g = StoryGraph.parse(await _text('graph.json'), (file) {
+        final t = texts[file];
+        if (t == null || file.split('/').contains('..')) throw FormatException('$file is missing');
+        return t;
+      });
+      final bad = g.validate(media: mediaInfo.keys.toSet()).where((i) => i.error).toList();
+      if (bad.isNotEmpty && !lenient) throw RecordingException('This story has a mistake in it: ${bad.first}');
+      return g;
+    } on FormatException catch (e) {
+      throw RecordingException("This story can't be read (${e.message})");
     }
   }
 
@@ -264,9 +318,9 @@ class Recording {
   }
 
   /// Copies [source] in (after checking it all), as the recording it is.
-  static Future<Recording> import(String source) async {
+  static Future<Recording> import(String source, {void Function(int done, int total)? onProgress}) async {
     final r = await Recording.open(source);
-    await r.verifyFiles();
+    await r.verifyFiles(onProgress: onProgress);
     final dest = '${(await folder()).path}/${_safe(r.id)}.hivesight';
     if (source != dest) await File(source).copy(dest);
     return Recording.open(dest);
@@ -275,10 +329,10 @@ class Recording {
   /// A recording that has been downloaded to [part] (a file inside [folder], so it can be moved in
   /// without copying): checked in full, then kept as the recording it is. The file is gone if it
   /// isn't one.
-  static Future<Recording> importDownloaded(String part) async {
+  static Future<Recording> importDownloaded(String part, {void Function(int done, int total)? onProgress}) async {
     try {
       final r = await Recording.open(part);
-      await r.verifyFiles();
+      await r.verifyFiles(onProgress: onProgress);
       final dest = '${(await folder()).path}/${_safe(r.id)}.hivesight';
       await File(part).rename(dest);
       return await Recording.open(dest);
@@ -306,11 +360,24 @@ class Recording {
   /// Takes this recording away.
   Future<void> remove() => File(path).delete();
 
-  /// The timeline written where the Vessel's view reads it, and that path.
+  /// What the Vessel's view reads, written where it can: the timeline, or for a story its graph.json beside
+  /// the scenes it names (checked first). Returns the path of the file to open.
   Future<String> stageTimeline() async {
     final dir = await Directory('${(await getTemporaryDirectory()).path}/hivesight_player').create(recursive: true);
-    final f = File('${dir.path}/timeline.json');
-    await f.writeAsString(await timelineText());
+    if (!isStory) {
+      final f = File('${dir.path}/timeline.json');
+      await f.writeAsString(await timelineText());
+      return f.path;
+    }
+    final g = await storyGraph();
+    final out = await Directory('${dir.path}/story').create(recursive: true);
+    for (final s in g.scenes.values) {
+      final f = File('${out.path}/${s.file}');
+      await f.parent.create(recursive: true);
+      await f.writeAsString(s.doc.toText());
+    }
+    final f = File('${out.path}/graph.json');
+    await f.writeAsString(g.toText());
     return f.path;
   }
 

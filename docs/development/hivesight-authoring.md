@@ -3,7 +3,8 @@
 The [Guide API](hivesight-api.md) drives a live session, which a recording can log. This is the other
 way round: an AI, or a script, builds a [recording](hivesight-recordings.md) from nothing with no Guide,
 session or Vessel running, then checks it and saves it. Code: `tools/hivesight-sender/authoring.py` (the
-checks and the file), `hivesight_author_mcp.py` (the MCP server), `tests/author_test.py`.
+checks and the file), `authoring_story.py` (stories), `story.py` (the story logic), `hivesight_author_mcp.py` (the MCP server),
+`tests/author_test.py`, `tests/story_author_test.py`, `tests/story_test.py`.
 
 > **Keep adult content away from hosted AI services.**  Recordings are often intimate or explicit.  Mainstream hosted AI
 > services forbid sexually explicit material in their acceptable-use policies, and the AI client you connect to this server
@@ -28,7 +29,8 @@ and nothing about how it was made. A Vessel sees the same author as for the Guid
 `reference` (read first: every cue, every setting with its range, what is allowed, an example),
 `new_draft`, `list_drafts`, `set_info` (title, the note the person reads before it plays), `set_start`,
 `list_library`, `describe_media`, `look_at_media`, `add_media`, `make_asset`, `make_speech`, `list_voices`, `run_generator`,
-`list_generators`, `add_events`, `list_events`, `remove_events`, `state_at`, `preview`, `validate`, `save`.
+`list_generators`, `add_events`, `list_events`, `remove_events`, `state_at`, `preview`, `validate`, `save`; and for
+[stories](#stories): `new_story`, `add_scene`, `remove_scene`, `rename_scene`, `set_story`, `set_exit`, `story_map`, `simulate`; and for changing a saved file: `list_recordings`, `open_recording`, `open_story`.
 
 - **Cues** are the recording format's own (`set`, `ramp`, `words`..., `picture`, `audio`, `toys`, `end`). Each
   is checked as it goes in, against the same rules as the Guide's editor and the Vessel's limits (ranges of
@@ -50,6 +52,51 @@ and nothing about how it was made. A Vessel sees the same author as for the Guid
   (never over another file: ` 2`, ` 3`...), reads it back, and returns the path.
 
 Drafts are kept in `~/.local/share/hivesight-author/` as they change, so a restart doesn't lose one.
+
+## Stories
+
+A story (see [Interactive recordings](hivesight-interactive.md)) is a `StoryDraft` (`authoring_story.py`, kept as
+`<name>.story.json`): a graph plus one `Draft` per scene, so every cue, effect, media and preview tool works on a scene as on
+a recording. The tools that are about a scene (`add_events`, `list_events`, `remove_events`, `set_start`, `add_effect`,
+`list_effects`, `remove_effects`, `state_at`, `preview`) take `scene` (it may be left out only when the story has one); the media
+is shared by all scenes. A recording draft and a story can't share a name.
+
+- **Scene cues**: a scene accepts `marker`, `set_var`, `jump` and `choice` as well (a plain recording refuses them and says to use
+  `new_story`). An action in a jump or choice is `story.check_action`: unknown fields refused, `transition {effect, s 0..60}` only on
+  `goto`/`gosub`/`loop`, `count` a whole number from 1, a choice needs its `default`, every `when` must parse.
+- **Graph**: `set_exit` (a scene's `next`; `continue` refused), `add_scene` (optionally `copy_from`), `rename_scene` (rewrites every
+  action, `then` and `visits.<scene>` condition), `remove_scene` (leaves what led to it as errors), `set_story` (title, note, entry,
+  variables, `layout`: where the story map editor draws each scene, written to `graph.json` and ignored by players).
+- **Checks** (`validate`, and `save` refuses on errors): the app's `StoryGraph.validate` rules ported to `story.py` (missing scene
+  or marker, a call at a scene's end with no `then`, a loop in a cue with no scene, `continue` where nothing is left to play, two
+  markers of a name, variable names, `visits.` of no scene; warnings for a scene nothing leads to, a name nothing sets, a call that
+  can call itself); every scene's own timeline checks; and two checks that need the whole story because a carry-on jump keeps what
+  is playing: **the light pulse** (if any scene turns `photic.on` on, no scene may set `photic.hz` or `beats.beat_hz` above 3 Hz, since
+  a scene's own check starts from its own start state), and a warning for a scene that can end the story with toys running.
+  `recording.build_story` runs the graph checks too, so a script that builds a story directly can't write a broken graph.
+- **Opening a saved file** (`open_story`, `open_recording`; `list_recordings` lists the folder `save` writes to): the file's
+  signature is verified, its media is copied out into `<drafts>/opened/<name>/`, and the timelines are read back the way the
+  editor reads them: the tagged effect cues (`fxg`, with the clip in `fxclip`) become effect clips again and a picture's move
+  cues (`mg`) are dropped, so they are written once on the next save. A story keeps its scenes, exits, variables and `layout`.
+  Files are named by their bare name in the saves folder, never a path. `save` always writes a new file (never over the old
+  one) signed with the Guide's key; for a file someone else made the answer warns that it will be signed as you. An existing
+  draft of the same name is only replaced with `replace: true`.
+- **`simulate`** plays `story.Playback` (a port of the app's `StoryPlayback`) with `facts`, `vars`, `visits` and `seconds`.
+  It refuses a story with errors. `story_map` lists each scene's markers, exits, the cues that leave it, where it is entered from.
+- **Saving**: `save` writes each scene with an `end` cue at its length (as the editor does; it only sets a scene's length in a
+  story), then `build_story`. The `reference` tool has a Stories section for the AI.
+
+`story.py` is the third copy of the story logic (the app's Dart in `hivesight_condition.dart`/`hivesight_story.dart`/`hivesight_story_play.dart`
+and the phone's `Story.kt` are the others): conditions, actions, the graph checks, the runner and the playback. All three run
+**`app/test/story_cases.json`**: conditions (true and false, bad ones), and scripted runner sessions (`begin`, `sceneEnded`, `cue`,
+`setVar`, `peekEnd`, `peekCue`, each with the step expected in words, and the variables and visits after). Run them with
+`flutter test test/hivesight_story_cases_test.dart`, `tests/story_test.py` (part of `run_tests.py`) and, for the Kotlin port,
+`StoryCasesTest.kt` (Gradle can't run it on this machine, see the notes: a scratch JVM project with `Story.kt` and the test, with
+`STORY_CASES` pointing at the file, does). **A change to the grammar or to how a story is followed is made in all three, with a case.**
+
+The test story `make_test_recordings.py story_tour()` (`story-tour.hivesight`) uses every action and a transition of each
+effect on a goto, a gosub and a loop, on colour pictures; `tests/story_test.py` checks it and
+`app/test/hivesight_story_fixture_test.dart` reads the signed file back through the app's own checks and Explore every path.
 
 ## Assets
 

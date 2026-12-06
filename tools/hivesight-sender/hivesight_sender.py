@@ -155,7 +155,8 @@ DEFAULT_STATE = {
     "color": {"rgb": 0x202020},
     # A still picture: laid out for the eyes (auto: guessed from its shape in a 360 session, else mono; mono: the
     # same in both; or a stereo pair: sbs, hsbs, tb, htb; or 360: eq, eqtb, eqsbs), fitted (fit: all of it, fill: covers, stretch), then zoomed; x, y -1..1
-    "image": {"layout": "auto", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0},
+    "image": {"layout": "auto", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0,
+              "heading_yaw": 0.0, "heading_pitch": 0.0, "carry_yaw": False, "carry_pitch": True},
     # The music: volume, how long one track crossfades into the next, and what's
     # done when the queue is empty: stop or loop
     "music": {"vol": 0.8, "xfade_s": 4.0, "at_end": "stop"},

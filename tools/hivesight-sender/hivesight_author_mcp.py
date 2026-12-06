@@ -4,7 +4,8 @@
 Where `hivesight_mcp.py` drives a live session, this one builds a recording
 (.hivesight) a Vessel plays by itself: a start state, cues at times, and the
 pictures, videos and sounds they use. No Guide, session or Vessel is needed. The
-file is signed with the Guide's own key, like one made in the Guide's editor.
+file is signed with the Guide's own key, like one made in the Guide's editor. It can also make a story (a recording
+that branches: scenes, choices, loops; new_story and the tools around it), and run it with different facts.
 
 NOTE: recordings are often adult. Hosted AI services forbid sexually explicit material and see everything this server hands
 back to them (cue text, previews, pictures of media). Use a locally run AI for adult content: docs/hivesight/ai-guides.md.
@@ -33,6 +34,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import sys
 from typing import Any, Callable
 
@@ -42,12 +44,20 @@ import effects
 import hivesight_mcp as base
 import jobs
 import speech
+import story as storymod
 from authoring import Draft, Options
+from authoring_story import StoryDraft, open_file, recordings_folder_listing
 from recording import RecordingError
 
 DRAFT = {"type": "string", "description": "the draft's name (default: the one used last)"}
 ONEND = {"type": "string", "enum": ["stop", "loop"], "description": "what it does at its end: stop (fade out and wait: the default) or loop (begin again at once, with no gap and no fade: make the end flow into the start)"}
 T = {"type": "number", "minimum": 0, "description": "seconds from the start of the recording"}
+SCENE = {"type": "string", "description": "the scene, for a story (can be left out only when it has one)"}
+VARS = {"type": "object", "description": "the story's variables and what each starts as: {rounds: 0, mood: \"calm\"} (numbers, true/false, short text)"}
+ACTION = {"type": "object", "description": "an action: {do: goto|gosub|loop|return|end|stop|continue, scene?, at? (seconds or a marker's name), "
+          "cut? (true: stop everything and set the scene up fresh), transition? ({effect: cut|fade|dissolve, s: 0..60}, how the "
+          "picture arrives: goto, gosub and loop only), count? (loop), name? (end), then? (an action: after a loop's last "
+          "time, or where a gosub's scene returns to)}"}
 
 
 def obj(props: dict, required: list[str] | None = None) -> dict:
@@ -154,6 +164,61 @@ TOOLS: dict[str, tuple[str, dict]] = {
                       obj({"file": {"type": "string"}, "frames": {"type": "integer", "minimum": 1, "maximum": 9}}, ["file"])),
     "validate": ("Check the whole draft: errors that stop it being saved, and warnings. Also its length and what it uses.",
                  obj({"draft": DRAFT})),
+    "list_recordings": ("The saved recordings and stories in the folder `save` writes to (and the Guide's editor saves to): "
+                        "file name, title, whether it is a story, length, and whether you made it. Open one with open_story "
+                        "or open_recording to change it.", obj({})),
+    "open_recording": ("Open a saved recording (one scene) as a draft to change: its cues, effects (as effect clips again) and "
+                       "pictures' moves come back as the editor reads them, and its media is copied out of the file. `save` then "
+                       "writes a NEW file (never over the old one), signed with the Guide's key. Works on files made in the "
+                       "Guide's editor or by this server.",
+                       obj({"file": {"type": "string", "description": "a file name from list_recordings, e.g. Calm.hivesight"},
+                            "name": {"type": "string", "description": "the draft's name (default: the file's)"},
+                            "replace": {"type": "boolean", "description": "throw away a draft that has this name (default false)"}}, ["file"])),
+    "open_story": ("Open a saved story as a draft to change, like open_recording: its scenes, exits, variables, cues and the map's "
+                   "layout all come back, and `scene` tools work on its scenes. A story made in the Guide's story editor opens "
+                   "here. `save` writes a NEW file.",
+                   obj({"file": {"type": "string", "description": "a file name from list_recordings"},
+                        "name": {"type": "string"}, "replace": {"type": "boolean"}}, ["file"])),
+    # ---- stories: recordings that branch (a graph of scenes)
+    "new_story": ("Start an interactive recording (a story): a graph of scenes, each an ordinary timeline, that branches on "
+                  "choices. It starts with one scene (`entry`). Then add_scene, fill each scene with the usual tools (give "
+                  "`scene` to add_events, set_start, add_effect, state_at, preview...), say how each is left with set_exit "
+                  "and with jump/choice cues, check with validate and simulate, and save. `reference` has a Stories section.",
+                  obj({"name": {"type": "string", "description": "a short name for the draft (a recording draft and a story can't share one)"},
+                       "title": {"type": "string"}, "description": {"type": "string"},
+                       "entry": {"type": "string", "description": "the first scene's name (default main)"},
+                       "vars": VARS}, ["name"])),
+    "add_scene": ("Add a scene to the story (empty, or a copy of another with copy_from, its exit too).",
+                  obj({"draft": DRAFT, "scene": {"type": "string", "description": "the new scene's name: letters, digits, - and _"},
+                       "copy_from": {"type": "string"}}, ["scene"])),
+    "remove_scene": ("Take a scene out. Whatever still leads to it is then an error until pointed elsewhere (validate shows it); "
+                     "the answer lists those scenes. The entry scene can't be removed.",
+                     obj({"draft": DRAFT, "scene": {"type": "string"}}, ["scene"])),
+    "rename_scene": ("Rename a scene, and every goto/gosub/loop/then and `visits.<scene>` condition that named it.",
+                     obj({"draft": DRAFT, "scene": {"type": "string"}, "to": {"type": "string"}}, ["scene", "to"])),
+    "set_story": ("Change the story's title, note, entry scene, variables (replaces them all) or where the story map editor "
+                  "draws each scene (layout; leave it out and the editor places them itself).",
+                  obj({"draft": DRAFT, "title": {"type": "string"}, "description": {"type": "string"},
+                       "entry": {"type": "string"}, "vars": VARS,
+                       "layout": {"type": "object", "description": "{scene: [x, y]}"}})),
+    "set_exit": ("How a scene is left when it plays to its end (its `next`): an action, or null to make it wait there. "
+                 "Actions and their fields are in `reference`. `continue` is only for cues. Cues that leave a scene "
+                 "part way through are jump and choice cues, added with add_events.",
+                 obj({"draft": DRAFT, "scene": {"type": "string"}, "do": ACTION}, ["scene"])),
+    "story_map": ("The story as a graph: each scene's length, markers (places to jump to), exit, the cues that leave it, "
+                  "what it leads to and where it is entered from, what it sets; the Ends, whether it loops for ever, and "
+                  "the scenes nothing leads to.", obj({"draft": DRAFT})),
+    "simulate": ("Play the story on a clock the way the player does, with the phone facts, variable values and visit counts "
+                 "you give, and report each scene change, what each cue did, the End it reached (or that it stopped or "
+                 "never ended), the scenes not visited, and the variables and visits at the end. Run it with different "
+                 "facts (toy_count 0 and 2, battery low) to check every branch: this is the dry run. Refuses a story "
+                 "with errors.",
+                 obj({"draft": DRAFT,
+                      "facts": {"type": "object", "description": "what the phone reports: " + ", ".join(storymod.FACT_NAMES) + "; e.g. {\"toy_count\": 2, \"battery\": 15}"},
+                      "vars": {"type": "object", "description": "variables' starting values, to test a path directly"},
+                      "visits": {"type": "object", "description": "{scene: times it counts as entered before the story starts}"},
+                      "seconds": {"type": "number", "minimum": 1, "description": "how much story time to run (default 3600)"},
+                      "notes": {"type": "boolean", "description": "list what each cue did (default true)"}})),
     "save": ("Check, sign (with the Guide's key) and write the recording, then read it back to make sure it opens. It "
              "never overwrites a file. Adds an `end` cue if there isn't one.",
              obj({"draft": DRAFT, "filename": {"type": "string", "description": "file name without .hivesight (default: the title)"}})),
@@ -201,7 +266,7 @@ def reference(o: Options) -> str:
         "- picture {source, transition}: what is on the picture. source is {kind: black} | {kind: color, rgb: \"#rrggbb\"} | "
         "{kind: image, file, layout} | {kind: file, file, layout, from_s, loop} (a video). `file` is a name from add_media. "
         f"layout is how the file is laid out for the two eyes: {'|'.join(authoring.LAYOUTS)} (mono: the same in both; sbs/hsbs: "
-        "left|right; tb/htb: top/bottom; eq: a 360 equirectangular video or photo, which the Vessel looks round with head tracking, starting straight ahead; eqtb/eqsbs: a stereo 360 video, left eye on top/left; the exported MP4 and the preview look straight ahead). transition is {effect: cut|fade|dissolve, s}: fade goes out through black and in "
+        "left|right; tb/htb: top/bottom; eq: a 360 equirectangular video or photo, which the Vessel looks round with head tracking, starting with its action straight ahead (heading_yaw: degrees right of the file's middle where the action is, -180..180; heading_pitch: degrees up, -90..90; both 0 by default; carry_yaw: true keeps how far left or right of the last 360 picture's action the viewer was looking, instead of facing the action again (false by default); carry_pitch: true by default, keeps the up/down place so looking up is never taken as straight ahead; these four go in the source and only on a 360 picture); eqtb/eqsbs: a stereo 360 video, left eye on top/left; the exported MP4 and the preview look straight ahead). transition is {effect: cut|fade|dissolve, s}: fade goes out through black and in "
         "again in `s` seconds in all; dissolve crosses over with no dip. A new picture cue replaces the last. A still can "
         "move for as long as it shows: add `motion: {from: {zoom, x, y}, to: {zoom, x, y}}` to its picture cue (zoom 0.2..4, x and "
         "y -1..1, each left out is at rest: 1, 0, 0; x moves the picture left (-) or right (+), y up (-) or down (+), and they only have room when it is zoomed in), e.g. a slow push in is {to: {zoom: 1.2}}, a pan is {from: {zoom: 1.2, x: -0.6}, "
@@ -239,6 +304,55 @@ def reference(o: Options) -> str:
             "answers with a job id at once; keep working, check job_status now and then (it shows what the command has "
             "printed), and when the job is done its file is in the draft. cancel_job stops one. A job goes on if this "
             "server is restarted." if o.generators else "")),
+        "",
+        "## Changing a saved file",
+        "`list_recordings` shows the recordings and stories in the folder `save` writes to (the Guide's editor saves there too); "
+        "`open_recording` and `open_story` read one into a draft (media copied out, effects as clips again) so you can add, "
+        "remove or change cues and save it as a NEW file. The original is never touched. Someone else's file would be saved signed as you.",
+        "",
+        "## Stories (a recording that branches)",
+        "A story is a graph of scenes, like a choose-your-own-adventure book. Each scene is an ordinary timeline (everything above "
+        "works in it: give `scene` to add_events, set_start, add_effect, state_at, preview); the story says which scene starts and how "
+        "each one is left. `new_story`, then `add_scene`, fill the scenes, `set_exit` for how each ends, jump and choice cues for "
+        "leaving part way, `validate`, `simulate` (different facts, to take every branch), `save`. `story_map` shows the graph.",
+        "- A scene is left in two ways: when it plays to its end (`set_exit`), or when a cue is reached. An ACTION is "
+        "{do, ...}: goto {scene, at?, cut?, transition?} go to another scene (`at` is seconds or a marker's name); "
+        "gosub {scene, at?, cut?, transition?, then?} play a scene and come back to where the call was made (or to `then`, "
+        "which a call made at a scene's end needs); return leaves a called scene; loop {scene?, count?, transition?, then?} go "
+        "round again (this scene by default) until this exit has been reached `count` times, then `then`; with no count, for "
+        "ever, and the story has no end (the Vessel leaves when they want to); end {name?} The End (a story can have several, named); "
+        "stop waits where it is (a scene with no exit does that); continue {} keeps the scene playing as it is, and is only "
+        "for a choice or a jump cue (say `toy_count == 0` should do nothing).",
+        "- Jumps CARRY ON by default: sound, toys, settings and glides go on from where they were and the new scene's cues change "
+        "what they say, so one scene flows into the next. `cut: true` stops them and sets the target up as if it had played from "
+        "the start (use it when the target should look as authored whatever came before). A jump to a place (`at` after 0) brings "
+        "up the target's earlier state cues first (its words, picture, sound, toys, settings at that point) without stopping what "
+        "they say nothing about; a scene's `start` is applied only on a cut or for the entry scene.",
+        "- `transition {effect: cut|fade|dissolve, s: 0..60}` on a goto, gosub or loop says how the target's first PICTURE comes "
+        "in: it replaces the transition of the picture cue the scene shows at the arrival point (the last picture cue at or "
+        "before `at`); none means that cue's own. A fade goes out through black and in; a dissolve mixes with nothing black. "
+        "It is for the picture only (toys, sound and settings are `cut`'s business). Other actions have no transition. Videos "
+        "get ready 2.5 s before the exit so a cut shows no black gap.",
+        "- Story cues, at a time like any cue: marker {name} (a place to jump to, nothing happens); set_var {name, value | add} "
+        "(a variable set, or a number added to it); jump {do: action} (take the action when the cue is reached); choice {options: "
+        "[{when: \"condition\", do: action}, ...], default: action, window?} (the first option whose condition holds is taken, "
+        "else the default, which is required: silence must not stall it; `window` does nothing until there are inputs to wait for). "
+        "Cues that only run the story (set_var, jump, choice) never run again when a jump brings a scene's earlier state up.",
+        "- Conditions: `toy_count >= 2 and battery > 20`, `visits.intro == 0`, `not charging`, `name contains \"a\"`; and, or, not "
+        "(&&, ||, !), == != < <= > >= contains, parentheses, numbers, \"text\", true false null. Facts: " + ", ".join(storymod.FACT_NAMES)
+        + " (weekday 1 is Monday; battery and toy_level are missing when unknown); the story's own variables; `visits.<scene>` "
+        "(how many times it was entered). A missing value fails every comparison except != and == null; text ignores case.",
+        "- Variables are declared with their starting values (new_story / set_story `vars`); a name may not be a fact or start with "
+        "`visits`. A loop's `count` is how many times the exit is reached before `then`. A call may nest up to 16 deep.",
+        "- A scene's `end` cue only sets how long it is (save writes one at its length); the story's exits say where it goes. "
+        "A scene may leave its picture to carry on from the last scene (no picture cue); the first scene should set one up.",
+        "- 360 scenes: set the picture's heading_yaw/heading_pitch per scene so each starts facing its action, and carry_yaw: true on "
+        "cuts between views of the same place, so the viewer keeps where they were looking.",
+        "- LIMITS HOLD whatever a branch does. Each scene is checked as a recording is (settings a recording may set, toys, media, "
+        "the look's rate of change); the light pulse is held to 3 Hz in every scene AND across jumps (if any scene turns it on, no "
+        "scene may set photic.hz or beats.beat_hz above the limit, because a carry-on jump keeps it running); the phone applies "
+        "the settings limits, the light-pulse consent and the toy permissions to every scene regardless. A scene that can end the "
+        "story with toys running is warned: add a stop cue.",
         "",
         "## Effects (add_effect)",
         "For a Spiral, a fade in from black or out to black, binaural beats, the screen's look, the levels or a zoom, use "
@@ -290,6 +404,9 @@ def reference(o: Options) -> str:
             {"t": 47, "type": "end"}]),
     ]
     return "\n".join(lines)
+
+
+STORY_ONLY = {"add_scene", "remove_scene", "rename_scene", "set_story", "set_exit", "story_map", "simulate"}
 
 
 class Author:
@@ -349,17 +466,29 @@ class Author:
             result["added_to_draft"] = None
         return result
 
-    def get(self, name: str | None) -> Draft:
+    def get(self, name: str | None) -> Draft | StoryDraft:
         name = name or self.last
         if not name:
-            raise RecordingError("no draft yet: new_draft first")
+            raise RecordingError("no draft yet: new_draft (or new_story) first")
         if name not in self.drafts:
-            try:
-                self.drafts[name] = Draft.load(name, self.o)
-            except (OSError, ValueError, KeyError):
+            for kind in (Draft, StoryDraft):
+                try:
+                    self.drafts[name] = kind.load(name, self.o)
+                    break
+                except (OSError, ValueError, KeyError):
+                    continue
+            else:
                 raise RecordingError(f"no draft called {name!r} (list_drafts)") from None
         self.last = name
         return self.drafts[name]
+
+    def _free_name(self, name: str, kind: type) -> None:
+        """A recording draft and a story can't share a name (the other kind would be asked for by mistake)."""
+        other = StoryDraft if kind is Draft else Draft
+        mem = self.drafts.get(name)
+        if (mem is not None and not isinstance(mem, kind)) or name in other.names(self.o):
+            raise RecordingError(f"there is already a {'story' if other is StoryDraft else 'recording draft'} called {name!r}; "
+                                 f"use another name")
 
     def make_speech(self, a: dict) -> dict:
         o = self.o
@@ -382,6 +511,39 @@ class Author:
         assets.write_info(path, {"generator": "speech", "text": text, "speed": speed, "gap_s": gap, **res})
         return {"file": assets.rel(o, path), "kind": "sound", **res}
 
+    def _story_tool(self, st: StoryDraft, tool: str, a: dict) -> Any:
+        """The tools that are about the story and not a scene (None: it is a scene's, the caller carries on with that scene)."""
+        if tool == "set_info":
+            if a.get("on_end") is not None:
+                raise RecordingError("a story has no on_end: end a scene with an action (loop to go round again)")
+            st.set_story(title=a.get("title"), description=a.get("description"))
+            return st.summary()
+        if tool == "set_story":
+            st.set_story(a.get("title"), a.get("description"), a.get("entry"), a.get("vars"), a.get("layout"))
+            return st.summary()
+        if tool == "add_scene":
+            st.add_scene(a.get("scene"), a.get("copy_from"))
+            return {"scenes": list(st.scenes), "entry": st.entry}
+        if tool == "remove_scene":
+            left = st.remove_scene(a.get("scene"))
+            return {"scenes": list(st.scenes), "still_lead_to_it": left}
+        if tool == "rename_scene":
+            n = st.rename_scene(a.get("scene"), a.get("to"))
+            return {"scenes": list(st.scenes), "references_changed": n}
+        if tool == "set_exit":
+            return {"scene": a.get("scene"), "exit": st.set_exit(a.get("scene"), a.get("do"))}
+        if tool == "story_map":
+            return st.story_map()
+        if tool == "simulate":
+            return st.simulate(a.get("facts"), a.get("vars"), a.get("visits"), a.get("seconds", 3600), a.get("notes", True))
+        if tool == "add_media":
+            return st.add_media(a.get("file"), a.get("name"))
+        if tool == "validate":
+            return st.summary()
+        if tool == "save":
+            return st.save(a.get("filename"))
+        return None
+
     def call(self, tool: str, a: dict) -> Any:
         o = self.o
         if o.generators and tool != "job_status":
@@ -392,13 +554,38 @@ class Author:
             name = a.get("name")
             if not isinstance(name, str) or not name.strip():
                 raise RecordingError("a draft needs a name")
+            self._free_name(name.strip(), Draft)
             d = Draft(name.strip(), o, a.get("title") or name.strip())
             self.drafts[d.name] = d
             self.last = d.name
             d.set_info(a.get("title"), a.get("description"), a.get("on_end"))
             return d.summary()
+        if tool == "list_recordings":
+            return recordings_folder_listing(o)
+        if tool in ("open_story", "open_recording"):
+            kind = StoryDraft if tool == "open_story" else Draft
+            stem = a.get("name") or str(a.get("file", "")).removesuffix(".hivesight")
+            stem = re.sub(r"[^A-Za-z0-9._-]", "_", stem)[:60]
+            self._free_name(stem, kind)
+            d, notes = open_file(o, a.get("file"), a.get("name"), "story" if tool == "open_story" else "recording",
+                                 bool(a.get("replace")), lambda n: n in self.drafts or n in Draft.names(o) or n in StoryDraft.names(o))
+            self.drafts[d.name] = d
+            self.last = d.name
+            return {**notes, "draft": d.name, **d.summary()}
+        if tool == "new_story":
+            name = a.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise RecordingError("a story needs a name")
+            self._free_name(name.strip(), StoryDraft)
+            st = StoryDraft(name.strip(), o, a.get("title") or name.strip())
+            st.add_scene(a.get("entry") or "main")
+            self.drafts[st.name] = st
+            self.last = st.name
+            st.set_story(description=a.get("description"), vars=a.get("vars"))
+            return st.summary()
         if tool == "list_drafts":
-            return [{"draft": n, "current": n == self.last} for n in Draft.names(o)]
+            return ([{"draft": n, "kind": "recording", "current": n == self.last} for n in Draft.names(o)]
+                    + [{"draft": n, "kind": "story", "current": n == self.last} for n in StoryDraft.names(o)])
         if tool == "list_library":
             return authoring.Library(o).listing()
         if tool == "list_voices":
@@ -429,6 +616,13 @@ class Author:
         if tool == "make_speech":
             return self._added(a, self.make_speech(a))
         d = self.get(a.get("draft"))
+        if tool in STORY_ONLY and not isinstance(d, StoryDraft):
+            raise RecordingError(f"{d.name!r} is a recording draft, not a story: new_story makes one")
+        if isinstance(d, StoryDraft):
+            done = self._story_tool(d, tool, a)
+            if done is not None:
+                return done
+            d = d.scene(a.get("scene"))
         if tool == "set_info":
             d.set_info(a.get("title"), a.get("description"), a.get("on_end"))
             return d.summary()
@@ -467,6 +661,19 @@ class Author:
         if tool == "save":
             return d.save(a.get("filename"))
         raise RecordingError(f"no tool {tool!r}")
+
+
+for _n in ("set_start", "add_events", "list_events", "remove_events", "add_effect", "list_effects", "remove_effects",
+           "state_at", "preview"):
+    TOOLS[_n][1]["properties"]["scene"] = SCENE
+TOOLS["add_events"][1]["properties"]["events"]["items"]["properties"]["type"]["enum"] += list(authoring.STORY_EVENT_TYPES)
+TOOLS["add_events"] = (TOOLS["add_events"][0] + " In a story's scene the story cues are allowed too (marker, set_var, jump, "
+                       "choice), and `scene` says which scene.", TOOLS["add_events"][1])
+TOOLS["list_drafts"] = ("The drafts and stories kept.", TOOLS["list_drafts"][1])
+TOOLS["validate"] = (TOOLS["validate"][0] + " For a story: every scene's checks and the story's own (a goto to a scene or "
+                     "marker that isn't there, a choice with no default, a bad condition, the light pulse across jumps).", TOOLS["validate"][1])
+TOOLS["save"] = (TOOLS["save"][0] + " A story is saved the same way (scenes get an `end` cue at their length, as the editor writes).",
+                 TOOLS["save"][1])
 
 
 def available(o: Options) -> list[str]:

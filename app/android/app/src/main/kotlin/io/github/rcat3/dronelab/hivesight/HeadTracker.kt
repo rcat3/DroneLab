@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.Surface
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -28,18 +29,61 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
 
     private var on = false
 
-    /** Listens to the sensor only while a 360 picture needs it (a new run starts straight ahead). */
-    @Synchronized fun want(listen: Boolean) {
-        if (listen == on) return
-        on = listen
-        if (listen) {
-            wantCenter = true
-            sensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
-        } else sm.unregisterListener(this)
+    /**
+     * Starts listening when a 360 picture first needs the sensor, and then keeps listening (through flat pictures and
+     * black, so that where the viewer faces, and what a carried-over picture keeps, still mean something) until [stop].
+     */
+    @Synchronized fun want() {
+        if (on) return
+        on = true
+        wantCenter = true
+        sensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+    }
+
+    /** Stops listening and forgets the last picture's aim: the next run starts again from straight ahead. */
+    @Synchronized fun stop() {
+        if (on) sm.unregisterListener(this)
+        on = false
+        hasPrevYaw = false; hasPrevPitch = false
     }
 
     /** Take where the phone points now as straight ahead (the next reading sets it). */
-    fun recenter() { wantCenter = true }
+    fun recenter() { wantCenter = true; recenters++ }
+
+    /** Counts [recenter]s, so the renderer can turn the picture showing to face its action again. */
+    @Volatile var recenters = 0; private set
+
+    /** Which way the phone faces now: yaw (clockwise from straight ahead, radians) and pitch (up positive). */
+    fun facing(): Pair<Float, Float> {
+        val m = out
+        val x = -m[2]; val y = -m[5]; val z = -m[8]
+        return atan2(x, y) to asin(z.coerceIn(-1f, 1f))
+    }
+
+    // What the last 360 picture was aimed with, for the next one to carry over: the turn it was given and its heading (radians)
+    private var prevYaw = 0f; private var prevPitch = 0f
+    private var prevHeadYaw = 0f; private var prevHeadPitch = 0f
+    private var hasPrevYaw = false; private var hasPrevPitch = false
+
+    /**
+     * Works out how a 360 picture is turned when it first shows, from its heading (where its action is: yaw to the right,
+     * pitch up, radians). Without carry the action is straight ahead of the viewer. With it the viewer keeps how far they were
+     * from the last picture's action, so the picture is only moved by how the two headings differ. Pitch is
+     * carried by default, so looking up or down is never taken as the new straight ahead. Returns the turn
+     * (yaw, pitch) to put on the picture, which the picture keeps while it shows.
+     */
+    fun aim(headYaw: Float, headPitch: Float, carryYaw: Boolean, carryPitch: Boolean): Pair<Float, Float> {
+        val (psi, theta) = facing()
+        val yaw = if (carryYaw && hasPrevYaw) prevYaw + (headYaw - prevHeadYaw) else headYaw - psi
+        // With no earlier picture, a level head is looking at the action
+        val pitch = if (carryPitch) (if (hasPrevPitch) prevPitch + (headPitch - prevHeadPitch) else headPitch) else headPitch - theta
+        prevYaw = yaw; prevHeadYaw = headYaw; hasPrevYaw = true
+        prevPitch = pitch; prevHeadPitch = headPitch; hasPrevPitch = true
+        return yaw to pitch
+    }
+
+    /** The viewer double tapped (so they face straight ahead): a picture's action is there, on the yaw axis, again. */
+    fun reaimYaw(headYaw: Float): Float { prevYaw = headYaw; prevHeadYaw = headYaw; hasPrevYaw = true; return headYaw }
 
     /** The latest matrix, row-major. */
     fun matrix(): FloatArray = out

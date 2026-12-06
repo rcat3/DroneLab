@@ -44,6 +44,8 @@ object Params {
         "photic.alternate" to false,
         // A recording's still picture (zoom, place, fit) and colour, which it can change as it plays
         "image.layout" to "auto", "image.fit" to "fit", "image.zoom" to 1.0, "image.x" to 0.0, "image.y" to 0.0,
+        // A 360 picture's action (yaw right, pitch up, degrees) and whether the viewer keeps their place from the last 360 picture
+        "image.heading_yaw" to 0.0, "image.heading_pitch" to 0.0, "image.carry_yaw" to false, "image.carry_pitch" to true,
         "color.rgb" to 0x202020,
         "preview.video" to false, "preview.audio" to false, "preview.fps" to 10,
                 "stream.layout" to "sbs", "stream.width" to 2560, "stream.height" to 720,

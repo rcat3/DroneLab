@@ -70,7 +70,7 @@ The Vessel's toys run through their display unit, nearby and on, or, with no uni
 
 ## Recording what you do
 
-**RECORD** keeps everything you set, show and say from that moment, with the media you used.  Stop, and the Guide asks for a title and a note for whoever plays it, and saves a signed `.hivesight` recording, by default in `~/Documents/HiveSight`.  See [Recordings](recordings.md).
+**RECORD** keeps everything you set, show and say from that moment, with the media you used.  Stop, and the Guide asks for a title and a note for whoever plays it, and saves a signed `.hivesight` recording, by default in `~/Documents/HiveSight`.  See [Recordings](recordings.md).  A recording can branch on choices too: see [Stories](stories.md).
 
 ## Variables in your words
 

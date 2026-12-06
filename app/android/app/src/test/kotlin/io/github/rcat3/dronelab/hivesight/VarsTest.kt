@@ -66,4 +66,13 @@ class VarsTest {
         assertEquals("18% on battery", fill("{{battery}}% {{charging|on battery}}"))
         assertEquals("-", fill("{{elapsed|-}}", Vars.Facts(now = now)))
     }
+
+    @Test fun factsAreTheSameNamesTheGuideUses() {
+        val f = Vars.storyFacts(Vars.Facts(name = " ", toys = listOf("a", "b"), toyLevel = -1, battery = 40, sessionSeconds = 61.9))
+        assertEquals(null, f["name"])
+        assertEquals(2, f["toy_count"])
+        assertEquals(null, f["toy_level"])
+        assertEquals(40, f["battery"])
+        assertEquals(61, f["session_s"])
+    }
 }

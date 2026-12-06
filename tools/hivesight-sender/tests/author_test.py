@@ -193,6 +193,13 @@ def run(check):
           raises(dx.add_events, [{"t": 1, "type": "picture", "source": {"kind": "color", "rgb": "#000000"}, "motion": {"to": {"zoom": 2}}}]) is not None
           and raises(dx.add_events, [{"t": 1, "type": "picture", "source": {"kind": "image", "file": "media/still.png"},
                                       "motion": {"to": {"zoom": 9}}}]) is not None, "")
+    pic = lambda **k: [{"t": 1, "type": "picture", "source": {"kind": "image", "file": "media/still.png", **k}}]
+    check("360: a heading and carry flags go in a 360 picture's source, and are refused elsewhere or out of range",
+          raises(dx.add_events, pic(layout="eq", heading_yaw=90, heading_pitch=-10, carry_yaw=True, carry_pitch=False)) is None
+          and raises(dx.add_events, pic(heading_yaw=90)) is not None
+          and raises(dx.add_events, pic(layout="eq", heading_yaw=200)) is not None
+          and raises(dx.add_events, pic(layout="eq", heading_pitch=95)) is not None
+          and raises(dx.add_events, pic(layout="eq", carry_yaw="yes")) is not None, "")
     dd = Draft("dissolve", opts())
     dd.add_media("still.png", "still.png")
     dd.add_events([{"t": 0, "type": "picture", "source": {"kind": "image", "file": "media/still.png"}, "motion": {"to": {"zoom": 1.2, "x": 0.4}}},
