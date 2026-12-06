@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 /// Draws a clear outline around whatever a controller or keyboard has selected, on any screen and whatever the widget is
 /// (not every one shows its own focus). Nothing shows while the app is used by touch.
@@ -14,23 +15,34 @@ class FocusOutline extends StatefulWidget {
 class _FocusOutlineState extends State<FocusOutline> with SingleTickerProviderStateMixin {
   late final Ticker _tick = createTicker((_) => _measure());
   Rect? _rect;
+  // Whether the last thing done was a key (Flutter's own highlight mode doesn't notice a gamepad's)
+  bool _byKey = false;
+
+  bool _key(KeyEvent e) {
+    if (e is KeyDownEvent && !_byKey) {
+      _byKey = true;
+      _changed();
+    }
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
     FocusManager.instance.addListener(_changed);
+    HardwareKeyboard.instance.addHandler(_key);
   }
 
   @override
   void dispose() {
     FocusManager.instance.removeListener(_changed);
+    HardwareKeyboard.instance.removeHandler(_key);
     _tick.dispose();
     super.dispose();
   }
 
   void _changed() {
-    final show = FocusManager.instance.highlightMode == FocusHighlightMode.traditional &&
-        FocusManager.instance.primaryFocus != null;
+    final show = _byKey && FocusManager.instance.primaryFocus != null;
     if (show && !_tick.isActive) _tick.start();
     if (!show && _tick.isActive) {
       _tick.stop();
@@ -60,7 +72,17 @@ class _FocusOutlineState extends State<FocusOutline> with SingleTickerProviderSt
     return Stack(
       fit: StackFit.passthrough,
       children: [
-        widget.child,
+        // A touch puts the outline away until a key is used again
+        Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) {
+            if (_byKey) {
+              _byKey = false;
+              _changed();
+            }
+          },
+          child: widget.child,
+        ),
         if (_rect != null)
           Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: _Ring(_rect!)))),
       ],
