@@ -57,6 +57,10 @@ class StereoRenderer(
     private var fboH = 0
     val words = Words()
 
+    /** Choices put to the viewer (see [AskMenu]). [onMenuPick] is told when one is picked, on the render thread. */
+    val menu = AskMenu(head = { head }, onPick = { onMenuPick?.invoke() })
+    @Volatile var onMenuPick: (() -> Unit)? = null
+
     // What a recording's picture is (blank mode): 0 black, 1 the video decoded to the surface,
     // 2 a still, 3 a colour. [pictureMix] fades it (a transition) under the spiral, words and pulse.
     @Volatile var pictureMix = 1f
@@ -118,6 +122,7 @@ class StereoRenderer(
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
         words.onSurfaceCreated(::buildProgram)
+        menu.onSurfaceCreated(::buildProgram)
         fbo = 0; fboTex = 0; fboW = 0; fboH = 0 // new EGL context: old objects are gone
 
         for (sl in slots) {
@@ -181,6 +186,7 @@ class StereoRenderer(
         val cycle = Params.f("photic.hue_cycle_s")
         if (cycle > 0.05f) hueDrift = (hueDrift + dt / cycle) % 1.0
         if (!exiting) words.update(dt, spin, zoomPhase, beatHz())
+        if (blank) { if (exiting) menu.close(); menu.update(dt) }
 
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
@@ -332,6 +338,8 @@ class StereoRenderer(
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             // The words, over it, through the same lens
             words.drawEye(quad, x0.toFloat(), lensX * s, lensY * s, radius * s, kNow[0], kNow[1], sign, fade)
+            // The choice put to the viewer, if there is one, over the words
+            if (blank) menu.drawEye(quad, x0.toFloat(), lensX * s, lensY * s, radius * s, kNow[0], kNow[1], sign)
             GLES20.glUseProgram(program)
             GLES20.glEnableVertexAttribArray(pos)
             GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)

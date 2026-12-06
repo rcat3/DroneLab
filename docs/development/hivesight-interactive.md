@@ -63,8 +63,22 @@ The runner: `cue()` gives an `Asking {t, closes, dwell, layout, options[{index, 
 (`closes` is the end of the window, or of the scene if that is first). The player shows it, then calls `answer(asking, index)` or
 `timeout(asking, atEnd)`; both return the usual step. `peekCue` guesses the default (nothing known of what the viewer will pick).
 The simulator answers at once (the first option on offer, or what `viewer` says; null is silence). Dart, Kotlin and Python run the
-same cases (`ask`, `answer`, `timeout` ops in `story_cases.json`). The phone does not draw the options yet: for now `Player` takes
-the default.
+same cases (`ask`, `answer`, `timeout` ops in `story_cases.json`).
+
+On the phone (`Player` + `AskMenu`, `Gaze.kt`, `AskIcons.kt`): `Player` opens the menu and keeps the `Asking` pending on its own clock;
+each loop it takes `AskMenu.takePicked()` (-> `answer`) or, when `closes` passes, `timeout` (`atEnd` if `closes` is the scene's end);
+a jump or end in between closes the menu. With no head sensor (`AskMenu.available()`), or no menu, the default is taken at once.
+The menu is part of `StereoRenderer` (`menu.update(dt)` each frame, `menu.drawEye` after the words). Options are flat panels fixed in the
+world (`GazeLayout.place`: a row 27 degrees apart, squeezed to 70 degrees across for four, or a stack 14.5 degrees apart, centred on
+the way the viewer faces when they appear, pitch kept within 20 degrees of level; panels 2:1, up to 24 degrees wide), 4 lens-space
+units away (`AskMenu.DIST`, about 1.6 m), drawn through the lens like `Words` (own shader: rounded plate, label/icon texture
+512x256 made with a Canvas, brighter and 7% bigger when looked at). Only the reticle (a dot, which becomes a ring filling clockwise) is
+head-locked. `Gaze` is pure: nothing is picked in the first 0.7 s; the ring fills over `dwell` while the look is inside the panel (a fifth bigger once it
+is on it), drains 3 times as fast when it leaves, and the pick holds 0.35 s, lit, before the options fade. `Gaze.move`/`confirm` are the
+controller's hooks (not wired to keys yet). A double tap (recenter) lays the options out again in front of the viewer. The head sensor
+is started when the first menu opens (`HeadTracker.want`), so the zero ("straight ahead") of a story with a menu before its first 360
+picture is where the viewer faced then. A pause or seek during the window loses the choice (the new player does not replay choices).
+Test: `tools/hivesight-sender/make_test_recordings.py` makes `ask-tour.hivesight`; Gaze maths: `GazeTest.kt`.
 
 ## Conditions
 
