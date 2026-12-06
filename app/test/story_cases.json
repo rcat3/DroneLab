@@ -1,5 +1,6 @@
 {
-  "about": "Shared cases for the story logic: app/test/hivesight_story_cases_test.dart (Dart), StoryCasesTest.kt (the phone's Story.kt) and tools/hivesight-sender/tests/story_test.py (the authoring tools' story.py) all run this file, so the three ports can't drift apart. A scene with no `events` has one words cue at 10 s (so it is 10 s long). Each op is run on a runner started from the story: begin, sceneEnded, cue (a jump or choice cue), setVar, peekEnd, peekCue. `expect` is the step in words: `go <scene> <at> [cut] [tr=<effect>:<s>]`, `end <name>`, `stop`, `stay`, `none` (a peek that goes nowhere). Numbers are written whole when they are whole. `repeat` runs an op that many times, each expecting the same. `after` is compared as given.",
+  "about": "A choice with an `ask` block gives `ask <closes> dwell=<s> <layout> <index>:<label>[:<icon>] ...` (a label that is empty is written -); the ops `answer {option}` and `timeout {atEnd?}` act on the last ask given (`atEnd`: the scene ended first). `icons` is the list of icons an option can show. Shared cases for the story logic: app/test/hivesight_story_cases_test.dart (Dart), StoryCasesTest.kt (the phone's Story.kt) and tools/hivesight-sender/tests/story_test.py (the authoring tools' story.py) all run this file, so the three ports can't drift apart. A scene with no `events` has one words cue at 10 s (so it is 10 s long). Each op is run on a runner started from the story: begin, sceneEnded, cue (a jump or choice cue), setVar, peekEnd, peekCue. `expect` is the step in words: `go <scene> <at> [cut] [tr=<effect>:<s>]`, `end <name>`, `stop`, `stay`, `none` (a peek that goes nowhere). Numbers are written whole when they are whole. `repeat` runs an op that many times, each expecting the same. `after` is compared as given.",
+  "icons": ["yes", "no", "left", "right", "up", "down", "door", "heart", "star", "stop", "play", "question"],
   "conditions": [
     {"cond": "toy_count >= 2", "values": {"toy_count": 2, "battery": 15, "name": "Alex", "charging": false}, "holds": true},
     {"cond": "toy_count > 2", "values": {"toy_count": 2}, "holds": false},
@@ -213,6 +214,68 @@
         {"op": "cue", "cue": {"t": 1, "type": "jump", "do": {"do": "gosub", "scene": "s"}}, "expect": "go s 0"},
         {"op": "cue", "cue": {"t": 1, "type": "jump", "do": {"do": "end", "name": "x"}}, "expect": "end x"},
         {"op": "sceneEnded", "expect": "stop"}
+      ]
+    },
+    {
+      "name": "an asked choice offers the options whose conditions hold; the viewer picks one",
+      "entry": "a",
+      "facts": {"toy_count": 0},
+      "scenes": {"a": {}, "l": {}, "r": {}, "d": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "ask": {}, "options": [
+          {"when": "true", "label": "Left", "icon": "left", "do": {"do": "goto", "scene": "l"}},
+          {"when": "toy_count >= 1", "label": "Toys", "do": {"do": "goto", "scene": "d"}},
+          {"when": "true", "icon": "right", "do": {"do": "goto", "scene": "r", "cut": true}}],
+          "default": {"do": "continue"}}, "expect": "ask 9 dwell=2 row 0:Left:left 2:-:right"},
+        {"op": "answer", "option": 2, "expect": "go r 0 cut"}
+      ],
+      "after": {"visits": {"a": 1, "r": 1}}
+    },
+    {
+      "name": "an asked choice that is not answered takes the default; window, dwell and layout can be set",
+      "entry": "a",
+      "scenes": {"a": {}, "d": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 2.5, "type": "choice", "ask": {"window": 3, "dwell": 1.5, "layout": "stack"}, "options": [
+          {"when": "true", "label": "Yes", "icon": "yes", "do": {"do": "end", "name": "yes"}}],
+          "default": {"do": "goto", "scene": "d", "at": 4}}, "expect": "ask 5.5 dwell=1.5 stack 0:Yes:yes"},
+        {"op": "timeout", "expect": "go d 4"}
+      ]
+    },
+    {
+      "name": "an asked choice closes when the scene ends; a default that keeps playing then lets the exit go",
+      "entry": "a",
+      "scenes": {"a": {"next": {"do": "goto", "scene": "b"}}, "b": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 7, "type": "choice", "ask": {"window": 8}, "options": [
+          {"when": "true", "label": "Stay", "do": {"do": "end"}}], "default": {"do": "continue"}}, "expect": "ask 10 dwell=2 row 0:Stay"},
+        {"op": "timeout", "atEnd": true, "expect": "go b 0"}
+      ]
+    },
+    {
+      "name": "an asked choice that keeps playing when it times out, mid-scene, changes nothing",
+      "entry": "a",
+      "scenes": {"a": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "ask": {}, "options": [
+          {"when": "true", "label": "Go", "do": {"do": "end"}}], "default": {"do": "continue"}}, "expect": "ask 9 dwell=2 row 0:Go"},
+        {"op": "timeout", "expect": "stay"}
+      ]
+    },
+    {
+      "name": "an asked choice with nothing on offer takes the default at once; peeking guesses the default",
+      "entry": "a",
+      "scenes": {"a": {}, "d": {}, "x": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "ask": {}, "options": [
+          {"when": "false", "label": "Never", "do": {"do": "goto", "scene": "x"}}], "default": {"do": "goto", "scene": "d"}}, "expect": "go d 0"},
+        {"op": "peekCue", "cue": {"t": 1, "type": "choice", "ask": {}, "options": [
+          {"when": "true", "label": "Maybe", "do": {"do": "goto", "scene": "x"}}], "default": {"do": "goto", "scene": "d", "at": 3}}, "expect": "go d 3"}
       ]
     },
     {

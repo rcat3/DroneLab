@@ -16,6 +16,7 @@ String say(StoryStep? s) => switch (s) {
   Ended() => 'end ${s.name}',
   Stay() => 'stay',
   Stopped() => 'stop',
+  Asking() => s.toString(),
 };
 
 StoryGraph graphOf(Map c) {
@@ -48,10 +49,13 @@ void main() {
     }
   });
 
+  test('icons', () => expect(storyIcons, List<String>.from(cases['icons'])));
+
   for (final c in cases['runs'] as List) {
     test('${c['name']}', () {
       final r = StoryRunner(graphOf(c), facts: Map<String, Object?>.from(c['facts'] ?? {}));
       var n = 0;
+      Asking? asked;
       for (final op in c['ops'] as List) {
         for (var i = 0; i < (op['repeat'] ?? 1); i++) {
           final cue = op['cue'] == null ? null : Map<String, dynamic>.from(op['cue']);
@@ -66,6 +70,11 @@ void main() {
               got = r.sceneEnded();
             case 'cue':
               got = r.cue(cue!);
+              if (got is Asking) asked = got;
+            case 'answer':
+              got = r.answer(asked!, op['option'] as int);
+            case 'timeout':
+              got = r.timeout(asked!, atEnd: op['atEnd'] == true);
             case 'peekEnd':
               got = r.peekEnd();
             default:

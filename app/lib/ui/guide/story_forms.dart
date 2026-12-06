@@ -627,7 +627,6 @@ class StoryCueEditor extends StatelessWidget {
 
   Widget _choice() {
     final options = [for (final o in (cue['options'] as List? ?? const [])) o as Map];
-    final w = (cue['window'] as num?)?.toDouble() ?? 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -725,22 +724,6 @@ class StoryCueEditor extends StatelessWidget {
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        StoryTimeField(
-          label: 'Time to answer (s), 0 for none',
-          value: w,
-          onChanged: (x) => edit(() {
-            if (x > 0) {
-              cue['window'] = x;
-            } else {
-              cue.remove('window');
-            }
-          }),
-        ),
-        const Text(
-          'Kept for answers that need time (speech, movement). With the inputs there are now, a choice is decided as soon as it is reached.',
-          style: TextStyle(color: Kc.dim, fontSize: 11),
         ),
       ],
     );

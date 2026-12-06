@@ -46,8 +46,25 @@ them and sets the target up as if it had played from the start.
 ## Cues
 
 `marker {name}` (a place to jump to), `set_var {name, value | add}`, `jump {do}`,
-`choice {window?, options: [{when, do}], default}`. A choice must have a default (silence,
+`choice {options: [{when, do, label?, icon?, yaw?, pitch?}], default, ask?}`. A choice must have a default (silence,
 timeout). The first option whose condition holds is taken.
+
+### A choice put to the viewer (`ask`)
+
+`ask {window?, dwell?, layout?}` on a choice puts it to the viewer instead: every option whose condition holds is shown, and
+the viewer picks one by looking at it for `dwell` seconds (default 2, 0.5 to 10) or with a controller button. The scene
+plays on meanwhile; if nothing is picked within `window` seconds (default 8, up to 600), or the scene ends first, the default
+is taken (a default of `continue` at the scene's end then lets the scene's exit go). With no option on offer the default is
+taken at once. `layout` is `row` (default) or `stack`, in front of the viewer. Each option shows its `label` (up to 32
+letters) and/or one built-in `icon` (`yes no left right up down door heart star stop play question`), and `yaw`/`pitch`
+(degrees, within 60 / 40) move it off its place in the layout. At most 4 options. A choice with no `ask` ignores labels and icons.
+
+The runner: `cue()` gives an `Asking {t, closes, dwell, layout, options[{index, label, icon, yaw, pitch}]}` for such a choice
+(`closes` is the end of the window, or of the scene if that is first). The player shows it, then calls `answer(asking, index)` or
+`timeout(asking, atEnd)`; both return the usual step. `peekCue` guesses the default (nothing known of what the viewer will pick).
+The simulator answers at once (the first option on offer, or what `viewer` says; null is silence). Dart, Kotlin and Python run the
+same cases (`ask`, `answer`, `timeout` ops in `story_cases.json`). The phone does not draw the options yet: for now `Player` takes
+the default.
 
 ## Conditions
 
