@@ -198,4 +198,87 @@ class StoryTest {
         assertTrue(r.sceneEnded() is Stopped)
         assertEquals(2.0, g.scenes.getValue("main").length, 0.0)
     }
+
+    @Test fun aJumpSaysHowItsPictureArrivesAndTheGoCarriesIt() {
+        val g = story(
+            "a" to """{"next": {"do": "goto", "scene": "b", "transition": {"effect": "dissolve", "s": 1.5}}}""",
+            "b" to """{"next": {"do": "goto", "scene": "a", "cut": true, "transition": {"effect": "fade", "s": 2}}}""",
+        )
+        val r = StoryRunner(g)
+        r.begin()
+        assertEquals("Go(b, 0.0, dissolve 1.5 s)", r.sceneEnded().toString())
+        assertEquals("Go(a, 0.0, cut, fade 2 s)", r.sceneEnded().toString())
+    }
+
+    @Test fun aTransitionIsReadAndChecked() {
+        assertEquals("cut", StoryAction.parse(JSONObject("""{"do": "goto", "scene": "b", "transition": {"effect": "cut"}}""")).transition.toString())
+        assertEquals("fade 0 s", StoryAction.parse(JSONObject("""{"do": "loop", "transition": {"effect": "fade"}}""")).transition.toString())
+        for (bad in listOf(
+            """{"do": "goto", "scene": "b", "transition": {"effect": "wipe", "s": 1}}""",
+            """{"do": "goto", "scene": "b", "transition": {"effect": "fade", "s": -1}}""",
+            """{"do": "goto", "scene": "b", "transition": {"effect": "fade", "s": 61}}""",
+            """{"do": "goto", "scene": "b", "transition": "fade"}""",
+            """{"do": "end", "transition": {"effect": "fade", "s": 1}}""",
+            """{"do": "continue", "transition": {"effect": "fade", "s": 1}}""",
+        )) {
+            try { StoryAction.parse(JSONObject(bad)); fail(bad) } catch (_: IllegalArgumentException) {}
+        }
+    }
+
+    @Test fun peekingSaysWhereItWouldGoAndChangesNothing() {
+        val g = story(
+            "a" to """{"events": [{"t": 2, "type": "choice", "options": [{"when": "toy_count >= 1",
+                        "do": {"do": "goto", "scene": "b", "transition": {"effect": "fade", "s": 1}}}], "default": {"do": "continue"}}],
+                       "next": {"do": "loop", "scene": "c", "count": 2, "then": {"do": "end", "name": "x"}}}""",
+            "b" to "{}",
+            "c" to """{"next": {"do": "return"}}""",
+        )
+        val r = StoryRunner(g, mapOf("toy_count" to 1))
+        r.begin()
+        val cue = g.scenes.getValue("a").events.first()
+        assertEquals("Go(b, 0.0, fade 1 s)", r.peekCue(cue).toString())
+        r.facts = mapOf("toy_count" to 0)
+        assertEquals(null, r.peekCue(cue))
+        assertEquals("Go(c, 0.0)", r.peekEnd().toString())
+        assertEquals("Go(c, 0.0)", r.peekEnd().toString())
+        assertEquals(mapOf("a" to 1), r.visits)
+        assertEquals(0, r.depth)
+        assertEquals("Go(c, 0.0)", r.sceneEnded().toString())
+        r.scene = "a"
+        assertEquals(null, r.peekEnd())
+        assertTrue(r.sceneEnded() is Ended)
+    }
+
+    @Test fun peekingThroughACallAndAReturn() {
+        val g = story(
+            "a" to """{"next": {"do": "gosub", "scene": "b", "then": {"do": "goto", "scene": "c"}}}""",
+            "b" to """{"next": {"do": "return"}}""",
+            "c" to "{}",
+        )
+        val r = StoryRunner(g)
+        r.begin()
+        assertEquals("Go(b, 0.0)", r.peekEnd().toString())
+        assertEquals(0, r.depth)
+        r.sceneEnded()
+        assertEquals(1, r.depth)
+        assertEquals("Go(c, 0.0)", r.peekEnd().toString())
+        assertEquals(1, r.depth)
+        assertEquals("Go(c, 0.0)", r.sceneEnded().toString())
+    }
+
+    @Test fun theArrivalPictureIsTheLastPictureCueAtOrBeforeTheJump() {
+        val g = story("a" to """{"events": [
+            {"t": 0, "type": "picture", "source": {"kind": "file", "file": "m/x.mp4", "layout": "eq", "from_s": 2.0}},
+            {"t": 10, "type": "picture", "source": {"kind": "file", "file": "m/y.mp4", "loop": true}},
+            {"t": 20, "type": "picture", "source": {"kind": "black"}}]}""")
+        val a = g.scenes.getValue("a")
+        assertEquals("m/x.mp4", a.arrivalPicture(0.0)!!.getString("file"))
+        assertEquals(2.0, a.arrivalPicture(0.0)!!.getDouble("from_s"), 0.0)
+        // a jump 4 s in carries the video on as far
+        assertEquals(6.0, a.arrivalPicture(4.0)!!.getDouble("from_s"), 0.0)
+        // a looping video is started from its own start
+        assertEquals(0.0, a.arrivalPicture(12.0)!!.optDouble("from_s", 0.0), 0.0)
+        assertEquals("black", a.arrivalPicture(25.0)!!.getString("kind"))
+        assertEquals(null, story("a" to "{}").scenes.getValue("a").arrivalPicture(5.0))
+    }
 }

@@ -383,5 +383,15 @@ void summaries() {
     expect(storyCueSummary(StoryDraft.choiceCue(1, end, options: [('a', end)])), 'choice (1 option)');
     expect(storyCueSummary({'type': 'jump', 'do': {'do': 'goto'}}), contains('can\'t be read'));
     expect(actionSummary(const StoryAction('loop', count: 3, then: StoryAction('end', name: 'x'))), 'loop 3×, then The End: x');
+    expect(
+      actionSummary(const StoryAction('goto', scene: 'b', transition: StoryTransition('dissolve', 1.5))),
+      'go to b (dissolve 1.5 s)',
+    );
+    expect(actionSummary(const StoryAction('goto', scene: 'b', transition: StoryTransition('cut', 0))), 'go to b');
+    // the form keeps the transition for a jump to a scene, and drops it from anything else
+    final f = ActionForm.from(const StoryAction('goto', scene: 'b', transition: StoryTransition('fade', 2)));
+    expect(f.build().toJson(), {'do': 'goto', 'scene': 'b', 'transition': {'effect': 'fade', 's': 2.0}});
+    f.kind = 'end';
+    expect(f.build().toJson(), {'do': 'end'});
   });
 }

@@ -12,9 +12,11 @@
 ///
 /// Ways out of a scene, an [StoryAction] in the scene's `next` (when it plays to its end) or in a cue in
 /// the scene's events (when it gets to the cue):
-/// - `goto {scene, at?, cut?}`: carry on in another scene. `at` is seconds or a marker's name. By default
+/// - `goto {scene, at?, cut?, transition?}`: carry on in another scene. `at` is seconds or a marker's name. By default
 ///   a jump carries on: sound, toys and settings go on from where they were, and the new scene's own cues
 ///   change what they say. `cut: true` stops them and sets the target up as if it had been playing from the start.
+///   `transition {effect: cut|fade|dissolve, s}` is how the picture changes on arrival (it replaces the transition of
+///   the picture cue the target scene shows there; none: that cue's own).
 /// - `gosub {scene, at?, cut?, then?}`: play another scene and come back. Back is where the call was made, or,
 ///   if there's a `then` (a call from a scene's end needs one), that action.
 /// - `return`: leave a scene played by `gosub`.
@@ -72,6 +74,39 @@ Map<String, Object?> storyFacts(VarsFacts f) => {
   'remaining': f.remaining,
 };
 
+/// How the picture changes when a jump arrives in a scene: the shape of a picture cue's `transition`.
+class StoryTransition {
+  /// cut, fade (out through black and in) or dissolve (the new picture over the old).
+  final String effect;
+
+  /// How long it takes, 0 to [maxSeconds].
+  final double s;
+  const StoryTransition(this.effect, this.s);
+
+  static const effects = ['cut', 'fade', 'dissolve'];
+  static const maxSeconds = 60.0;
+
+  factory StoryTransition.fromJson(Object? j) {
+    if (j is! Map) throw const FormatException('A transition is an object');
+    final effect = j['effect'] ?? 'cut';
+    if (effect is! String || !effects.contains(effect)) throw FormatException('Unknown transition "$effect"');
+    final s = j['s'] ?? 0;
+    if (s is! num || s < 0 || s > maxSeconds) throw const FormatException('A transition\'s "s" is seconds, 0 to 60');
+    return StoryTransition(effect, s.toDouble());
+  }
+
+  Map<String, dynamic> toJson() => {'effect': effect, 's': s};
+
+  /// Short words: "dissolve 1 s".
+  @override
+  String toString() => effect == 'cut' ? 'cut' : '$effect ${s == s.roundToDouble() ? s.round() : s} s';
+
+  @override
+  bool operator ==(Object other) => other is StoryTransition && other.effect == effect && other.s == s;
+  @override
+  int get hashCode => Object.hash(effect, s);
+}
+
 class StoryAction {
   /// goto, gosub, return, loop, end or stop.
   final String kind;
@@ -80,6 +115,9 @@ class StoryAction {
   /// Seconds (num) or a marker's name (String); null: the start.
   final Object? at;
   final bool cut;
+
+  /// How the picture changes on arrival (goto, gosub, loop); null: the arriving picture cue's own.
+  final StoryTransition? transition;
 
   /// For end.
   final String? name;
@@ -95,6 +133,7 @@ class StoryAction {
     this.scene,
     this.at,
     this.cut = false,
+    this.transition,
     this.name,
     this.count,
     this.then,
@@ -113,11 +152,15 @@ class StoryAction {
     if ((kind == 'goto' || kind == 'gosub') && j['scene'] is! String) {
       throw FormatException('$kind needs a scene');
     }
+    if (j['transition'] != null && kind != 'goto' && kind != 'gosub' && kind != 'loop') {
+      throw FormatException('$kind has no transition: only a jump to a scene has one');
+    }
     return StoryAction(
       kind,
       scene: j['scene'] as String?,
       at: at,
       cut: j['cut'] == true,
+      transition: j['transition'] == null ? null : StoryTransition.fromJson(j['transition']),
       name: j['name'] as String?,
       count: count as int?,
       then: j['then'] == null ? null : StoryAction.fromJson(j['then']),
@@ -129,6 +172,7 @@ class StoryAction {
     if (scene != null) 'scene': scene,
     if (at != null) 'at': at,
     if (cut) 'cut': true,
+    if (transition != null) 'transition': transition!.toJson(),
     if (name != null) 'name': name,
     if (count != null) 'count': count,
     if (then != null) 'then': then!.toJson(),
@@ -424,9 +468,12 @@ class Go extends StoryStep {
   final String scene;
   final double at;
   final bool cut;
-  const Go(this.scene, this.at, this.cut);
+
+  /// How the picture changes on arrival, if the jump says (null: the picture cue's own).
+  final StoryTransition? transition;
+  const Go(this.scene, this.at, this.cut, [this.transition]);
   @override
-  String toString() => 'Go($scene, $at${cut ? ', cut' : ''})';
+  String toString() => 'Go($scene, $at${cut ? ', cut' : ''}${transition == null ? '' : ', $transition'})';
 }
 
 /// The story is over, at an End called [name].
@@ -522,12 +569,12 @@ class StoryRunner {
   };
 
   /// Starts the story: the entry scene, from the start.
-  Go begin() => _enter(graph.entry, 0, true);
+  Go begin() => _enter(graph.entry, 0, true, null);
 
-  Go _enter(String id, double at, bool cut) {
+  Go _enter(String id, double at, bool cut, StoryTransition? transition) {
     scene = id;
     visits[id] = (visits[id] ?? 0) + 1;
-    return Go(id, at, cut);
+    return Go(id, at, cut, transition);
   }
 
   /// The scene played to its end.
@@ -574,11 +621,11 @@ class StoryRunner {
         _stack.clear();
         return Ended(a.name ?? 'end');
       case 'goto':
-        return _enter(a.scene!, _at(a), a.cut);
+        return _enter(a.scene!, _at(a), a.cut, a.transition);
       case 'gosub':
         if (_stack.length >= storyMaxDepth) return const Stopped();
         _stack.add(_Frame(scene, t, a.then));
-        return _enter(a.scene!, _at(a), a.cut);
+        return _enter(a.scene!, _at(a), a.cut, a.transition);
       case 'return':
         if (_stack.isEmpty) return const Stopped();
         final f = _stack.removeLast();
@@ -593,12 +640,51 @@ class StoryRunner {
         final passes = (_loopPasses[key] ?? 0) + 1;
         if (a.count == null || passes < a.count!) {
           _loopPasses[key] = passes;
-          return _enter(a.scene ?? scene, _at(a), a.cut);
+          return _enter(a.scene ?? scene, _at(a), a.cut, a.transition);
         }
         _loopPasses.remove(key);
         return a.then == null ? const Stopped() : _over(act(a.then!, t: t, fromExit: fromExit));
     }
     return const Stopped();
+  }
+
+  /// Where the scene played to its end would go, worked out without doing anything (no visit counted, no call
+  /// pushed, no loop gone round): null when it wouldn't change scene. The player uses it to get the next scene's
+  /// first picture ready; if the story then goes elsewhere (a variable changed meanwhile) the guess is dropped.
+  Go? peekEnd() {
+    final a = graph.scenes[scene]!.next;
+    if (a == null) return _stack.isNotEmpty ? _peek(const StoryAction('return'), 0) : null;
+    return _peek(a, graph.scenes[scene]!.length);
+  }
+
+  /// Where a `jump` or `choice` cue would go now, without doing it (see [peekEnd]).
+  Go? peekCue(Map<String, dynamic> cue) {
+    final t = TimelineDoc.timeOf(cue);
+    if (cue['type'] == 'jump') return _peek(StoryAction.fromJson(cue['do']), t);
+    final v = values;
+    for (final o in (cue['options'] as List? ?? const [])) {
+      final m = o as Map;
+      if (Cond.parse('${m['when']}').holds(v)) return _peek(StoryAction.fromJson(m['do']), t);
+    }
+    return _peek(StoryAction.fromJson(cue['default']), t);
+  }
+
+  Go? _peek(StoryAction a, double t) {
+    switch (a.kind) {
+      case 'goto':
+        return Go(a.scene!, _at(a), a.cut, a.transition);
+      case 'gosub':
+        return _stack.length >= storyMaxDepth ? null : Go(a.scene!, _at(a), a.cut, a.transition);
+      case 'return':
+        if (_stack.isEmpty) return null;
+        final f = _stack.last;
+        return f.then != null ? _peek(f.then!, f.at) : Go(f.scene, f.at, false);
+      case 'loop':
+        final passes = (_loopPasses[scene] ?? 0) + 1;
+        if (a.count == null || passes < a.count!) return Go(a.scene ?? scene, _at(a), a.cut, a.transition);
+        return a.then == null ? null : _peek(a.then!, t);
+    }
+    return null;
   }
 
   double _at(StoryAction a) {

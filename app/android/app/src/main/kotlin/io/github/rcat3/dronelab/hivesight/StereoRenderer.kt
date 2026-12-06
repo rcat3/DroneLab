@@ -249,7 +249,9 @@ class StereoRenderer(
         val eqB = gb.equirect && (sb.mode == 1 || sb.mode == 2) && dissolving
         GLES20.glUniform1f(u["uEq"]!!, if (eqA) 1f else 0f)
         GLES20.glUniform1f(u["uEqB"]!!, if (eqB) 1f else 0f)
-        head?.want(eqA) // the sensor runs only while a 360 picture shows, and it starts straight ahead
+        // the sensor runs only while a 360 picture shows (including one dissolving in, or the view would jump when it became the
+        // current picture and the sensor started), and it starts straight ahead
+        head?.want(eqA || eqB)
         val hm = head?.matrix() ?: IDENTITY3
         // Row-major in, column-major out (a transpose, which ES 2.0 can't do for us)
         GLES20.glUniformMatrix3fv(u["uHead"]!!, 1, false, floatArrayOf(hm[0], hm[3], hm[6], hm[1], hm[4], hm[7], hm[2], hm[5], hm[8]), 0)
