@@ -165,8 +165,8 @@ object Controls {
                 val bar = editing
                 when {
                     intent == ButtonIntent.MENU || intent == ButtonIntent.BACK -> {
-                        if (down) release()
-                        deco.dispatchKeyEvent(KeyEvent(ev.downTime, ev.eventTime, ev.action, KeyEvent.KEYCODE_BACK, ev.repeatCount))
+                        // Closes the dialog at once (a made-up Back key doesn't always get through its own handling)
+                        if (down) { release(); d.cancel() }
                     }
                     !down -> {}
                     bar != null -> when (intent) {
