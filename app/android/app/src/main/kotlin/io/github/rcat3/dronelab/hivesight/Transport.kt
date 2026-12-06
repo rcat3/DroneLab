@@ -220,6 +220,7 @@ class Transport(private val a: Activity, private val h: Host) {
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
         dialog = d
+        Controls.drive(d)
         d.show()
         if (!h.counting) { timeLabel?.text = "${clock(h.position)} / ${clock(h.duration)}"; ui.post(ticker) }
     }
