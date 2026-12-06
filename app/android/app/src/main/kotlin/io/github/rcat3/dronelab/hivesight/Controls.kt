@@ -17,6 +17,7 @@ enum class ButtonIntent(val label: String, val about: String) {
     DOWN("Down", "moves down"),
     LEFT("Left", "moves left (or lowers a slider)"),
     RIGHT("Right", "moves right (or raises a slider)"),
+    BACK("Back", "goes back; closes a menu"),
     CONFIRM("Select", "picks the highlighted option, or presses the highlighted control"),
     RECENTER("Face forward", "takes where you look as straight ahead"),
     MENU("Menu", "opens the player's controls; closes them again"),
@@ -31,6 +32,7 @@ object Controls {
         ButtonIntent.DOWN to setOf(KeyEvent.KEYCODE_DPAD_DOWN),
         ButtonIntent.LEFT to setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1),
         ButtonIntent.RIGHT to setOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1),
+        ButtonIntent.BACK to setOf(KeyEvent.KEYCODE_BUTTON_B),
         ButtonIntent.CONFIRM to setOf(KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_BUTTON_1, KeyEvent.KEYCODE_SPACE),
         ButtonIntent.RECENTER to setOf(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_X),
@@ -44,7 +46,7 @@ object Controls {
         ButtonIntent.LEFT -> KeyEvent.KEYCODE_DPAD_LEFT
         ButtonIntent.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
         ButtonIntent.CONFIRM -> KeyEvent.KEYCODE_DPAD_CENTER
-        ButtonIntent.MENU -> KeyEvent.KEYCODE_BACK
+        ButtonIntent.MENU, ButtonIntent.BACK -> KeyEvent.KEYCODE_BACK
         ButtonIntent.RECENTER -> 0
     }
 
@@ -162,7 +164,7 @@ object Controls {
                 val f = d.currentFocus
                 val bar = editing
                 when {
-                    intent == ButtonIntent.MENU -> {
+                    intent == ButtonIntent.MENU || intent == ButtonIntent.BACK -> {
                         if (down) release()
                         deco.dispatchKeyEvent(KeyEvent(ev.downTime, ev.eventTime, ev.action, KeyEvent.KEYCODE_BACK, ev.repeatCount))
                     }

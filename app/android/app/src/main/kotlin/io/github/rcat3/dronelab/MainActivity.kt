@@ -31,6 +31,16 @@ class MainActivity : FlutterActivity() {
      * A controller's mapped buttons (the HiveSight setup) work the app's own screens too: they reach Flutter as the arrow
      * and select keys it already moves focus and presses with. Keys that type (letters, space) are left alone.
      */
+    override fun onPostResume() {
+        super.onPostResume()
+        // Android outlines the whole Flutter view in yellow when it takes focus from a controller; the app draws its own
+        fun walk(v: android.view.View) {
+            if (v.javaClass.name.contains("Flutter")) v.defaultFocusHighlightEnabled = false
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(window.decorView)
+    }
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val intent = io.github.rcat3.dronelab.hivesight.Controls.intentFor(e.keyCode)
         val to = when (intent) {
