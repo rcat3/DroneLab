@@ -38,6 +38,8 @@ class Transport(private val a: Activity, private val h: Host) {
         val authorLoops: Boolean
         fun togglePause()
         fun seekTo(seconds: Double)
+        /** Begins the whole recording again, from its entry point (a story goes back to its first scene). */
+        fun restart()
         fun addCountdown()
         fun startNow()
         fun loopOn(): Boolean
@@ -196,7 +198,10 @@ class Transport(private val a: Activity, private val h: Host) {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6), 0, 0)
             addView(loopGroup)
-            addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))   // pushes the other two to the right
+            addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))   // pushes the others to the right
+            if (!h.counting) addView(button(label("Restart", 14f), desc = "Restart the recording from its beginning", weight = 0f) { d.dismiss(); h.restart() }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(84), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) }
+            })
             addView(button(label("⚙", 22f), desc = "Display settings", weight = 0f) { d.dismiss(); h.displaySettings() }.apply {
                 layoutParams = LinearLayout.LayoutParams(dp(56), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) }
             })

@@ -474,6 +474,7 @@ class HiveSightActivity : Activity() {
             override val authorLoops get() = p.loops
             override fun togglePause() = togglePlayback()
             override fun seekTo(seconds: Double) = jumpTo(seconds)
+            override fun restart() = restartAll()
             override fun addCountdown() = this@HiveSightActivity.addCountdown()
             override fun startNow() = this@HiveSightActivity.startNow()
             override fun loopOn() = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
@@ -517,6 +518,16 @@ class HiveSightActivity : Activity() {
             paused = false
             player = newPlayer(pausedAt).also { it.start() }
         }
+    }
+
+    /** Back to the entry point of the whole recording (a story's first scene), playing, from wherever it is or has ended. */
+    private fun restartAll() {
+        if (!started) return
+        ui.removeCallbacks(restartRun); ui.removeCallbacks(endScreen)
+        stopToys("restart")
+        paused = false
+        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        restartRun.run()
     }
 
     /** Carries on from [seconds] (a new player there), paused or playing as it was. */
