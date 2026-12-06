@@ -62,7 +62,7 @@ scene shows at the arrival point (the last `picture` cue at or before `at`); wit
 A fade goes out through black and in; a dissolve mixes the new picture over the old with nothing black. It is about the
 picture only, not toys, sound or settings (`cut` is for those). Other actions (`end`, `return`, `continue`, `stop`) have none.
 
-Planned: head/IMU and speech (`in.*` inputs, answer windows). See the plan in the notes.
+Planned: gaze choices (a `choice` cue's `ask` block: options the viewer looks at to pick, with a window and a dwell time). See the plan in the notes. Speech and head gestures are not planned.
 
 ## The story map editor
 
