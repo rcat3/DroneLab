@@ -24,6 +24,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -305,6 +306,7 @@ class HiveSightActivity : Activity() {
             text = "Flip screen (reverse landscape)"
             isChecked = prefs.getBoolean("reverse", false)
         }
+        var dlg: AlertDialog? = null
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0)
             addView(TextView(context).apply { text = if (playing) "Playing $playTitle" else "Guided by ${session.guide}" })
@@ -318,11 +320,19 @@ class HiveSightActivity : Activity() {
                 text = "\nVolume"
             })
             addView(volumeBar(this@HiveSightActivity))
+            addView(Button(context).apply {
+                text = "Controller buttons…"
+                setOnClickListener {
+                    prefs.edit().putBoolean("reverse", reverse.isChecked).apply(); applyOrientation()
+                    dlg?.dismiss()
+                    ControlsDialog.show(this@HiveSightActivity) { hideSystemUi() }
+                }
+            })
             addView(TextView(context).apply {
                 text = "\nLens calibration is adjusted from the Guide page and saved on this phone."
             })
         }
-        AlertDialog.Builder(this).setTitle("HiveSight").setView(box)
+        dlg = AlertDialog.Builder(this).setTitle("HiveSight").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 prefs.edit().putBoolean("reverse", reverse.isChecked).apply()
                 applyOrientation()
@@ -331,6 +341,20 @@ class HiveSightActivity : Activity() {
             .setNeutralButton("Leave HiveSight") { _, _ -> leaveSession() }
             .setOnDismissListener { hideSystemUi() }
             .show()
+    }
+
+    // ------------------------------------------------------------ controllers
+    /** A mapped controller button does what it means; anything else is left to the phone. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val intent = Controls.intentFor(e.keyCode) ?: return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) when (intent) {
+            ButtonIntent.CONFIRM -> renderer.menu.confirm()
+            ButtonIntent.NEXT -> renderer.menu.moveFocus(1)
+            ButtonIntent.PREVIOUS -> renderer.menu.moveFocus(-1)
+            ButtonIntent.RECENTER -> head.recenter()
+            ButtonIntent.MENU -> if (playing) showTransport() else showSettings()
+        }
+        return true
     }
 
     // ------------------------------------------------------------------ misc
