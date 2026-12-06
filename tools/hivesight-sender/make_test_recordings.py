@@ -228,7 +228,8 @@ def story_tour():
     intro, hub, (hub's call to detour), hub, loopy twice, hub, finale, bridge, outro, bridge and ends 'plain'; with a
     toy on V1 it goes intro, toys, hub... and ends 'with toys'. Returns (graph, scenes)."""
     def pic(t, rgb):
-        return {"t": t, "type": "picture", "source": {"kind": "color", "rgb": rgb}, "transition": {"effect": "cut", "s": 0}}
+        return {"t": t, "type": "picture", "source": {"kind": "color", "rgb": int(rgb.lstrip("#"), 16)},
+                "transition": {"effect": "cut", "s": 0}}
 
     def say(t, text, layer=0):
         return {"t": t, "type": "words", "layer": layer, "text": text, "fade": 0.5, "size": 0.1}
