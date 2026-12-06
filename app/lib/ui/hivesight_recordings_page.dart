@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'hivesight_button.dart' show hiveSightSupported, offerHiveSightQuiet;
 import 'hivesight_get_recording.dart' show scanForRecording;
 import 'hivesight_settings_page.dart';
 import 'hivesight_share_dialog.dart';
+import 'pick_big_files.dart';
 import 'theme.dart';
 
 const _channel = MethodChannel('dronelab/hivesight');
@@ -45,18 +47,34 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
 
   Future<void> _import() async {
     final messenger = ScaffoldMessenger.of(context);
-    final file = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Any file')]);
-    if (file == null) return;
+    final String? path;
+    try {
+      path = await _pick();
+    } on PlatformException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Can't read that file: ${e.message}")));
+      return;
+    }
+    if (path == null) return;
     setState(() => _busy = true);
     try {
-      final r = await Recording.import(file.path);
+      final r = await Recording.import(path);
       messenger.showSnackBar(SnackBar(content: Text('Imported "${r.title}"')));
     } on RecordingException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Can't import that: $e")));
     } finally {
+      // On Android the picked file is a copy in the cache, and can be gigabytes
+      if (Platform.isAndroid) await File(path).parent.delete(recursive: true);
       if (mounted) setState(() => _busy = false);
     }
     await _load();
+  }
+
+  /// A path to read the chosen file from. On Android the system's file picker hands over the file by
+  /// copying it into the cache in pieces (the file_selector plugin holds a whole file in memory, so
+  /// recordings of a few hundred MB crash it).
+  Future<String?> _pick() async {
+    final r = await pickBigFiles(groups: const [XTypeGroup(label: 'Any file')]);
+    return r.isEmpty ? null : r.first;
   }
 
   Future<void> _remove(Recording r) async {

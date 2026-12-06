@@ -221,6 +221,25 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+        // Files to import, copied to the cache in pieces: the file_selector plugin reads the whole file into
+        // memory, which fails for recordings of a few hundred MB
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/pick").setMethodCallHandler { call, result ->
+            if (call.method == "files") {
+                if (pickResult != null) {
+                    result.error("busy", "Already picking a file", null)
+                } else {
+                    pickResult = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*")
+                        .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, call.argument<Boolean>("multiple") == true)
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, PICK_FILE)
+                }
+            } else {
+                result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/wifi").setMethodCallHandler { call, result ->
             if (call.method == "join") {
                 try {
@@ -260,11 +279,42 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_FILE) {
+            val done = pickResult ?: return
+            pickResult = null
+            val uris = data?.clipData?.let { c -> (0 until c.itemCount).map { c.getItemAt(it).uri } }
+                ?: listOfNotNull(data?.data)
+            if (resultCode != RESULT_OK || uris.isEmpty()) {
+                done.success(emptyList<String>())
+                return
+            }
+            Thread {
+                try {
+                    val paths = uris.map { uri ->
+                        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                            ?.substringAfterLast('/')?.replace("..", "_")?.ifBlank { null } ?: "picked"
+                        val dir = java.io.File(cacheDir, "picked/${java.util.UUID.randomUUID()}").apply { mkdirs() }
+                        val out = java.io.File(dir, name)
+                        (contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file can't be opened")).use { i ->
+                            out.outputStream().use { o -> i.copyTo(o, 1 shl 20) }
+                        }
+                        out.path
+                    }
+                    runOnUiThread { done.success(paths) }
+                } catch (e: Exception) {
+                    runOnUiThread { done.error("pick", e.message, null) }
+                }
+            }.start()
+            return
+        }
         // Saved: the WiFi panel, to connect to it now
         if (requestCode == ADD_WIFI && resultCode == RESULT_OK && Build.VERSION.SDK_INT >= 29) {
             startActivity(Intent(Settings.Panel.ACTION_WIFI))
         }
     }
+
+    private var pickResult: MethodChannel.Result? = null
 
     private fun press(keyCode: Int) {
         channel?.invokeMethod("press", keyCode)
@@ -375,5 +425,6 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val ADD_WIFI = 4711
+        private const val PICK_FILE = 4712
     }
 }

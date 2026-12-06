@@ -27,6 +27,7 @@ import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_toy_cue.dart';
 import '../../comm/hivesight_trim.dart';
+import '../pick_big_files.dart';
 import '../theme.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
@@ -77,14 +78,14 @@ Future<void> startEditor(BuildContext context, HiveSightGuide g, {required bool 
     return;
   }
   final folder = await recordingsFolder();
-  final file = await openFile(
+  final files = await pickBigFiles(
     initialDirectory: await Directory(folder).exists() ? folder : null,
-    acceptedTypeGroups: const [
+    groups: const [
       XTypeGroup(label: 'HiveSight recordings', extensions: ['hivesight']),
     ],
   );
-  if (file == null || !context.mounted) return;
-  await openInEditor(context, g, file.path);
+  if (files.isEmpty || !context.mounted) return;
+  await openInEditor(context, g, files.first);
 }
 
 /// Opens the recording at [path] in the editor.
@@ -1307,8 +1308,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   /// Asks for files and adds them to the recording. Returns their names inside it.
   Future<List<String>> _addFiles({String? only}) async {
     final kinds = {'image': 'Pictures', 'video': 'Videos', 'sound': 'Sound'};
-    final picked = await openFiles(
-      acceptedTypeGroups: [
+    final picked = [
+      for (final p in await pickBigFiles(
+      multiple: true,
+      groups: [
         XTypeGroup(
           label: only == null ? 'Pictures, videos and sound' : kinds[only]!,
           extensions: [
@@ -1337,7 +1340,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
           ],
         ),
       ],
-    );
+    )) XFile(p),
+    ];
     if (picked.isEmpty || !mounted) return const [];
     final messenger = ScaffoldMessenger.of(context);
     final names = <String>[];
