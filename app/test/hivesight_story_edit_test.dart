@@ -360,6 +360,33 @@ void main() {
       expect(s.timedOut, isFalse);
     });
 
+    test('a choice put to the viewer is listed, and the simulator answers it as told', () {
+      final d = StoryDraft('a', {}, {});
+      TimelineDoc scene(List<Map<String, dynamic>> more) => TimelineDoc({}, [
+        {'t': 0.0, 'type': 'words', 'text': 'x'},
+        ...more,
+        {'t': 20.0, 'type': 'end'},
+      ]);
+      final ask = StoryDraft.choiceCue(
+        5,
+        const StoryAction('goto', scene: 'stay'),
+        options: [('true', const StoryAction('goto', scene: 'left')), ('true', const StoryAction('goto', scene: 'right'))],
+        ask: {'window': 4},
+      );
+      (ask['options'] as List)[0]['label'] = 'Left';
+      (ask['options'] as List)[1]['label'] = 'Right';
+      d.addScene(id: 'a', doc: scene([ask]));
+      for (final id in ['left', 'right', 'stay']) {
+        d.addScene(id: id, doc: scene([]), next: const StoryAction('end'));
+      }
+      expect(d.askedChoices.map((c) => (c.$1, c.$2)), [('a', 5.0)]);
+      expect((d.simulate()..run()).log.map((e) => '${e.step}').join(), contains('left'));
+      final r = d.simulate(viewer: (a) => a.options.last.index)..run();
+      expect(r.notes.map((n) => n.text), contains('choice put to the viewer: picked "Right"'));
+      final n = d.simulate(viewer: (a) => null)..run();
+      expect(n.notes.map((x) => x.text), contains('choice put to the viewer: no answer, took the default'));
+    });
+
     test('stepping goes one scene at a time', () {
       final p = sample().simulate(facts: {'toy_count': 2});
       expect(p.scene, 'intro');

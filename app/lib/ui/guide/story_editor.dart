@@ -109,6 +109,10 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
   final _facts = defaultSimulationFacts();
   final _simVars = <String, Object?>{};
   final _simVisits = <String, int>{};
+
+  /// What the simulated viewer does at each choice put to them, by "scene@seconds": absent = the first option on
+  /// offer, -1 = nobody answers (the default is taken), n = the cue's option n (the default if it isn't on offer).
+  final _simAnswers = <String, int>{};
   StoryPlayback? _play;
 
   /// What "Explore every path" found (with the facts and variables as they were), and the route lit on the map.
@@ -1223,7 +1227,19 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     final graph = draft.review(media: _files.keys.toSet());
     if (!graph.canSave) return;
     setState(() {
-      _play = draft.simulate(facts: Map.of(_facts), vars: Map.of(_simVars), visits: Map.of(_simVisits));
+      late final StoryPlayback p;
+      p = draft.simulate(
+        facts: Map.of(_facts),
+        vars: Map.of(_simVars),
+        visits: Map.of(_simVisits),
+        viewer: (a) {
+          final answer = _simAnswers['${p.scene}@${TimelineDoc.timeOf(a.cue)}'];
+          if (answer == null) return a.options.first.index;
+          if (answer < 0) return null;
+          return a.options.any((o) => o.index == answer) ? answer : null;
+        },
+      );
+      _play = p;
     });
   }
 
@@ -1235,6 +1251,42 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
   void _simRun() {
     if (_play == null || _play!.over) _simStart();
     setState(() => _play?.run());
+  }
+
+  /// One choice put to the viewer, and what the simulated viewer does at it.
+  Widget _viewerPicker(String scene, double t, Map<String, dynamic> cue) {
+    final key = '$scene@$t';
+    final opts = [for (final o in (cue['options'] as List? ?? const [])) o as Map];
+    String name(int i) {
+      final o = opts[i];
+      final l = '${o['label'] ?? ''}'.trim();
+      return l.isNotEmpty ? l : '${o['icon'] ?? 'Option ${i + 1}'}';
+    }
+
+    final cur = _simAnswers[key];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: DropdownButtonFormField<int?>(
+        key: ValueKey('$key/$cur'),
+        initialValue: cur != null && cur < opts.length ? cur : null,
+        isDense: true,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: '$scene, at ${t.toStringAsFixed(t == t.roundToDouble() ? 0 : 1)} s', isDense: true),
+        items: [
+          const DropdownMenuItem<int?>(value: null, child: Text('Picks the first option on offer')),
+          const DropdownMenuItem<int?>(value: -1, child: Text('Says nothing (the Otherwise is taken)')),
+          for (var i = 0; i < opts.length; i++) DropdownMenuItem<int?>(value: i, child: Text('Looks at "${name(i)}"')),
+        ],
+        onChanged: (v) => setState(() {
+          if (v == null) {
+            _simAnswers.remove(key);
+          } else {
+            _simAnswers[key] = v;
+          }
+          _play = null;
+        }),
+      ),
+    );
   }
 
   Widget _counter(String name, String value) => Container(
@@ -1354,6 +1406,12 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                         ),
                     ],
                   ),
+                ],
+                if (draft.askedChoices.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  const Text('The viewer, when asked', style: TextStyle(color: Kc.muted)),
+                  const SizedBox(height: 6),
+                  for (final c in draft.askedChoices) _viewerPicker(c.$1, c.$2, c.$3),
                 ],
                 if (draft.scenes.isNotEmpty)
                   ExpansionTile(

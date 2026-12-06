@@ -157,5 +157,28 @@ void main() {
       final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
       await File('$out/ask-form.png').writeAsBytes(bytes.buffer.asUint8List());
     });
+    // the simulator, with the viewer's answer to the asked choice set
+    final key4 = GlobalKey();
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: key4,
+        child: MaterialApp(theme: Kc.theme(), home: StoryEditorPage(g: _Guide(), source: null, draft: d2, files: const [])),
+      ),
+    );
+    await t.pump();
+    await t.tap(find.text('Simulate'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Picks the first'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('Looks at "Go right"').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Run to the end'));
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      final boundary = key4.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 1);
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      await File('$out/ask-sim.png').writeAsBytes(bytes.buffer.asUint8List());
+    });
   }, skip: out == null);
 }
