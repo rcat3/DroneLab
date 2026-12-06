@@ -45,6 +45,8 @@ class MainActivity : FlutterActivity() {
         walk(window.decorView)
     }
 
+    private var backDown = false
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val intent = io.github.rcat3.dronelab.hivesight.Controls.intentFor(e.keyCode)
         val to = when (intent) {
@@ -54,6 +56,12 @@ class MainActivity : FlutterActivity() {
         if (to == 0 || e.isPrintingKey) return super.dispatchKeyEvent(e)
         if (e.action == KeyEvent.ACTION_DOWN) noFrame()
         if (e.action == KeyEvent.ACTION_DOWN && !io.github.rcat3.dronelab.hivesight.Controls.accept(intent!!, e)) return true
+        if (intent == io.github.rcat3.dronelab.hivesight.ButtonIntent.BACK && to != e.keyCode) {
+            // A real Back key the system handles itself; a mapped button goes the same way directly.
+            if (e.action == KeyEvent.ACTION_DOWN) backDown = true
+            else if (e.action == KeyEvent.ACTION_UP && backDown) { backDown = false; @Suppress("DEPRECATION") onBackPressed() }
+            return true
+        }
         if (to == e.keyCode) return super.dispatchKeyEvent(e)
         return super.dispatchKeyEvent(KeyEvent(e.downTime, e.eventTime, e.action, to, e.repeatCount))
     }
