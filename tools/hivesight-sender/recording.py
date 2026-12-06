@@ -27,6 +27,8 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+import story
+
 FORMAT = 1
 RECORDING_DOMAIN = b"dronelab-hivesight-recording-v1\0"
 
@@ -237,11 +239,23 @@ def build_story(path, *, title: str, author: Ed25519PrivateKey, author_name: str
         raise RecordingError(f"the description is over {MAX_DESCRIPTION} characters")
     if graph.get("entry") not in scenes or set(graph.get("scenes", {})) != set(scenes):
         raise RecordingError("the graph's scenes and the timelines don't match, or the entry scene is missing")
+    try:
+        checked = story.Graph.from_json(
+            {"entry": graph["entry"], "vars": graph.get("vars"), "scenes": {sid: {"next": g.get("next")} for sid, g in graph["scenes"].items()}},
+            {sid: {"events": tl.get("events", []), "start": tl.get("start")} for sid, tl in scenes.items()})
+    except story.StoryError as e:
+        raise RecordingError(f"story: {e}") from None
+    problems = [str(i) for i in checked.validate() if i.error]
+    if problems:
+        raise RecordingError("story: " + "; ".join(problems))
     out_graph = {"format": FORMAT, "entry": graph["entry"]}
     if graph.get("vars"):
         out_graph["vars"] = graph["vars"]
-    out_graph["scenes"] = {sid: {"timeline": f"scenes/{sid}.json", **({"next": g["next"]} if g.get("next") else {})}
-                           for sid, g in graph["scenes"].items()}
+    out_graph["scenes"] = {sid: {"timeline": f"scenes/{sid}.json", **({"next": checked.scenes[sid].next} if checked.scenes[sid].next else {})}
+                           for sid in graph["scenes"]}
+    layout = {sid: [float(x), float(y)] for sid, (x, y) in (graph.get("layout") or {}).items() if sid in scenes}
+    if layout:
+        out_graph["layout"] = layout        # where the story map editor draws each scene; players ignore it
     graph_bytes = json.dumps(out_graph, separators=(",", ":"), ensure_ascii=False).encode()
     files = {"graph.json": {"kind": "story", "size": len(graph_bytes), "sha256": _hash(graph_bytes)}}
     texts = {"graph.json": graph_bytes}
