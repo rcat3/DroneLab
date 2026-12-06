@@ -120,5 +120,42 @@ void main() {
       final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
       await File('$out/scene-editor.png').writeAsBytes(bytes.buffer.asUint8List());
     });
+    // an asked choice's form
+    final d2 = StoryDraft('intro', {}, {});
+    d2.addScene(
+      id: 'intro',
+      doc: scene(30, [
+        StoryDraft.choiceCue(
+          20,
+          go('stay'),
+          options: [('true', go('left')), ('toy_count >= 1', go('right'))],
+          ask: {'window': 10, 'layout': 'row'},
+        )..['options'][0].addAll({'label': 'Go left', 'icon': 'left'})..['options'][1].addAll({'label': 'Go right', 'icon': 'door'}),
+      ]),
+    );
+    d2.addScene(id: 'left', doc: scene(10));
+    d2.addScene(id: 'right', doc: scene(10));
+    d2.addScene(id: 'stay', doc: scene(10));
+    final key3 = GlobalKey();
+    await t.pumpWidget(
+      RepaintBoundary(
+        key: key3,
+        child: MaterialApp(
+          theme: Kc.theme(),
+          home: TimelineEditorPage(g: _Guide(), source: null, doc: d2.scenes['intro']!.doc.copy(), scene: SceneEditing(d2, 'intro')),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('Story'));
+    await t.pump();
+    await t.tap(find.textContaining('choice ('));
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      final boundary = key3.currentContext!.findRenderObject() as RenderRepaintBoundary;
+      final image = await boundary.toImage(pixelRatio: 1);
+      final bytes = (await image.toByteData(format: ui.ImageByteFormat.png))!;
+      await File('$out/ask-form.png').writeAsBytes(bytes.buffer.asUint8List());
+    });
   }, skip: out == null);
 }

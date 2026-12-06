@@ -627,9 +627,11 @@ class StoryCueEditor extends StatelessWidget {
 
   Widget _choice() {
     final options = [for (final o in (cue['options'] as List? ?? const [])) o as Map];
+    final ask = cue['ask'] is Map ? cue['ask'] as Map : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _askSection(ask, options.length),
         for (var i = 0; i < options.length; i++)
           Card(
             margin: const EdgeInsets.only(bottom: 8),
@@ -673,8 +675,10 @@ class StoryCueEditor extends StatelessWidget {
                       ),
                     ],
                   ),
+                  if (ask != null) _askOption(options[i]),
                   ConditionField(
                     draft: draft,
+                    label: ask == null ? 'When' : 'Offered when',
                     value: '${options[i]['when'] ?? ''}',
                     onChanged: (x) => edit(() => options[i]['when'] = x),
                   ),
@@ -691,12 +695,15 @@ class StoryCueEditor extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
-            onPressed: () => edit(() {
-              (cue['options'] as List? ?? (cue['options'] = <Object?>[])).add({
-                'when': draft.vars.isEmpty ? 'toy_count >= 1' : '${draft.vars.keys.first} > 0',
-                'do': {'do': 'goto', 'scene': draft.defaultTarget(scene)},
-              });
-            }),
+            onPressed: ask != null && options.length >= askMaxOptions
+                ? null
+                : () => edit(() {
+                    (cue['options'] as List? ?? (cue['options'] = <Object?>[])).add({
+                      'when': ask != null ? 'true' : (draft.vars.isEmpty ? 'toy_count >= 1' : '${draft.vars.keys.first} > 0'),
+                      if (ask != null) 'label': 'Option ${options.length + 1}',
+                      'do': {'do': 'goto', 'scene': draft.defaultTarget(scene)},
+                    });
+                  }),
             icon: const Icon(Icons.add, size: 16),
             label: const Text('Add an option'),
           ),
@@ -714,7 +721,10 @@ class StoryCueEditor extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Otherwise (always needed)', style: TextStyle(color: Kc.muted)),
+                Text(
+                  ask == null ? 'Otherwise (always needed)' : 'Otherwise (when nobody answers in time)',
+                  style: const TextStyle(color: Kc.muted),
+                ),
                 JsonActionEditor(
                   draft: draft,
                   from: scene,
@@ -728,7 +738,187 @@ class StoryCueEditor extends StatelessWidget {
       ],
     );
   }
+
+  /// The switch that puts a choice to the viewer, and what that takes: how long the options stay up, how long a
+  /// look takes to pick one, and how they are laid out.
+  Widget _askSection(Map? ask, int optionCount) {
+    final on = ask != null;
+    final tooMany = on && optionCount > askMaxOptions;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      color: Kc.raised,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: on ? Kc.pink : Kc.line, width: 1),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(child: Text('Ask the viewer')),
+                Switch(
+                  value: on,
+                  onChanged: (v) => edit(() {
+                    if (v) {
+                      cue['ask'] = <String, dynamic>{};
+                      for (final o in (cue['options'] as List? ?? const [])) {
+                        final m = o as Map;
+                        if ('${m['when'] ?? ''}'.trim().isEmpty) m['when'] = 'true';
+                        if (m['label'] == null && m['icon'] == null) m['label'] = 'Option';
+                      }
+                    } else {
+                      cue.remove('ask');
+                    }
+                  }),
+                ),
+              ],
+            ),
+            Text(
+              on
+                  ? 'The options appear in front of the viewer, who looks at one (or presses a button) to pick it. The scene '
+                        'keeps playing meanwhile. If nobody answers in time, the Otherwise below is taken. An option whose '
+                        'condition is false is not shown.'
+                  : 'Off: the first option whose condition holds is taken at once, with nobody asked.',
+              style: const TextStyle(color: Kc.dim, fontSize: 12),
+            ),
+            if (on) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: StoryField(
+                      label: 'Window (s)',
+                      value: _num((ask['window'] as num?) ?? askWindowDefault),
+                      helper: 'How long they have',
+                      error: _askNumberError(ask['window'], 0, 600, exclusiveLow: true),
+                      onChanged: (x) => edit(() {
+                        final n = num.tryParse(x.trim());
+                        if (n != null) ask['window'] = n;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: StoryField(
+                      label: 'Look for (s)',
+                      value: _num((ask['dwell'] as num?) ?? askDwellDefault),
+                      helper: 'To pick an option',
+                      error: _askNumberError(ask['dwell'], 0.5, 10),
+                      onChanged: (x) => edit(() {
+                        final n = num.tryParse(x.trim());
+                        if (n != null) ask['dwell'] = n;
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'row', icon: Icon(Icons.view_column_outlined, size: 18), label: Text('Side by side')),
+                  ButtonSegment(value: 'stack', icon: Icon(Icons.view_agenda_outlined, size: 18), label: Text('One above another')),
+                ],
+                selected: {'${ask['layout'] ?? askLayouts.first}'},
+                onSelectionChanged: (s) => edit(() {
+                  if (s.first == askLayouts.first) {
+                    ask.remove('layout');
+                  } else {
+                    ask['layout'] = s.first;
+                  }
+                }),
+              ),
+              if (tooMany)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text('At most $askMaxOptions options can be put to the viewer.', style: TextStyle(color: Kc.warn, fontSize: 12)),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// What the viewer sees for one option: its words and its little picture (either, or both).
+  Widget _askOption(Map o) {
+    final label = '${o['label'] ?? ''}';
+    final icon = o['icon'] as String?;
+    final bad = (label.trim().isEmpty && icon == null)
+        ? 'Needs words or an icon'
+        : label.length > askMaxLabel
+        ? 'Up to $askMaxLabel letters'
+        : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: StoryField(label: 'Shown as', value: label, error: bad, onChanged: (x) => edit(() {
+              if (x.trim().isEmpty) {
+                o.remove('label');
+              } else {
+                o['label'] = x;
+              }
+            })),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 150,
+            child: DropdownButtonFormField<String?>(
+              initialValue: icon,
+              isDense: true,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Icon', isDense: true),
+              items: [
+                const DropdownMenuItem<String?>(value: null, child: Text('None')),
+                for (final n in storyIcons)
+                  DropdownMenuItem<String?>(
+                    value: n,
+                    child: Row(children: [Icon(storyIconGlyph(n), size: 18), const SizedBox(width: 8), Text(n)]),
+                  ),
+              ],
+              onChanged: (v) => edit(() {
+                if (v == null) {
+                  o.remove('icon');
+                } else {
+                  o['icon'] = v;
+                }
+              }),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
+
+/// What is wrong with an ask number ([v] in `low`..`high`), if anything.
+String? _askNumberError(Object? v, num low, num high, {bool exclusiveLow = false}) {
+  if (v == null) return null;
+  if (v is! num || v > high || (exclusiveLow ? v <= low : v < low)) return 'Between $low and $high';
+  return null;
+}
+
+/// A stand-in for each of the phone's built-in option icons, for the form (the headset draws its own shapes).
+IconData storyIconGlyph(String name) => switch (name) {
+  'yes' => Icons.check,
+  'no' => Icons.close,
+  'left' => Icons.arrow_back,
+  'right' => Icons.arrow_forward,
+  'up' => Icons.arrow_upward,
+  'down' => Icons.arrow_downward,
+  'door' => Icons.door_front_door_outlined,
+  'heart' => Icons.favorite_border,
+  'star' => Icons.star_border,
+  'stop' => Icons.stop_circle_outlined,
+  'play' => Icons.play_arrow,
+  _ => Icons.help_outline,
+};
 
 /// A new story cue of [type] at [t] seconds, ready to be filled in. [scene] is the scene it's for.
 Map<String, dynamic> newStoryCue(StoryDraft draft, String scene, String type, double t) {
