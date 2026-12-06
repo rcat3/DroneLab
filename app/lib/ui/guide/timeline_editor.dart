@@ -17,6 +17,7 @@ import 'package:flutter/services.dart';
 import '../../comm/hivesight_clips.dart';
 import '../../comm/hivesight_effects.dart';
 import '../../comm/hivesight_guide.dart';
+import '../../comm/hivesight_media_server.dart';
 import '../../comm/hivesight_media_probe.dart';
 import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_recording.dart';
@@ -276,6 +277,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _images = <String, Future<Uint8List>>{};
   final _videos = <String, Future<String>>{};
   Directory? _videoDir;
+  /// Serves the videos and sounds inside the recording to the players where they lie, with no copy.
+  final _server = MediaServer();
+  bool _spaceWarned = false;
 
   /// The files the recording holds or has been given, by name inside it.
   late final Map<String, EditedMedia> _files = {
@@ -333,6 +337,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _timer?.cancel();
     _scroll.dispose();
     _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
+    _server.close();
     _open--;
     super.dispose();
   }
@@ -382,6 +387,21 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     final m = _files[name];
     if (m == null) throw StateError('no $name');
     if (m.offset == 0 && m.size == await File(m.path).length() && !m.path.endsWith('.hivesight')) return m.path;
+    // The players read it where it lies, inside the recording
+    try {
+      return await _server.urlFor(name, m.path, m.offset, m.size);
+    } catch (_) {
+      // no server to be had: copy it out, if it fits
+    }
+    try {
+      await requireSpace(Directory.systemTemp, m.size);
+    } on NotEnoughSpace catch (e) {
+      if (mounted && !_spaceWarned) {
+        _spaceWarned = true;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text('No preview of ${name.split('/').last}: $e')));
+      }
+      rethrow;
+    }
     final dir = _videoDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
     final out = File('${dir.path}${Platform.pathSeparator}${name.split('/').last}');
     final from = await File(m.path).open();
@@ -1649,6 +1669,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     final seconds = doc.length;
     try {
       final bytes = await renderInBackground(kind, text, seconds);
+      await requireSpace(Directory.systemTemp, bytes.length);
       final dir = _videoDir ??= await Directory.systemTemp.createTemp('hivesight-edit');
       final file = File('${dir.path}${Platform.pathSeparator}${name.replaceAll(':', '-')}.wav');
       await file.writeAsBytes(bytes);
