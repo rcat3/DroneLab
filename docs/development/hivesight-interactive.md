@@ -80,6 +80,21 @@ is started when the first menu opens (`HeadTracker.want`), so the zero ("straigh
 picture is where the viewer faced then. A pause or seek during the window loses the choice (the new player does not replay choices).
 Test: `tools/hivesight-sender/make_test_recordings.py` makes `ask-tour.hivesight`; Gaze maths: `GazeTest.kt`.
 
+Controllers (`Controls.kt`, `ControlsDialog.kt`, `HiveSightActivity.dispatchKeyEvent`): key events become a `ButtonIntent` (UP, DOWN, LEFT,
+RIGHT, BACK, CONFIRM, RECENTER, MENU) through a key-code map kept in the `hivesight` prefs (`controls`; gamepad defaults, BACK/HOME/POWER
+reserved, a press repeated within `DOUBLE_MS` counts once). While a menu is up, the direction intents call `Gaze.move`, CONFIRM `Gaze.confirm`;
+otherwise they drive the player's controls, and in the app's own screens the intents become arrow/enter keys so Flutter's focus moves (the
+selection outline follows the last key, not Flutter's highlight mode, which a gamepad never sets). Sticks and hat axes aren't read: gamepads send
+DPAD keys. Not built: a tick sound on selection (haptic only), `anchor: picture` (pin an option to a direction in a 360 picture), preparing
+the gazed option's video once the ring passes about half.
+
+Authoring: the editor's choice form (`story_forms.dart`, `_askSection` and `_askOption`) writes `ask {window, dwell, layout}` (only what
+differs from the defaults) and each option's `label` and `icon`; `yaw`/`pitch` are in the format and the checks but have no form. The
+simulator panel (`story_editor.dart`) keeps `_simAnswers` ("scene@seconds" to an option index, -1 for silence) and gives
+`StoryDraft.simulate` a `viewer`. `ConditionField(always: true)` shows the condition `true` as "Always". In Python, `Playback(viewer=)` takes a
+function from the `Asking` and the scene to an option index (or None) and the MCP `simulate` tool's `viewer` maps "scene@seconds" (or "*") to an
+option's label or icon, or "nothing".
+
 ## Conditions
 
 `toy_count >= 2 and battery > 20`, `visits.intro == 0`, `not charging`. Facts: `name`,
