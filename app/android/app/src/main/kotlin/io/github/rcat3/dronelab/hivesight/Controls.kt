@@ -1,6 +1,10 @@
 package io.github.rcat3.dronelab.hivesight
 
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.view.KeyEvent
+import android.view.View
+import android.widget.SeekBar
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -87,23 +91,70 @@ object Controls {
     /** "BUTTON_A" for a key code. */
     fun keyName(code: Int): String = KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
 
-    /** Set while a menu key is being handed to a dialog, so that it isn't translated twice. */
-    @Volatile var handing = false
+    /** A slider that a controller can pick (Select) and then move with Left and Right: told when that starts and ends. */
+    class SliderEdit(val start: () -> Unit, val stop: () -> Unit)
 
     /**
-     * Lets a controller drive [d]: a mapped button goes in as the arrow, select or back key it stands for, so that focus
-     * moves between the dialog's controls and sliders move, whatever key codes the controller sends.
+     * Lets a controller drive [d], whatever key codes it sends: Up, Down, Left and Right move the highlight between the
+     * dialog's controls, Select presses the highlighted one, Menu closes the dialog. On a slider Select picks it up
+     * instead: Left and Right then move it, and Select again lets go (the highlight goes back to moving between controls).
+     * A slider with a [SliderEdit] as its tag is told when it is picked up and let go.
      */
     fun drive(d: android.app.Dialog) {
+        val deco = d.window?.decorView ?: return
+        val dp = d.context.resources.displayMetrics.density
+        var editing: SeekBar? = null
+
+        fun outline(v: View, picked: Boolean) {
+            v.foreground = GradientDrawable().apply {
+                setStroke((if (picked) 5 else 3).times(dp).toInt(), if (picked) Color.rgb(255, 64, 129) else Color.WHITE)
+                cornerRadius = 10 * dp
+            }
+        }
+        deco.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            old?.foreground = null
+            if (new != null) outline(new, new === editing)
+        }
+
+        fun focusTo(dir: Int) {
+            val f = d.currentFocus
+            val n = (f ?: deco).focusSearch(if (f == null) View.FOCUS_DOWN else dir)
+            n?.requestFocus()
+        }
+        fun release() {
+            val b = editing ?: return
+            editing = null
+            (b.tag as? SliderEdit)?.stop?.invoke()
+            if (b.hasFocus()) outline(b, false)
+        }
+
         d.setOnKeyListener { _, code, ev ->
-            val intent = if (handing) null else intentFor(code)
-            val to = intent?.let { menuKey(it) } ?: 0
-            if (to == 0 || to == code) false
+            val intent = intentFor(code)
+            if (intent == null || intent == ButtonIntent.RECENTER) false
             else {
-                handing = true
-                try {
-                    d.window?.decorView?.dispatchKeyEvent(android.view.KeyEvent(ev.downTime, ev.eventTime, ev.action, to, ev.repeatCount))
-                } finally { handing = false }
+                val down = ev.action == KeyEvent.ACTION_DOWN
+                val f = d.currentFocus
+                val bar = editing
+                when {
+                    intent == ButtonIntent.MENU -> {
+                        if (down) release()
+                        deco.dispatchKeyEvent(KeyEvent(ev.downTime, ev.eventTime, ev.action, KeyEvent.KEYCODE_BACK, ev.repeatCount))
+                    }
+                    !down -> {}
+                    bar != null -> when (intent) {
+                        ButtonIntent.LEFT, ButtonIntent.RIGHT ->
+                            bar.onKeyDown(menuKey(intent), KeyEvent(ev.downTime, ev.eventTime, ev.action, menuKey(intent), ev.repeatCount))
+                        ButtonIntent.CONFIRM -> release()
+                        else -> {}
+                    }
+                    f == null -> focusTo(View.FOCUS_DOWN)
+                    intent == ButtonIntent.CONFIRM ->
+                        if (f is SeekBar) { editing = f; (f.tag as? SliderEdit)?.start?.invoke(); outline(f, true) } else f.performClick()
+                    intent == ButtonIntent.UP -> focusTo(View.FOCUS_UP)
+                    intent == ButtonIntent.DOWN -> focusTo(View.FOCUS_DOWN)
+                    intent == ButtonIntent.LEFT -> focusTo(View.FOCUS_LEFT)
+                    intent == ButtonIntent.RIGHT -> focusTo(View.FOCUS_RIGHT)
+                }
                 true
             }
         }

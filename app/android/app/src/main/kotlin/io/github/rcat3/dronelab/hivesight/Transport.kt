@@ -137,6 +137,9 @@ class Transport(private val a: Activity, private val h: Host) {
                     override fun onStartTrackingTouch(s: SeekBar) { dragging = true }
                     override fun onStopTrackingTouch(s: SeekBar) { dragging = false; h.seekTo(s.progress / 10.0) }
                 })
+                // A controller: Select picks it up, Left and Right move it in steps of 2 %, Select seeks there
+                keyProgressIncrement = (max / 50).coerceAtLeast(1)
+                tag = Controls.SliderEdit({ dragging = true }, { dragging = false; h.seekTo(progress / 10.0) })
             }
             box.addView(timeLabel)
             box.addView(bar)
