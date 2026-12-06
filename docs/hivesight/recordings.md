@@ -40,6 +40,10 @@ The preview is an approximation: binaural beats and the typing sounds are made u
 
 **Save** writes a new recording signed with your key.  The recording is yours from then on, even if someone else made the first version.
 
+### Stories (recordings that branch)
+
+A recording can be a graph of scenes that goes one way or another on a choice: how many toys are connected, the battery, the time, or what has happened so far.  **New story** and **Make interactive…** in the recordings manager start one, and a map shows how the scenes connect.  See [Stories](stories.md).
+
 ### 360° videos and pictures
 
 A video or a picture can be a **360° (equirectangular) one**, such as from a 360 camera.  The Vessel shows the part of the sphere the phone is facing, so they look around by turning their head; a double tap makes where they're facing the front again.  Each 360 picture has an **action**: where in the picture the thing to look at is, set as *Action: left / right* (-180° to 180°, from the middle of the file) and *Action: up / down* on its clip.  When the picture appears it is turned so that the action is straight ahead of the viewer, wherever they were facing in the room, so every viewer starts looking at the same thing.  Two switches change that for a picture that follows another 360 one: *Keep where they were looking, sideways* leaves the viewer as far to the left or right of the action as they were in the last 360 picture (so a cut to another view of the same scene doesn't snap them round), and *Keep where they were looking, up and down* does the same for up and down.  The up and down one is on unless you turn it off, so looking up or down is never taken as the new straight ahead.  The place is remembered through flat pictures and black in between.  Set the clip's *Made for* to **360°** (a 2:1 picture is guessed to be one), or to **Stereo 360°, top / bottom** or **side by side** if it holds a picture for each eye (a square file is guessed to be a top-bottom pair).  Pictures and videos of a different kind can be mixed in the same recording.
@@ -52,7 +56,7 @@ The editor's preview and an ordinary exported video show a flat view of the sphe
 
 ### Have a script or an AI make it
 
-An AI can build a recording from an idea, check it, preview it and save it, with no Guide window open.  See [AI guides](ai-guides.md).
+An AI can build a recording from an idea, check it, preview it and save it, with no Guide window open.  It can make a [story](stories.md) too, and run it with different facts to check every branch.  See [AI guides](ai-guides.md).
 
 ### Export a video
 

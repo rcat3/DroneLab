@@ -4,7 +4,7 @@ A recording can be a graph of scenes, like a choose-your-own-adventure book. Eac
 ordinary timeline; `graph.json` says which scene starts and how each one is left. A recording
 with no `graph.json` is one scene. Code: `app/lib/comm/hivesight_story.dart` (graph, runner,
 checks) and `hivesight_condition.dart` (the condition grammar). The phone's player is `hivesight/Story.kt`
-(the same logic, tested with the same cases: `StoryTest.kt`) and `Player.kt`. Manifest `requires` has `branching`.
+(the same logic, tested with the same cases: `StoryTest.kt` and the shared `story_cases.json`) and `Player.kt`. Manifest `requires` has `branching`.
 
 ## In the file
 
@@ -155,6 +155,13 @@ the scene's), and asks the runner what a `jump` or `choice` cue, or the scene's 
   does not run the story cues it passes. "Carry on from" is not offered for a story (no saved place). Beginning
   again (the loop setting) starts the story afresh.
 - Conditions read the phone's facts as they are when the cue is reached (`Vars.storyFacts`).
+
+## The same logic in Python
+
+The authoring tools (`tools/hivesight-sender/story.py`, used by `authoring_story.py` and `recording.build_story`) hold a port of the
+conditions, the actions' checks, `StoryGraph.validate`, the runner and the playback, so a story can be checked and simulated
+without the app. The Dart, the Kotlin and the Python all run `app/test/story_cases.json`; see
+[Making recordings offline](hivesight-authoring.md#stories). The user's guide is [Stories](../hivesight/stories.md).
 
 ## Preview and checking in the Guide
 
