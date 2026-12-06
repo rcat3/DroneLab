@@ -213,6 +213,14 @@ class Transport(private val a: Activity, private val h: Host) {
             })
         })
 
+        // A controller is connected: say how it works here
+        val pad = android.view.InputDevice.getDeviceIds().any { id ->
+            android.view.InputDevice.getDevice(id)?.let { it.isExternal && !it.isVirtual } == true
+        }
+        if (pad) box.addView(label("Controller: arrows move, Select presses, Back closes", 11f).apply {
+            setTextColor(Color.GRAY); setPadding(0, dp(6), 0, 0)
+        })
+
         d.setContentView(box)
         d.setCanceledOnTouchOutside(true)
         d.setOnDismissListener { ui.removeCallbacks(ticker); dialog = null; h.closed() }

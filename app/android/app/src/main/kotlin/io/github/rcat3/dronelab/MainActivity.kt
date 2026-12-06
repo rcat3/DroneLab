@@ -33,9 +33,13 @@ class MainActivity : FlutterActivity() {
      */
     override fun onPostResume() {
         super.onPostResume()
-        // Android outlines the whole Flutter view in yellow when it takes focus from a controller; the app draws its own
+        noFrame()
+    }
+
+    /** Android outlines whatever view takes focus from a controller (the whole screen, in yellow); the app draws its own. */
+    private fun noFrame() {
         fun walk(v: android.view.View) {
-            if (v.javaClass.name.contains("Flutter")) v.defaultFocusHighlightEnabled = false
+            v.defaultFocusHighlightEnabled = false
             if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(window.decorView)
@@ -48,6 +52,7 @@ class MainActivity : FlutterActivity() {
             else -> io.github.rcat3.dronelab.hivesight.Controls.menuKey(intent)
         }
         if (to == 0 || e.isPrintingKey) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN) noFrame()
         if (e.action == KeyEvent.ACTION_DOWN && !io.github.rcat3.dronelab.hivesight.Controls.accept(intent!!, e)) return true
         if (to == e.keyCode) return super.dispatchKeyEvent(e)
         return super.dispatchKeyEvent(KeyEvent(e.downTime, e.eventTime, e.action, to, e.repeatCount))
