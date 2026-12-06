@@ -28,7 +28,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import effects
 import recording
-from recording import EVENT_TYPES, LAYOUTS, TRANSITIONS, RecordingError
+import story as storymod
+from recording import EVENT_TYPES, STORY_EVENT_TYPES, LAYOUTS, TRANSITIONS, RecordingError
 
 # ---------------------------------------------------------------- the vocabulary
 # What a recording may set (path -> kind, default, range or choices). The sections
@@ -102,6 +103,10 @@ SETTINGS: dict[str, dict] = {
     "image.zoom": _n(1.0, 0.2, 8),
     "image.x": _n(0.0, -1, 1),
     "image.y": _n(0.0, -1, 1),
+    "image.heading_yaw": _n(0.0, -180, 180, "a 360 picture: where its action is, degrees to the right of the file's middle; live sessions only (a recording puts heading_yaw in the picture's source)"),
+    "image.heading_pitch": _n(0.0, -90, 90, "a 360 picture: where its action is, degrees up"),
+    "image.carry_yaw": _b(False, "a 360 picture keeps the viewer's sideways place from the last one instead of facing its action"),
+    "image.carry_pitch": _b(True, "a 360 picture keeps the viewer's up/down place from the last one (looking up is never taken as straight ahead)"),
     "color.rgb": {"kind": "color", "default": 0x202020, "doc": "the colour picture: 0xRRGGBB, or \"#rrggbb\""},
 }
 LIVE_ONLY = ("mix.jitter_ms", "fx.delay_ms")
@@ -388,6 +393,7 @@ class Draft:
         self.effects: list[dict] = []        # effect clips (effects.effect_clip): made into cues by all_events()
         self.media: dict[str, str] = {}      # "media/x.mp4" -> the file it comes from
         self.lib = Library(o)
+        self.story = False                   # one scene of a story (StoryDraft): the story cues are allowed
 
     # ---- keeping a draft between runs
     def path(self) -> Path:
@@ -488,8 +494,11 @@ class Draft:
             raise RecordingError("a cue is an object")
         e = dict(e)
         ty = e.get("type")
-        if ty not in EVENT_TYPES:
-            raise RecordingError(f"unknown cue type {ty!r}; types are {', '.join(EVENT_TYPES)}")
+        allowed = EVENT_TYPES + (STORY_EVENT_TYPES if self.story else ())
+        if ty not in allowed:
+            extra = (f" ({ty} is a story cue: make a story with new_story, and give its scene)"
+                     if ty in STORY_EVENT_TYPES else "")
+            raise RecordingError(f"unknown cue type {ty!r}; types are {', '.join(allowed)}{extra}")
         t = _num(e.get("t"))
         if t is None or t < 0 or t > 86400:
             raise RecordingError("t is the time in seconds (0 or more)")
@@ -583,8 +592,20 @@ class Draft:
             src["file"] = self.media_name(src.get("file"), ("image",) if kind == "image" else ("video",))
             if src.setdefault("layout", "mono") not in LAYOUTS:
                 raise RecordingError(f"layout is one of {', '.join(LAYOUTS)}")
-            allowed = ["kind", "file", "layout"] + (["from_s", "loop"] if kind == "file" else [])
+            allowed = ["kind", "file", "layout", "heading_yaw", "heading_pitch", "carry_yaw", "carry_pitch"] + (["from_s", "loop"] if kind == "file" else [])
             self._only(src, allowed, "picture source")
+            aimed = [k for k in ("heading_yaw", "heading_pitch", "carry_yaw", "carry_pitch") if k in src]
+            if aimed and not src["layout"].startswith("eq"):
+                raise RecordingError(f"{aimed[0]} is for a 360 picture (layout eq, eqtb or eqsbs)")
+            for k, lim in (("heading_yaw", 180), ("heading_pitch", 90)):
+                if k in src:
+                    v = _num(src[k])
+                    if v is None or not -lim <= v <= lim:
+                        raise RecordingError(f"{k} is degrees, -{lim} to {lim}")
+                    src[k] = round(v, 2)
+            for k in ("carry_yaw", "carry_pitch"):
+                if k in src and not isinstance(src[k], bool):
+                    raise RecordingError(f"{k} is true or false")
             if kind == "file":
                 fs = _num(src.get("from_s", 0))
                 if fs is None or fs < 0:
@@ -662,6 +683,67 @@ class Draft:
         for k in ("levels", "stop", "pattern", "speed"):
             e.pop(k, None)
         self._only(e, ("t", "type", "v"))
+
+    # ---- the story cues (only in a scene of a story)
+    @staticmethod
+    def _action(a: Any, what: str) -> dict:
+        try:
+            return storymod.check_action(a)
+        except storymod.StoryError as err:
+            raise RecordingError(f"{what}: {err}") from None
+
+    def _check_marker(self, e):
+        n = e.get("name")
+        if not isinstance(n, str) or not 0 < len(n.strip()) <= 60:
+            raise RecordingError("a marker has a name (1 to 60 characters): a place other scenes can jump to")
+        e["name"] = n.strip()
+        self._only(e, ("t", "type", "name"))
+
+    def _check_set_var(self, e):
+        n = e.get("name")
+        if not isinstance(n, str) or not storymod.VAR_NAME.match(n) or len(n) > 40:
+            raise RecordingError("a variable's name is letters, digits and _ (up to 40), not starting with a digit")
+        if n in storymod.FACT_NAMES or n == "visits":
+            raise RecordingError(f"{n!r} is a value the player knows; name the variable something else")
+        if ("value" in e) == ("add" in e):
+            raise RecordingError("set_var has either a `value` (set it) or an `add` (a number added to it), not both")
+        if "add" in e and (isinstance(e["add"], bool) or not isinstance(e["add"], (int, float))):
+            raise RecordingError("set_var add is a number")
+        if "value" in e and not (isinstance(e["value"], (bool, int, float)) or (isinstance(e["value"], str) and len(e["value"]) <= 200)):
+            raise RecordingError("set_var value is a number, true/false or short text")
+        self._only(e, ("t", "type", "name", "value", "add"))
+
+    def _check_jump(self, e):
+        if "do" not in e:
+            raise RecordingError("a jump has `do`: the action it takes, e.g. {do: goto, scene: other}")
+        e["do"] = self._action(e["do"], "jump")
+        self._only(e, ("t", "type", "do"))
+
+    def _check_choice(self, e):
+        opts = e.get("options", [])
+        if not isinstance(opts, list) or len(opts) > 20:
+            raise RecordingError("a choice's options are a list of up to 20: {when: \"condition\", do: action}")
+        out = []
+        for n, o in enumerate(opts, 1):
+            if not isinstance(o, dict) or set(o) - {"when", "do"}:
+                raise RecordingError(f"option {n} is {{when, do}}")
+            w = o.get("when")
+            if not isinstance(w, str) or not w.strip() or len(w) > 300:
+                raise RecordingError(f"option {n}: `when` is a condition, e.g. \"toy_count >= 1\"")
+            why = storymod.condition_error(w)
+            if why:
+                raise RecordingError(f"option {n}: {why}")
+            out.append({"when": w.strip(), "do": self._action(o.get("do"), f"option {n}")})
+        e["options"] = out
+        if e.get("default") is None:
+            raise RecordingError("a choice needs a `default` (the action taken when no option holds): silence would stall it")
+        e["default"] = self._action(e["default"], "default")
+        if "window" in e:
+            w = _num(e["window"])
+            if w is None or not 0 <= w <= 3600:
+                raise RecordingError("a choice's window is seconds, 0 to 3600 (it has no effect until a scene has inputs to wait for)")
+            e["window"] = w
+        self._only(e, ("t", "type", "options", "default", "window"))
 
     def _check_end(self, e):
         self._only(e, ("t", "type"))
@@ -792,7 +874,7 @@ class Draft:
         warn: list[str] = []
         tl = self.timeline()
         try:
-            recording.check_timeline(tl)
+            recording.check_timeline(tl, story=self.story)
         except RecordingError as e:
             errors.append(str(e))
         # the look can't change faster than a live script's may (no strobing by settings), and the

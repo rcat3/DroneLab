@@ -49,6 +49,7 @@ The user's guide is in [HiveSight](../hivesight/README.md).  For developers:
 - [The sender's switcher](hivesight-switcher.md), where a Guide's picture is made, and [the cue dispatcher](hivesight-dispatcher.md).
 - [The Guide API](hivesight-api.md) and [its examples](hivesight-examples.md), for scripts and AI clients.
 - [Making recordings offline](hivesight-authoring.md), the authoring server.
+- [Interactive recordings](hivesight-interactive.md), stories: the graph format, the player, the editor; the user's guide is [Stories](../hivesight/stories.md).
 
 ## Project layout
 

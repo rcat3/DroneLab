@@ -656,6 +656,10 @@ def main():
     mcp_test.run(check)
     import author_test
     author_test.run(check)
+    import story_test
+    story_test.run(check)
+    import story_author_test
+    story_author_test.run(check)
     import preview_test
     preview_test.run(check)
     import export_test

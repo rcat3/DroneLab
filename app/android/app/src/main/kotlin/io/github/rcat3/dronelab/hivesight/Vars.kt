@@ -94,6 +94,21 @@ object Vars {
         )
     }
 
+    /** What an interactive recording's conditions see of the phone (the same names as `storyFacts` in the Guide's code). */
+    fun storyFacts(f: Facts): Map<String, Any?> = mapOf(
+        "name" to f.name.trim().ifEmpty { null },
+        "toy_count" to f.toys.size,
+        "toy_level" to if (f.toyLevel < 0) null else f.toyLevel,
+        "battery" to if (f.battery < 0) null else f.battery,
+        "charging" to f.charging,
+        "hour" to f.now.hour,
+        "minute" to f.now.minute,
+        "weekday" to f.now.dayOfWeek.value, // 1 Monday .. 7 Sunday
+        "session_s" to f.sessionSeconds.toLong().toInt(),
+        "elapsed" to f.elapsed,
+        "remaining" to f.remaining,
+    )
+
     /** Whether [raw] has anything to fill in. */
     fun has(raw: String) = raw.contains("{{")
 

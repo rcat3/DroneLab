@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:dronelab/comm/hivesight_recording.dart';
 import 'package:dronelab/comm/hivesight_recording_writer.dart';
+import 'package:dronelab/comm/hivesight_story_play.dart';
 import 'package:dronelab/comm/identity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -97,10 +98,10 @@ void main() {
   });
 
   test('a recording that requires something this app lacks is refused, one with none opens', () async {
-    final f = File('${dir.path}/r.hivesight')..writeAsBytesSync(await make(requires: ['branching']));
+    final f = File('${dir.path}/r.hivesight')..writeAsBytesSync(await make(requires: ['telepathy']));
     expect(
       Recording.open(f.path),
-      throwsA(isA<RecordingException>().having((e) => e.toString(), 'text', contains('branching'))),
+      throwsA(isA<RecordingException>().having((e) => e.toString(), 'text', contains('telepathy'))),
     );
     final g = File('${dir.path}/s.hivesight')..writeAsBytesSync(await make(requires: []));
     expect((await Recording.open(g.path)).title, 'T');
@@ -164,5 +165,83 @@ void main() {
       n++;
     }
     expect(n, greaterThan(0));
+  });
+
+  group('stories', () {
+    const graph =
+        '{"format":1,"entry":"a","vars":{"n":0},"scenes":{"a":{"timeline":"scenes/a.json","next":{"do":"goto","scene":"b","at":"m"}},'
+        '"b":{"timeline":"scenes/b.json","next":{"do":"end","name":"fin"}}}}';
+    const a = '{"format":1,"events":[{"t":1,"type":"words","text":"hi {{name}}"},{"t":2,"type":"set_var","name":"n","add":1}]}';
+    const b = '{"format":1,"events":[{"t":3,"type":"marker","name":"m"},{"t":5,"type":"toys","v":"QQE="}]}';
+
+    Future<String> write(Identity me, {String text = graph}) async {
+      final path = '${dir.path}/story.hivesight';
+      final len = await writeStoryRecording(
+        path,
+        me: me,
+        authorName: 'Guide',
+        title: 'Tale',
+        description: 'two scenes',
+        graphText: text,
+        sceneTexts: {'scenes/a.json': a, 'scenes/b.json': b},
+      );
+      expect(len, 7); // 2 + 5
+      return path;
+    }
+
+    test('a story the Guide writes opens, says what it needs and plays', () async {
+      final me = await Identity.fromSeed(List.filled(32, 3));
+      final r = await Recording.open(await write(me));
+      expect(r.isStory, isTrue);
+      expect(r.length, 7);
+      expect(r.features, {'toys', 'words'});
+      await r.verifyFiles();
+      expect(() => r.timelineText(), throwsA(isA<RecordingException>()));
+      final g = await r.storyGraph();
+      expect(g.entry, 'a');
+      expect(g.ends, {'fin'});
+      final play = StoryPlayback(g)..run();
+      expect(play.endName, 'fin');
+      // a's 2 s, then b from its marker at 3 s to its last cue at 5
+      expect(play.log.map((e) => e.step.toString()), ['Go(a, 0.0, cut)', 'Go(b, 3.0)', 'Ended(fin)']);
+      expect(play.clock, closeTo(4, 0.5));
+      expect(play.runner.vars['n'], 1);
+    });
+
+    test('a story with a mistake in it is not played', () async {
+      final me = await Identity.fromSeed(List.filled(32, 3));
+      final r = await Recording.open(await write(me, text: graph.replaceAll('"at":"m"', '"at":"nope"')));
+      expect(
+        r.storyGraph(),
+        throwsA(isA<RecordingException>().having((e) => e.toString(), 'text', contains('marker "nope"'))),
+      );
+    });
+
+    test('a scene that has been altered is refused', () async {
+      final me = await Identity.fromSeed(List.filled(32, 3));
+      final path = await write(me);
+      final bytes = File(path).readAsBytesSync();
+      final at = utf8.decode(bytes, allowMalformed: true).indexOf('"marker"');
+      bytes[at + 1] = 'M'.codeUnitAt(0);
+      File(path).writeAsBytesSync(bytes);
+      expect(Recording.open(path), throwsA(isA<RecordingException>()));
+    });
+
+    test('the sender\'s story opens too', () async {
+      final f = Platform.environment['STORY_FILE'];
+      if (f == null) return; // tools/hivesight-sender/make_test_recordings.py out/
+      final r = await Recording.open(f);
+      await r.verifyFiles();
+      final g = await r.storyGraph();
+      expect(g.validate().where((i) => i.error), isEmpty, reason: '${g.validate()}');
+      expect(g.ends, {'with toys', 'plain'});
+      final plain = StoryPlayback(g)..run();
+      final toys = StoryPlayback(g, facts: {'toy_count': 1})..run();
+      // ignore: avoid_print
+      print('plain: ${plain.log}\ntoys: ${toys.log}');
+      expect(plain.endName, 'plain');
+      expect(toys.endName, 'with toys');
+      expect(plain.runner.visits['core'], 3);
+    });
   });
 }

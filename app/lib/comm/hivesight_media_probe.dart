@@ -159,6 +159,9 @@ class MediaProbe extends ChangeNotifier {
       () => _run('ffmpeg', [
         '-v',
         'error',
+        // A big picture (a 4K or 8K 360 video) takes minutes to decode in full for a strip of small frames: only its
+        // key frames are decoded (the fps filter below fills the gaps), without the loop filter, on all cores
+        if ((i.width ?? 0) * (i.height ?? 0) > 4000000) ...['-skip_frame', 'nokey', '-skip_loop_filter', 'all', '-threads', '0'],
         '-i',
         path,
         '-vf',

@@ -48,7 +48,10 @@ class HiveSightActivity : Activity() {
     private var ready = false
     /** A recording, played here with no Guide and no network. */
     private var player: Player? = null
-    private var timelineText = ""
+    /** What is playing: one timeline, or an interactive recording's scenes ([Story]). */
+    private var story: Story? = null
+    /** Where the story has got to; the same one across a pause or a seek, a new one when it begins again. */
+    private var runner: StoryRunner? = null
     private var playTitle = ""
     private var pictures: Pictures? = null
     private var sounds: Sounds? = null
@@ -68,12 +71,18 @@ class HiveSightActivity : Activity() {
             Vars.guide = s.guide
             Params.lightPulse = s.lightPulse
         } else {
-            val text = runCatching { java.io.File(timeline!!).readText() }.getOrNull()
-            if (text == null) { finish(); return }
+            // A story is staged as graph.json beside its scenes; anything else is the one timeline
+            val parsed = runCatching {
+                val file = java.io.File(timeline!!)
+                val text = file.readText()
+                if (intent.getBooleanExtra("story", false)) Story.parse(text) { java.io.File(file.parentFile, it).readText() } else Story.single(text)
+            }.getOrNull()
+            if (parsed == null) { finish(); return }
             playTitle = intent.getStringExtra("title") ?: ""
             Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
             Params.resetForPlayback()
-            timelineText = text
+            story = parsed
+            runner = newRunner()
             loopGap = intent.getIntExtra("loopGap", 0)
             player = newPlayer(intent.getDoubleExtra("from", 0.0))
             intent.getStringExtra("name")?.takeIf { it.isNotBlank() }?.let { Vars.name = it }
@@ -116,7 +125,8 @@ class HiveSightActivity : Activity() {
                 val j = JSONObject(intent.getStringExtra("media") ?: "{}")
                 j.keys().asSequence().associateWith { k -> j.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } }
             }.getOrDefault(emptyMap())
-            if (zip != null && ranges.isNotEmpty()) {
+            // A recording with no media files still has pictures (colours, black): they are drawn by Pictures too
+            if (zip != null) {
                 pictures = Pictures(renderer, { renderer.surfaceOf(it) }, java.io.File(zip), ranges,
                     audio = { if (::audio.isInitialized) audio else null })
                 sounds = Sounds({ if (::audio.isInitialized) audio else null }, java.io.File(zip), ranges)
@@ -213,7 +223,7 @@ class HiveSightActivity : Activity() {
             control.stop(); video.stop(); audio.stop(); decoder.stop()
         }
         wifiLock?.release()
-        head.want(false)
+        head.stop()
         glView.onPause()
         super.onPause()
     }
@@ -375,13 +385,32 @@ class HiveSightActivity : Activity() {
     private fun saveResume() {
         val id = intent.getStringExtra("id") ?: return
         val p = player ?: return
+        if (story?.isSingle != true) return // a story has no one place to come back to
         val edit = Params.prefs()?.edit() ?: return
         if (p.ended) edit.remove("resume.$id") else edit.putFloat("resume.$id", p.position().toFloat())
         edit.apply()
     }
 
-    private fun newPlayer(startAt: Double, held: Boolean = false) = Player(timelineText, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
-        toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } }, startHeld = held)
+    private fun newRunner() = StoryRunner(story!!).also { it.begin() }
+
+    /** A `cut` jump in a story: what the last scene had showing, saying and playing is stopped, as a seek does. */
+    private fun cutScene() {
+        sounds?.release()
+        stopToys("cut")
+        pictures?.take(JSONObject().put("kind", "black"), null)
+        renderer.words.clear(null, 0f)
+        Params.resetForPlayback()
+    }
+
+    private fun newPlayer(startAt: Double, held: Boolean = false, fresh: Boolean = false): Player {
+        if (fresh) runner = newRunner()
+        val r = runner!!
+        if (!story!!.isSingle) Vars.lengthSeconds = r.current.length
+        return Player(r, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
+            toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } }, startHeld = held,
+            onCut = ::cutScene, factsOf = { Vars.storyFacts(Vars.snapshot()) },
+            onScene = { sc -> if (!story!!.isSingle) Vars.lengthSeconds = sc.length })
+    }
 
     /** Begins the recording again from the start: what it had showing, saying and playing is cleared first. */
     private val restartRun = Runnable {
@@ -391,7 +420,7 @@ class HiveSightActivity : Activity() {
         pictures?.take(JSONObject().put("kind", "black"), null)
         renderer.words.clear(null, 0f)
         Params.resetForPlayback()
-        val p = newPlayer(0.0)
+        val p = newPlayer(0.0, fresh = true)
         player = p
         p.start()
     }
@@ -445,6 +474,7 @@ class HiveSightActivity : Activity() {
             override val authorLoops get() = p.loops
             override fun togglePause() = togglePlayback()
             override fun seekTo(seconds: Double) = jumpTo(seconds)
+            override fun restart() = restartAll()
             override fun addCountdown() = this@HiveSightActivity.addCountdown()
             override fun startNow() = this@HiveSightActivity.startNow()
             override fun loopOn() = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
@@ -488,6 +518,16 @@ class HiveSightActivity : Activity() {
             paused = false
             player = newPlayer(pausedAt).also { it.start() }
         }
+    }
+
+    /** Back to the entry point of the whole recording (a story's first scene), playing, from wherever it is or has ended. */
+    private fun restartAll() {
+        if (!started) return
+        ui.removeCallbacks(restartRun); ui.removeCallbacks(endScreen)
+        stopToys("restart")
+        paused = false
+        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        restartRun.run()
     }
 
     /** Carries on from [seconds] (a new player there), paused or playing as it was. */

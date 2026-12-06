@@ -27,6 +27,8 @@ from pathlib import Path
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+import story
+
 FORMAT = 1
 RECORDING_DOMAIN = b"dronelab-hivesight-recording-v1\0"
 
@@ -37,6 +39,8 @@ AUDIO_TRACKS = ("voice", "music")
 PICTURE_KINDS = ("file", "image", "color", "black")
 LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb", "eq", "eqtb", "eqsbs")
 TRANSITIONS = ("cut", "fade", "dissolve")
+STORY_EVENT_TYPES = ("marker", "set_var", "jump", "choice")   # only in a story's scenes (docs/development/hivesight-interactive.md)
+STORY_REQUIREMENT = "branching"
 ON_END = ("stop", "loop")   # the timeline's `on_end`: wait at the end (the default), or begin again at once
 MAX_PHOTIC_HZ = 30.0
 MAX_DESCRIPTION = 2000     # shown before it plays
@@ -97,8 +101,8 @@ def length_of(timeline: dict) -> float:
     return max(ends, default=0.0)
 
 
-def check_timeline(timeline: dict) -> None:
-    """Raises RecordingError for a timeline the Vessel couldn't play."""
+def check_timeline(timeline: dict, story: bool = False) -> None:
+    """Raises RecordingError for a timeline the Vessel couldn't play. [story]: it's one scene of a story."""
     if timeline.get("format") != FORMAT:
         raise RecordingError("timeline: unknown format")
     events = timeline.get("events")
@@ -108,7 +112,7 @@ def check_timeline(timeline: dict) -> None:
         raise RecordingError(f"timeline: on_end is one of {', '.join(ON_END)}")
     last = 0.0
     for n, e in enumerate(events):
-        if e.get("type") not in EVENT_TYPES:
+        if e.get("type") not in EVENT_TYPES + (STORY_EVENT_TYPES if story else ()):
             raise RecordingError(f"event {n}: unknown type {e.get('type')!r}")
         t = e.get("t")
         if not isinstance(t, (int, float)) or t < last:
@@ -136,6 +140,8 @@ def check_picture(n: int, e: dict) -> None:
             raise RecordingError(f"event {n}: a picture's file lives under media/")
         if src.get("layout", "mono") not in LAYOUTS:
             raise RecordingError(f"event {n}: unknown layout {src.get('layout')!r}")
+    if src["kind"] == "color" and (isinstance(src.get("rgb"), bool) or not isinstance(src.get("rgb"), int) or not 0 <= src["rgb"] <= 0xFFFFFF):
+        raise RecordingError(f"event {n}: a colour picture's rgb is a whole number, 0 to 0xFFFFFF (0x802020), not text")
     tr = e.get("transition") or {}
     if tr.get("effect", "cut") not in TRANSITIONS or not 0 <= float(tr.get("s", 0)) <= 60:
         raise RecordingError(f"event {n}: unknown transition")
@@ -166,6 +172,28 @@ def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, time
     check_timeline(timeline)
     timeline_bytes = json.dumps(timeline, separators=(",", ":"), ensure_ascii=False).encode()
     files = {"timeline.json": {"kind": "timeline", "size": len(timeline_bytes), "sha256": _hash(timeline_bytes)}}
+    payloads = _add_media(files, media)
+    features = features_of(timeline)
+    manifest = {
+        "format": FORMAT,
+        "id": _hash(timeline_bytes + title.encode())[:16],
+        "title": title,
+        "description": description,
+        "author": {"key": key_hex(author), "name": author_name},
+        "created": int(created if created is not None else time.time()),
+        "origin": origin,           # "hand", "live" or "script"
+        "length_s": round(length_of(timeline), 3),
+        "features": features,
+        "files": files,
+    }
+    if requires_of(timeline):
+        manifest["requires"] = requires_of(timeline)
+    _write(path, author, manifest, {"timeline.json": timeline_bytes}, payloads)
+    return manifest
+
+
+def _add_media(files: dict, media) -> dict:
+    """Adds [media] (name -> bytes or a file) to the manifest's [files] with their hashes; returns what to write."""
     payloads: dict[str, bytes | str | Path] = {}
     for name, src in (media or {}).items():
         if not name.startswith("media/") or ".." in name:
@@ -183,33 +211,89 @@ def build(path, *, title: str, author: Ed25519PrivateKey, author_name: str, time
                     size += len(chunk)
         files[name] = {"kind": "media", "size": size, "sha256": h.hexdigest()}
         payloads[name] = src
-    features = features_of(timeline)
-    manifest = {
-        "format": FORMAT,
-        "id": _hash(timeline_bytes + title.encode())[:16],
-        "title": title,
-        "description": description,
-        "author": {"key": key_hex(author), "name": author_name},
-        "created": int(created if created is not None else time.time()),
-        "origin": origin,           # "hand", "live" or "script"
-        "length_s": round(length_of(timeline), 3),
-        "features": features,
-        "files": files,
-    }
-    if requires_of(timeline):
-        manifest["requires"] = requires_of(timeline)
+    return payloads
+
+
+def _write(path, author: Ed25519PrivateKey, manifest: dict, texts: dict[str, bytes], payloads: dict) -> None:
+    """Signs [manifest] and writes the zip: the manifest, its signature, the small files [texts], then the media."""
     manifest_bytes = json.dumps(manifest, indent=1, ensure_ascii=False).encode()
     sig = author.sign(RECORDING_DOMAIN + manifest_bytes).hex()
     with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
         z.writestr("manifest.json", manifest_bytes)
         z.writestr("manifest.sig", sig)
-        z.writestr("timeline.json", timeline_bytes)
+        for name, data in texts.items():
+            z.writestr(name, data)
         for name, src in payloads.items():
             if isinstance(src, bytes):
                 z.writestr(name, src)
             else:
                 with open(src, "rb") as f, z.open(zipfile.ZipInfo(name), "w", force_zip64=True) as out:
                     shutil.copyfileobj(f, out, 1 << 20)
+
+
+def build_story(path, *, title: str, author: Ed25519PrivateKey, author_name: str, graph: dict, scenes: dict[str, dict],
+                description: str = "", media: dict[str, bytes | Path] | None = None,
+                created: float | None = None, origin: str = "hand") -> dict:
+    """Writes an interactive recording to [path] and returns its manifest. [graph] is graph.json's content with
+    each scene's `next` only (`{"entry": "a", "vars": {}, "scenes": {"a": {"next": {...}}}}`); [scenes] maps each
+    scene's id to its timeline, which is written as scenes/<id>.json."""
+    if len(description) > MAX_DESCRIPTION:
+        raise RecordingError(f"the description is over {MAX_DESCRIPTION} characters")
+    if graph.get("entry") not in scenes or set(graph.get("scenes", {})) != set(scenes):
+        raise RecordingError("the graph's scenes and the timelines don't match, or the entry scene is missing")
+    try:
+        checked = story.Graph.from_json(
+            {"entry": graph["entry"], "vars": graph.get("vars"), "scenes": {sid: {"next": g.get("next")} for sid, g in graph["scenes"].items()}},
+            {sid: {"events": tl.get("events", []), "start": tl.get("start")} for sid, tl in scenes.items()})
+    except story.StoryError as e:
+        raise RecordingError(f"story: {e}") from None
+    problems = [str(i) for i in checked.validate() if i.error]
+    if problems:
+        raise RecordingError("story: " + "; ".join(problems))
+    out_graph = {"format": FORMAT, "entry": graph["entry"]}
+    if graph.get("vars"):
+        out_graph["vars"] = graph["vars"]
+    out_graph["scenes"] = {sid: {"timeline": f"scenes/{sid}.json", **({"next": checked.scenes[sid].next} if checked.scenes[sid].next else {})}
+                           for sid in graph["scenes"]}
+    layout = {sid: [float(x), float(y)] for sid, (x, y) in (graph.get("layout") or {}).items() if sid in scenes}
+    if layout:
+        out_graph["layout"] = layout        # where the story map editor draws each scene; players ignore it
+    graph_bytes = json.dumps(out_graph, separators=(",", ":"), ensure_ascii=False).encode()
+    files = {"graph.json": {"kind": "story", "size": len(graph_bytes), "sha256": _hash(graph_bytes)}}
+    texts = {"graph.json": graph_bytes}
+    ident = bytearray(graph_bytes)
+    features: set[str] = set()
+    requires = {STORY_REQUIREMENT}
+    length = 0.0
+    for sid in sorted(scenes):
+        tl = dict(scenes[sid], format=FORMAT)
+        try:
+            check_timeline(tl, story=True)
+        except RecordingError as e:
+            raise RecordingError(f"scene {sid}: {e}") from None
+        data = json.dumps(tl, separators=(",", ":"), ensure_ascii=False).encode()
+        name = f"scenes/{sid}.json"
+        files[name] = {"kind": "timeline", "size": len(data), "sha256": _hash(data)}
+        texts[name] = data
+        ident += data
+        features.update(features_of(tl))
+        requires.update(requires_of(tl))
+        length += length_of(tl)
+    payloads = _add_media(files, media)
+    manifest = {
+        "format": FORMAT,
+        "id": _hash(bytes(ident) + title.encode())[:16],
+        "title": title,
+        "description": description,
+        "author": {"key": key_hex(author), "name": author_name},
+        "created": int(created if created is not None else time.time()),
+        "origin": origin,
+        "length_s": round(length, 3),   # the scenes added up: what a story plays depends on its choices
+        "features": sorted(features),
+        "requires": sorted(requires),
+        "files": files,
+    }
+    _write(path, author, manifest, texts, payloads)
     return manifest
 
 
@@ -219,7 +303,8 @@ def verify(path) -> tuple[dict, dict]:
     try:
         with zipfile.ZipFile(path) as z:
             names = set(z.namelist())
-            for need in ("manifest.json", "manifest.sig", "timeline.json"):
+            story = "graph.json" in names
+            for need in ("manifest.json", "manifest.sig", "graph.json" if story else "timeline.json"):
                 if need not in names:
                     raise RecordingError(f"{need} is missing")
             manifest_bytes = z.read("manifest.json")
@@ -238,8 +323,16 @@ def verify(path) -> tuple[dict, dict]:
                 data = z.read(name)
                 if len(data) != info["size"] or _hash(data) != info["sha256"]:
                     raise RecordingError(f"{name} has been altered")
-            timeline = json.loads(z.read("timeline.json"))
-    except (zipfile.BadZipFile, json.JSONDecodeError, ValueError) as e:
+            if story:
+                timeline = json.loads(z.read("graph.json"))   # a story's "timeline" is its graph
+                scenes = [json.loads(z.read(s["timeline"])) for s in timeline["scenes"].values()]
+            else:
+                timeline = json.loads(z.read("timeline.json"))
+    except (zipfile.BadZipFile, json.JSONDecodeError, ValueError, KeyError) as e:
         raise RecordingError(f"damaged ({e})") from None
-    check_timeline(timeline)
+    if story:
+        for sc in scenes:
+            check_timeline(sc, story=True)
+    else:
+        check_timeline(timeline)
     return manifest, timeline

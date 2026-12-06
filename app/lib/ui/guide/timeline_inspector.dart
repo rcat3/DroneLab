@@ -936,7 +936,12 @@ class _InspectorState extends State<Inspector> {
           'Made for',
           '${src['layout'] ?? 'mono'}',
           const ['mono', 'sbs', 'hsbs', 'tb', 'htb', 'eq', 'eqtb', 'eqsbs'],
-          (x) => put({...src, 'layout': x}),
+          (x) => put({
+            ...src,
+            'layout': x,
+            // the 360 settings only mean something on a 360 picture
+            if (!x.startsWith('eq')) ...{'heading_yaw': null, 'heading_pitch': null, 'carry_yaw': null, 'carry_pitch': null},
+          }..removeWhere((k, v) => v == null)),
           labels: const {
             'mono': 'The same in both eyes',
             'sbs': 'Side by side',
@@ -947,6 +952,34 @@ class _InspectorState extends State<Inspector> {
             'eqtb': 'Stereo 360°, top and bottom',
             'eqsbs': 'Stereo 360°, side by side',
           },
+        ),
+      ],
+      if ((kind == 'image' || kind == 'file') && '${src['layout']}'.startsWith('eq')) ...[
+        _slider(
+          'Action: left / right',
+          ((src['heading_yaw'] as num?) ?? 0).toDouble(),
+          -180,
+          180,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'heading_yaw': x},
+          show: (v) => '${v.round()}°',
+        ),
+        _slider(
+          'Action: up / down',
+          ((src['heading_pitch'] as num?) ?? 0).toDouble(),
+          -90,
+          90,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'heading_pitch': x},
+          show: (v) => '${v.round()}°',
+        ),
+        _toggle(
+          'Keep where they were looking, sideways',
+          src['carry_yaw'] == true,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'carry_yaw': x},
+        ),
+        _toggle(
+          'Keep where they were looking, up and down',
+          src['carry_pitch'] != false,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'carry_pitch': x},
         ),
       ],
       if (kind == 'file') ...[
