@@ -17,6 +17,7 @@ import '../../comm/hivesight_recording.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_story.dart';
 import '../../comm/hivesight_story_edit.dart';
+import '../../comm/hivesight_story_explore.dart';
 import '../../comm/hivesight_story_play.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../theme.dart';
@@ -107,7 +108,13 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
   bool _simOpen = false;
   final _facts = defaultSimulationFacts();
   final _simVars = <String, Object?>{};
+  final _simVisits = <String, int>{};
   StoryPlayback? _play;
+
+  /// What "Explore every path" found (with the facts and variables as they were), and the route lit on the map.
+  StoryExploration? _explored;
+  StoryRoute? _route;
+  String? _routeOf;
 
   @override
   void dispose() {
@@ -139,6 +146,8 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
       change();
       _dirty = true;
       _play = null;
+      _explored = null;
+      _route = null;
     });
   }
 
@@ -151,6 +160,8 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     _selCue = null;
     _selEdge = null;
     _play = null;
+    _explored = null;
+    _route = null;
     _dirty = true;
   }
 
@@ -192,6 +203,8 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     _sel = id;
     _selCue = cue;
     _selEdge = edge;
+    _route = null;
+    _routeOf = null;
   });
 
   // ---------------------------------------------------------------------------- scenes
@@ -482,6 +495,8 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                             painter: _MapPainter(
                               arrows: arrows,
                               selected: _selEdge,
+                              route: _route?.edges ?? const {},
+                              routeColor: _route?.natural == false ? Kc.warn : Kc.green,
                               connect: _connectFrom == null || _connectAt == null
                                   ? null
                                   : (rects[_connectFrom!]!.centerRight, _connectAt!),
@@ -489,7 +504,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                           ),
                         ),
                       ),
-                      for (final id in draft.scenes.keys) _node(id, rects[id]!, review, playing == id),
+                      for (final id in draft.scenes.keys) _node(id, rects[id]!, review, playing == id, _route?.scenes.contains(id) == true),
                       for (final (e, r) in pills) _pill(e, r),
                       for (final a in arrows)
                         if (leadsOn(a.edge)) _arrowLabel(a),
@@ -506,7 +521,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     );
   }
 
-  Widget _node(String id, Rect r, StoryReview review, bool playing) {
+  Widget _node(String id, Rect r, StoryReview review, bool playing, bool onRoute) {
     final s = draft.scenes[id]!;
     final issues = review.about(id);
     final bad = issues.any((i) => i.error), warn = issues.isNotEmpty && !bad;
@@ -550,8 +565,10 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                   color: playing ? const Color(0xFF2B1B33) : Kc.panel,
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(
-                    color: bad ? Kc.softRed : (sel ? Kc.pink : (playing ? Kc.green : (warn ? Kc.warn : Kc.line))),
-                    width: sel || playing || bad ? 2 : 1,
+                    color: bad
+                        ? Kc.softRed
+                        : (sel ? Kc.pink : (playing ? Kc.green : (onRoute ? (_route!.natural ? Kc.green : Kc.warn) : (warn ? Kc.warn : Kc.line)))),
+                    width: sel || playing || bad || onRoute ? 2 : 1,
                   ),
                 ),
                 child: Column(
@@ -774,6 +791,8 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
           const Padding(padding: EdgeInsets.only(top: 8), child: Text('None yet.', style: TextStyle(color: Kc.muted))),
         for (final n in varNames) _varRow(n),
         const SizedBox(height: 20),
+        _endsSection(review),
+        const SizedBox(height: 20),
         const Text('Checks', style: TextStyle(fontSize: 16)),
         if (review.issues.isEmpty)
           const Padding(padding: EdgeInsets.only(top: 8), child: Text('Nothing to see to.', style: TextStyle(color: Kc.muted))),
@@ -786,6 +805,155 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
           icon: const Icon(Icons.play_arrow),
           label: const Text('Try the story'),
         ),
+      ],
+    );
+  }
+
+  void _explore() {
+    final g = draft.toGraph();
+    setState(() {
+      _explored = exploreStory(g, facts: Map.of(_facts), vars: Map.of(_simVars), visits: Map.of(_simVisits));
+      _route = null;
+      _routeOf = null;
+    });
+  }
+
+  /// Lights a route on the map (again to put it out).
+  void _showRoute(String id, StoryRoute? route) => setState(() {
+    final off = _routeOf == id;
+    _routeOf = off ? null : id;
+    _route = off ? null : route;
+  });
+
+  /// Every End the story writes, which scenes lead to it and by what route, and (once explored) whether it can be reached.
+  Widget _endsSection(StoryReview review) {
+    final edges = draft.edges;
+    final byEnd = <String, List<StoryEdge>>{};
+    for (final e in edges) {
+      if (e.kind == 'end') (byEnd[e.endName ?? 'end'] ??= []).add(e);
+    }
+    final names = byEnd.keys.toList()..sort();
+    final x = _explored;
+    Widget tile(String id, String title, String? status, Color color, String detail, StoryRoute? route) {
+      final open = _routeOf == id;
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: route == null ? null : () => _showRoute(id, route),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Kc.panel,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: open ? color : Kc.line, width: open ? 2 : 1),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w600))),
+                    if (status != null) Text(status, style: TextStyle(color: color, fontSize: 12)),
+                  ],
+                ),
+                if (detail.isNotEmpty) Text(detail, style: const TextStyle(color: Kc.muted, fontSize: 12)),
+                if (open && route != null) ...[
+                  const SizedBox(height: 6),
+                  Text(route.text, style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+                  if (route.needs.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text('Needs: ${route.needs.join(' and ')}', style: const TextStyle(color: Kc.warn, fontSize: 12)),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final rows = <Widget>[];
+    for (final n in names) {
+      final from = [for (final e in byEnd[n]!) '${e.from} (${e.label})'].join(', ');
+      final o = x?.end(n);
+      final StoryRoute? route;
+      final String? status;
+      final Color color;
+      if (x == null) {
+        route = staticRouteToEnd(draft.entry, edges, n);
+        status = route == null ? 'No scene that can be entered leads here' : null;
+        color = route == null ? Kc.softRed : Kc.green;
+      } else if (o?.natural != null) {
+        route = o!.natural;
+        status = 'Reached with the phone facts';
+        color = Kc.green;
+      } else if (o?.any != null) {
+        route = o!.any;
+        status = 'Only if the facts change';
+        color = Kc.warn;
+      } else {
+        route = null;
+        status = 'No path gets here';
+        color = Kc.softRed;
+      }
+      rows.add(tile('end:$n', 'The End: $n', status, color, 'from $from', route));
+    }
+    if (x != null) {
+      for (final o in x.waits) {
+        rows.add(
+          tile('wait:${o.name}', 'Waits in ${o.name}', o.natural != null ? 'Reached with the phone facts' : 'Only if the facts change',
+              o.natural != null ? Kc.warn : Kc.muted, 'Nothing leads out of it, so the story stops there', o.natural ?? o.any),
+        );
+      }
+      for (final o in x.endless) {
+        rows.add(
+          tile('forever:${o.name}', 'Goes on for ever in ${o.name}', o.natural != null ? 'Reached with the phone facts' : 'Only if the facts change',
+              o.natural != null ? Kc.warn : Kc.muted, 'It goes round without reaching an End; the Vessel leaves when they want', o.natural ?? o.any),
+        );
+      }
+    }
+    final never = x == null ? const <String>[] : [for (final id in draft.scenes.keys) if (!x.reached.contains(id)) id];
+    final onlyIf = x == null ? const <String>[] : [for (final id in draft.scenes.keys) if (x.reached.contains(id) && !x.reachedNaturally.contains(id)) id];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: Text('Ends', style: TextStyle(fontSize: 16))),
+            TextButton.icon(
+              onPressed: review.canSave ? _explore : null,
+              icon: const Icon(Icons.account_tree_outlined, size: 16),
+              label: const Text('Explore every path'),
+            ),
+          ],
+        ),
+        Text(
+          x == null
+              ? 'Click an End to light a route to it on the map. Explore every path follows each option of each choice, whatever its condition, '
+                    'and says which Ends can be reached, with the phone facts and variables set under Simulate or only if they change.'
+              : 'Followed ${x.states} states. Green: the phone facts you set under Simulate would really get there. Amber: it needs other facts (click for the conditions). '
+                    'Change a fact and explore again.',
+          style: const TextStyle(color: Kc.dim, fontSize: 12),
+        ),
+        if (names.isEmpty && (x == null || (x.waits.isEmpty && x.endless.isEmpty)))
+          const Padding(padding: EdgeInsets.only(top: 8), child: Text('No scene says The End.', style: TextStyle(color: Kc.muted))),
+        ...rows,
+        if (x != null && x.truncated)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('The story is so big that exploring stopped early; something may be missing.', style: TextStyle(color: Kc.warn, fontSize: 12)),
+          ),
+        if (never.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('No path enters: ${never.join(', ')}', style: const TextStyle(color: Kc.softRed, fontSize: 12)),
+          ),
+        if (onlyIf.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Only entered if the facts change: ${onlyIf.join(', ')}', style: const TextStyle(color: Kc.warn, fontSize: 12)),
+          ),
       ],
     );
   }
@@ -1055,7 +1223,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     final graph = draft.review(media: _files.keys.toSet());
     if (!graph.canSave) return;
     setState(() {
-      _play = draft.simulate(facts: Map.of(_facts), vars: Map.of(_simVars));
+      _play = draft.simulate(facts: Map.of(_facts), vars: Map.of(_simVars), visits: Map.of(_simVisits));
     });
   }
 
@@ -1068,6 +1236,20 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     if (_play == null || _play!.over) _simStart();
     setState(() => _play?.run());
   }
+
+  Widget _counter(String name, String value) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(color: Kc.panel, borderRadius: BorderRadius.circular(6), border: Border.all(color: Kc.line)),
+    child: Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: '$name ', style: const TextStyle(color: Kc.muted)),
+          TextSpan(text: value, style: const TextStyle(color: Kc.text)),
+        ],
+      ),
+      style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+    ),
+  );
 
   Widget _simPanel(StoryReview review) {
     final p = _play;
@@ -1119,6 +1301,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                           onChanged: (v) => setState(() {
                             _facts[k] = v.trim().isEmpty ? null : num.tryParse(v.trim());
                             _play = null;
+                            _explored = null;
                           }),
                         ),
                       ),
@@ -1130,6 +1313,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                         onChanged: (v) => setState(() {
                           _facts['name'] = v.isEmpty ? null : v;
                           _play = null;
+                          _explored = null;
                         }),
                       ),
                     ),
@@ -1139,6 +1323,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                       onSelected: (v) => setState(() {
                         _facts['charging'] = v;
                         _play = null;
+                        _explored = null;
                       }),
                     ),
                   ],
@@ -1161,9 +1346,67 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                               final x = v.trim();
                               _simVars[n] = num.tryParse(x) ?? (x == 'true' ? true : (x == 'false' ? false : v));
                               _play = null;
+                              _explored = null;
                             }),
                           ),
                         ),
+                    ],
+                  ),
+                ],
+                if (draft.scenes.isNotEmpty)
+                  ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    dense: true,
+                    shape: const Border(),
+                    collapsedShape: const Border(),
+                    title: const Text('Visits, starting as', style: TextStyle(color: Kc.muted, fontSize: 14)),
+                    subtitle: const Text(
+                      'How many times a scene counts as visited before the story begins (visits.<scene>), to test a later visit.',
+                      style: TextStyle(color: Kc.dim, fontSize: 11),
+                    ),
+                    childrenPadding: const EdgeInsets.only(bottom: 8),
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final id in draft.scenes.keys)
+                              SizedBox(
+                                width: 100,
+                                child: StoryField(
+                                  label: 'visits.$id',
+                                  value: '${_simVisits[id] ?? 0}',
+                                  onChanged: (v) => setState(() {
+                                    final n = int.tryParse(v.trim());
+                                    if (n == null || n <= 0) {
+                                      _simVisits.remove(id);
+                                    } else {
+                                      _simVisits[id] = n;
+                                    }
+                                    _play = null;
+                                    _explored = null;
+                                  }),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                if (p != null) ...[
+                  const SizedBox(height: 6),
+                  const Text('Now', style: TextStyle(color: Kc.muted)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final n in (draft.variables.toList()..sort())) _counter(n, '${p.runner.vars[n] ?? '–'}'),
+                      for (final id in draft.scenes.keys)
+                        if ((p.runner.visits[id] ?? 0) > 0) _counter('visits.$id', '${p.runner.visits[id]}'),
+                      for (final e in p.runner.loopPasses.entries) _counter('loops in ${e.key}', '${e.value}'),
                     ],
                   ),
                 ],
@@ -1428,8 +1671,10 @@ class _Arrow {
 class _MapPainter extends CustomPainter {
   final List<_Arrow> arrows;
   final _EdgeKey? selected;
+  final Set<_EdgeKey> route;
+  final Color routeColor;
   final (Offset, Offset)? connect;
-  _MapPainter({required this.arrows, required this.selected, required this.connect});
+  _MapPainter({required this.arrows, required this.selected, required this.connect, this.route = const {}, this.routeColor = Kc.green});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1445,11 +1690,12 @@ class _MapPainter extends CustomPainter {
     for (final a in arrows) {
       final e = a.edge, g = a.geo;
       final sel = selected == (e.from, e.cue, e.option);
-      final color = actionColor(e.kind);
+      final onRoute = route.contains((e.from, e.cue, e.option));
+      final color = onRoute ? routeColor : actionColor(e.kind);
       final p = Paint()
-        ..color = sel ? color : color.withValues(alpha: 0.75)
+        ..color = sel || onRoute ? color : color.withValues(alpha: 0.75)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = sel ? 3 : 1.7;
+        ..strokeWidth = sel || onRoute ? 3.4 : 1.7;
       final path = Path()..moveTo(g.a.dx, g.a.dy);
       if (g.loop) {
         path.cubicTo(g.a.dx - 6, g.a.dy - 62, g.b.dx + 6, g.b.dy - 62, g.b.dx, g.b.dy);

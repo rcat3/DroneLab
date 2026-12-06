@@ -60,10 +60,16 @@ class StoryPlayback {
   int _next = 0;
 
   /// [facts] are what conditions see from the Vessel's phone (see [storyFacts]); [vars] override the story's
-  /// starting variables.
-  StoryPlayback(this.graph, {Map<String, Object?> facts = const {}, Map<String, Object?> vars = const {}})
-    : runner = StoryRunner(graph, facts: facts) {
+  /// starting variables; [visits] are how many times scenes count as entered before the story begins, to test a
+  /// later-visit path directly (the entry scene's own first visit is added to it).
+  StoryPlayback(
+    this.graph, {
+    Map<String, Object?> facts = const {},
+    Map<String, Object?> vars = const {},
+    Map<String, int> visits = const {},
+  }) : runner = StoryRunner(graph, facts: facts) {
     runner.vars.addAll(vars);
+    runner.visits.addAll(visits);
     _enter(runner.begin());
   }
 

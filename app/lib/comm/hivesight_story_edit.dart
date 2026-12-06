@@ -623,8 +623,11 @@ class StoryDraft {
   // ---------------------------------------------------------------------- simulate
 
   /// Plays the story on a clock, without a Vessel: [facts] and [vars] override what conditions see.
-  StoryPlayback simulate({Map<String, Object?> facts = const {}, Map<String, Object?> vars = const {}}) =>
-      StoryPlayback(toGraph(), facts: facts, vars: vars);
+  StoryPlayback simulate({
+    Map<String, Object?> facts = const {},
+    Map<String, Object?> vars = const {},
+    Map<String, int> visits = const {},
+  }) => StoryPlayback(toGraph(), facts: facts, vars: vars, visits: visits);
 }
 
 /// The values the simulate panel starts with (what a phone with two toys and a half-full battery might say).
