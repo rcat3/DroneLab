@@ -280,6 +280,9 @@ def story_tour():
         "toys_end": [pic(0, "#206080"), say(0.5, "That was with toys."), end(3.0)],
         "forever": [pic(0, "#ff00ff"), say(0.5, "This goes on for ever."), end(3.0)],
     }
+    for sid, ev in scenes.items():      # every scene says its own name (top of the view), so a viewer can follow the path
+        ev.insert(1, {"t": 0.0, "type": "words", "layer": 7, "text": f"scene: {sid}", "fade": 0.5, "size": 0.06, "y": -0.7,
+                      "color": "#ffffff"})
     graph = {"entry": "intro", "vars": {"rounds": 0}, "scenes": {
         "intro": {"next": goto("hub", transition=tr("dissolve", 1.0))},
         "toys": {"next": goto("hub", at="back", cut=True)},
@@ -325,7 +328,7 @@ def main():
     print(f"{p}: {m['length_s']:.0f} s in all, uses {', '.join(m['features'])}")
     graph, scenes = story_tour()
     p = out / "story-tour.hivesight"
-    m = recording.build_story(p, title="Story tour", author=TEST_AUTHOR, author_name="Test Author", graph=graph, scenes=scenes,
+    m = recording.build_story(p, title="Story tour (scene names)", author=TEST_AUTHOR, author_name="Test Author", graph=graph, scenes=scenes,
                               description="Every story action and a transition of each kind (cut, fade, dissolve) on goto, gosub and "
                                           "loop, on plain colours. With no toys: intro, hub, a call to detour, hub again, loopy twice, "
                                           "hub, finale, bridge, outro, bridge, then End 'plain'. With a toy on V1 it goes by the toys "
