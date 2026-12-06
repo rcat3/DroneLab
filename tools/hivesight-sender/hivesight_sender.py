@@ -584,9 +584,9 @@ class Sender:
             await self.notify(f"{name}: {note}")
         if layout.startswith("eq") and not switcher.PROGRAM_360:
             await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
-            layout = {"eqtb": "tb", "eqsbs": "sbs"}.get(layout, "mono")
-        elif layout in ("eqtb", "eqsbs"):
-            await self.notify(f"{name} is a stereo 360 video: a live session shows one eye of it, for now")
+            layout = {"eqtb": "tb", "eqsbs": "sbs", "eq180tb": "tb", "eq180sbs": "sbs"}.get(layout, "mono")
+        elif layout in ("eqtb", "eqsbs", "eq180tb", "eq180sbs"):
+            await self.notify(f"{name} is a stereo 360/180 video: a live session shows one eye of it, for now")
         # Back where it was left, unless it had come to the end
         start = spec["start"] if isinstance(spec.get("start"), (int, float)) else self.switcher.resume.get(name, 0.0)
         if mi.duration_s and start > mi.duration_s - 1.5:
@@ -605,7 +605,7 @@ class Sender:
         layout = im["layout"]
         if layout.startswith("eq") and not switcher.PROGRAM_360:
             await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
-            layout = {"eqtb": "tb", "eqsbs": "sbs"}.get(layout, "mono")
+            layout = {"eqtb": "tb", "eqsbs": "sbs", "eq180tb": "tb", "eq180sbs": "sbs"}.get(layout, "mono")
         try:
             src = await asyncio.get_running_loop().run_in_executor(
                 None, lambda: switcher.ImageSource(name, p, layout, im["zoom"], im["x"], im["y"], im["fit"]))

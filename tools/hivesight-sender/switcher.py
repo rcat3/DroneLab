@@ -128,10 +128,14 @@ def arrange(layout: str, sw: int, sh: int) -> str:
     frame, ending in the appsink 'vsink' (the caller sets its sync)."""
     if PROGRAM_360 and layout.startswith("eq"):     # one picture for both eyes, whole: the phone looks into it
         # (a stereo one plays as its left eye: the live frame has room for one)
-        x, y, w, h = {"eqtb": (0, 0, sw, sh // 2), "eqsbs": (0, 0, sw // 2, sh)}.get(layout, (0, 0, sw, sh))
+        x, y, w, h = {"eqtb": (0, 0, sw, sh // 2), "eqsbs": (0, 0, sw // 2, sh),
+                      "eq180tb": (0, 0, sw, sh // 2), "eq180sbs": (0, 0, sw // 2, sh)}.get(layout, (0, 0, sw, sh))
+        # a 180 picture takes the middle half of the frame (the front half of the sphere), black either side
+        fw = W // 2 if layout.startswith("eq180") else W
+        pad = f"videobox left=-{(W - fw) // 2} right=-{(W - fw) // 2} ! " if fw != W else ""
         return (f"queue max-size-buffers=3 ! videocrop right={max(0, sw - x - w) // 2 * 2} bottom={max(0, sh - y - h) // 2 * 2} ! "
                 f"videoscale add-borders=true ! "
-                f"video/x-raw,width={W},height={H},pixel-aspect-ratio=1/1 ! ")
+                f"video/x-raw,width={fw},height={H},pixel-aspect-ratio=1/1 ! {pad}")
     left, right, stretch = stills.eye_regions(layout, sw, sh)
 
     def eye(r, n):
@@ -541,7 +545,12 @@ class ImageSource(Source):
         if PROGRAM_360 and self.layout.startswith("eq"):
             # a 360 picture fills the frame (a stereo pair gives its left eye: the frame has room for one)
             x, y, w, h = stills.eye_regions(self.layout, self.im.width, self.im.height)[0]
-            rgb = np.asarray(self.im.crop((x, y, x + w, y + h)).resize((W, H), Image.LANCZOS))
+            if self.layout.startswith("eq180"):      # the middle half of the frame: the front half of the sphere
+                part = np.asarray(self.im.crop((x, y, x + w, y + h)).resize((W // 2, H), Image.LANCZOS))
+                rgb = np.zeros((H, W, 3), np.uint8)
+                rgb[:, W // 4:W // 4 + W // 2] = part
+            else:
+                rgb = np.asarray(self.im.crop((x, y, x + w, y + h)).resize((W, H), Image.LANCZOS))
         else:
             rgb = stills.render_program(self.im, self.layout, EYE_W, EYE_H, self.zoom, self.x, self.y, self.fit)
         if rgb.shape[0] < H:        # a 360 session's frame is taller than the eyes: black below them

@@ -596,7 +596,7 @@ class Draft:
             self._only(src, allowed, "picture source")
             aimed = [k for k in ("heading_yaw", "heading_pitch", "carry_yaw", "carry_pitch") if k in src]
             if aimed and not src["layout"].startswith("eq"):
-                raise RecordingError(f"{aimed[0]} is for a 360 picture (layout eq, eqtb or eqsbs)")
+                raise RecordingError(f"{aimed[0]} is for a 360 picture (layout eq, eqtb, eqsbs, eq180, eq180tb or eq180sbs)")
             for k, lim in (("heading_yaw", 180), ("heading_pitch", 90)):
                 if k in src:
                     v = _num(src[k])

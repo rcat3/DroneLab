@@ -27,7 +27,8 @@ MAX_W, MAX_H = 2560, 1440
 #   htb   - half top-bottom (each eye squeezed vertically)
 #   eq    - a 360 picture (equirectangular), one for both eyes: the phone's head tracking looks into it
 #   eqtb, eqsbs - a stereo 360 picture: left eye on top / on the left, right eye below / on the right
-LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb", "eq", "eqtb", "eqsbs")
+#   eq180, eq180tb, eq180sbs - the same for 180 (the front half of the sphere, a square frame per eye; black behind)
+LAYOUTS = ("mono", "sbs", "hsbs", "tb", "htb", "eq", "eqtb", "eqsbs", "eq180", "eq180tb", "eq180sbs")
 
 
 @dataclass
@@ -137,13 +138,16 @@ def guess_layout(name: str, width: int, height: int) -> str:
 
 
 def shape_note(layout: str, width: int, height: int) -> str | None:
-    """Why a 360 layout looks wrong for a picture of this shape, or None. A mono 360 picture is 2:1, a stereo pair of
+    """Why a 360 (or 180) layout looks wrong for a picture of this shape, or None. A mono 360 picture is 2:1, a stereo pair of
     them one above the other is square and side by side is 4:1; anything else is a layout that was set for another file."""
     if not height or not layout.startswith("eq"):
         return None
     shape = {"eq": (2.0, "2:1", "a stereo pair is square (Stereo 360°, top / bottom) or 4:1 (side by side)"),
              "eqtb": (1.0, "square", "a mono 360 picture is 2:1 (360°)"),
-             "eqsbs": (4.0, "4:1", "a mono 360 picture is 2:1 (360°), a stacked pair is square (top / bottom)")}[layout]
+             "eqsbs": (4.0, "4:1", "a mono 360 picture is 2:1 (360°), a stacked pair is square (top / bottom)"),
+             "eq180": (1.0, "square", "a mono 180 picture is square, a side-by-side pair 2:1"),
+             "eq180tb": (0.5, "1:2", "a stacked pair of 180 pictures is 1:2 (tall), a mono one is square"),
+             "eq180sbs": (2.0, "2:1", "a side-by-side pair of 180 pictures is 2:1, a mono one is square")}[layout]
     if abs(width / height / shape[0] - 1) < 0.1:
         return None
     return f"{width}x{height} isn't {shape[1]}, which this 360 layout needs: {shape[2]}"
