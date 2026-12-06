@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import sys
 from typing import Any, Callable
 
@@ -45,7 +46,7 @@ import jobs
 import speech
 import story as storymod
 from authoring import Draft, Options
-from authoring_story import StoryDraft
+from authoring_story import StoryDraft, open_file, recordings_folder_listing
 from recording import RecordingError
 
 DRAFT = {"type": "string", "description": "the draft's name (default: the one used last)"}
@@ -163,6 +164,21 @@ TOOLS: dict[str, tuple[str, dict]] = {
                       obj({"file": {"type": "string"}, "frames": {"type": "integer", "minimum": 1, "maximum": 9}}, ["file"])),
     "validate": ("Check the whole draft: errors that stop it being saved, and warnings. Also its length and what it uses.",
                  obj({"draft": DRAFT})),
+    "list_recordings": ("The saved recordings and stories in the folder `save` writes to (and the Guide's editor saves to): "
+                        "file name, title, whether it is a story, length, and whether you made it. Open one with open_story "
+                        "or open_recording to change it.", obj({})),
+    "open_recording": ("Open a saved recording (one scene) as a draft to change: its cues, effects (as effect clips again) and "
+                       "pictures' moves come back as the editor reads them, and its media is copied out of the file. `save` then "
+                       "writes a NEW file (never over the old one), signed with the Guide's key. Works on files made in the "
+                       "Guide's editor or by this server.",
+                       obj({"file": {"type": "string", "description": "a file name from list_recordings, e.g. Calm.hivesight"},
+                            "name": {"type": "string", "description": "the draft's name (default: the file's)"},
+                            "replace": {"type": "boolean", "description": "throw away a draft that has this name (default false)"}}, ["file"])),
+    "open_story": ("Open a saved story as a draft to change, like open_recording: its scenes, exits, variables, cues and the map's "
+                   "layout all come back, and `scene` tools work on its scenes. A story made in the Guide's story editor opens "
+                   "here. `save` writes a NEW file.",
+                   obj({"file": {"type": "string", "description": "a file name from list_recordings"},
+                        "name": {"type": "string"}, "replace": {"type": "boolean"}}, ["file"])),
     # ---- stories: recordings that branch (a graph of scenes)
     "new_story": ("Start an interactive recording (a story): a graph of scenes, each an ordinary timeline, that branches on "
                   "choices. It starts with one scene (`entry`). Then add_scene, fill each scene with the usual tools (give "
@@ -288,6 +304,11 @@ def reference(o: Options) -> str:
             "answers with a job id at once; keep working, check job_status now and then (it shows what the command has "
             "printed), and when the job is done its file is in the draft. cancel_job stops one. A job goes on if this "
             "server is restarted." if o.generators else "")),
+        "",
+        "## Changing a saved file",
+        "`list_recordings` shows the recordings and stories in the folder `save` writes to (the Guide's editor saves there too); "
+        "`open_recording` and `open_story` read one into a draft (media copied out, effects as clips again) so you can add, "
+        "remove or change cues and save it as a NEW file. The original is never touched. Someone else's file would be saved signed as you.",
         "",
         "## Stories (a recording that branches)",
         "A story is a graph of scenes, like a choose-your-own-adventure book. Each scene is an ordinary timeline (everything above "
@@ -539,6 +560,18 @@ class Author:
             self.last = d.name
             d.set_info(a.get("title"), a.get("description"), a.get("on_end"))
             return d.summary()
+        if tool == "list_recordings":
+            return recordings_folder_listing(o)
+        if tool in ("open_story", "open_recording"):
+            kind = StoryDraft if tool == "open_story" else Draft
+            stem = a.get("name") or str(a.get("file", "")).removesuffix(".hivesight")
+            stem = re.sub(r"[^A-Za-z0-9._-]", "_", stem)[:60]
+            self._free_name(stem, kind)
+            d, notes = open_file(o, a.get("file"), a.get("name"), "story" if tool == "open_story" else "recording",
+                                 bool(a.get("replace")), lambda n: n in self.drafts or n in Draft.names(o) or n in StoryDraft.names(o))
+            self.drafts[d.name] = d
+            self.last = d.name
+            return {**notes, "draft": d.name, **d.summary()}
         if tool == "new_story":
             name = a.get("name")
             if not isinstance(name, str) or not name.strip():
