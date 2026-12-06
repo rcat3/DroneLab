@@ -16,7 +16,7 @@ So there are three things you can do, alone or together:
 |---|---|
 | **Be guided** | Put on the headset and let a Guide take you somewhere: live, from a friend or partner in the room, or from a recording you were sent, found or made.  See [Being guided](being-guided.md). |
 | **Guide someone** | Run a live session for a Vessel on the same network, from the Guide control panel on a Linux computer.  See [Guiding](guiding.md). |
-| **Make experiences** | Record a session as you run it, edit it on a timeline, or have an AI build one from an idea, then share it with a QR code.  See [Recordings](recordings.md) and [AI guides](ai-guides.md). |
+| **Make experiences** | Record a session as you run it, edit it on a timeline, or have an AI build one from an idea, then share it with a QR code.  A recording can even branch, like a choose-your-own-adventure.  See [Recordings](recordings.md), [Stories](stories.md) and [AI guides](ai-guides.md). |
 
 Recordings are signed files, from a few kilobytes for words and settings to a few gigabytes for a video.  You can make them for other people, play other people's, or play ones a script made for you alone.
 
@@ -60,5 +60,6 @@ For a minimalist configuration, the display unit isn't needed for HiveSight at a
 - [Being guided](being-guided.md): joining a session, playing a recording, leaving, and what you can switch off.
 - [Guiding](guiding.md): setting up the Guide, inviting a Vessel, running the controls.
 - [Recordings](recordings.md): playing, making, editing and sharing them.
+- [Stories](stories.md): recordings that branch, on choices, toys, the time and what's happened so far.
 - [AI guides](ai-guides.md): scripts, AI clients, and building a recording from an idea.
 - [HiveSight in the developer docs](../development/README.md): the recording format, the sender, the API.
