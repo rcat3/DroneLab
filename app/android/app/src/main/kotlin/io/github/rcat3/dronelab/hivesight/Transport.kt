@@ -156,7 +156,12 @@ class Transport(private val a: Activity, private val h: Host) {
                 override fun run() {
                     if (d.isShowing) {
                         if (!dragging) {
-                            bar?.progress = (h.position * 10).toInt().coerceIn(0, bar?.max ?: 0)
+                            // a story's scenes have their own lengths, and the one playing changes at a jump
+                            bar?.let { b ->
+                                val m = (h.duration * 10).toInt().coerceAtLeast(1)
+                                if (b.max != m) b.max = m
+                                b.progress = (h.position * 10).toInt().coerceIn(0, m)
+                            }
                             timeLabel?.text = "${clock(h.position)} / ${clock(h.duration)}"
                         }
                         ui.postDelayed(this, 250)
