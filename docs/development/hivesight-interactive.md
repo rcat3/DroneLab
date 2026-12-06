@@ -56,7 +56,7 @@ timeout). The first option whose condition holds is taken.
 `session_s`, `elapsed`, `remaining`; the story's own `vars`; `visits.<scene>` (times entered).
 A missing value fails every comparison except `!=`/`== null`. Text ignores case.
 
-Later phases: head/IMU, speech (`in.*` inputs, answer windows). See the plan in the notes.
+Planned: seamless transitions between scenes (preloaded videos, optional fade or dissolve per jump), then head/IMU and speech (`in.*` inputs, answer windows). See the plan in the notes.
 
 ## The story map editor
 
