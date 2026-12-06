@@ -325,7 +325,7 @@ class Pictures(
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1
             // A 360 picture is spread over the whole sphere, so it gets more pixels (a stereo pair is two of them)
-            val limit = when (src.optString("layout", "mono")) { "eq" -> 6144; else -> 4096 }
+            val limit = when (src.optString("layout", "mono")) { "eq", "eq180" -> 6144; else -> 4096 }
             while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit) sample *= 2
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
             if (bmp == null) { sl.mode = 0; return }
