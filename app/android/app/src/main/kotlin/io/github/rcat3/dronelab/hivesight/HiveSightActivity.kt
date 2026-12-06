@@ -17,6 +17,7 @@ import android.os.PowerManager
 import androidx.annotation.RequiresApi
 import android.view.Gravity
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -119,6 +120,8 @@ class HiveSightActivity : Activity() {
             beatHz = { if (::audio.isInitialized) audio.currentBeatHz else 0f },
             onSurfaceReady = { decoder.surface = it },
             requestRender = { glView.requestRender() })
+        // Picking an option by looking at it: a short buzz
+        renderer.onMenuPick = { ui.post { glView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) } }
         if (playing) {
             val zip = intent.getStringExtra("file")
             val ranges = runCatching {
@@ -409,7 +412,8 @@ class HiveSightActivity : Activity() {
         return Player(r, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
             toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } }, startHeld = held,
             onCut = ::cutScene, factsOf = { Vars.storyFacts(Vars.snapshot()) },
-            onScene = { sc -> if (!story!!.isSingle) Vars.lengthSeconds = sc.length })
+            onScene = { sc -> if (!story!!.isSingle) Vars.lengthSeconds = sc.length },
+            menuOf = { renderer.menu })
     }
 
     /** Begins the recording again from the start: what it had showing, saying and playing is cleared first. */

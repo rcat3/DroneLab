@@ -340,7 +340,7 @@ def reference(o: Options) -> str:
         "choice is put to the viewer instead: every option whose condition holds is shown (give each a `label` up to 32 letters "
         "and/or an `icon` from " + ", ".join(storymod.STORY_ICONS) + "; at most 4 options; `yaw`/`pitch` degrees move one) and the "
         "viewer picks by looking at it for `dwell` seconds; if nothing is picked in `window` seconds, or the scene ends, the default "
-        "is taken. The scene plays on meanwhile. NOT DRAWN BY THE PHONE YET: for now an asked choice takes its default). "
+        "is taken. The scene plays on meanwhile; with no head sensor the default is taken at once). "
         "Cues that only run the story (set_var, jump, choice) never run again when a jump brings a scene's earlier state up.",
         "- Conditions: `toy_count >= 2 and battery > 20`, `visits.intro == 0`, `not charging`, `name contains \"a\"`; and, or, not "
         "(&&, ||, !), == != < <= > >= contains, parentheses, numbers, \"text\", true false null. Facts: " + ", ".join(storymod.FACT_NAMES)
