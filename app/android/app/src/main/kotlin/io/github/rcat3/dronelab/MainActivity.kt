@@ -34,6 +34,54 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         requestLocalNetworkIfNeeded()
+        receive(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receive(intent)
+    }
+
+    // A file sent to the app (the share panel, an attachment): copied to the cache in pieces, then handed to Dart
+    // on "dronelab/incoming" once it's listening. The iPhone's equivalent would be a document type and
+    // application(_:open:options:).
+    private var incoming: MethodChannel? = null
+    private var incomingReady = false
+    private val incomingQueue = mutableListOf<Pair<String, Boolean>>()
+
+    private fun receive(intent: Intent?) {
+        val uri: android.net.Uri = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, android.net.Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            else -> null
+        } ?: return
+        intent?.action = null  // not again after a rotation
+        Thread {
+            val item = try {
+                val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                    ?.substringAfterLast('/')?.replace("..", "_")?.ifBlank { null } ?: "received.hivesight"
+                val dir = java.io.File(cacheDir, "picked/${java.util.UUID.randomUUID()}").apply { mkdirs() }
+                val out = java.io.File(dir, name)
+                (contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file can't be opened")).use { i ->
+                    out.outputStream().use { o -> i.copyTo(o, 1 shl 20) }
+                }
+                Pair(out.path, true)
+            } catch (e: Exception) {
+                Pair(e.message ?: "unknown error", false)
+            }
+            runOnUiThread {
+                if (incomingReady) deliver(item) else incomingQueue.add(item)
+            }
+        }.start()
+    }
+
+    private fun deliver(item: Pair<String, Boolean>) {
+        incoming?.invokeMethod(if (item.second) "file" else "problem", item.first)
     }
 
     /**
@@ -208,6 +256,18 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+        incoming = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/incoming").also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                if (call.method == "ready") {
+                    incomingReady = true
+                    incomingQueue.forEach { deliver(it) }
+                    incomingQueue.clear()
+                    result.success(null)
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         // The phone, for the About page
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/device").setMethodCallHandler { call, result ->
             if (call.method == "info") {
@@ -223,7 +283,8 @@ class MainActivity : FlutterActivity() {
         }
         // Files to import, copied to the cache in pieces: the file_selector plugin reads the whole file into
         // memory, which fails for recordings of a few hundred MB
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/pick").setMethodCallHandler { call, result ->
+        pickChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/pick")
+        pickChannel!!.setMethodCallHandler { call, result ->
             if (call.method == "files") {
                 if (pickResult != null) {
                     result.error("busy", "Already picking a file", null)
@@ -294,10 +355,31 @@ class MainActivity : FlutterActivity() {
                         val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
                             ?.use { if (it.moveToFirst()) it.getString(0) else null }
                             ?.substringAfterLast('/')?.replace("..", "_")?.ifBlank { null } ?: "picked"
+                        val total = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
+                            ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else -1L } ?: -1L
                         val dir = java.io.File(cacheDir, "picked/${java.util.UUID.randomUUID()}").apply { mkdirs() }
                         val out = java.io.File(dir, name)
+                        // Tell Dart how far the copy has got (it can be gigabytes), about every 100 ms
+                        var done = 0L
+                        var told = 0L
+                        fun tell(force: Boolean) {
+                            val now = System.currentTimeMillis()
+                            if (!force && now - told < 100) return
+                            told = now
+                            runOnUiThread { pickChannel?.invokeMethod("progress", mapOf("name" to name, "done" to done, "total" to total)) }
+                        }
+                        tell(true)
                         (contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file can't be opened")).use { i ->
-                            out.outputStream().use { o -> i.copyTo(o, 1 shl 20) }
+                            out.outputStream().use { o ->
+                                val buf = ByteArray(1 shl 20)
+                                while (true) {
+                                    val n = i.read(buf)
+                                    if (n < 0) break
+                                    o.write(buf, 0, n)
+                                    done += n
+                                    tell(false)
+                                }
+                            }
                         }
                         out.path
                     }
@@ -315,6 +397,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private var pickResult: MethodChannel.Result? = null
+    private var pickChannel: MethodChannel? = null
 
     private fun press(keyCode: Int) {
         channel?.invokeMethod("press", keyCode)

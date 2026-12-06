@@ -215,7 +215,11 @@ class Recording {
 
   /// Checks every file's size and hash (once, when imported): the media can
   /// be gigabytes, so it's read in pieces.
-  Future<void> verifyFiles() async {
+  ///
+  /// [onProgress] hears the bytes checked so far and the total.
+  Future<void> verifyFiles({void Function(int done, int total)? onProgress}) async {
+    final total = _files.keys.fold<int>(0, (a, k) => a + _entries[k]!.size);
+    var checked = 0;
     final f = await File(path).open();
     try {
       for (final e in _files.entries) {
@@ -229,6 +233,8 @@ class Recording {
           if (chunk.isEmpty) throw RecordingException('${e.key} is cut short');
           input.add(chunk);
           left -= chunk.length;
+          checked += chunk.length;
+          onProgress?.call(checked, total);
         }
         input.close();
         if (sink.digest.toString() != e.value['sha256']) throw RecordingException('${e.key} has been altered');
@@ -312,9 +318,9 @@ class Recording {
   }
 
   /// Copies [source] in (after checking it all), as the recording it is.
-  static Future<Recording> import(String source) async {
+  static Future<Recording> import(String source, {void Function(int done, int total)? onProgress}) async {
     final r = await Recording.open(source);
-    await r.verifyFiles();
+    await r.verifyFiles(onProgress: onProgress);
     final dest = '${(await folder()).path}/${_safe(r.id)}.hivesight';
     if (source != dest) await File(source).copy(dest);
     return Recording.open(dest);
@@ -323,10 +329,10 @@ class Recording {
   /// A recording that has been downloaded to [part] (a file inside [folder], so it can be moved in
   /// without copying): checked in full, then kept as the recording it is. The file is gone if it
   /// isn't one.
-  static Future<Recording> importDownloaded(String part) async {
+  static Future<Recording> importDownloaded(String part, {void Function(int done, int total)? onProgress}) async {
     try {
       final r = await Recording.open(part);
-      await r.verifyFiles();
+      await r.verifyFiles(onProgress: onProgress);
       final dest = '${(await folder()).path}/${_safe(r.id)}.hivesight';
       await File(part).rename(dest);
       return await Recording.open(dest);

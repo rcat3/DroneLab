@@ -10,6 +10,7 @@ import 'comm/linux_pairing.dart';
 import 'comm/notifier.dart';
 import 'comm/release_check.dart';
 import 'ui/firmware_ui.dart';
+import 'ui/incoming_recording.dart';
 import 'ui/pairing_code.dart';
 import 'ui/call_ui.dart';
 import 'ui/splash.dart';
@@ -80,6 +81,7 @@ void main(List<String> args) {
     comm.notifier.askPermission();
   });
   releaseCheck.start();
+  listenForIncomingRecordings();
   runApp(DroneLabApp(comm: comm));
 }
 

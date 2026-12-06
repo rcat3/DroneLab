@@ -6,7 +6,9 @@ library;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:file_selector/file_selector.dart' show XTypeGroup;
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../comm/hivesight_export.dart';
 import '../../comm/hivesight_guide.dart';
@@ -16,6 +18,7 @@ import '../../comm/hivesight_story_edit.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_trim.dart';
 import '../hivesight_share_dialog.dart';
+import '../pick_big_files.dart';
 import '../theme.dart';
 import 'export_video_dialog.dart';
 import 'progress_dialog.dart';
@@ -66,6 +69,27 @@ Future<String> _freePath(String folder, String name, {String? except}) async {
     n++;
   }
   return candidate;
+}
+
+/// Copies the recording at [src] into the recordings folder once it checks out, and returns it. A picked or
+/// received file on Android is a temporary copy, deleted afterwards. Throws a [RecordingException] if it isn't a
+/// recording this app can use.
+Future<Recording> importRecordingFile(String src) async {
+  try {
+    final r = await Recording.open(src);
+    final folder = await recordingsFolder();
+    await Directory(folder).create(recursive: true);
+    final dest = await _freePath(folder, _safeName(r.title));
+    await File(src).copy('$dest.part');
+    await File('$dest.part').rename(dest);
+    return r;
+  } finally {
+    if (Platform.isAndroid) {
+      try {
+        await File(src).delete();
+      } catch (_) {}
+    }
+  }
 }
 
 class RecordingsManagerPage extends StatefulWidget {
@@ -134,6 +158,43 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
   }
 
   Future<void> _share(Recording r) => showShareDialog(context, r);
+
+  /// Hands the file to the system's share panel (mail, Drive, Dropbox, a messenger...).
+  Future<void> _shareFile(_Item i) async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(i.path, mimeType: 'application/octet-stream')],
+          title: i.r?.title,
+          subject: i.r?.title,
+        ),
+      );
+    } catch (e) {
+      _say("Couldn't share it: $e");
+    }
+  }
+
+  /// Picks a recording someone sent and copies it into the recordings folder, once it checks out.
+  Future<void> _import() async {
+    final List<String> picked;
+    try {
+      picked = await pickBigFiles(
+        groups: const [XTypeGroup(label: 'HiveSight recordings', extensions: ['hivesight'])],
+      );
+    } catch (e) {
+      _say("Couldn't read that file: $e");
+      return;
+    }
+    if (picked.isEmpty) return;
+    try {
+      _say('Added "${(await importRecordingFile(picked.first)).title}" to your recordings.');
+    } on RecordingException catch (e) {
+      _say("That isn't a recording this app can use: $e");
+    } on FileSystemException catch (e) {
+      _say("Couldn't copy it: ${e.osError?.message ?? e.message}");
+    }
+    await _load();
+  }
 
   /// Opens the story map with this recording as its first scene.
   Future<void> _makeInteractive(_Item i) async {
@@ -474,6 +535,11 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             icon: const Icon(Icons.folder_open),
             label: const Text('Open recording…'),
           ),
+          TextButton.icon(
+            onPressed: _import,
+            icon: const Icon(Icons.download),
+            label: const Text('Import…'),
+          ),
           IconButton(
             tooltip: 'Look again',
             icon: const Icon(Icons.refresh),
@@ -565,6 +631,8 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                 _open(i);
               case 'share':
                 _share(r);
+              case 'sharefile':
+                _shareFile(i);
               case 'rename':
                 _rename(i);
               case 'interactive':
@@ -587,6 +655,10 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             const PopupMenuItem(
               value: 'share',
               child: Text('Share with a code…'),
+            ),
+            const PopupMenuItem(
+              value: 'sharefile',
+              child: Text('Share the file…'),
             ),
             PopupMenuItem(
               value: 'rename',
