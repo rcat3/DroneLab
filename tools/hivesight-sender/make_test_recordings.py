@@ -12,6 +12,7 @@ person every time you make them). Three recordings:
   pictures     colours, a still and a short video (test pattern), through cuts and fades
   toys         vibration on V1 in steps, with words (a unit with a toy on V1 needed)
   story        branching: a choice on the toys connected, a marker jump, a loop and two ends
+  story-tour   every story action and a transition of each kind, on colour pictures (no media), ends 'plain' or 'with toys'
   sound        a video with its own beeps, two music tones crossfading, and a voice (tone) track
 """
 from __future__ import annotations
@@ -219,6 +220,80 @@ def story():
                    "fin": {"start": {}, "events": fin}}
 
 
+def story_tour():
+    """A story that uses every action (goto, gosub with and without `then`, return, loop with a count and for ever, end,
+    stop, continue), every transition effect on goto, gosub and loop, markers, set_var (value and add), choices on facts,
+    variables and `visits.`, and a jump to a marker. (Counters that grow round a cycle are kept out of its conditions: the
+    editor's Explore every path follows every option, and a count with no top would never close its state space.) Colour pictures only, so the file is tiny. With no toys it goes
+    intro, hub, (hub's call to detour), hub, loopy twice, hub, finale, bridge, outro, bridge and ends 'plain'; with a
+    toy on V1 it goes intro, toys, hub... and ends 'with toys'. Returns (graph, scenes)."""
+    def pic(t, rgb):
+        return {"t": t, "type": "picture", "source": {"kind": "color", "rgb": rgb}, "transition": {"effect": "cut", "s": 0}}
+
+    def say(t, text, layer=0):
+        return {"t": t, "type": "words", "layer": layer, "text": text, "fade": 0.5, "size": 0.1}
+
+    def tr(effect, s=0.0):
+        return {"effect": effect, "s": s}
+
+    goto = lambda scene, **kw: {"do": "goto", "scene": scene, **kw}
+    clear = lambda t: {"t": t, "type": "words_clear", "fade": 0.5}
+    end = lambda t: {"t": t, "type": "end"}
+    scenes = {
+        "intro": [pic(0, "#802020"), {"t": 1.0, "type": "marker", "name": "mid"},
+                  {"t": 1.0, "type": "set_var", "name": "mood", "value": "calm"},
+                  {"t": 1.0, "type": "set_var", "name": "rounds", "add": 1},
+                  say(1.5, "Story tour. {{toy_count}} toys."),
+                  {"t": 2.5, "type": "choice", "options": [
+                      {"when": "toy_count >= 1", "do": goto("toys", transition=tr("fade", 1.0))},
+                      {"when": "name == \"forever\"", "do": goto("forever")}],
+                   "default": {"do": "continue"}},
+                  clear(4.0), end(5.0)],
+        "toys": [pic(0, "#204080"), say(0.5, "The toys way."), {"t": 1.0, "type": "toys", "v": vibe(15)},
+                 {"t": 3.0, "type": "toys", "v": vibe(0)},
+                 # a loop from a cue: this scene twice (a cut), then on to the hub's marker
+                 {"t": 3.5, "type": "jump", "do": {"do": "loop", "scene": "toys", "count": 2, "transition": tr("cut"),
+                                                   "then": goto("hub", at="back", cut=True)}},
+                 end(4.0)],
+        "hub": [pic(0, "#206020"), {"t": 1.0, "type": "marker", "name": "back"},
+                {"t": 1.0, "type": "set_var", "name": "mood", "value": "busy"},
+                {"t": 1.5, "type": "jump", "do": {"do": "continue"}},
+                say(2.0, "Visit {{mood}}"),
+                {"t": 3.0, "type": "choice", "options": [
+                    {"when": "visits.hub == 1", "do": {"do": "gosub", "scene": "detour", "transition": tr("fade", 0.5)}},
+                    {"when": "visits.hub == 2", "do": goto("loopy", transition=tr("dissolve", 2.0))},
+                    {"when": "visits.hub >= 3 or mood == \"gone\" or battery < 5", "do": goto("finale", at="coda", transition=tr("fade", 1.5))}],
+                 "default": {"do": "continue"}},
+                clear(5.0), end(6.0)],
+        "detour": [pic(0, "#808020"), say(0.5, "A detour, called from hub."), {"t": 2.0, "type": "jump", "do": {"do": "return"}},
+                   end(3.0)],
+        "loopy": [pic(0, "#802080"), say(0.5, "Going round."), end(3.0)],
+        "finale": [pic(0, "#e0e0e0"), say(1.0, "The finale."), {"t": 4.0, "type": "marker", "name": "coda"},
+                   say(4.5, "Coda."),
+                   {"t": 6.0, "type": "choice", "options": [
+                       {"when": "toy_count >= 1", "do": goto("toys_end", transition=tr("cut"))}],
+                    "default": {"do": "gosub", "scene": "bridge", "transition": tr("cut"), "then": goto("outro")}},
+                   end(8.0)],
+        "bridge": [pic(0, "#000000"), say(0.5, "A bridge."), end(2.0)],
+        "outro": [pic(0, "#404040"), say(0.5, "Nearly over."), end(3.0)],
+        "toys_end": [pic(0, "#206080"), say(0.5, "That was with toys."), end(3.0)],
+        "forever": [pic(0, "#ff00ff"), say(0.5, "This goes on for ever."), end(3.0)],
+    }
+    graph = {"entry": "intro", "vars": {"rounds": 0}, "scenes": {
+        "intro": {"next": goto("hub", transition=tr("dissolve", 1.0))},
+        "toys": {"next": goto("hub", at="back", cut=True)},
+        "hub": {"next": goto("hub", cut=True)},
+        "detour": {},
+        "loopy": {"next": {"do": "loop", "count": 2, "transition": tr("fade", 0.5), "then": goto("hub")}},
+        "finale": {"next": {"do": "stop"}},
+        "bridge": {"next": {"do": "return"}},
+        "outro": {"next": {"do": "gosub", "scene": "bridge", "transition": tr("dissolve", 1.0), "then": {"do": "end", "name": "plain"}}},
+        "toys_end": {"next": {"do": "end", "name": "with toys"}},
+        "forever": {"next": {"do": "loop", "transition": tr("dissolve", 0.5)}},
+    }}
+    return graph, {sid: {"start": {}, "events": ev} for sid, ev in scenes.items()}
+
+
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
     out.mkdir(parents=True, exist_ok=True)
@@ -247,6 +322,14 @@ def main():
                                           "whether the yellow EARLY CUE shows on the plain way (cut) and the toys way (carry on).",
                               origin="script")
     print(f"{p}: {m['length_s']:.0f} s in all, uses {', '.join(m['features'])}")
+    graph, scenes = story_tour()
+    p = out / "story-tour.hivesight"
+    m = recording.build_story(p, title="Story tour", author=TEST_AUTHOR, author_name="Test Author", graph=graph, scenes=scenes,
+                              description="Every story action and a transition of each kind (cut, fade, dissolve) on goto, gosub and "
+                                          "loop, on plain colours. With no toys: intro, hub, a call to detour, hub again, loopy twice, "
+                                          "hub, finale, bridge, outro, bridge, then End 'plain'. With a toy on V1 it goes by the toys "
+                                          "scene and ends 'with toys'.", origin="script")
+    print(f"{p}: {m['length_s']:.0f} s in all, {len(scenes)} scenes, {p.stat().st_size // 1024} KB")
     with tempfile.TemporaryDirectory() as work:
         tl, media = sound(Path(work))
         p = out / "sound.hivesight"
