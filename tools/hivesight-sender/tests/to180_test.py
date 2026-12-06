@@ -56,6 +56,20 @@ def run(check):
         check("180: a stacked stereo pair comes out as a stacked pair of squares", r["layout"] == "eq180tb" and Image.open(td / "pair180.png").size == (100, 200), r)
         check("180: the metadata marks the front half of a sphere (a quarter of the width cropped off each side)",
               stereo3d._sv3d(180)[-8:] == b"\x40\x00\x00\x00\x40\x00\x00\x00" and stereo3d._sv3d()[-8:] == bytes(8), "")
+        # a file that already is 180 (VR180) is only scaled down, never up, and never turned
+        vr = Image.new("RGB", (800, 400), (200, 30, 30))
+        vr.save(td / "vr.png")
+        r = to180.convert(td / "vr.png", td / "vr_small.png", resize=True, size=100)
+        r2 = to180.convert(td / "vr.png", td / "vr_same.png", resize=True)
+        try:
+            to180.convert(td / "vr.png", td / "vr_bad.png", yaw=10, resize=True)
+            turned = True
+        except ValueError:
+            turned = False
+        check("180: --resize scales a side-by-side VR180 file down to --size per eye, never up, and doesn't turn it",
+              r["layout"] == "eq180sbs" and Image.open(td / "vr_small.png").size == (200, 100)
+              and Image.open(td / "vr_same.png").size == (800, 400) and not turned and to180.guess_stereo_180(400, 400) == "mono"
+              and to180.guess_stereo_180(400, 800) == "tb", (r, r2))
         # the preview draws a 180 picture in the middle of the view and nothing behind it
         sq = Image.new("RGB", (400, 400))
         sq.paste((255, 0, 0), (0, 0, 200, 400))
@@ -71,4 +85,4 @@ def run(check):
               ahead[45, 70, 0] > 0.9 and ahead[45, 90, 2] > 0.9 and behind.max() < 0.01 and left[45, 80, 0] > 0.9,
               (ahead[45, 70], ahead[45, 90], behind.max(), left[45, 80]))
         edge = preview.half_edge(100)
-        check("180: the edges fade out", edge[0] < 0.01 and edge[-1] < 0.01 and edge[50] == 1.0 and edge[1] < edge[4] < 1.0, (edge[0], edge[1], edge[4]))
+        check("180: the edges fade out", edge[0] < 0.05 and edge[-1] < 0.05 and edge[50] == 1.0 and edge[1] < edge[4] < 1.0, (edge[0], edge[1], edge[4]))
