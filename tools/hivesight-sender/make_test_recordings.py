@@ -9,6 +9,7 @@ person every time you make them). Three recordings:
   breathing    settings only: the spiral swells and fades, beats come in
   words        words typed on and cleared over a slow glow
   light pulse  the same with the light pulse in it, to try the consent step
+  colors       the simplest test: solid red, green, blue, with and without setting the picture level
   pictures     colours, a still and a short video (test pattern), through cuts and fades
   toys         vibration on V1 in steps, with words (a unit with a toy on V1 needed)
   story        branching: a choice on the toys connected, a marker jump, a loop and two ends
@@ -280,9 +281,10 @@ def story_tour():
         "toys_end": [pic(0, "#206080"), say(0.5, "That was with toys."), end(3.0)],
         "forever": [pic(0, "#ff00ff"), say(0.5, "This goes on for ever."), end(3.0)],
     }
-    for sid, ev in scenes.items():      # every scene says its own name (top of the view), so a viewer can follow the path
-        ev.insert(1, {"t": 0.0, "type": "words", "layer": 7, "text": f"scene: {sid}", "fade": 0.5, "size": 0.06, "y": -0.7,
-                      "color": "#ffffff"})
+    for sid, ev in scenes.items():      # every scene's own words start with its name, so a viewer can follow the path
+        for e in ev:
+            if e["type"] == "words" and e.get("layer", 0) == 0:
+                e["text"] = f"[{sid}] {e['text']}"
     graph = {"entry": "intro", "vars": {"rounds": 0}, "scenes": {
         "intro": {"next": goto("hub", transition=tr("dissolve", 1.0))},
         "toys": {"next": goto("hub", at="back", cut=True)},
@@ -296,6 +298,23 @@ def story_tour():
         "forever": {"next": {"do": "loop", "transition": tr("dissolve", 0.5)}},
     }}
     return graph, {sid: {"start": {}, "events": ev} for sid, ev in scenes.items()}
+
+
+def colors():
+    """The simplest picture test: solid colours, nothing else. Part A (0-9 s) is picture cues only; part B (9-18 s) sets the
+    picture's level (fx.fade) to full first. If A is black and B is coloured the level is the cause."""
+    def pic(t, rgb, effect="cut", s=0.0):
+        return {"t": t, "type": "picture", "source": {"kind": "color", "rgb": rgb}, "transition": {"effect": effect, "s": s}}
+
+    def say(t, text):
+        return {"t": t, "type": "words", "layer": 0, "text": text, "fade": 0.3, "size": 0.1}
+
+    ev = [pic(0.0, 0xFF0000), say(0.5, "A: red"), pic(3.0, 0x00FF00), say(3.5, "A: green"),
+          pic(6.0, 0x0000FF, "fade", 1.0), say(6.5, "A: blue (a fade)"),
+          {"t": 9.0, "type": "set", "path": "fx.fade", "value": 1.0},
+          pic(9.0, 0xFF0000), say(9.5, "B: red, after fx.fade = 1"), pic(12.0, 0x00FF00), say(12.5, "B: green"),
+          pic(15.0, 0xFFFF00), say(15.5, "B: yellow"), {"t": 18.0, "type": "end"}]
+    return {"start": {}, "events": ev}
 
 
 def main():
@@ -313,6 +332,11 @@ def main():
         m = recording.build(p, title=title, author=TEST_AUTHOR, author_name="Test Author", timeline=tl,
                             description=about, origin="script")
         print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features']) or 'settings only'}")
+    p = out / "colors.hivesight"
+    m = recording.build(p, title="Colour test", author=TEST_AUTHOR, author_name="Test Author", timeline=colors(),
+                        description="Solid colours only. 0-9 s: red, green, blue with picture cues alone. 9-18 s: the same after "
+                                    "setting the picture level to full. Each says which it is.", origin="script")
+    print(f"{p}: {m['length_s']:.0f} s")
     p = out / "toys.hivesight"
     m = recording.build(p, title="Toys", author=TEST_AUTHOR, author_name="Test Author", timeline=toys(),
                         description="Vibration on V1 at a low level, then higher, then stopped, with words. Needs a unit with a "
@@ -328,7 +352,7 @@ def main():
     print(f"{p}: {m['length_s']:.0f} s in all, uses {', '.join(m['features'])}")
     graph, scenes = story_tour()
     p = out / "story-tour.hivesight"
-    m = recording.build_story(p, title="Story tour (scene names)", author=TEST_AUTHOR, author_name="Test Author", graph=graph, scenes=scenes,
+    m = recording.build_story(p, title="Story tour (names in text)", author=TEST_AUTHOR, author_name="Test Author", graph=graph, scenes=scenes,
                               description="Every story action and a transition of each kind (cut, fade, dissolve) on goto, gosub and "
                                           "loop, on plain colours. With no toys: intro, hub, a call to detour, hub again, loopy twice, "
                                           "hub, finale, bridge, outro, bridge, then End 'plain'. With a toy on V1 it goes by the toys "
