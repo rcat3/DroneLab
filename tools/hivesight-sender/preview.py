@@ -467,7 +467,7 @@ class Renderer:
                 fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
             if layout.startswith("eq"):
                 region = img.crop(eye_box(layout, *img.size, self._pic_eye))
-                return self._sphere(region) if self.part == "sphere" else self._equirect(region)
+                return self._sphere(region, src) if self.part == "sphere" else self._equirect(region, src)
             return self._still(img, layout, fit, zoom, x, y)
         at, ended = p["video_at"], False
         if path and path.is_file() and at > 0:
@@ -489,19 +489,25 @@ class Renderer:
             return np.asarray(card, np.float32) / 255, np.ones((self.h, self.w), np.float32)
         if layout.startswith("eq"):
             region = frame.crop(eye_box(layout, *frame.size, self._pic_eye))
-            return self._sphere(region) if self.part == "sphere" else self._equirect(region)
+            return self._sphere(region, src) if self.part == "sphere" else self._equirect(region, src)
         return self._video(frame, layout)
 
-    def _sphere(self, img: "Image.Image"):
-        """A 360 picture as the frame itself (a 360 export): it is the frame, so only its size changes."""
+    def _sphere(self, img: "Image.Image", src: dict | None = None):
+        """A 360 picture as the frame itself (a 360 export): it is the frame, so only its size changes, and it is turned about
+        the vertical axis so that its action (heading_yaw) is in the middle of the frame, where the viewer faces at first (its
+        heading_pitch is not used: a file has no pitch to aim)."""
         if img.size != (self.w, self.h):
             img = img.resize((self.w, self.h), Image.Resampling.LANCZOS)
+        hy = float((src or {}).get("heading_yaw", 0.0))
+        if hy:
+            img = Image.fromarray(np.roll(np.asarray(img), -int(round(hy / 360 * self.w)), axis=1))
         return np.asarray(img.convert("RGB"), np.float32) / 255, np.ones((self.h, self.w), np.float32)
 
-    def _equirect(self, img: "Image.Image"):
+    def _equirect(self, img: "Image.Image", src: dict | None = None):
         """A 360 picture (equirectangular) seen through the eye's field: each pixel's direction (the Vessel's shader does the
-        same from the lens's tan-angle position) looked up in the sphere, turned by [view]."""
-        key = self.view
+        same from the lens's tan-angle position) looked up in the sphere, turned by [view] and the picture's heading (where its
+        action is: the viewer facing straight ahead sees that)."""
+        key = (self.view[0] + float((src or {}).get("heading_yaw", 0.0)), self.view[1] + float((src or {}).get("heading_pitch", 0.0)))
         if key not in self._eq_maps:
             yaw, pitch = np.radians(key[0]), np.radians(key[1])
             x, y, z = self.qx, np.ones_like(self.qx), self.qy

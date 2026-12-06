@@ -44,6 +44,7 @@ class StereoRenderer(
     // Animation phases are accumulated here (not computed from absolute time) so
     // changing a speed never makes the pattern jump, and floats never lose precision.
     private var spin = 0.0
+    private var lastRecenters = 0
     private var zoomPhase = 0.0
     private var photicPhase = 0.0
     private var photicRamp = 0f
@@ -251,7 +252,26 @@ class StereoRenderer(
         GLES20.glUniform1f(u["uEqB"]!!, if (eqB) 1f else 0f)
         // the sensor runs only while a 360 picture shows (including one dissolving in, or the view would jump when it became the
         // current picture and the sensor started), and it starts straight ahead
-        head?.want(eqA || eqB)
+        if (eqA || eqB) head?.want()
+        // Each 360 picture is turned when it first shows so that its action (heading) is where the author meant it
+        // (see HeadTracker.aim); a double tap brings the action of the ones showing round in front again
+        if (head != null) {
+            val rc = head.recenters
+            val retap = rc != lastRecenters
+            lastRecenters = rc
+            for ((on, sl) in listOf(eqA to sa, eqB to sb)) {
+                if (!on) continue
+                if (!sl.aimed) {
+                    val h = sl.heading
+                    val hy = Math.toRadians((h?.get(0) ?: Params.f("image.heading_yaw")).toDouble()).toFloat()
+                    val hp = Math.toRadians((h?.get(1) ?: Params.f("image.heading_pitch")).toDouble()).toFloat()
+                    val (y, p) = head.aim(hy, hp, sl.carryYaw ?: Params.b("image.carry_yaw"), sl.carryPitch ?: Params.b("image.carry_pitch"))
+                    sl.aimYaw = y; sl.aimPitch = p; sl.aimHeadYaw = hy; sl.aimed = true
+                } else if (retap) sl.aimYaw = head.reaimYaw(sl.aimHeadYaw)
+            }
+        }
+        GLES20.glUniform2f(u["uAim"]!!, if (eqA) sa.aimYaw / 6.2831853f else 0f, if (eqA) sa.aimPitch / 3.1415927f else 0f)
+        GLES20.glUniform2f(u["uAimB"]!!, if (eqB) sb.aimYaw / 6.2831853f else 0f, if (eqB) sb.aimPitch / 3.1415927f else 0f)
         val hm = head?.matrix() ?: IDENTITY3
         // Row-major in, column-major out (a transpose, which ES 2.0 can't do for us)
         GLES20.glUniformMatrix3fv(u["uHead"]!!, 1, false, floatArrayOf(hm[0], hm[3], hm[6], hm[1], hm[4], hm[7], hm[2], hm[5], hm[8]), 0)
@@ -401,7 +421,7 @@ class StereoRenderer(
             "uTex", "uTexMat", "uOrigin", "uLens", "uR", "uK", "uImgHalf", "uEyeRect", "uShift",
             "uMode", "uColor", "uPic", "uStill", "uStillSize", "uStillA", "uStillPos", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
             "uVignette", "uGrid", "uEdge", "uSpiral", "uSpiral2", "uSpiralColor",
-            "uPhotic", "uPhoticColor", "uMixB", "uEq", "uEqB", "uHead",
+            "uPhotic", "uPhoticColor", "uMixB", "uEq", "uEqB", "uHead", "uAim", "uAimB",
             "uTexB", "uTexMatB", "uImgHalfB", "uEyeRectB", "uModeB", "uColorB", "uStillB", "uStillSizeB", "uStillAB", "uStillPosB",
         )
 
@@ -440,6 +460,7 @@ class StereoRenderer(
             uniform vec2 uImgHalf@@;  // half extent of the image, tan-angle units
             uniform vec4 uEyeRect@@;  // u0, width, v0, height of this eye in the texture
             uniform float uMode@@;
+            uniform vec2 uAim@@;      // how far this 360 picture is turned (yaw, pitch in turns) so its action is where the author put it
             uniform float uEq@@;      // 1: the video is a 360 picture (equirectangular), looked into by where the head points
 
             vec4 pic@@(vec2 q) {
@@ -450,7 +471,8 @@ class StereoRenderer(
                     if (uRot > 0.5) e = -e;
                     if (uMirror > 0.5) e.x = -e.x;
                     vec3 w = uHead * normalize(vec3(e, -1.0));
-                    vec2 eq = vec2(atan(w.x, w.y) / 6.2831853 + 0.5, asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5);
+                    vec2 eq = vec2(fract(atan(w.x, w.y) / 6.2831853 + 0.5 + uAim@@.x),
+                                   asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5 + uAim@@.y);
                     // this eye's part of the frame (all of it for a mono picture, a half for a stereo one)
                     float ey = clamp(eq.y, 0.002, 0.998);
                     if (uMode@@ > 1.5) {
@@ -587,6 +609,15 @@ class PictureSlot {
     @Volatile var pendingStill: android.graphics.Bitmap? = null
     /** Null: follows the settings (image.*, color.rgb). */
     @Volatile var frozen: Look? = null
+    /** A 360 picture: whether it has been turned (HeadTracker.aim) since it came, and how (radians; the heading it was aimed at). */
+    @Volatile var aimed = false
+    /** What the recording said for this picture (degrees: yaw, pitch; carry flags); null: the settings (image.heading_*, image.carry_*). */
+    @Volatile var heading: FloatArray? = null
+    @Volatile var carryYaw: Boolean? = null
+    @Volatile var carryPitch: Boolean? = null
+    @Volatile var aimYaw = 0f
+    @Volatile var aimPitch = 0f
+    @Volatile var aimHeadYaw = 0f
     internal var oesTex = 0
     internal var stillTex = 0
     internal var texture: SurfaceTexture? = null
@@ -598,7 +629,7 @@ class PictureSlot {
 
     /** Empty again: black, no still held. */
     fun clear() {
-        mode = 0; frozen = null; layout = null
+        mode = 0; frozen = null; layout = null; aimed = false; heading = null; carryYaw = null; carryPitch = null
         if (stillW > 1 || stillH > 1) pendingStill = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
         stillW = 1; stillH = 1
     }

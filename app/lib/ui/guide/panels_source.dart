@@ -328,6 +328,11 @@ class _SourceTabState extends State<SourceTab> {
       GSlide(g, 'image.zoom', 'Zoom', 0.2, 8, 0.01, unit: '×', enabled: en),
       GSlide(g, 'image.x', 'Left / right', -1, 1, 0.01, enabled: en),
       GSlide(g, 'image.y', 'Up / down', -1, 1, 0.01, enabled: en),
+      gGroup('360° pictures'),
+      GSlide(g, 'image.heading_yaw', 'Action: left / right', -180, 180, 1, unit: '°', enabled: en),
+      GSlide(g, 'image.heading_pitch', 'Action: up / down', -90, 90, 1, unit: '°', enabled: en),
+      GToggle(g, 'image.carry_yaw', 'Keep where they were looking, sideways', enabled: en),
+      GToggle(g, 'image.carry_pitch', 'Keep where they were looking, up and down', enabled: en),
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
