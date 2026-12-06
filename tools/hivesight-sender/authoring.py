@@ -725,25 +725,26 @@ class Draft:
             raise RecordingError("a choice's options are a list of up to 20: {when: \"condition\", do: action}")
         out = []
         for n, o in enumerate(opts, 1):
-            if not isinstance(o, dict) or set(o) - {"when", "do"}:
-                raise RecordingError(f"option {n} is {{when, do}}")
+            if not isinstance(o, dict) or set(o) - {"when", "do", "label", "icon", "yaw", "pitch"}:
+                raise RecordingError(f"option {n} is {{when, do}}, and for a choice put to the viewer also label, icon, yaw, pitch")
             w = o.get("when")
             if not isinstance(w, str) or not w.strip() or len(w) > 300:
                 raise RecordingError(f"option {n}: `when` is a condition, e.g. \"toy_count >= 1\"")
             why = storymod.condition_error(w)
             if why:
                 raise RecordingError(f"option {n}: {why}")
-            out.append({"when": w.strip(), "do": self._action(o.get("do"), f"option {n}")})
+            out.append({**{k: v for k, v in o.items() if k in ("label", "icon", "yaw", "pitch")},
+                        "when": w.strip(), "do": self._action(o.get("do"), f"option {n}")})
         e["options"] = out
         if e.get("default") is None:
             raise RecordingError("a choice needs a `default` (the action taken when no option holds): silence would stall it")
         e["default"] = self._action(e["default"], "default")
-        if "window" in e:
-            w = _num(e["window"])
-            if w is None or not 0 <= w <= 3600:
-                raise RecordingError("a choice's window is seconds, 0 to 3600 (it has no effect until a scene has inputs to wait for)")
-            e["window"] = w
-        self._only(e, ("t", "type", "options", "default", "window"))
+        if e.get("ask") is not None:
+            msgs = storymod.check_ask(e["ask"], out)
+            if msgs:
+                raise RecordingError("a choice's `ask` (it puts the choice to the viewer, who looks at an option to pick it): "
+                                     + "; ".join(msgs))
+        self._only(e, ("t", "type", "options", "default", "ask"))
 
     def _check_end(self, e):
         self._only(e, ("t", "type"))

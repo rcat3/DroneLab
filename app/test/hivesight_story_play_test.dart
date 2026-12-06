@@ -248,4 +248,41 @@ void main() {
       expect(a.toJson(), {'do': 'continue'});
     });
   });
+
+  group('a choice put to the viewer', () {
+    StoryGraph asked() => story({
+      'a': {
+        'events': [
+          {
+            't': 2,
+            'type': 'choice',
+            'ask': {'window': 4},
+            'options': [
+              {'when': 'true', 'label': 'Left', 'do': {'do': 'goto', 'scene': 'l'}},
+              {'when': 'true', 'label': 'Right', 'do': {'do': 'goto', 'scene': 'r'}},
+            ],
+            'default': {'do': 'goto', 'scene': 'd'},
+          },
+          words(10),
+        ],
+      },
+      'l': {},
+      'r': {},
+      'd': {},
+    });
+
+    test('the simulator picks the first option unless told what the viewer does', () {
+      final p = StoryPlayback(asked())..run();
+      expect(trace(p).take(2), ['0.0 Go(a, 0.0, cut)', '2.0 Go(l, 0.0)']);
+      expect(p.notes.map((n) => n.text), contains('choice put to the viewer: picked "Left"'));
+    });
+
+    test('a viewer can pick another, or say nothing', () {
+      final r = StoryPlayback(asked(), viewer: (a) => a.options.last.index)..run();
+      expect(trace(r)[1], '2.0 Go(r, 0.0)');
+      final n = StoryPlayback(asked(), viewer: (a) => null)..run();
+      expect(trace(n)[1], '2.0 Go(d, 0.0)');
+      expect(n.notes.map((x) => x.text), contains('choice put to the viewer: no answer, took the default'));
+    });
+  });
 }

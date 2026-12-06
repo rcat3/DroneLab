@@ -57,6 +57,11 @@ class StoryPlayback {
   /// What the cues did on the way, in words: `set_var`s and which way each `choice` or `jump` went.
   final List<StoryNote> notes = [];
 
+  /// What the viewer does when a choice is put to them: the option's `index` they pick, or null to say nothing (the
+  /// window runs out and the default is taken). The simulator answers the moment the choice is put, whatever its window;
+  /// with none given, the first option on offer is picked.
+  final int? Function(Asking asking)? viewer;
+
   int _next = 0;
 
   /// [facts] are what conditions see from the Vessel's phone (see [storyFacts]); [vars] override the story's
@@ -67,6 +72,7 @@ class StoryPlayback {
     Map<String, Object?> facts = const {},
     Map<String, Object?> vars = const {},
     Map<String, int> visits = const {},
+    this.viewer,
   }) : runner = StoryRunner(graph, facts: facts) {
     runner.vars.addAll(vars);
     runner.visits.addAll(visits);
@@ -154,13 +160,27 @@ class StoryPlayback {
         final from = scene;
         // what the options said is worked out before the cue is run: going to a scene counts a visit
         var took = '';
-        if (e['type'] == 'choice') {
+        if (e['type'] == 'choice' && e['ask'] is! Map) {
           final v = runner.values;
           final opts = (e['options'] as List? ?? const []);
           final i = opts.indexWhere((o) => Cond.parse('${(o as Map)['when']}').holds(v));
           took = i < 0 ? 'choice: nothing held, took the default' : 'choice: took "${(opts[i] as Map)['when']}"';
         }
-        final step = runner.cue(e);
+        var step = runner.cue(e);
+        if (step is Asking) {
+          final pick = viewer == null ? step.options.first.index : viewer!(step);
+          final opts = (e['options'] as List);
+          if (pick == null) {
+            took = 'choice put to the viewer: no answer, took the default';
+            step = runner.timeout(step);
+          } else {
+            final o = opts[pick] as Map;
+            took = 'choice put to the viewer: picked "${o['label'] ?? o['icon']}"';
+            step = runner.answer(step, pick);
+          }
+        } else if (e['type'] == 'choice' && e['ask'] is Map) {
+          took = 'choice put to the viewer: no option held, took the default';
+        }
         final keeps = step is Stay;
         if (took.isNotEmpty) {
           notes.add(StoryNote(clock, from, keeps ? '$took, kept playing' : took));

@@ -297,7 +297,9 @@ class Player(
                         "set_var" -> runner.setVar(e)
                         "jump", "choice" -> {
                             runner.facts = factsOf()
-                            val step = runner.cue(e)
+                            var step = runner.cue(e)
+                            // Choices put to the viewer are not drawn yet: nobody answers, so the default is taken
+                            if (step is Asking) step = runner.timeout(step)
                             // "keep playing": nothing changes, the scene goes on
                             if (step is Stay) picturesOf()?.unprepare()
                             else {

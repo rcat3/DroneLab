@@ -483,15 +483,16 @@ class StoryDraft {
   static Map<String, dynamic> jumpCue(double t, StoryAction to) => {'t': t, 'type': 'jump', 'do': to.toJson()};
 
   /// A choice: [options] are (condition, action) pairs, tried in order; [otherwise] is the default a choice must have.
+  /// [ask] (`{window, dwell, layout}`) puts it to the viewer instead.
   static Map<String, dynamic> choiceCue(
     double t,
     StoryAction otherwise, {
     List<(String, StoryAction)> options = const [],
-    double? window,
+    Map<String, dynamic>? ask,
   }) => {
     't': t,
     'type': 'choice',
-    if (window != null && window > 0) 'window': window,
+    'ask': ?ask,
     'options': [
       for (final o in options) {'when': o.$1, 'do': o.$2.toJson()},
     ],

@@ -23,6 +23,7 @@ class StoryCasesTest {
         is Ended -> "end ${s.name}"
         Stay -> "stay"
         Stopped -> "stop"
+        is Asking -> s.toString()
     }
 
     private fun graphOf(c: JSONObject): Story {
@@ -60,6 +61,11 @@ class StoryCasesTest {
         }
     }
 
+    @Test fun icons() {
+        val a = cases.getJSONArray("icons")
+        assertEquals((0 until a.length()).map { a.getString(it) }, STORY_ICONS)
+    }
+
     @Test fun runs() {
         val runs = cases.getJSONArray("runs")
         for (k in 0 until runs.length()) {
@@ -67,6 +73,7 @@ class StoryCasesTest {
             val name = c.getString("name")
             val r = StoryRunner(graphOf(c), plain(c.optJSONObject("facts") ?: JSONObject()))
             val ops = c.getJSONArray("ops")
+            var asked: Asking? = null
             for (n in 0 until ops.length()) {
                 val op = ops.getJSONObject(n)
                 repeat(op.optInt("repeat", 1)) {
@@ -75,7 +82,9 @@ class StoryCasesTest {
                         "setVar" -> { r.setVar(cue!!); return@repeat }
                         "begin" -> r.begin()
                         "sceneEnded" -> r.sceneEnded()
-                        "cue" -> r.cue(cue!!)
+                        "cue" -> r.cue(cue!!).also { if (it is Asking) asked = it }
+                        "answer" -> r.answer(asked!!, op.getInt("option"))
+                        "timeout" -> r.timeout(asked!!, atEnd = op.optBoolean("atEnd"))
                         "peekEnd" -> r.peekEnd()
                         else -> r.peekCue(cue!!)
                     }
