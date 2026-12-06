@@ -93,7 +93,8 @@ class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
       body: delay == null
           ? const SizedBox.shrink()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              // Clear of the system navigation buttons at the bottom
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewPaddingOf(context).bottom),
               children: [
                 const Text(
                   'Wait before a recording starts',
