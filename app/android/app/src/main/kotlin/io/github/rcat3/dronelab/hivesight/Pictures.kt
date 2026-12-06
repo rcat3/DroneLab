@@ -25,6 +25,7 @@ import java.io.RandomAccessFile
  *          {kind: color, rgb}
  *          {kind: image, file, layout}
  *          {kind: file, file, layout, from_s, loop}
+ *   (a 360 picture, layout eq*, may also have heading_yaw, heading_pitch in degrees, and carry_yaw, carry_pitch: see HeadTracker.aim)
  *   transition {effect: cut|fade|dissolve, s}
  *
  * A video can be got ready before it is shown ([prepare]): the Player does it a moment before a jump to a scene whose
@@ -195,7 +196,8 @@ class Pictures(
 
     /** What makes two sources the same picture: the file and where in it, how it's laid out, whether it loops. */
     private fun keyOf(src: JSONObject) = listOf(src.optString("kind"), src.optString("file"), src.optString("layout", "mono"),
-        "%.2f".format(java.util.Locale.ROOT, src.optDouble("from_s", 0.0)), src.optBoolean("loop")).joinToString("|")
+        "%.2f".format(java.util.Locale.ROOT, src.optDouble("from_s", 0.0)), src.optBoolean("loop"),
+        src.opt("heading_yaw"), src.opt("heading_pitch"), src.opt("carry_yaw"), src.opt("carry_pitch")).joinToString("|")
 
     /**
      * The new picture goes into the other slot while the old one stays; once it has its first picture it
@@ -292,6 +294,11 @@ class Pictures(
      */
     private fun load(src: JSONObject, idx: Int, ready: () -> Unit, failed: (() -> Unit)? = null, soundIn: Double = 0.0) {
         val sl = renderer.slots[idx]
+        // A 360 picture's action and carry-over, when the recording says (otherwise the settings, image.heading_* and image.carry_*)
+        sl.heading = if (src.has("heading_yaw") || src.has("heading_pitch"))
+            floatArrayOf(src.optDouble("heading_yaw", 0.0).toFloat(), src.optDouble("heading_pitch", 0.0).toFloat()) else null
+        sl.carryYaw = if (src.has("carry_yaw")) src.optBoolean("carry_yaw") else null
+        sl.carryPitch = if (src.has("carry_pitch")) src.optBoolean("carry_pitch") else null
         if (src.optString("kind") == "file") { playVideo(src, idx, ready, failed, soundIn); return }
         when (src.optString("kind")) {
             "color" -> {

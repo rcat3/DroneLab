@@ -102,6 +102,10 @@ SETTINGS: dict[str, dict] = {
     "image.zoom": _n(1.0, 0.2, 8),
     "image.x": _n(0.0, -1, 1),
     "image.y": _n(0.0, -1, 1),
+    "image.heading_yaw": _n(0.0, -180, 180, "a 360 picture: where its action is, degrees to the right of the file's middle; live sessions only (a recording puts heading_yaw in the picture's source)"),
+    "image.heading_pitch": _n(0.0, -90, 90, "a 360 picture: where its action is, degrees up"),
+    "image.carry_yaw": _b(False, "a 360 picture keeps the viewer's sideways place from the last one instead of facing its action"),
+    "image.carry_pitch": _b(True, "a 360 picture keeps the viewer's up/down place from the last one (looking up is never taken as straight ahead)"),
     "color.rgb": {"kind": "color", "default": 0x202020, "doc": "the colour picture: 0xRRGGBB, or \"#rrggbb\""},
 }
 LIVE_ONLY = ("mix.jitter_ms", "fx.delay_ms")
@@ -583,8 +587,20 @@ class Draft:
             src["file"] = self.media_name(src.get("file"), ("image",) if kind == "image" else ("video",))
             if src.setdefault("layout", "mono") not in LAYOUTS:
                 raise RecordingError(f"layout is one of {', '.join(LAYOUTS)}")
-            allowed = ["kind", "file", "layout"] + (["from_s", "loop"] if kind == "file" else [])
+            allowed = ["kind", "file", "layout", "heading_yaw", "heading_pitch", "carry_yaw", "carry_pitch"] + (["from_s", "loop"] if kind == "file" else [])
             self._only(src, allowed, "picture source")
+            aimed = [k for k in ("heading_yaw", "heading_pitch", "carry_yaw", "carry_pitch") if k in src]
+            if aimed and not src["layout"].startswith("eq"):
+                raise RecordingError(f"{aimed[0]} is for a 360 picture (layout eq, eqtb or eqsbs)")
+            for k, lim in (("heading_yaw", 180), ("heading_pitch", 90)):
+                if k in src:
+                    v = _num(src[k])
+                    if v is None or not -lim <= v <= lim:
+                        raise RecordingError(f"{k} is degrees, -{lim} to {lim}")
+                    src[k] = round(v, 2)
+            for k in ("carry_yaw", "carry_pitch"):
+                if k in src and not isinstance(src[k], bool):
+                    raise RecordingError(f"{k} is true or false")
             if kind == "file":
                 fs = _num(src.get("from_s", 0))
                 if fs is None or fs < 0:

@@ -222,7 +222,7 @@ class HiveSightActivity : Activity() {
             control.stop(); video.stop(); audio.stop(); decoder.stop()
         }
         wifiLock?.release()
-        head.want(false)
+        head.stop()
         glView.onPause()
         super.onPause()
     }
