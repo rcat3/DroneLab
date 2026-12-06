@@ -191,6 +191,28 @@ sealed class Cond {
 /** A story can't call itself deeper than this. */
 const val STORY_MAX_DEPTH = 16
 
+/** How the picture changes when a jump arrives in a scene: the shape of a picture cue's `transition`. */
+class StoryTransition(val effect: String, val s: Double) {
+    /** A picture cue's `transition` object, as [Pictures.take] reads it. */
+    fun toJson(): JSONObject = JSONObject().put("effect", effect).put("s", s)
+
+    override fun toString() = if (effect == "cut") "cut" else "$effect ${Cond.text(s)} s"
+
+    companion object {
+        val effects = listOf("cut", "fade", "dissolve")
+        const val MAX_SECONDS = 60.0
+
+        fun parse(o: Any?): StoryTransition {
+            require(o is JSONObject) { "A transition is an object" }
+            val effect = o.optString("effect", "cut")
+            require(effect in effects) { "Unknown transition \"$effect\"" }
+            val s = o.opt("s") ?: 0
+            require(s is Number && s.toDouble() in 0.0..MAX_SECONDS) { "A transition's \"s\" is seconds, 0 to 60" }
+            return StoryTransition(effect, s.toDouble())
+        }
+    }
+}
+
 /** A way out of a scene: goto, gosub, return, loop, end or stop. */
 class StoryAction(
     val kind: String,
@@ -198,6 +220,8 @@ class StoryAction(
     /** Seconds (a Double) or a marker's name (a String); null: the start. */
     val at: Any? = null,
     val cut: Boolean = false,
+    /** How the picture changes on arrival (goto, gosub, loop); null: the arriving picture cue's own. */
+    val transition: StoryTransition? = null,
     val name: String? = null,
     val count: Int? = null,
     val then: StoryAction? = null,
@@ -213,11 +237,14 @@ class StoryAction(
             val count = if (j.has("count") && !j.isNull("count")) j.opt("count") else null
             require(count == null || (count is Int && count >= 1)) { "\"count\" is a whole number from 1" }
             require((kind != "goto" && kind != "gosub") || j.opt("scene") is String) { "$kind needs a scene" }
+            val tr = j.opt("transition").takeIf { it != null && it != JSONObject.NULL }
+            require(tr == null || kind == "goto" || kind == "gosub" || kind == "loop") { "$kind has no transition: only a jump to a scene has one" }
             return StoryAction(
                 kind,
                 scene = j.opt("scene") as? String,
                 at = if (at is Number) at.toDouble() else at,
                 cut = j.optBoolean("cut", false),
+                transition = tr?.let { StoryTransition.parse(it) },
                 name = j.opt("name") as? String,
                 count = count as? Int,
                 then = j.optJSONObject("then")?.let { parse(it) },
@@ -239,6 +266,19 @@ class Scene(val id: String, val timeline: JSONObject, val next: StoryAction?) {
     /** Marker name to seconds. */
     val markers: Map<String, Double> = events.filter { it.optString("type") == "marker" && it.opt("name") is String }
         .associate { it.getString("name") to it.optDouble("t", 0.0) }
+
+    /**
+     * The picture a jump to [at] shows on arrival: the last `picture` cue at or before [at], its source as the player
+     * takes it (a video that doesn't loop starts as far in as the jump is past its cue). Null: no picture cue by then.
+     */
+    fun arrivalPicture(at: Double): JSONObject? {
+        val p = events.lastOrNull { it.optString("type") == "picture" && it.optDouble("t", 0.0) <= at } ?: return null
+        val src = p.optJSONObject("source") ?: return null
+        val out = JSONObject(src.toString())
+        if (out.optString("kind") == "file" && !out.optBoolean("loop"))
+            out.put("from_s", out.optDouble("from_s", 0.0) + (at - p.optDouble("t", 0.0)))
+        return out
+    }
 
     /** When the last cue (or the last ramp) ends. */
     val length: Double = events.maxOfOrNull { it.optDouble("t", 0.0) + (if (it.optString("type") == "ramp") it.optDouble("s", 0.0) else 0.0) } ?: 0.0
@@ -278,8 +318,8 @@ class Story(val entry: String, val vars: Map<String, Any?>, val scenes: Map<Stri
 sealed class Step
 
 /** Play [scene] from [at] seconds. [cut]: stop what's playing and set it up as if from the start; otherwise carry on. */
-class Go(val scene: String, val at: Double, val cut: Boolean) : Step() {
-    override fun toString() = "Go($scene, $at${if (cut) ", cut" else ""})"
+class Go(val scene: String, val at: Double, val cut: Boolean, val transition: StoryTransition? = null) : Step() {
+    override fun toString() = "Go($scene, $at${if (cut) ", cut" else ""}${if (transition == null) "" else ", $transition"})"
 }
 
 /** The story is over, at an End called [name]. */
@@ -325,12 +365,12 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
     }
 
     /** Starts the story: the entry scene, from the start. */
-    fun begin(): Go = enter(story.entry, 0.0, true)
+    fun begin(): Go = enter(story.entry, 0.0, true, null)
 
-    private fun enter(id: String, at: Double, cut: Boolean): Go {
+    private fun enter(id: String, at: Double, cut: Boolean, transition: StoryTransition?): Go {
         scene = id
         visits[id] = (visits[id] ?: 0) + 1
-        return Go(id, at, cut)
+        return Go(id, at, cut, transition)
     }
 
     /** The scene played to its end. */
@@ -375,11 +415,11 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
             "stop" -> return Stopped
             "continue" -> return Stay
             "end" -> { stack.clear(); return Ended(a.name ?: "end") }
-            "goto" -> return enter(a.scene!!, at(a), a.cut)
+            "goto" -> return enter(a.scene!!, at(a), a.cut, a.transition)
             "gosub" -> {
                 if (stack.size >= STORY_MAX_DEPTH) return Stopped
                 stack.add(Frame(scene, t, a.then))
-                return enter(a.scene!!, at(a), a.cut)
+                return enter(a.scene!!, at(a), a.cut, a.transition)
             }
             "return" -> {
                 if (stack.isEmpty()) return Stopped
@@ -392,13 +432,49 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
                 val passes = (loopPasses[key] ?: 0) + 1
                 if (a.count == null || passes < a.count) {
                     loopPasses[key] = passes
-                    return enter(a.scene ?: scene, at(a), a.cut)
+                    return enter(a.scene ?: scene, at(a), a.cut, a.transition)
                 }
                 loopPasses.remove(key)
                 return if (a.then == null) Stopped else over(act(a.then, t))
             }
         }
         return Stopped
+    }
+
+    /**
+     * Where the scene played to its end would go, worked out without doing anything (no visit counted, no call pushed,
+     * no loop gone round): null when it wouldn't change scene. The player uses it to get the next scene's first picture
+     * ready; if the story then goes elsewhere the guess is dropped.
+     */
+    fun peekEnd(): Go? {
+        val a = current.next ?: return if (stack.isNotEmpty()) peek(StoryAction("return"), 0.0) else null
+        return peek(a, current.length)
+    }
+
+    /** Where a `jump` or `choice` cue would go now, without doing it (see [peekEnd]). */
+    fun peekCue(cue: JSONObject): Go? {
+        val t = cue.optDouble("t", 0.0)
+        if (cue.optString("type") == "jump") return peek(StoryAction.parse(cue.getJSONObject("do")), t)
+        val v = values()
+        val options = cue.optJSONArray("options")
+        if (options != null) {
+            for (k in 0 until options.length()) {
+                val o = options.getJSONObject(k)
+                if (Cond.parse(o.optString("when")).holds(v)) return peek(StoryAction.parse(o.getJSONObject("do")), t)
+            }
+        }
+        return peek(StoryAction.parse(cue.getJSONObject("default")), t)
+    }
+
+    private fun peek(a: StoryAction, t: Double): Go? = when (a.kind) {
+        "goto" -> Go(a.scene!!, at(a), a.cut, a.transition)
+        "gosub" -> if (stack.size >= STORY_MAX_DEPTH) null else Go(a.scene!!, at(a), a.cut, a.transition)
+        "return" -> stack.lastOrNull()?.let { f -> if (f.then != null) peek(f.then, f.at) else Go(f.scene, f.at, false) }
+        "loop" -> {
+            val passes = (loopPasses[scene] ?: 0) + 1
+            if (a.count == null || passes < a.count) Go(a.scene ?: scene, at(a), a.cut, a.transition) else a.then?.let { peek(it, t) }
+        }
+        else -> null
     }
 
     private fun at(a: StoryAction): Double {

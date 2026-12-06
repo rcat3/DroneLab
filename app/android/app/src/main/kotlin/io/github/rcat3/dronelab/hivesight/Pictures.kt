@@ -27,6 +27,11 @@ import java.io.RandomAccessFile
  *          {kind: file, file, layout, from_s, loop}
  *   transition {effect: cut|fade|dissolve, s}
  *
+ * A video can be got ready before it is shown ([prepare]): the Player does it a moment before a jump to a scene whose
+ * first picture is a video. The video is decoded to the idle picture, holds on its first frame (its sound waits), and the
+ * `picture` cue that then takes it finds it there: a cut is instant (no black), a fade or dissolve starts from it. A
+ * picture that isn't what was prepared (the story went another way) drops it and takes the usual path.
+ *
  * A video's own sound isn't played yet.
  */
 class Pictures(
@@ -48,6 +53,17 @@ class Pictures(
     private val players = ArrayList<VideoPlayer>()
     /** A dissolve is waiting for its new picture or going on. */
     private var incoming = false
+    /** The video got ready beforehand, if any: in the idle picture, held on its first frame. */
+    private var prepared: Prepared? = null
+
+    private class Prepared(val key: String, val idx: Int) {
+        var player: VideoPlayer? = null
+        /** Set on the video's own thread, so a cue taking it right then still sees them. */
+        @Volatile var shown = false
+        @Volatile var failed = false
+        /** Something is waiting for the first frame (or the failure). */
+        var waiting: (() -> Unit)? = null
+    }
 
     fun take(source: JSONObject, transition: JSONObject?) {
         val effect = transition?.optString("effect", "cut") ?: "cut"
@@ -57,20 +73,129 @@ class Pictures(
         // and would be what was frozen, so the one going out jumped to them.
         val look = Look.now()
         h.post {
+            // A `cut` jump clears the picture to black just before the new scene's own picture cue: with a video waiting for it
+            // that would flash black, so the black waits a moment and is dropped if the cue claims the prepared video
+            if (prepared != null && source.optString("kind") == "black") {
+                h.postDelayed({ if (prepared != null) { dropPrepared(); run(source, effect, secs, look) } }, CLAIM_WAIT_MS)
+                return@post
+            }
             h.removeCallbacksAndMessages(null)
             settle()
-            if (effect == "dissolve" && secs > 0.05) {
-                dissolve(source, secs, look)
-            } else {
-                // A fade goes out through black and in once the new one has a picture; the one going out keeps its framing meanwhile
-                if (effect != "cut" && secs > 0.05) renderer.slots[renderer.cur].frozen = look
-                PictureFlow.take(effect == "cut" || secs <= 0.05, secs, { renderer.pictureMix }, { renderer.pictureMix = it },
-                    { from, to, t, done -> ramp({ renderer.pictureMix = it }, from, to, t, done) }) { ready ->
-                    swap(source, ready)
-                }
+            val p = prepared
+            if (p != null) {
+                if (p.key == keyOf(source) && !p.failed) { usePrepared(p, effect, secs, look); return@post }
+                dropPrepared()
+            }
+            run(source, effect, secs, look)
+        }
+    }
+
+    private fun run(source: JSONObject, effect: String, secs: Double, look: Look) {
+        settle()
+        if (effect == "dissolve" && secs > 0.05) {
+            dissolve(source, secs, look)
+        } else {
+            // A fade goes out through black and in once the new one has a picture; the one going out keeps its framing meanwhile
+            if (effect != "cut" && secs > 0.05) renderer.slots[renderer.cur].frozen = look
+            PictureFlow.take(effect == "cut" || secs <= 0.05, secs, { renderer.pictureMix }, { renderer.pictureMix = it },
+                { from, to, t, done -> ramp({ renderer.pictureMix = it }, from, to, t, done) }) { ready ->
+                swap(source, ready)
             }
         }
     }
+
+    /**
+     * The video got ready beforehand is the picture asked for: a cut makes it the current one on the spot (nothing
+     * is cleared, so no black), a fade swaps to it in the middle, a dissolve mixes it in over the old one.
+     */
+    private fun usePrepared(p: Prepared, effect: String, secs: Double, look: Look) {
+        prepared = null
+        if (effect == "dissolve" && secs > 0.05) {
+            incoming = true
+            renderer.slots[renderer.cur].frozen = look
+            renderer.dissolveT = 0f
+            PictureFlow.dissolve(secs, { ready ->
+                whenShown(p, { release(p, secs); inVideo = p.player; video?.fadeSound(secs); ready() }, { discardAfterFailure(p) })
+            }, { from, to, t, done -> ramp({ renderer.dissolveT = it }, from, to, t, done) }, ::promote)
+        } else {
+            if (effect != "cut" && secs > 0.05) renderer.slots[renderer.cur].frozen = look
+            PictureFlow.take(effect == "cut" || secs <= 0.05, secs, { renderer.pictureMix }, { renderer.pictureMix = it },
+                { from, to, t, done -> ramp({ renderer.pictureMix = it }, from, to, t, done) }) { ready ->
+                whenShown(p, {
+                    val old = renderer.cur
+                    renderer.promote()
+                    renderer.slots[renderer.cur].frozen = null
+                    release(p, 0.0)
+                    val gone = video
+                    video = p.player
+                    renderer.slots[old].clear()
+                    gone?.stop()
+                    ready()
+                }, { discardAfterFailure(p); ready() })
+            }
+        }
+    }
+
+    /** Runs [ok] when [p] has its first frame, [failed] if it never will. */
+    private fun whenShown(p: Prepared, ok: () -> Unit, failed: () -> Unit) {
+        if (p.shown) { ok(); return }
+        if (p.failed) { failed(); return }
+        p.waiting = { p.waiting = null; if (p.shown) ok() else failed() }
+    }
+
+    /** Lets the held video play (and its sound start, over [soundIn] seconds). */
+    private fun release(p: Prepared, soundIn: Double) { p.player?.go(soundIn) }
+
+    /** The video got ready never got a picture: the picture stays as it was. */
+    private fun discardAfterFailure(p: Prepared) {
+        Log.w(TAG, "the prepared video had no picture")
+        p.player?.stop()
+        renderer.slots[p.idx].clear()
+        renderer.dissolveT = 0f
+        incoming = false
+    }
+
+    /**
+     * Gets [source]'s video ready in the idle picture, held on its first frame, so that the picture cue that takes it
+     * next shows it with no gap. Anything that isn't a video is left for [take]. Does nothing while a dissolve is on.
+     */
+    fun prepare(source: JSONObject) {
+        if (source.optString("kind") != "file") return
+        h.post {
+            if (incoming) return@post
+            val key = keyOf(source)
+            if (prepared?.key == key && prepared?.failed == false) return@post
+            dropPrepared()
+            val p = Prepared(key, 1 - renderer.cur)
+            prepared = p
+            renderer.slots[p.idx].clear()
+            Log.i(TAG, "preparing ${source.optString("file")}")
+            playVideo(source, p.idx, {}, { p.failed = true; p.waiting?.invoke() }, 0.0, p)
+        }
+    }
+
+    /** Lets a prepared video go if the picture cue that was to take it hasn't come in [PREPARED_KEEP_MS] (the story went elsewhere). */
+    fun expirePrepared() {
+        h.post {
+            val p = prepared ?: return@post
+            h.postDelayed({ if (prepared === p) { Log.i(TAG, "prepared video not used"); dropPrepared() } }, PREPARED_KEEP_MS)
+        }
+    }
+
+    /** Drops the prepared video, if there is one. */
+    fun unprepare() { h.post { dropPrepared() } }
+
+    private fun dropPrepared() {
+        val p = prepared ?: return
+        prepared = null
+        p.player?.stop()
+        players.removeAll { it === p.player }
+        renderer.slots[p.idx].clear()
+    }
+
+    /** What makes two sources the same picture: the file and where in it, how it's laid out, whether it loops. */
+    private fun keyOf(src: JSONObject) = listOf(src.optString("kind"), src.optString("file"), src.optString("layout", "mono"),
+        "%.2f".format(java.util.Locale.ROOT, src.optDouble("from_s", 0.0)), src.optBoolean("loop")).joinToString("|")
 
     /**
      * The new picture goes into the other slot while the old one stays; once it has its first picture it
@@ -137,7 +262,7 @@ class Pictures(
 
     fun release() {
         h.removeCallbacksAndMessages(null)
-        h.post { for (o in players) o.stop(); players.clear(); video = null; inVideo = null }
+        h.post { for (o in players) o.stop(); players.clear(); video = null; inVideo = null; prepared = null }
         thread.quitSafely()
     }
 
@@ -214,7 +339,7 @@ class Pictures(
         }
     }
 
-    private fun playVideo(src: JSONObject, idx: Int, ready: () -> Unit, failed: (() -> Unit)?, soundIn: Double) {
+    private fun playVideo(src: JSONObject, idx: Int, ready: () -> Unit, failed: (() -> Unit)?, soundIn: Double, prep: Prepared? = null) {
         val sl = renderer.slots[idx]
         val r = range(src.optString("file"))
         if (r == null) { sl.mode = 0; ready(); return }
@@ -223,18 +348,24 @@ class Pictures(
         // A surface of its own: the last video's decoder may still be letting go of the old one
         renderer.renewSurface(idx)
         PictureFlow.await({ surface(idx) }, { again -> h.postDelayed(again, PictureFlow.EVERY_MS) },
-            { surf -> startVideo(src, r, surf, sl, ready, failed, soundIn) }, { ready() })
+            { surf -> if (prep == null || prepared === prep) startVideo(src, r, surf, sl, ready, failed, soundIn, prep) },
+            { if (prep != null) failed?.invoke() else ready() })
     }
 
     private fun startVideo(src: JSONObject, r: LongArray, surf: Surface, sl: PictureSlot, ready: () -> Unit,
-                           failed: (() -> Unit)?, soundIn: Double) {
+                           failed: (() -> Unit)?, soundIn: Double, prep: Prepared? = null) {
         // A video that is still decoding to this picture's surface (one this class lost track of, or slow to stop) would
         // keep the new one from connecting to it, and the picture would stay black: none stays
         for (o in players.filter { it.slot === sl }) o.stop()
         players.removeAll { it.slot === sl || !it.alive }
+        // A prepared video's flags are set at once, on its own thread: a `take` that comes before the posted callback runs (and
+        // clears the posted ones) must still find it shown
+        val onFailed: (() -> Unit)? = if (prep != null) ({ prep.failed = true; h.post { prep.waiting?.invoke() }; Unit })
+                                      else failed?.let { f -> { h.post(f); Unit } }
+        val onShown: () -> Unit = if (prep != null) ({ prep.shown = true; h.post { prep.waiting?.invoke() }; Unit }) else ({ h.post(ready); Unit })
         val p = VideoPlayer(zip, r[0], r[1], surf, src.optString("layout", "mono"), src.optDouble("from_s", 0.0),
-            src.optBoolean("loop"), sl, audio(), soundIn, failed?.let { f -> { h.post(f); Unit } }) { h.post(ready) }
-        if (incoming) inVideo = p else video = p
+            src.optBoolean("loop"), sl, audio(), soundIn, onFailed, hold = prep != null, onShown = onShown)
+        if (prep != null) prep.player = p else if (incoming) inVideo = p else video = p
         players.add(p)
         p.start()
     }
@@ -248,9 +379,14 @@ class Pictures(
         private val soundInSecs: Double = 0.0,
         /** Called instead of [onShown] if the video can't start or has no picture in time; null: [onShown] anyway. */
         private val onFailed: (() -> Unit)? = null,
+        /** Holds on the first frame, with the sound not yet started, until [go]. */
+        private val hold: Boolean = false,
         /** Called once, when the first frame is on the picture. */
         private val onShown: () -> Unit = {},
     ) {
+        /** The sound still to start when the held video is let go. */
+        @Volatile private var soundIn = soundInSecs
+        private var soundPending = false
         private var told = false
         @Volatile private var running = false
         private var thread: Thread? = null
@@ -261,6 +397,18 @@ class Pictures(
         fun start() {
             running = true
             thread = Thread(::run, "video").also { it.start() }
+        }
+
+        /** A held video plays on, its sound fading in over [secs]. */
+        fun go(secs: Double) { soundIn = secs; paused = false }
+
+        /** The video's own sound starts with its picture. */
+        private fun startSound() {
+            if (audio == null) return
+            val t = TrackPcm()
+            if (soundIn > 0.0) { t.setGain(0f); t.fadeTo(1f, soundIn.toFloat()) }
+            audio.localMedia.add(t)
+            sound = AudioFileDecoder(zip, offset, size, from, false, t).also { it.start() }
         }
 
         /** Its sound glides out (a dissolve). */
@@ -339,7 +487,10 @@ class Pictures(
                         Thread.sleep(20)
                         continue
                     }
-                    if (pausedAt != 0L) { baseNs += System.nanoTime() - pausedAt; pausedAt = 0L; sound?.track?.paused = false }
+                    if (pausedAt != 0L) {
+                        baseNs += System.nanoTime() - pausedAt; pausedAt = 0L; sound?.track?.paused = false
+                        if (soundPending) { soundPending = false; startSound() }
+                    }
                     val seek = seekReq
                     if (seek >= 0.0) {
                         seekReq = -1.0
@@ -376,13 +527,8 @@ class Pictures(
                         if (!shown) {
                             shown = true; slot.mode = 1
                             if (!told) { told = true; onShown() }
-                            // The video's own sound starts with its picture
-                            if (audio != null) {
-                                val t = TrackPcm()
-                                if (soundInSecs > 0.0) { t.setGain(0f); t.fadeTo(1f, soundInSecs.toFloat()) }
-                                audio.localMedia.add(t)
-                                sound = AudioFileDecoder(zip, offset, size, from, false, t).also { it.start() }
-                            }
+                            // Held on its first frame, the sound waits for the go; otherwise it starts with the picture
+                            if (hold) { soundPending = true; paused = true } else startSound()
                         }
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                     }
@@ -407,5 +553,9 @@ class Pictures(
         /** A decoder that won't configure on a surface the last one is still letting go of: how many tries, and how long between. */
         private const val CONFIGURE_TRIES = 25
         private const val CONFIGURE_WAIT_MS = 80L
+        /** How long a `cut` jump's black waits for the video got ready to be claimed by the scene's picture cue. */
+        private const val CLAIM_WAIT_MS = 400L
+        /** How long a prepared video is kept after the jump it was for if nothing takes it. */
+        private const val PREPARED_KEEP_MS = 1500L
     }
 }

@@ -318,6 +318,46 @@ class ActionEditor extends StatelessWidget {
               style: TextStyle(fontSize: 11),
             ),
           ),
+          _pad(
+            DropdownButtonFormField<String>(
+              key: ValueKey('arrive-${form.transition?.effect}'),
+              initialValue: form.transition?.effect ?? 'scene',
+              isDense: true,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'On arrival, the picture',
+                helperText: 'How the target\'s first picture comes in. A video is got ready beforehand, so a cut shows no black.',
+                helperMaxLines: 3,
+                isDense: true,
+              ),
+              items: const [
+                DropdownMenuItem(value: 'scene', child: Text('As the scene says')),
+                DropdownMenuItem(value: 'cut', child: Text('Cut')),
+                DropdownMenuItem(value: 'fade', child: Text('Fade through black')),
+                DropdownMenuItem(value: 'dissolve', child: Text('Dissolve')),
+              ],
+              onChanged: (v) {
+                form.transition = v == null || v == 'scene'
+                    ? null
+                    : StoryTransition(v, v == 'cut' ? 0 : (form.transition?.s ?? 1).clamp(0.1, StoryTransition.maxSeconds).toDouble());
+                onChanged();
+              },
+            ),
+          ),
+          if (form.transition != null && form.transition!.effect != 'cut')
+            _pad(
+              StoryField(
+                label: 'Seconds the ${form.transition!.effect == 'fade' ? 'fade' : 'dissolve'} takes',
+                value: _num(form.transition!.s),
+                onChanged: (v) {
+                  final n = double.tryParse(v.trim());
+                  if (n != null && n >= 0 && n <= StoryTransition.maxSeconds) {
+                    form.transition = StoryTransition(form.transition!.effect, n);
+                    onChanged();
+                  }
+                },
+              ),
+            ),
         ],
         if (form.kind == 'end')
           _pad(

@@ -38,6 +38,11 @@ import org.json.JSONObject
  * scene sets goes through the same paths as a single timeline's: [Params] (and the light pulse's consent),
  * the Vessel's toy permissions behind [HiveSightActivity.onToys], so no branch can get past a limit.
  * Scene changes keep the position ([position], [duration]) in the scene playing.
+ *
+ * A jump can say how the picture arrives (`transition`): it replaces the transition of the picture cue the target
+ * scene shows at the arrival point. And a moment before a jump, the first video of the scene it is going to is got
+ * ready ([prime], [Pictures.prepare]) so that it shows without a gap; the choice is looked at with [StoryRunner.peekCue]
+ * (what the facts say now), and a guess that turns out wrong costs nothing but the old, short gap.
  */
 class Player(
     /** Which scene is playing and what comes next: one run of the story, kept by the view across pauses and seeks. */
@@ -75,6 +80,11 @@ class Player(
     /** How long the scene playing runs: its last cue, or the end of the last ramp. */
     @Volatile var duration: Double = scene.length; private set
     private var thread: Thread? = null
+    /** The transition the jump just taken asks for, until the picture cue at its arrival point has used it. */
+    private var arrival: JSONObject? = null
+    private var arrivalAt = 0.0
+    /** The exit the next scene's picture was last got ready for (an event's index, or past the end for the scene's end). */
+    private var primedKey = -1
 
     private class Ramp(val path: String, val from: Float, val to: Float, val t0: Long, val ms: Long)
 
@@ -91,6 +101,7 @@ class Player(
         running = false
         thread?.interrupt()
         thread = null
+        picturesOf()?.unprepare()
     }
 
     private fun settable(path: String) = path.substringBefore('.') in Params.RECORDED_SECTIONS
@@ -150,7 +161,7 @@ class Player(
             val src = JSONObject(p.getJSONObject("source").toString())
             if (src.optString("kind") == "file" && !src.optBoolean("loop"))
                 src.put("from_s", src.optDouble("from_s", 0.0) + (at - p.optDouble("t")))
-            picturesOf()?.take(src, null)
+            picturesOf()?.take(src, arrival)
         }
         for ((e, isVoice) in listOf(voice to true, music to false)) {
             if (silent) break
@@ -192,7 +203,41 @@ class Player(
             applyStart(scene)
         }
         t0 = now - (go.at * 1000).toLong()
-        return if (go.at > 0) catchUp(go.at, ramps, now) else 0
+        // How the picture comes in: the jump's say replaces the transition of the picture cue at the arrival point (one
+        // reached by the catch-up now, or, from the start, the one at t 0 the loop reaches next)
+        arrival = go.transition?.toJson()
+        arrivalAt = go.at
+        primedKey = -1
+        val n = if (go.at > 0) catchUp(go.at, ramps, now) else 0
+        if (go.at > 0) arrival = null
+        // a video got ready for this jump that no picture cue takes is let go after a moment
+        picturesOf()?.expirePrepared()
+        return n
+    }
+
+    /**
+     * A moment before the scene's next exit (a `jump` or `choice` cue, else its end), gets the first video of the scene it
+     * would go to ready, as far as the facts now say. Only once per exit.
+     */
+    private fun prime(t: Double, next: Int) {
+        if (runner.story.isSingle) return
+        val pics = picturesOf() ?: return
+        var idx = -1
+        for (i in next until events.size) {
+            val ty = events[i].optString("type")
+            if (ty == "jump" || ty == "choice") { idx = i; break }
+        }
+        val key: Int
+        val at: Double
+        if (idx >= 0) { key = idx; at = events[idx].optDouble("t", 0.0) }
+        else if (scene.next != null) { key = events.size; at = scene.length }
+        else return
+        if (key == primedKey || t < at - PRELOAD_LEAD_S) return
+        primedKey = key
+        runner.facts = factsOf()
+        val go = (if (idx >= 0) runner.peekCue(events[idx]) else runner.peekEnd()) ?: return
+        val source = runner.story.scenes[go.scene]?.arrivalPicture(go.at) ?: return
+        pics.prepare(source)
     }
 
     /** Does what the runner decided; false when the recording is over. */
@@ -236,7 +281,12 @@ class Player(
                             e.optJSONArray("layers")?.let { a -> (0 until a.length()).map { a.optInt(it, -1) } },
                             e.optDouble("fade", 1.0).toFloat(),
                         )
-                        "picture" -> e.optJSONObject("source")?.let { picturesOf()?.take(it, e.optJSONObject("transition")) }
+                        "picture" -> e.optJSONObject("source")?.let {
+                            // the jump that brought us here may say how this picture comes in
+                            val tr = arrival?.takeIf { e.optDouble("t", 0.0) <= arrivalAt + 1e-6 } ?: e.optJSONObject("transition")
+                            arrival = null
+                            picturesOf()?.take(it, tr)
+                        }
                         "video" -> picturesOf()?.video(e)
                         "toys" -> if (toysOn) HiveSightActivity.onToys?.invoke(e.optString("v"))
                         "audio" -> soundsOf()?.play(e)
@@ -249,13 +299,20 @@ class Player(
                             runner.facts = factsOf()
                             val step = runner.cue(e)
                             // "keep playing": nothing changes, the scene goes on
-                            if (step !is Stay) {
+                            if (step is Stay) picturesOf()?.unprepare()
+                            else {
                                 val n = take(step, ramps, now)
                                 if (n != null) { next = n; swapped = true }
                             }
                         }
                     }
                     if (swapped || ended) break
+                }
+                // the jump's transition is for the picture at its arrival point, not for one that comes later
+                // (t is the old scene's clock in the pass that swapped scenes, so only a pass that didn't swap can say)
+                if (!swapped && !ended) {
+                    if (arrival != null && t > arrivalAt + 0.1) arrival = null
+                    prime(t, next)
                 }
                 val it = ramps.iterator()
                 while (it.hasNext()) {
@@ -276,5 +333,10 @@ class Player(
             return
         }
         if (running) { ended = true; onEnd() }
+    }
+
+    companion object {
+        /** How long before a jump the next scene's first video is got ready: longer than its decoder takes (0.1 to 0.6 s seen with an 8K video). */
+        private const val PRELOAD_LEAD_S = 2.5
     }
 }

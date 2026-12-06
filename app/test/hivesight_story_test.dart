@@ -218,6 +218,111 @@ void main() {
     });
   });
 
+  group('transitions and peeking', () {
+    test('a jump says how its picture arrives, and the Go carries it', () {
+      final g = story({
+        'a': {
+          'next': {
+            'do': 'goto',
+            'scene': 'b',
+            'transition': {'effect': 'dissolve', 's': 1.5},
+          },
+        },
+        'b': {
+          'next': {
+            'do': 'goto',
+            'scene': 'a',
+            'cut': true,
+            'transition': {'effect': 'fade', 's': 2},
+          },
+        },
+      });
+      final r = StoryRunner(g)..begin();
+      expect(r.sceneEnded().toString(), 'Go(b, 0.0, dissolve 1.5 s)');
+      expect(r.sceneEnded().toString(), 'Go(a, 0.0, cut, fade 2 s)');
+    });
+
+    test('a transition is read and checked', () {
+      expect(StoryAction.fromJson({'do': 'goto', 'scene': 'b', 'transition': {'effect': 'cut'}}).transition.toString(), 'cut');
+      expect(StoryAction.fromJson({'do': 'loop', 'transition': {'effect': 'fade'}}).transition.toString(), 'fade 0 s');
+      for (final bad in [
+        {'do': 'goto', 'scene': 'b', 'transition': {'effect': 'wipe', 's': 1}},
+        {'do': 'goto', 'scene': 'b', 'transition': {'effect': 'fade', 's': -1}},
+        {'do': 'goto', 'scene': 'b', 'transition': {'effect': 'fade', 's': 61}},
+        {'do': 'goto', 'scene': 'b', 'transition': 'fade'},
+        {'do': 'end', 'transition': {'effect': 'fade', 's': 1}},
+        {'do': 'continue', 'transition': {'effect': 'fade', 's': 1}},
+      ]) {
+        expect(() => StoryAction.fromJson(bad), throwsFormatException, reason: '$bad');
+      }
+    });
+
+    test('graph.json keeps a transition', () {
+      final g = story({
+        'a': {
+          'next': {
+            'do': 'goto',
+            'scene': 'a',
+            'transition': {'effect': 'dissolve', 's': 1.0},
+          },
+        },
+      });
+      final files = {'a.json': g.scenes['a']!.doc.toText()};
+      final again = StoryGraph.parse(g.toText(), (f) => files[f]!);
+      expect(again.scenes['a']!.next!.transition.toString(), 'dissolve 1 s');
+    });
+
+    test('peeking says where it would go and changes nothing', () {
+      final g = story({
+        'a': {
+          'events': [
+            {
+              't': 2,
+              'type': 'choice',
+              'options': [
+                {'when': 'toy_count >= 1', 'do': {'do': 'goto', 'scene': 'b', 'transition': {'effect': 'fade', 's': 1}}},
+              ],
+              'default': {'do': 'continue'},
+            },
+          ],
+          'next': {'do': 'loop', 'scene': 'c', 'count': 2, 'then': {'do': 'end', 'name': 'x'}},
+        },
+        'b': {},
+        'c': {'next': {'do': 'return'}},
+      });
+      final r = StoryRunner(g, facts: {'toy_count': 1})..begin();
+      final cue = g.scenes['a']!.doc.events.first;
+      expect(r.peekCue(cue).toString(), 'Go(b, 0.0, fade 1 s)');
+      r.facts = {'toy_count': 0};
+      expect(r.peekCue(cue), isNull); // keeps playing: no scene change
+      // the loop's first pass goes round to c, the second would end; peeking doesn't count a pass or a visit
+      expect(r.peekEnd().toString(), 'Go(c, 0.0)');
+      expect(r.peekEnd().toString(), 'Go(c, 0.0)');
+      expect(r.visits, {'a': 1});
+      expect(r.depth, 0);
+      expect(r.sceneEnded().toString(), 'Go(c, 0.0)');
+      r.scene = 'a';
+      expect(r.peekEnd(), isNull); // the second time round is the last: then `end`, which is no scene change
+      expect(r.sceneEnded(), isA<Ended>());
+    });
+
+    test('peeking through a call and a return', () {
+      final g = story({
+        'a': {'next': {'do': 'gosub', 'scene': 'b', 'then': {'do': 'goto', 'scene': 'c'}}},
+        'b': {'next': {'do': 'return'}},
+        'c': {},
+      });
+      final r = StoryRunner(g)..begin();
+      expect(r.peekEnd().toString(), 'Go(b, 0.0)');
+      expect(r.depth, 0);
+      r.sceneEnded(); // now in b, called from a
+      expect(r.depth, 1);
+      expect(r.peekEnd().toString(), 'Go(c, 0.0)'); // the call's then
+      expect(r.depth, 1);
+      expect(r.sceneEnded().toString(), 'Go(c, 0.0)');
+    });
+  });
+
   group('checking', () {
     List<String> problems(StoryGraph g) => [for (final i in g.validate()) '$i'];
 

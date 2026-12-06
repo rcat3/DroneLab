@@ -52,12 +52,14 @@ const storyCueTypes = ['marker', 'set_var', 'jump', 'choice'];
 
 bool isStoryCue(Map<String, dynamic> e) => storyCueTypes.contains(e['type']);
 
+String _arrival(StoryAction a) => a.transition == null || a.transition!.effect == 'cut' ? '' : ' (${a.transition})';
+
 /// Words for [a], short: "go to toys", "call intro (then end)", "loop 3×", "The End: fin".
 String actionSummary(StoryAction a) {
   final at = a.at == null ? '' : (a.at is String ? ' at ${a.at}' : ' at ${a.at} s');
   final base = switch (a.kind) {
-    'goto' => 'go to ${a.scene}$at${a.cut ? ' (cut)' : ''}',
-    'gosub' => 'call ${a.scene}$at${a.cut ? ' (cut)' : ''}',
+    'goto' => 'go to ${a.scene}$at${a.cut ? ' (cut)' : ''}${_arrival(a)}',
+    'gosub' => 'call ${a.scene}$at${a.cut ? ' (cut)' : ''}${_arrival(a)}',
     'loop' => '${a.scene == null ? 'loop' : 'go round to ${a.scene}'}${a.count == null ? ' for ever' : ' ${a.count}×'}',
     'return' => 'return',
     'continue' => 'keep playing',
@@ -98,6 +100,9 @@ class ActionForm {
   Object? at;
   bool cut;
 
+  /// How the picture changes on arrival (null: the arriving picture cue's own).
+  StoryTransition? transition;
+
   /// For end: its name (empty: "end").
   String name;
 
@@ -107,13 +112,14 @@ class ActionForm {
   /// What follows a loop's last time, or a gosub's return.
   ActionForm? then;
 
-  ActionForm(this.kind, {this.scene, this.at, this.cut = false, this.name = '', this.count, this.then});
+  ActionForm(this.kind, {this.scene, this.at, this.cut = false, this.transition, this.name = '', this.count, this.then});
 
   factory ActionForm.from(StoryAction a) => ActionForm(
     a.kind,
     scene: a.scene,
     at: a.at,
     cut: a.cut,
+    transition: a.transition,
     name: a.name ?? '',
     count: a.count,
     then: a.then == null ? null : ActionForm.from(a.then!),
@@ -136,6 +142,7 @@ class ActionForm {
     scene: takesScene(kind) ? scene : null,
     at: takesScene(kind) ? at : null,
     cut: takesScene(kind) && cut,
+    transition: takesScene(kind) ? transition : null,
     name: kind == 'end' && name.trim().isNotEmpty ? name.trim() : null,
     count: kind == 'loop' ? count : null,
     then: (kind == 'loop' || kind == 'gosub') ? then?.build() : null,
@@ -537,6 +544,7 @@ class StoryDraft {
     final tags = [
       when,
       if (a.cut) 'cut',
+      if (a.transition != null && a.transition!.effect != 'cut') '${a.transition}',
       if (a.at is String) '→ ${a.at}' else if (a.at is num) '→ ${_sec((a.at as num).toDouble())} s',
       if (a.kind == 'loop') a.count == null ? 'for ever' : '×${a.count}',
     ];

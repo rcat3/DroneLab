@@ -31,10 +31,10 @@ An action is in a scene's `next` (the scene played to its end) or in a cue (the 
 
 | action | meaning |
 |---|---|
-| `goto {scene, at?, cut?}` | go to another scene. `at` is seconds or a marker's name |
-| `gosub {scene, at?, cut?, then?}` | play a scene and come back: to where the call was made, or to `then` (needed when called from a scene's end) |
+| `goto {scene, at?, cut?, transition?}` | go to another scene. `at` is seconds or a marker's name |
+| `gosub {scene, at?, cut?, transition?, then?}` | play a scene and come back: to where the call was made, or to `then` (needed when called from a scene's end) |
 | `return` | leave a scene that was called |
-| `loop {scene?, count?, then?}` | go round again (to `scene`, this one by default) until this exit has been reached `count` times, then `then`. No `count`: for ever, a story with no end; the Vessel leaves when they want |
+| `loop {scene?, count?, transition?, then?}` | go round again (to `scene`, this one by default) until this exit has been reached `count` times, then `then`. No `count`: for ever, a story with no end; the Vessel leaves when they want |
 | `end {name?}` | The End. A story can have several |
 | `stop` | wait where it is (a scene with no `next`) |
 | `continue` | keep playing the scene as it is, with nothing swapped: for a `choice`'s option or default (or a `jump`), say when `toy_count == 0` should do nothing. A scene's `next`, or a `then`, can't be it (the checker says so; the player waits there) |
@@ -56,7 +56,13 @@ timeout). The first option whose condition holds is taken.
 `session_s`, `elapsed`, `remaining`; the story's own `vars`; `visits.<scene>` (times entered).
 A missing value fails every comparison except `!=`/`== null`. Text ignores case.
 
-Planned: seamless transitions between scenes (preloaded videos, optional fade or dissolve per jump), then head/IMU and speech (`in.*` inputs, answer windows). See the plan in the notes.
+**How the picture arrives**: `transition {effect: cut|fade|dissolve, s}` (0 to 60 s, the shape of a picture cue's) on a `goto`,
+`gosub` or `loop` says how the target scene's first picture comes in. It *replaces* the transition of the picture cue the
+scene shows at the arrival point (the last `picture` cue at or before `at`); with none, that cue's own transition is used.
+A fade goes out through black and in; a dissolve mixes the new picture over the old with nothing black. It is about the
+picture only, not toys, sound or settings (`cut` is for those). Other actions (`end`, `return`, `continue`, `stop`) have none.
+
+Planned: head/IMU and speech (`in.*` inputs, answer windows). See the plan in the notes.
 
 ## The story map editor
 
@@ -115,6 +121,16 @@ model and what it checks: `StoryDraft`, tested in `hivesight_story_edit_test.dar
 `Player.kt` plays one scene at a time on a clock that restarts in each scene (so `position` and `duration` are
 the scene's), and asks the runner what a `jump` or `choice` cue, or the scene's end, leads to.
 
+- **Seamless videos**: a moment before the exit it is going to take (2.5 s before the next `jump` or `choice` cue, or the
+  scene's end; `Player.prime`), the player asks the runner where the exit would go now (`peekCue`, `peekEnd`: no
+  visit, call or loop pass is counted) and gets the first picture there ready, if it is a video (`Pictures.prepare`). The
+  video is decoded to the idle picture, holds on its first frame (its sound waits) and the scene's `picture` cue then
+  finds it: a cut shows it on the very frame of the jump (no black), a fade or dissolve starts from it. For a choice only
+  the option the facts pick now is prepared; if the story goes another way (a variable changed meanwhile, another option)
+  the prepared video is dropped and the jump takes the usual path, with a gap of 0.1 to 0.3 s. Nothing but the picture
+  is touched, so every limit holds as before. On the phone tested (S911U) two decoders run at once, an 8K HEVC beside
+  another 8K HEVC included; a third is untested, so a choice does not prepare more than one. A `cut` jump's black clear
+  waits 0.4 s for a prepared video to be taken (so it doesn't flash black first).
 - **Carry on** (the default): the new scene's events and clock replace the old ones and nothing else
   happens. Sound, toys, settings and ramps go on; the new scene's cues change what they say. The new scene's
   `start` block is *not* applied (it is the state a scene starts a recording with); say what a scene needs at
@@ -141,6 +157,9 @@ the scene's), and asks the runner what a `jump` or `choice` cue, or the scene's 
 - Conditions read the phone's facts as they are when the cue is reached (`Vars.storyFacts`).
 
 ## Preview and checking in the Guide
+
+The simulator's log says how each jump's picture arrives (a dissolve or fade and its length); the preview draws a scene from
+its own cues and so doesn't show the mix itself, only the phone does.
 
 `StoryPlayback` (`hivesight_story_play.dart`) plays a graph on a clock the caller drives: `advance(seconds)` or
 `run()`, with `facts:` and `vars:` to override what conditions see and test a path. `log` says where it went; the
