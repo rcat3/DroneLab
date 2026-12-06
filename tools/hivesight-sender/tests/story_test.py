@@ -31,6 +31,15 @@ def run(check):
     cases = json.loads(CASES.read_text())
 
     check("story: the icons are the shared ones", list(story.STORY_ICONS) == cases["icons"], str(story.STORY_ICONS))
+    wrong_ask = []
+    for c in cases["ask_checks"]:
+        opts = [{"when": "true", "do": {"do": "end"}, **o} for o in c["options"]]
+        cue = {"t": 1, "type": "choice", "ask": c["ask"], "options": opts, "default": {"do": "end"}}
+        errs = [str(i) for i in mk({"a": {"events": [cue, words()]}}).validate() if i.error]
+        direct = story.check_ask(c["ask"], opts)
+        if (not errs) != c["valid"] or (not direct) != c["valid"]:
+            wrong_ask.append((c["name"], errs, direct))
+    check("story: choices put to the viewer are checked as the app checks them", not wrong_ask, str(wrong_ask[:2]))
     bad = [c for c in cases["conditions"] if story.Cond.parse(c["cond"]).holds(c["values"]) != c["holds"]]
     check("story: conditions give the shared answers", not bad, str(bad[:2]))
     wrong = [c for c in cases["names"] if sorted(story.Cond.parse(c["cond"]).names) != sorted(c["names"])]

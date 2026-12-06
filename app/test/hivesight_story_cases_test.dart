@@ -51,6 +51,23 @@ void main() {
 
   test('icons', () => expect(storyIcons, List<String>.from(cases['icons'])));
 
+  test('choices put to the viewer are checked as the others check them', () {
+    for (final c in cases['ask_checks'] as List) {
+      final cue = {
+        't': 1,
+        'type': 'choice',
+        'ask': c['ask'],
+        'options': [
+          for (final o in c['options'] as List) {'when': 'true', 'do': {'do': 'end'}, ...Map<String, dynamic>.from(o as Map)},
+        ],
+        'default': {'do': 'end'},
+      };
+      final g = graphOf({'entry': 'a', 'scenes': {'a': {'events': [cue, {'t': 10, 'type': 'words', 'text': 'x'}]}}});
+      final errors = [for (final i in g.validate()) if (i.error) i.message];
+      expect(errors.isEmpty, c['valid'], reason: '${c['name']}: $errors');
+    }
+  });
+
   for (final c in cases['runs'] as List) {
     test('${c['name']}', () {
       final r = StoryRunner(graphOf(c), facts: Map<String, Object?>.from(c['facts'] ?? {}));

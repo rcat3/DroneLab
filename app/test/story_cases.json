@@ -1,5 +1,5 @@
 {
-  "about": "A choice with an `ask` block gives `ask <closes> dwell=<s> <layout> <index>:<label>[:<icon>] ...` (a label that is empty is written -); the ops `answer {option}` and `timeout {atEnd?}` act on the last ask given (`atEnd`: the scene ended first). `icons` is the list of icons an option can show. Shared cases for the story logic: app/test/hivesight_story_cases_test.dart (Dart), StoryCasesTest.kt (the phone's Story.kt) and tools/hivesight-sender/tests/story_test.py (the authoring tools' story.py) all run this file, so the three ports can't drift apart. A scene with no `events` has one words cue at 10 s (so it is 10 s long). Each op is run on a runner started from the story: begin, sceneEnded, cue (a jump or choice cue), setVar, peekEnd, peekCue. `expect` is the step in words: `go <scene> <at> [cut] [tr=<effect>:<s>]`, `end <name>`, `stop`, `stay`, `none` (a peek that goes nowhere). Numbers are written whole when they are whole. `repeat` runs an op that many times, each expecting the same. `after` is compared as given.",
+  "about": "A choice with an `ask` block gives `ask <closes> dwell=<s> <layout> <index>:<label>[:<icon>] ...` (a label that is empty is written -); the ops `answer {option}` and `timeout {atEnd?}` act on the last ask given (`atEnd`: the scene ended first). `icons` is the list of icons an option can show. Shared cases for the story logic: app/test/hivesight_story_cases_test.dart (Dart), StoryCasesTest.kt (the phone's Story.kt) and tools/hivesight-sender/tests/story_test.py (the authoring tools' story.py) all run this file, so the three ports can't drift apart. A scene with no `events` has one words cue at 10 s (so it is 10 s long). Each op is run on a runner started from the story: begin, sceneEnded, cue (a jump or choice cue), setVar, peekEnd, peekCue. `expect` is the step in words: `go <scene> <at> [cut] [tr=<effect>:<s>]`, `end <name>`, `stop`, `stay`, `none` (a peek that goes nowhere). Numbers are written whole when they are whole. `repeat` runs an op that many times, each expecting the same. `after` is compared as given. `ask_checks` are choices put to the viewer with `valid` true or false: Dart (StoryGraph.validate) and Python (check_ask, Graph.validate) must agree; the phone has no validator, so Kotlin runs the valid ones and expects an Asking with one entry per option.",
   "icons": ["yes", "no", "left", "right", "up", "down", "door", "heart", "star", "stop", "play", "question"],
   "conditions": [
     {"cond": "toy_count >= 2", "values": {"toy_count": 2, "battery": 15, "name": "Alex", "charging": false}, "holds": true},
@@ -302,5 +302,31 @@
       "scenes": {"a": {}},
       "ops": [{"op": "begin", "expect": "go a 0 cut"}, {"op": "peekEnd", "expect": "none"}]
     }
+  ],
+  "ask_checks": [
+    {"name": "the defaults, one labelled option", "ask": {}, "options": [{"label": "Yes"}], "valid": true},
+    {"name": "everything given", "ask": {"window": 12, "dwell": 1.5, "layout": "stack"}, "options": [{"label": "Left", "icon": "left", "yaw": -10}, {"label": "Right", "icon": "right", "pitch": 5}], "valid": true},
+    {"name": "an icon alone is enough", "ask": {}, "options": [{"icon": "heart"}], "valid": true},
+    {"name": "four options is the most", "ask": {}, "options": [{"label": "a"}, {"label": "b"}, {"label": "c"}, {"label": "d"}], "valid": true},
+    {"name": "a window of 600 s and a dwell of 0.5 s", "ask": {"window": 600, "dwell": 0.5}, "options": [{"label": "Yes"}], "valid": true},
+    {"name": "a dwell of 10 s", "ask": {"dwell": 10}, "options": [{"label": "Yes"}], "valid": true},
+    {"name": "a label of 32 letters", "ask": {}, "options": [{"label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}], "valid": true},
+    {"name": "a place at the limits", "ask": {}, "options": [{"label": "a", "yaw": 60, "pitch": -40}, {"label": "b", "yaw": -60, "pitch": 40}], "valid": true},
+    {"name": "every icon is known", "ask": {}, "options": [{"icon": "yes"}, {"icon": "no"}, {"icon": "left"}, {"icon": "right"}], "valid": true},
+    {"name": "a window of nothing", "ask": {"window": 0}, "options": [{"label": "Yes"}], "valid": false},
+    {"name": "a window over 600 s", "ask": {"window": 601}, "options": [{"label": "Yes"}], "valid": false},
+    {"name": "a window that is text", "ask": {"window": "long"}, "options": [{"label": "Yes"}], "valid": false},
+    {"name": "a dwell under 0.5 s", "ask": {"dwell": 0.4}, "options": [{"label": "Yes"}], "valid": false},
+    {"name": "a dwell over 10 s", "ask": {"dwell": 10.5}, "options": [{"label": "Yes"}], "valid": false},
+    {"name": "a layout that does not exist", "ask": {"layout": "ring"}, "options": [{"label": "Yes"}], "valid": false},
+    {"name": "a field ask doesn't have", "ask": {"colour": "red"}, "options": [{"label": "Yes"}], "valid": false},
+    {"name": "no options", "ask": {}, "options": [], "valid": false},
+    {"name": "five options", "ask": {}, "options": [{"label": "0"}, {"label": "1"}, {"label": "2"}, {"label": "3"}, {"label": "4"}], "valid": false},
+    {"name": "a label of 33 letters", "ask": {}, "options": [{"label": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}], "valid": false},
+    {"name": "an icon that does not exist", "ask": {}, "options": [{"label": "a", "icon": "banana"}], "valid": false},
+    {"name": "neither words nor an icon", "ask": {}, "options": [{}], "valid": false},
+    {"name": "blank words and no icon", "ask": {}, "options": [{"label": "   "}], "valid": false},
+    {"name": "a yaw past 60", "ask": {}, "options": [{"label": "a", "yaw": 61}], "valid": false},
+    {"name": "a pitch past 40", "ask": {}, "options": [{"label": "a", "pitch": -41}], "valid": false}
   ]
 }

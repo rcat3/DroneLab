@@ -66,6 +66,30 @@ class StoryCasesTest {
         assertEquals((0 until a.length()).map { a.getString(it) }, STORY_ICONS)
     }
 
+    @Test fun validAsksAreOfferedAsWritten() {
+        // the phone has no validator (the Guide and the authoring tools refuse the bad ones), so it is only held to
+        // putting each valid choice to the viewer with one entry per option
+        val checks = cases.getJSONArray("ask_checks")
+        for (k in 0 until checks.length()) {
+            val c = checks.getJSONObject(k)
+            if (!c.getBoolean("valid")) continue
+            val options = JSONArray()
+            val given = c.getJSONArray("options")
+            for (n in 0 until given.length()) {
+                val o = JSONObject(given.getJSONObject(n).toString()).put("when", "true").put("do", JSONObject().put("do", "end"))
+                options.put(o)
+            }
+            val cue = JSONObject().put("t", 1).put("type", "choice").put("ask", c.getJSONObject("ask"))
+                .put("options", options).put("default", JSONObject().put("do", "end"))
+            val story = JSONObject().put("entry", "a").put("scenes", JSONObject().put("a", JSONObject()))
+            val r = StoryRunner(graphOf(story), emptyMap())
+            r.begin()
+            val got = r.cue(cue)
+            assertEquals(c.getString("name"), true, got is Asking)
+            assertEquals(c.getString("name"), options.length(), (got as Asking).options.size)
+        }
+    }
+
     @Test fun runs() {
         val runs = cases.getJSONArray("runs")
         for (k in 0 until runs.length()) {
