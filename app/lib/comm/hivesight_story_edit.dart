@@ -636,7 +636,15 @@ class StoryDraft {
     Map<String, Object?> facts = const {},
     Map<String, Object?> vars = const {},
     Map<String, int> visits = const {},
-  }) => StoryPlayback(toGraph(), facts: facts, vars: vars, visits: visits);
+    int? Function(Asking asking)? viewer,
+  }) => StoryPlayback(toGraph(), facts: facts, vars: vars, visits: visits, viewer: viewer);
+
+  /// The choices put to the viewer, as (scene, time, cue) in story order, for the simulator to answer.
+  List<(String, double, Map<String, dynamic>)> get askedChoices => [
+    for (final s in scenes.values)
+      for (final e in s.doc.events)
+        if (e['type'] == 'choice' && e['ask'] is Map) (s.id, TimelineDoc.timeOf(e), e),
+  ];
 }
 
 /// The values the simulate panel starts with (what a phone with two toys and a half-full battery might say).

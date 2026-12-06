@@ -121,28 +121,36 @@ class ConditionField extends StatelessWidget {
   final String value;
   final void Function(String) onChanged;
   final String label;
+
+  /// Shows the condition `true` as the word "Always" (and takes that word for it), for options that may be on offer
+  /// whatever the facts.
+  final bool always;
   const ConditionField({
     super.key,
     required this.draft,
     required this.value,
     required this.onChanged,
     this.label = 'When',
+    this.always = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final bad = value.trim().isEmpty ? 'Needs a condition, such as toy_count >= 1' : conditionError(value);
     final unknown = bad == null ? draft.unknownNames(value) : const <String>{};
+    final shown = always && value.trim() == 'true' ? 'Always' : value;
     return StoryField(
       label: label,
-      value: value,
+      value: shown,
       error: bad,
-      helper: unknown.isEmpty ? 'and, or, not, ==, !=, <, >, <=, >=, contains' : 'Nothing sets ${unknown.join(', ')}',
-      onChanged: onChanged,
+      helper: unknown.isEmpty
+          ? '${always ? 'Always, or ' : ''}and, or, not, ==, !=, <, >, <=, >=, contains'
+          : 'Nothing sets ${unknown.join(', ')}',
+      onChanged: (x) => onChanged(always && x.trim().toLowerCase() == 'always' ? 'true' : x),
       suffix: PopupMenuButton<String>(
         tooltip: 'Insert a name',
         icon: const Icon(Icons.add_circle_outline, size: 18),
-        onSelected: (n) => onChanged(value.trim().isEmpty ? n : '${value.trimRight()} $n'),
+        onSelected: (n) => onChanged(value.trim().isEmpty || value.trim() == 'true' ? n : '${value.trimRight()} $n'),
         itemBuilder: (_) => [
           for (final n in draft.conditionNames) PopupMenuItem(value: n, height: 32, child: Text(n)),
         ],
@@ -679,6 +687,7 @@ class StoryCueEditor extends StatelessWidget {
                   ConditionField(
                     draft: draft,
                     label: ask == null ? 'When' : 'Offered when',
+                    always: ask != null,
                     value: '${options[i]['when'] ?? ''}',
                     onChanged: (x) => edit(() => options[i]['when'] = x),
                   ),
