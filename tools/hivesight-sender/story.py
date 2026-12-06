@@ -763,8 +763,12 @@ class Runner:
 class Playback:
     """Plays a story on a clock (StoryPlayback in the app). `log` lists each scene change, `notes` what cues did."""
 
-    def __init__(self, graph: Graph, facts: dict | None = None, vars: dict | None = None, visits: dict | None = None):
+    def __init__(self, graph: Graph, facts: dict | None = None, vars: dict | None = None, visits: dict | None = None,
+                 viewer=None):
+        """`viewer(asking, scene)` says what the viewer does at a choice put to them: the option's index, or None for
+        no answer (the window runs out and the default is taken). With none given, the first option on offer is picked."""
         self.graph = graph
+        self.viewer = viewer
         self.runner = Runner(graph, facts)
         self.runner.vars.update(vars or {})
         self.runner.visits.update(visits or {})
@@ -843,12 +847,23 @@ class Playback:
             self.notes.append((self.clock, self.scene, f'{e["name"]} is now {text(self.runner.vars.get(e["name"]))}'))
         elif ty in ("jump", "choice"):
             frm, took = self.scene, ""
-            if ty == "choice":
+            if ty == "choice" and not isinstance(e.get("ask"), dict):
                 v = self.runner.values()
                 opts = e.get("options") or []
                 i = next((n for n, o in enumerate(opts) if Cond.parse(f'{o.get("when")}').holds(v)), -1)
                 took = "choice: nothing held, took the default" if i < 0 else f'choice: took "{opts[i].get("when")}"'
             step = self.runner.cue(e)
+            if isinstance(step, Asking):
+                pick = step.options[0].index if self.viewer is None else self.viewer(step, frm)
+                if pick is None:
+                    took = "choice put to the viewer: no answer, took the default"
+                    step = self.runner.timeout(step)
+                else:
+                    o = e["options"][pick]
+                    took = f'choice put to the viewer: picked "{o.get("label") or o.get("icon")}"'
+                    step = self.runner.answer(step, pick)
+            elif ty == "choice" and isinstance(e.get("ask"), dict):
+                took = "choice put to the viewer: no option held, took the default"
             if took:
                 self.notes.append((self.clock, frm, took + (", kept playing" if step is Stay else "")))
             elif step is Stay:
