@@ -27,6 +27,7 @@ Color actionColor(String kind) => switch (kind) {
   'loop' => Kc.warn,
   'end' => Kc.green,
   'return' => const Color(0xFF6FE0D0),
+  'continue' => Kc.green,
   _ => Kc.muted,
 };
 
@@ -180,6 +181,7 @@ class ActionEditor extends StatelessWidget {
     'loop': 'Go round again (loop)',
     'return': 'Return from a call',
     'end': 'The End',
+    'continue': 'Keep playing this scene',
     'stop': 'Wait where it is',
   };
 
@@ -215,7 +217,8 @@ class ActionEditor extends StatelessWidget {
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'What happens', isDense: true),
             items: [
-              for (final e in _kinds.entries)
+              // "keep playing" is for a choice or a jump itself: not for a scene's exit, nor what follows a loop or a call
+              for (final e in _kinds.entries.where((e) => e.key != 'continue' || (inCue && onClear == null)))
                 DropdownMenuItem(
                   value: e.key,
                   child: Row(

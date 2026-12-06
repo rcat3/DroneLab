@@ -18,7 +18,7 @@ class StoryEvent {
   /// Seconds since the story began, adding up every scene's time.
   final double at;
 
-  /// What the runner decided: [Go], [Ended] or [Stopped].
+  /// What the runner decided: [Go], [Ended] or [Stopped] ([Stay] is not logged: nothing changed).
   final StoryStep step;
   const StoryEvent(this.at, this.step);
   @override
@@ -96,6 +96,8 @@ class StoryPlayback {
     switch (s) {
       case Go():
         _enter(s);
+      case Stay():
+        break; // keep playing the scene as it is
       default:
         _finish(s);
     }
@@ -144,15 +146,22 @@ class StoryPlayback {
         notes.add(StoryNote(clock, scene, '${e['name']} is now ${runner.vars[e['name']]}'));
       case 'jump' || 'choice':
         final from = scene;
+        // what the options said is worked out before the cue is run: going to a scene counts a visit
+        var took = '';
         if (e['type'] == 'choice') {
           final v = runner.values;
           final opts = (e['options'] as List? ?? const []);
           final i = opts.indexWhere((o) => Cond.parse('${(o as Map)['when']}').holds(v));
-          notes.add(
-            StoryNote(clock, from, i < 0 ? 'choice: nothing held, took the default' : 'choice: took "${(opts[i] as Map)['when']}"'),
-          );
+          took = i < 0 ? 'choice: nothing held, took the default' : 'choice: took "${(opts[i] as Map)['when']}"';
         }
-        _take(runner.cue(e));
+        final step = runner.cue(e);
+        final keeps = step is Stay;
+        if (took.isNotEmpty) {
+          notes.add(StoryNote(clock, from, keeps ? '$took, kept playing' : took));
+        } else if (keeps) {
+          notes.add(StoryNote(clock, from, 'jump: kept playing'));
+        }
+        _take(step);
     }
   }
 

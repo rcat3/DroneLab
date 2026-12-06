@@ -37,6 +37,7 @@ An action is in a scene's `next` (the scene played to its end) or in a cue (the 
 | `loop {scene?, count?, then?}` | go round again (to `scene`, this one by default) until this exit has been reached `count` times, then `then`. No `count`: for ever, a story with no end; the Vessel leaves when they want |
 | `end {name?}` | The End. A story can have several |
 | `stop` | wait where it is (a scene with no `next`) |
+| `continue` | keep playing the scene as it is, with nothing swapped: for a `choice`'s option or default (or a `jump`), say when `toy_count == 0` should do nothing. A scene's `next`, or a `then`, can't be it (the checker says so; the player waits there) |
 
 **Jumps carry on by default**: sound, toys and settings continue from where they were and the
 new scene's cues change what they say, so one scene flows into the next. `cut: true` stops

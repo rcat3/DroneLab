@@ -671,6 +671,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
       _ when missing => 'No scene "${e.to}"',
       'end' => 'The End: ${e.endName}',
       'return' => 'Return',
+      'continue' => 'Keep playing',
       _ => 'Wait',
     };
     return Positioned.fromRect(

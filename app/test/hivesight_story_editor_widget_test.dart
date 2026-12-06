@@ -108,6 +108,23 @@ void main() {
     await t.pump();
     expect(find.textContaining('to put right before it can be saved'), findsNothing);
     expect(d.review().errors, isEmpty);
+    // an action of a choice can be to keep playing the scene as it is (not offered for a scene's own exit)
+    // (the scene's own exit is the first of these, and doesn't offer it; the choice's \"otherwise\" is the last)
+    await t.tap(find.text('Go to a scene').first);
+    await t.pumpAndSettle();
+    expect(find.text('Keep playing this scene'), findsNothing);
+    await t.tapAt(const Offset(5, 5)); // closes the list
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Go to a scene').last);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Go to a scene').last);
+    await t.pumpAndSettle();
+    expect(find.text('Keep playing this scene'), findsWidgets);
+    await t.tap(find.text('Keep playing this scene').last);
+    await t.pumpAndSettle();
+    final cue = d.scenes['intro']!.doc.events.firstWhere((e) => e['type'] == 'choice');
+    expect(cue['default'], {'do': 'continue'}); // the last of them is the "otherwise"
+    expect(d.review().errors, isEmpty);
   });
 
   testWidgets('simulating plays the story with the facts it is given', (t) async {

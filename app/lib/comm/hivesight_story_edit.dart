@@ -60,6 +60,7 @@ String actionSummary(StoryAction a) {
     'gosub' => 'call ${a.scene}$at${a.cut ? ' (cut)' : ''}',
     'loop' => '${a.scene == null ? 'loop' : 'go round to ${a.scene}'}${a.count == null ? ' for ever' : ' ${a.count}×'}',
     'return' => 'return',
+    'continue' => 'keep playing',
     'end' => 'The End${a.name == null ? '' : ': ${a.name}'}',
     _ => 'wait',
   };
