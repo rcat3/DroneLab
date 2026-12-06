@@ -478,6 +478,42 @@ class StoryRunner {
 
   int get depth => _stack.length;
 
+  /// How many times each loop exit has gone round so far, by the scene it is in (what the Guide's simulator shows).
+  Map<String, int> get loopPasses => Map.unmodifiable(_loopPasses);
+
+  /// A copy that goes on on its own from here. The Guide's path explorer branches with it; the player has no use for it.
+  StoryRunner copy() {
+    final c = StoryRunner(graph, facts: facts);
+    c.vars
+      ..clear()
+      ..addAll(vars);
+    c.visits.addAll(visits);
+    c._loopPasses.addAll(_loopPasses);
+    c._stack.addAll(_stack);
+    c.scene = scene;
+    return c;
+  }
+
+  /// Text that is the same for two runners in the same state: the explorer tells repeated states apart with it.
+  /// Counts that only go up (visits, loop passes) stop mattering once they pass [cap] (the biggest number any
+  /// condition or loop looks at), so a story that goes round for ever has a finite number of states.
+  String stateKey(int cap) {
+    int c(int n) => n > cap ? cap : n;
+    final v = vars.keys.toList()..sort();
+    final vs = visits.keys.toList()..sort();
+    final ls = _loopPasses.keys.toList()..sort();
+    return [
+      scene,
+      for (final k in v) '$k=${vars[k]}',
+      '|',
+      for (final k in vs) '$k:${c(visits[k]!)}',
+      '|',
+      for (final k in ls) '$k:${c(_loopPasses[k]!)}',
+      '|',
+      for (final f in _stack) '${f.scene}@${f.at}>${f.then == null ? '' : jsonEncode(f.then!.toJson())}',
+    ].join(',');
+  }
+
   /// What conditions see.
   Map<String, Object?> get values => {
     ...vars,

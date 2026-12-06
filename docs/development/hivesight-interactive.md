@@ -84,6 +84,18 @@ model and what it checks: `StoryDraft`, tested in `hivesight_story_edit_test.dar
   Step goes to the next scene change, Run goes to the end (an endless story stops after an hour of story). The scene it is in
   is lit on the map; the log lists each scene change, variable set and the option each choice took; it says which End
   was reached, and which scenes were not visited. It plays the story as the player does (`StoryPlayback`).
+- **Ends** (in the story panel, when no scene is chosen): every End the story writes, with the scenes and cues that lead to
+  it. Click one to light a route to it on the map (a second click puts it out); the route is written out under it, with the
+  conditions its choices were taken by. **Explore every path** (`exploreStory`, `hivesight_story_explore.dart`) plays the
+  story as the player does but follows every option and default of every choice, whatever its condition, tracking the
+  variables, visit counts, loops and calls, and says for each End (and each place the story would wait, or go round for
+  ever) whether the phone facts set under Simulate really get there (green) or only other facts do (amber, with the
+  conditions needed), and which scenes no path enters. Changing a fact, variable or starting visit forgets the result.
+  Time doesn't matter to it, only the order of the cues; a story with over 20 000 states is cut short and says so.
+  Before exploring, a route is found from the arrows alone (`staticRouteToEnd`). The runner's `copy()` and `stateKey()`
+  exist for this; the Vessel's player doesn't use them.
+- **Simulate's counters**: "Now" lists the variables, `visits.<scene>` and loop passes as the run goes; "Visits, starting as"
+  sets how many visits a scene counts as having before the story begins, to test a later-visit path directly.
 - **A scene in the timeline editor**: double-click it (or Open the timeline). The editor works as for any recording, with
   a **Story** tab to add marker, set_var, jump and choice cues at the playhead, and flags for them on the ruler (click one
   to edit it, drag it to move it; they are cues, not clips, and shift with Cut and Trim). Ctrl+C, Ctrl+X and Ctrl+V (and

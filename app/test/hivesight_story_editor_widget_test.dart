@@ -64,9 +64,34 @@ void main() {
       expect(find.text(id), findsWidgets);
     }
     expect(find.text('No problems'), findsOneWidget);
-    expect(find.text('The End: done'), findsOneWidget);
+    expect(find.text('The End: done'), findsNWidgets(2)); // the pill on the map, and the story panel's list of Ends
     expect(find.text('otherwise'), findsOneWidget);
     expect(find.textContaining('toy_count >= 2'), findsWidgets);
+  });
+
+  testWidgets('the story panel lists the Ends, explores every path and lights a route', (t) async {
+    await open(t, sample());
+    expect(find.text('Ends'), findsOneWidget);
+    expect(find.text('from finish (at the end)'), findsOneWidget);
+    await t.tap(find.text('Explore every path'));
+    await t.pump();
+    // two toys and score 2: done is reached through the toys scene
+    expect(find.text('Reached with the phone facts'), findsOneWidget);
+    expect(find.textContaining('No path enters'), findsNothing);
+    await t.tap(find.text('from finish (at the end)'));
+    await t.pump();
+    expect(find.textContaining('intro → toys (if toy_count >= 2 and score > 1)'), findsOneWidget);
+    expect(find.textContaining('Needs: toy_count >= 2 and score > 1'), findsOneWidget);
+    // the facts change under Simulate: what was found is forgotten
+    await t.tap(find.text('Simulate'));
+    await t.pump();
+    await t.enterText(find.widgetWithText(TextField, 'toy_count'), '0');
+    await t.pump();
+    expect(find.text('Reached with the phone facts'), findsNothing);
+    await t.tap(find.text('Explore every path'));
+    await t.pump();
+    expect(find.text('Reached with the phone facts'), findsOneWidget); // by plain, the default
+    expect(find.textContaining('Only entered if the facts change: toys'), findsOneWidget);
   });
 
   testWidgets('choosing a scene shows it; a scene can be added, and a deleted one is an error', (t) async {
