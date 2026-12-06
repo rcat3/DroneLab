@@ -27,6 +27,20 @@ import io.flutter.plugin.common.MethodChannel
  * MPRemoteCommandCenter's togglePlayPauseCommand.
  */
 class MainActivity : FlutterActivity() {
+    /**
+     * A controller's mapped buttons (the HiveSight setup) work the app's own screens too: they reach Flutter as the arrow
+     * and select keys it already moves focus and presses with. Keys that type (letters, space) are left alone.
+     */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val intent = io.github.rcat3.dronelab.hivesight.Controls.intentFor(e.keyCode)
+        val to = when (intent) {
+            null, io.github.rcat3.dronelab.hivesight.ButtonIntent.MENU, io.github.rcat3.dronelab.hivesight.ButtonIntent.RECENTER -> 0
+            else -> io.github.rcat3.dronelab.hivesight.Controls.menuKey(intent)
+        }
+        if (to == 0 || to == e.keyCode || e.isPrintingKey) return super.dispatchKeyEvent(e)
+        return super.dispatchKeyEvent(KeyEvent(e.downTime, e.eventTime, e.action, to, e.repeatCount))
+    }
+
     private var session: MediaSession? = null
     private var channel: MethodChannel? = null
     private var dev: BroadcastReceiver? = null
