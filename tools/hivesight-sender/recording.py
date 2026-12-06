@@ -140,6 +140,8 @@ def check_picture(n: int, e: dict) -> None:
             raise RecordingError(f"event {n}: a picture's file lives under media/")
         if src.get("layout", "mono") not in LAYOUTS:
             raise RecordingError(f"event {n}: unknown layout {src.get('layout')!r}")
+    if src["kind"] == "color" and (isinstance(src.get("rgb"), bool) or not isinstance(src.get("rgb"), int) or not 0 <= src["rgb"] <= 0xFFFFFF):
+        raise RecordingError(f"event {n}: a colour picture's rgb is a whole number, 0 to 0xFFFFFF (0x802020), not text")
     tr = e.get("transition") or {}
     if tr.get("effect", "cut") not in TRANSITIONS or not 0 <= float(tr.get("s", 0)) <= 60:
         raise RecordingError(f"event {n}: unknown transition")
