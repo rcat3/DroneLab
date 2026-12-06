@@ -81,7 +81,9 @@ def pictures(work: Path):
     im.save(png)
     mp4 = work / "balls.mp4"
     subprocess.run(["gst-launch-1.0", "-q", "videotestsrc", "num-buffers=240", "pattern=ball", "!",
-                    "video/x-raw,width=1280,height=720,framerate=30/1", "!", "x264enc", "tune=zerolatency", "!",
+                    "video/x-raw,width=1280,height=720,framerate=30/1", "!", "videoconvert", "!", "video/x-raw,format=I420", "!",
+                    # 4:2:0 and the High profile: the test source's own colour format makes x264 write 4:4:4, which phones can't decode
+                    "x264enc", "tune=zerolatency", "!", "video/x-h264,profile=high", "!",
                     "mp4mux", "!", "filesink", f"location={mp4}"], check=True)
     ev = [{"t": 0.0, "type": "picture", "source": {"kind": "color", "rgb": 0x802020}, "transition": {"effect": "cut", "s": 0}},
           {"t": 4.0, "type": "picture", "source": {"kind": "image", "file": "media/grid.png", "layout": "mono"},
