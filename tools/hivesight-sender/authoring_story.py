@@ -342,7 +342,7 @@ class StoryDraft:
                 "endless_loop": g.has_endless_loop(), "nothing_leads_to": sorted(set(self.scenes) - reach)}
 
     def simulate(self, facts: dict | None = None, vars: dict | None = None, visits: dict | None = None,
-                 seconds: float = 3600, notes: bool = True) -> dict:
+                 seconds: float = 3600, notes: bool = True, viewer: dict | None = None) -> dict:
         """Plays the story as the player does on a clock, with the phone facts, variables and starting visit counts given."""
         errors, _ = self.problems()
         if errors:
@@ -360,7 +360,8 @@ class StoryDraft:
         seconds = float(seconds)
         if not 0 < seconds <= MAX_SIM_S:
             raise RecordingError(f"seconds is 0 to {MAX_SIM_S}")
-        p = storymod.Playback(self.graph(), facts, vars, visits)
+        answers = self._viewer_answers(viewer)
+        p = storymod.Playback(self.graph(), facts, vars, visits, viewer=answers)
         p.run(seconds)
         seen = [s.scene for _, s in p.log if isinstance(s, storymod.Go)]
         out: dict[str, Any] = {
@@ -377,6 +378,32 @@ class StoryDraft:
         elif isinstance(p.log[-1][1], storymod._Fixed):
             out["note"] = "it stopped (a scene with no way on, or a call too deep): not an End"
         return out
+
+    def _viewer_answers(self, viewer: dict | None):
+        """What the simulated viewer does at each choice put to them: `{"scene@seconds" or "*": "option label or icon" |
+        "nothing"}`; a choice not named takes the "*" answer, else the first option on offer."""
+        if viewer is None:
+            return None
+        if not isinstance(viewer, dict):
+            raise RecordingError('viewer is {"scene@seconds": "label of the option they look at" or "nothing", "*": ...}')
+        keys = {f"{sid}@{float(e.get('t', 0)):g}" for sid, d in self.scenes.items() for e in d.events
+                if e["type"] == "choice" and isinstance(e.get("ask"), dict)}
+        for k in viewer:
+            if k != "*" and k not in keys:
+                raise RecordingError(f"viewer names {k!r}, which isn't a choice put to the viewer "
+                                     f"({', '.join(sorted(keys)) or 'there are none'})")
+
+        def answer(asking, scene):
+            want = viewer.get(f"{scene}@{asking.t:g}", viewer.get("*"))
+            if want is None:
+                return asking.options[0].index
+            if str(want).strip().lower() == "nothing":
+                return None
+            for o in asking.options:
+                if str(want).strip().lower() in (o.label.strip().lower(), (o.icon or "").lower()):
+                    return o.index
+            return None   # not on offer (its condition is false): the viewer can't pick it
+        return answer
 
     # ---- media: the scenes share one set
     def add_media(self, file: str, name: str | None = None) -> dict:

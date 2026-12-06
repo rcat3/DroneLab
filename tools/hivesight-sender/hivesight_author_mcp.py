@@ -218,7 +218,10 @@ TOOLS: dict[str, tuple[str, dict]] = {
                       "vars": {"type": "object", "description": "variables' starting values, to test a path directly"},
                       "visits": {"type": "object", "description": "{scene: times it counts as entered before the story starts}"},
                       "seconds": {"type": "number", "minimum": 1, "description": "how much story time to run (default 3600)"},
-                      "notes": {"type": "boolean", "description": "list what each cue did (default true)"}})),
+                      "notes": {"type": "boolean", "description": "list what each cue did (default true)"},
+                      "viewer": {"type": "object", "description": "what the viewer does at each choice put to them (with `ask`): "
+                                 "{\"scene@seconds\": \"label or icon of the option they look at\" | \"nothing\", \"*\": the same for every other}; "
+                                 "unnamed ones pick the first option on offer. \"nothing\" lets the window run out so the default is taken"}})),
     "save": ("Check, sign (with the Guide's key) and write the recording, then read it back to make sure it opens. It "
              "never overwrites a file. Adds an `end` cue if there isn't one.",
              obj({"draft": DRAFT, "filename": {"type": "string", "description": "file name without .hivesight (default: the title)"}})),
@@ -539,7 +542,7 @@ class Author:
         if tool == "story_map":
             return st.story_map()
         if tool == "simulate":
-            return st.simulate(a.get("facts"), a.get("vars"), a.get("visits"), a.get("seconds", 3600), a.get("notes", True))
+            return st.simulate(a.get("facts"), a.get("vars"), a.get("visits"), a.get("seconds", 3600), a.get("notes", True), a.get("viewer"))
         if tool == "add_media":
             return st.add_media(a.get("file"), a.get("name"))
         if tool == "validate":
