@@ -100,7 +100,7 @@ class StoryAction {
     this.then,
   });
 
-  static const kinds = ['goto', 'gosub', 'return', 'loop', 'end', 'stop'];
+  static const kinds = ['goto', 'gosub', 'return', 'loop', 'end', 'stop', 'continue'];
 
   factory StoryAction.fromJson(Object? j) {
     if (j is! Map) throw const FormatException('An action is an object');
@@ -300,7 +300,13 @@ class StoryGraph {
         if (x.kind == 'loop' && fromExit == false && x.scene == null) {
           err(s.id, 'A loop in a cue needs the scene it goes back to');
         }
-        if (x.then != null) target(x.then!);
+        if (x.kind == 'continue' && fromExit) {
+          err(s.id, '"Keep playing" is for a choice or a jump in a scene; at the scene\'s end there is nothing left to play');
+        }
+        if (x.then != null) {
+          if (x.then!.kind == 'continue') err(s.id, '"Keep playing" can\'t come after a loop or a call, only in a choice or a jump');
+          target(x.then!);
+        }
       }
 
       target(a);
@@ -431,6 +437,13 @@ class Ended extends StoryStep {
   String toString() => 'Ended($name)';
 }
 
+/// A `choice` or `jump` said to keep playing: the scene goes on as it was, with nothing swapped.
+class Stay extends StoryStep {
+  const Stay();
+  @override
+  String toString() => 'Stay';
+}
+
 /// Nothing more to do: wait where it is.
 class Stopped extends StoryStep {
   const Stopped();
@@ -485,8 +498,11 @@ class StoryRunner {
   StoryStep sceneEnded() {
     final a = graph.scenes[scene]!.next;
     if (a == null) return _stack.isNotEmpty ? act(const StoryAction('return'), t: 0) : const Stopped();
-    return act(a, t: graph.scenes[scene]!.length, fromExit: true);
+    return _over(act(a, t: graph.scenes[scene]!.length, fromExit: true));
   }
+
+  /// Where nothing is left playing, "keep playing" has nothing to keep: the story waits.
+  static StoryStep _over(StoryStep s) => s is Stay ? const Stopped() : s;
 
   /// A `set_var` cue.
   void setVar(Map<String, dynamic> cue) {
@@ -516,6 +532,8 @@ class StoryRunner {
     switch (a.kind) {
       case 'stop':
         return const Stopped();
+      case 'continue':
+        return const Stay();
       case 'end':
         _stack.clear();
         return Ended(a.name ?? 'end');
@@ -530,7 +548,7 @@ class StoryRunner {
         final f = _stack.removeLast();
         if (f.then != null) {
           scene = f.scene;
-          return act(f.then!, t: f.at, fromExit: true);
+          return _over(act(f.then!, t: f.at, fromExit: true));
         }
         scene = f.scene;
         return Go(f.scene, f.at, false);
@@ -542,7 +560,7 @@ class StoryRunner {
           return _enter(a.scene ?? scene, _at(a), a.cut);
         }
         _loopPasses.remove(key);
-        return a.then == null ? const Stopped() : act(a.then!, t: t, fromExit: fromExit);
+        return a.then == null ? const Stopped() : _over(act(a.then!, t: t, fromExit: fromExit));
     }
     return const Stopped();
   }

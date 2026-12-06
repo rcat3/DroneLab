@@ -152,4 +152,100 @@ void main() {
     final p = StoryPlayback(g)..run();
     expect(trace(p), ['0.0 Go(a, 0.0, cut)', '3.0 Go(s, 0.0)', '4.0 Go(a, 3.0)', '6.0 Ended(end)']);
   });
+
+  group('keep playing', () {
+    StoryGraph guarded() => story({
+      'a': {
+        'events': [
+          words(1),
+          {
+            't': 2,
+            'type': 'choice',
+            'options': [
+              {'when': 'toy_count == 0', 'do': {'do': 'continue'}},
+            ],
+            'default': {'do': 'goto', 'scene': 'b'},
+          },
+          {'t': 3, 'type': 'set_var', 'name': 'seen', 'value': 1},
+          words(5),
+        ],
+        'next': {'do': 'end', 'name': 'plain'},
+      },
+      'b': {
+        'events': [words(2)],
+        'next': {'do': 'end', 'name': 'toys'},
+      },
+    });
+
+    test('a choice option can leave the scene playing as it was', () {
+      final p = StoryPlayback(guarded(), facts: {'toy_count': 0})..run();
+      expect(trace(p), ['0.0 Go(a, 0.0, cut)', '5.0 Ended(plain)']);
+      expect(p.notes.map((n) => n.text), contains('choice: took "toy_count == 0", kept playing'));
+      // the cues after the choice still ran
+      expect(p.runner.vars['seen'], 1);
+    });
+
+    test('and the default still takes the other way when it does not hold', () {
+      final p = StoryPlayback(guarded(), facts: {'toy_count': 2})..run();
+      expect(trace(p), ['0.0 Go(a, 0.0, cut)', '2.0 Go(b, 0.0)', '4.0 Ended(toys)']);
+    });
+
+    test('the default itself can be to keep playing', () {
+      final g = story({
+        'a': {
+          'events': [
+            words(1),
+            {
+              't': 2,
+              'type': 'choice',
+              'options': [
+                {'when': 'toy_count > 1', 'do': {'do': 'goto', 'scene': 'b'}},
+              ],
+              'default': {'do': 'continue'},
+            },
+            words(4),
+          ],
+          'next': {'do': 'end', 'name': 'plain'},
+        },
+        'b': {
+          'events': [words(2)],
+          'next': {'do': 'end', 'name': 'toys'},
+        },
+      });
+      expect(trace(StoryPlayback(g, facts: {'toy_count': 0})..run()), ['0.0 Go(a, 0.0, cut)', '4.0 Ended(plain)']);
+      expect(trace(StoryPlayback(g, facts: {'toy_count': 3})..run()), ['0.0 Go(a, 0.0, cut)', '2.0 Go(b, 0.0)', '4.0 Ended(toys)']);
+    });
+
+    test('where nothing is left playing it waits, and the checks say so', () {
+      final g = story({
+        'a': {
+          'events': [words(2)],
+          'next': {'do': 'continue'},
+        },
+      });
+      expect(g.validate().where((i) => i.error).map((i) => i.message), anyElement(contains('Keep playing')));
+      final p = StoryPlayback(g)..run();
+      expect(p.log.last.step, isA<Stopped>());
+      final after = story({
+        'a': {
+          'events': [words(2)],
+          'next': {
+            'do': 'loop',
+            'scene': 'a',
+            'count': 2,
+            'then': {'do': 'continue'},
+          },
+        },
+      });
+      expect(after.validate().where((i) => i.error).map((i) => i.message), anyElement(contains('Keep playing')));
+      expect(StoryPlayback(after).run().last.step, isA<Stopped>());
+    });
+
+    test('in a choice it is fine, and survives a write and a read', () {
+      final g = guarded();
+      expect(g.validate().where((i) => i.error), isEmpty);
+      final a = StoryAction.fromJson({'do': 'continue'});
+      expect(a.toJson(), {'do': 'continue'});
+    });
+  });
 }

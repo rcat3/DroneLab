@@ -247,8 +247,12 @@ class Player(
                         "set_var" -> runner.setVar(e)
                         "jump", "choice" -> {
                             runner.facts = factsOf()
-                            val n = take(runner.cue(e), ramps, now)
-                            if (n != null) { next = n; swapped = true }
+                            val step = runner.cue(e)
+                            // "keep playing": nothing changes, the scene goes on
+                            if (step !is Stay) {
+                                val n = take(step, ramps, now)
+                                if (n != null) { next = n; swapped = true }
+                            }
                         }
                     }
                     if (swapped || ended) break

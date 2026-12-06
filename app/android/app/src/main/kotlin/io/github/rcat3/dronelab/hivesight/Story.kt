@@ -203,7 +203,7 @@ class StoryAction(
     val then: StoryAction? = null,
 ) {
     companion object {
-        val kinds = listOf("goto", "gosub", "return", "loop", "end", "stop")
+        val kinds = listOf("goto", "gosub", "return", "loop", "end", "stop", "continue")
 
         fun parse(j: JSONObject): StoryAction {
             val kind = j.optString("do")
@@ -288,6 +288,11 @@ class Ended(val name: String) : Step() {
 }
 
 /** Nothing more to do: wait where it is. */
+/** A `choice` or `jump` said to keep playing: the scene goes on as it was, with nothing swapped. */
+object Stay : Step() {
+    override fun toString() = "Stay"
+}
+
 object Stopped : Step() {
     override fun toString() = "Stopped"
 }
@@ -331,8 +336,11 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
     /** The scene played to its end. */
     fun sceneEnded(): Step {
         val a = current.next ?: return if (stack.isNotEmpty()) act(StoryAction("return"), 0.0) else Stopped
-        return act(a, current.length)
+        return over(act(a, current.length))
     }
+
+    /** Where nothing is left playing, "keep playing" has nothing to keep: the story waits. */
+    private fun over(s: Step): Step = if (s is Stay) Stopped else s
 
     /** A `set_var` cue. */
     fun setVar(cue: JSONObject) {
@@ -365,6 +373,7 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
     fun act(a: StoryAction, t: Double): Step {
         when (a.kind) {
             "stop" -> return Stopped
+            "continue" -> return Stay
             "end" -> { stack.clear(); return Ended(a.name ?: "end") }
             "goto" -> return enter(a.scene!!, at(a), a.cut)
             "gosub" -> {
@@ -376,7 +385,7 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
                 if (stack.isEmpty()) return Stopped
                 val f = stack.removeAt(stack.size - 1)
                 scene = f.scene
-                return if (f.then != null) act(f.then, f.at) else Go(f.scene, f.at, false)
+                return if (f.then != null) over(act(f.then, f.at)) else Go(f.scene, f.at, false)
             }
             "loop" -> {
                 val key = scene
@@ -386,7 +395,7 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
                     return enter(a.scene ?: scene, at(a), a.cut)
                 }
                 loopPasses.remove(key)
-                return if (a.then == null) Stopped else act(a.then, t)
+                return if (a.then == null) Stopped else over(act(a.then, t))
             }
         }
         return Stopped
