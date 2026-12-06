@@ -85,7 +85,10 @@ model and what it checks: `StoryDraft`, tested in `hivesight_story_edit_test.dar
   was reached, and which scenes were not visited. It plays the story as the player does (`StoryPlayback`).
 - **A scene in the timeline editor**: double-click it (or Open the timeline). The editor works as for any recording, with
   a **Story** tab to add marker, set_var, jump and choice cues at the playhead, and flags for them on the ruler (click one
-  to edit it; they are cues, not clips, and shift with Cut and Trim). "Back to the story map" hands the timeline back
+  to edit it, drag it to move it; they are cues, not clips, and shift with Cut and Trim). Ctrl+C, Ctrl+X and Ctrl+V (and
+  the right-click menu of a clip or a cue's flag; empty space on the tracks has one with Paste) copy, cut and paste the selected clips or the selected cue at the playhead; what was copied is
+  kept for the whole app (the menus' Paste puts it where you right-clicked, Paste at the playhead and Ctrl+V at the playhead), so a clip or cue can be pasted into another scene (a clip only where its file is in the
+  recording). "Back to the story map" hands the timeline back
   (and any files added); nothing is written until the map is saved. A scene's `end` cue only sets how long it is: the
   story's own exits say where it goes (the player ignores it in a story).
 - **Saving** writes a signed story through `writeStoryRecording` (the story's files shared by all its scenes), as a new

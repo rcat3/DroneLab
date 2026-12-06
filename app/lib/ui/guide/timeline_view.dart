@@ -157,6 +157,16 @@ class TimelineView extends StatelessWidget {
   final Map<String, dynamic>? selectedStoryCue;
   final void Function(Map<String, dynamic> cue)? onStoryCue;
 
+  /// A story cue's flag is being dragged along the ruler: by how many seconds since the last call, and when it lets go.
+  final void Function(Map<String, dynamic> cue, double seconds)? onStoryCueDrag;
+
+  /// A right click on a clip (its index) or on a story cue's flag: where the pointer is, and the time on the timeline there.
+  final void Function(int? clip, Map<String, dynamic>? cue, Offset at, double time)? onItemMenu;
+
+  /// A right click on empty space on the tracks: where the pointer is, and the time there.
+  final void Function(Offset at, double time)? onEmptyMenu;
+  final VoidCallback? onStoryCueDragEnd;
+
   const TimelineView({
     super.key,
     required this.doc,
@@ -188,6 +198,10 @@ class TimelineView extends StatelessWidget {
     this.storyCues = const [],
     this.selectedStoryCue,
     this.onStoryCue,
+    this.onStoryCueDrag,
+    this.onItemMenu,
+    this.onEmptyMenu,
+    this.onStoryCueDragEnd,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -257,6 +271,7 @@ class TimelineView extends StatelessWidget {
                                 zoom: zoom,
                                 length: length,
                                 onClear: () => onSelect(null, false),
+                                onSecondary: onEmptyMenu,
                                 onStart: onMarqueeStart,
                                 onPick: onMarquee,
                               ),
@@ -417,10 +432,14 @@ class TimelineView extends StatelessWidget {
       top: 3,
       height: timelineRulerHeight - 8,
       child: Tooltip(
-        message: '${clock(at)}  ${storyCueSummary(c)}',
+        message: '${clock(at)}  ${storyCueSummary(c)}  (drag to move)',
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => onStoryCue?.call(c),
+          onSecondaryTapDown: (d) => onItemMenu?.call(null, c, d.globalPosition, at + (d.localPosition.dx - 2) / zoom),
+          onHorizontalDragUpdate: (d) => onStoryCueDrag?.call(c, d.delta.dx / zoom),
+          onHorizontalDragEnd: (_) => onStoryCueDragEnd?.call(),
+          onHorizontalDragCancel: () => onStoryCueDragEnd?.call(),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 3),
             decoration: BoxDecoration(
@@ -681,6 +700,7 @@ class TimelineView extends StatelessWidget {
               child: _DragZone(
                 cursor: SystemMouseCursors.grab,
                 onTap: () => onSelect(i, _additive),
+                onSecondary: (at, local) => onItemMenu?.call(i, null, at, c.start + local.dx / zoom),
                 onStart: () => onDragStart(i, DragKind.move),
                 onUpdate: (d) => onDrag(i, DragKind.move, d.dx / zoom, (d.dy / timelineRowHeight).round()),
                 onEnd: onDragEnd,
@@ -844,6 +864,7 @@ class _MarqueeLayer extends StatefulWidget {
   final VoidCallback onClear;
   final void Function(bool add)? onStart;
   final void Function(Set<int>)? onPick;
+  final void Function(Offset at, double time)? onSecondary;
   const _MarqueeLayer({
     required this.doc,
     required this.zoom,
@@ -851,6 +872,7 @@ class _MarqueeLayer extends StatefulWidget {
     required this.onClear,
     required this.onStart,
     required this.onPick,
+    this.onSecondary,
   });
 
   @override
@@ -882,6 +904,7 @@ class _MarqueeLayerState extends State<_MarqueeLayer> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onClear,
+      onSecondaryTapDown: widget.onSecondary == null ? null : (d) => widget.onSecondary!(d.globalPosition, d.localPosition.dx / widget.zoom),
       onPanDown: (d) => _from = d.localPosition,
       onPanStart: (d) {
         widget.onStart?.call(_additive);
@@ -1006,6 +1029,9 @@ class _DragZone extends StatefulWidget {
   /// How far the pointer has gone since the drag began, pixels.
   final void Function(Offset) onUpdate;
   final VoidCallback onEnd;
+
+  /// A right click, where the pointer is.
+  final void Function(Offset at, Offset local)? onSecondary;
   const _DragZone({
     required this.child,
     required this.cursor,
@@ -1013,6 +1039,7 @@ class _DragZone extends StatefulWidget {
     required this.onUpdate,
     required this.onEnd,
     this.onTap,
+    this.onSecondary,
   });
 
   @override
@@ -1029,6 +1056,7 @@ class _DragZoneState extends State<_DragZone> {
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
+      onSecondaryTapDown: widget.onSecondary == null ? null : (d) => widget.onSecondary!(d.globalPosition, d.localPosition),
       // measured from where the pointer went down, so the clip doesn't lag behind it by the slop
       onPanDown: (d) => _down = d.globalPosition,
       onPanStart: (d) {
