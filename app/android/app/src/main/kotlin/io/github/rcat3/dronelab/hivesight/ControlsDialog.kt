@@ -82,7 +82,7 @@ object ControlsDialog {
                 else {
                     if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
                         val means = Controls.intentFor(code)?.label ?: if (Controls.reserved(code)) "kept by the phone" else "not set"
-                        val from = ev.device?.name?.let { " from $it" } ?: ""
+                        val from = ev.device?.name?.let { " from $it (device ${ev.deviceId})" } ?: ""
                         seen.text = "Press buttons on the controller.\n\n${Controls.keyName(code)} ($code)$from\nMeans: $means"
                     }
                     true

@@ -65,7 +65,7 @@ class HiveSightActivity : Activity() {
         val timeline = intent.getStringExtra("timeline")
         val s = if (timeline == null) sessionOf(intent) else null
         if (s == null && timeline == null) { finish(); return }
-        Params.init(this)
+        Params.init(this); Controls.attach(this)
         Vars.begin(this)
         if (s != null) {
             session = s
@@ -347,7 +347,7 @@ class HiveSightActivity : Activity() {
     /** A mapped controller button does what it means; anything else is left to the phone. */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val intent = Controls.intentFor(e.keyCode) ?: return super.dispatchKeyEvent(e)
-        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) when (intent) {
+        if (e.action == KeyEvent.ACTION_DOWN && Controls.accept(intent, e)) when (intent) {
             ButtonIntent.CONFIRM -> renderer.menu.confirm()
             ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
             ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)
