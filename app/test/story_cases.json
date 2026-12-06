@@ -1,0 +1,243 @@
+{
+  "about": "Shared cases for the story logic: app/test/hivesight_story_cases_test.dart (Dart), StoryCasesTest.kt (the phone's Story.kt) and tools/hivesight-sender/tests/story_test.py (the authoring tools' story.py) all run this file, so the three ports can't drift apart. A scene with no `events` has one words cue at 10 s (so it is 10 s long). Each op is run on a runner started from the story: begin, sceneEnded, cue (a jump or choice cue), setVar, peekEnd, peekCue. `expect` is the step in words: `go <scene> <at> [cut] [tr=<effect>:<s>]`, `end <name>`, `stop`, `stay`, `none` (a peek that goes nowhere). Numbers are written whole when they are whole. `repeat` runs an op that many times, each expecting the same. `after` is compared as given.",
+  "conditions": [
+    {"cond": "toy_count >= 2", "values": {"toy_count": 2, "battery": 15, "name": "Alex", "charging": false}, "holds": true},
+    {"cond": "toy_count > 2", "values": {"toy_count": 2}, "holds": false},
+    {"cond": "toy_count == 2 and battery < 20", "values": {"toy_count": 2, "battery": 15}, "holds": true},
+    {"cond": "toy_count == 3 or battery < 20", "values": {"toy_count": 2, "battery": 15}, "holds": true},
+    {"cond": "not charging", "values": {"charging": false}, "holds": true},
+    {"cond": "!charging && battery != 15", "values": {"charging": false, "battery": 15}, "holds": false},
+    {"cond": "name == \"alex\"", "values": {"name": "Alex"}, "holds": true},
+    {"cond": "name contains 'LE'", "values": {"name": "Alex"}, "holds": true},
+    {"cond": "(toy_count == 1 or toy_count == 2) and not (battery > 50)", "values": {"toy_count": 2, "battery": 15}, "holds": true},
+    {"cond": "2 < 10", "values": {}, "holds": true},
+    {"cond": "true", "values": {}, "holds": true},
+    {"cond": "1.5 <= 1.5", "values": {}, "holds": true},
+    {"cond": "battery > 10", "values": {}, "holds": false},
+    {"cond": "battery < 10", "values": {}, "holds": false},
+    {"cond": "battery == 10", "values": {}, "holds": false},
+    {"cond": "battery != 10", "values": {}, "holds": true},
+    {"cond": "name contains \"a\"", "values": {}, "holds": false},
+    {"cond": "battery == null", "values": {}, "holds": true},
+    {"cond": "order > 1 and notable == 2", "values": {"order": 3, "notable": 2}, "holds": true},
+    {"cond": "visits.intro-1 == 0", "values": {"visits.intro-1": 0}, "holds": true},
+    {"cond": "score", "values": {"score": 0}, "holds": false},
+    {"cond": "score", "values": {"score": 3}, "holds": true},
+    {"cond": "mode == 5", "values": {"mode": "5"}, "holds": true},
+    {"cond": "mode == \"on\"", "values": {"mode": true}, "holds": false}
+  ],
+  "names": [
+    {"cond": "a > 1 and visits.b == 2", "names": ["a", "visits.b"]}
+  ],
+  "bad_conditions": ["", "toy_count >=", "(a", "a b", "\"open", "a & b"],
+  "runs": [
+    {
+      "name": "goto carries on by default; cut is asked for; markers and offsets",
+      "entry": "a",
+      "scenes": {
+        "a": {"next": {"do": "goto", "scene": "b", "at": "drop"}},
+        "b": {
+          "events": [{"t": 4, "type": "marker", "name": "drop"}, {"t": 10, "type": "words", "text": "x"}],
+          "next": {"do": "goto", "scene": "a", "at": 2.5, "cut": true}
+        }
+      },
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "sceneEnded", "expect": "go b 4"},
+        {"op": "sceneEnded", "expect": "go a 2.5 cut"}
+      ],
+      "after": {"visits": {"a": 2, "b": 1}}
+    },
+    {
+      "name": "a scene with no exit stops",
+      "entry": "a",
+      "scenes": {"a": {}},
+      "ops": [{"op": "begin", "expect": "go a 0 cut"}, {"op": "sceneEnded", "expect": "stop"}]
+    },
+    {
+      "name": "several ends, picked by a fact",
+      "entry": "a",
+      "facts": {"toy_count": 1},
+      "scenes": {
+        "a": {"events": [{"t": 1, "type": "choice", "options": [{"when": "toy_count > 0", "do": {"do": "end", "name": "toys"}}], "default": {"do": "end", "name": "plain"}}]}
+      },
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "options": [{"when": "toy_count > 0", "do": {"do": "end", "name": "toys"}}], "default": {"do": "end", "name": "plain"}}, "expect": "end toys"}
+      ]
+    },
+    {
+      "name": "the default when nothing holds",
+      "entry": "a",
+      "facts": {"toy_count": 0},
+      "scenes": {"a": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "options": [{"when": "toy_count > 0", "do": {"do": "end", "name": "toys"}}], "default": {"do": "end"}}, "expect": "end end"}
+      ]
+    },
+    {
+      "name": "the first option that holds wins, a missing fact never does",
+      "entry": "a",
+      "scenes": {"a": {}, "hi": {}, "lo": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "options": [{"when": "battery > 10", "do": {"do": "goto", "scene": "hi"}}, {"when": "true", "do": {"do": "goto", "scene": "lo"}}], "default": {"do": "stop"}}, "expect": "go lo 0"}
+      ]
+    },
+    {
+      "name": "variables and visits steer a choice",
+      "entry": "a",
+      "vars": {"score": 0},
+      "scenes": {"a": {}, "win": {}, "again": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "setVar", "cue": {"t": 1, "type": "set_var", "name": "score", "add": 2}},
+        {"op": "cue", "cue": {"t": 2, "type": "choice", "options": [{"when": "score >= 4", "do": {"do": "goto", "scene": "win"}}, {"when": "visits.a > 1", "do": {"do": "goto", "scene": "again"}}], "default": {"do": "goto", "scene": "a", "cut": true}}, "expect": "go a 0 cut"},
+        {"op": "setVar", "cue": {"t": 1, "type": "set_var", "name": "score", "add": 2}},
+        {"op": "cue", "cue": {"t": 2, "type": "choice", "options": [{"when": "score >= 4", "do": {"do": "goto", "scene": "win"}}, {"when": "visits.a > 1", "do": {"do": "goto", "scene": "again"}}], "default": {"do": "goto", "scene": "a", "cut": true}}, "expect": "go win 0"}
+      ],
+      "after": {"vars": {"score": 4}, "visits": {"a": 2, "win": 1}}
+    },
+    {
+      "name": "set_var sets, adds, and adds to a missing number from 0",
+      "entry": "a",
+      "vars": {"n": 1},
+      "scenes": {"a": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "setVar", "cue": {"t": 0, "type": "set_var", "name": "n", "add": 2.5}},
+        {"op": "setVar", "cue": {"t": 0, "type": "set_var", "name": "m", "add": 3}},
+        {"op": "setVar", "cue": {"t": 0, "type": "set_var", "name": "s", "value": "hi"}}
+      ],
+      "after": {"vars": {"n": 3.5, "m": 3, "s": "hi"}}
+    },
+    {
+      "name": "gosub comes back to where it was called, or to its then",
+      "entry": "a",
+      "scenes": {
+        "a": {
+          "events": [{"t": 3, "type": "jump", "do": {"do": "gosub", "scene": "s"}}, {"t": 10, "type": "words", "text": "x"}],
+          "next": {"do": "gosub", "scene": "s", "then": {"do": "end", "name": "done"}}
+        },
+        "s": {}
+      },
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 3, "type": "jump", "do": {"do": "gosub", "scene": "s"}}, "expect": "go s 0"},
+        {"op": "sceneEnded", "expect": "go a 3"},
+        {"op": "sceneEnded", "expect": "go s 0"},
+        {"op": "sceneEnded", "expect": "end done"}
+      ]
+    },
+    {
+      "name": "calls can not nest for ever",
+      "entry": "a",
+      "scenes": {"a": {"next": {"do": "gosub", "scene": "a", "then": {"do": "stop"}}}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "sceneEnded", "repeat": 16, "expect": "go a 0"},
+        {"op": "sceneEnded", "expect": "stop"}
+      ]
+    },
+    {
+      "name": "loop N times, then carry on",
+      "entry": "a",
+      "scenes": {"a": {"next": {"do": "loop", "count": 3, "then": {"do": "goto", "scene": "b"}}}, "b": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "sceneEnded", "repeat": 2, "expect": "go a 0"},
+        {"op": "sceneEnded", "expect": "go b 0"}
+      ],
+      "after": {"visits": {"a": 3, "b": 1}}
+    },
+    {
+      "name": "a loop counts again the next time round",
+      "entry": "a",
+      "scenes": {
+        "a": {"next": {"do": "loop", "count": 2, "then": {"do": "goto", "scene": "b"}}},
+        "b": {"next": {"do": "goto", "scene": "a"}}
+      },
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "sceneEnded", "expect": "go a 0"},
+        {"op": "sceneEnded", "expect": "go b 0"},
+        {"op": "sceneEnded", "expect": "go a 0"},
+        {"op": "sceneEnded", "expect": "go a 0"},
+        {"op": "sceneEnded", "expect": "go b 0"}
+      ]
+    },
+    {
+      "name": "a loop with no count goes on for ever",
+      "entry": "a",
+      "scenes": {"a": {"next": {"do": "loop", "then": {"do": "end"}}}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "sceneEnded", "repeat": 25, "expect": "go a 0"}
+      ]
+    },
+    {
+      "name": "a transition rides on a goto, a gosub's then and a loop",
+      "entry": "a",
+      "scenes": {
+        "a": {"next": {"do": "goto", "scene": "b", "transition": {"effect": "dissolve", "s": 1.5}}},
+        "b": {"next": {"do": "gosub", "scene": "c", "transition": {"effect": "fade", "s": 2}, "then": {"do": "goto", "scene": "a", "cut": true, "transition": {"effect": "cut", "s": 0}}}},
+        "c": {"next": {"do": "loop", "count": 2, "transition": {"effect": "fade", "s": 0.5}, "then": {"do": "return"}}}
+      },
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "sceneEnded", "expect": "go b 0 tr=dissolve:1.5"},
+        {"op": "sceneEnded", "expect": "go c 0 tr=fade:2"},
+        {"op": "sceneEnded", "expect": "go c 0 tr=fade:0.5"},
+        {"op": "sceneEnded", "expect": "go a 0 cut tr=cut:0"}
+      ]
+    },
+    {
+      "name": "keep playing: a choice or a jump stays; a scene's end has nothing to keep",
+      "entry": "a",
+      "facts": {"toy_count": 0},
+      "scenes": {"a": {"next": {"do": "continue"}}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "options": [{"when": "toy_count == 0", "do": {"do": "continue"}}], "default": {"do": "stop"}}, "expect": "stay"},
+        {"op": "cue", "cue": {"t": 2, "type": "jump", "do": {"do": "continue"}}, "expect": "stay"},
+        {"op": "sceneEnded", "expect": "stop"}
+      ]
+    },
+    {
+      "name": "an End clears the calls",
+      "entry": "a",
+      "scenes": {"a": {}, "s": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "jump", "do": {"do": "gosub", "scene": "s"}}, "expect": "go s 0"},
+        {"op": "cue", "cue": {"t": 1, "type": "jump", "do": {"do": "end", "name": "x"}}, "expect": "end x"},
+        {"op": "sceneEnded", "expect": "stop"}
+      ]
+    },
+    {
+      "name": "peeking says where it would go and counts nothing",
+      "entry": "a",
+      "scenes": {
+        "a": {"next": {"do": "loop", "count": 2, "then": {"do": "goto", "scene": "b", "at": "x"}}},
+        "b": {"events": [{"t": 5, "type": "marker", "name": "x"}, {"t": 10, "type": "words", "text": "x"}]}
+      },
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "peekCue", "cue": {"t": 3, "type": "jump", "do": {"do": "goto", "scene": "b", "at": "x", "transition": {"effect": "fade", "s": 1}}}, "expect": "go b 5 tr=fade:1"},
+        {"op": "peekCue", "cue": {"t": 3, "type": "jump", "do": {"do": "continue"}}, "expect": "none"},
+        {"op": "peekEnd", "expect": "go a 0"},
+        {"op": "peekEnd", "expect": "go a 0"},
+        {"op": "sceneEnded", "expect": "go a 0"},
+        {"op": "peekEnd", "expect": "go b 5"}
+      ],
+      "after": {"visits": {"a": 2}}
+    },
+    {
+      "name": "peeking at a scene with no exit and nothing to return to",
+      "entry": "a",
+      "scenes": {"a": {}},
+      "ops": [{"op": "begin", "expect": "go a 0 cut"}, {"op": "peekEnd", "expect": "none"}]
+    }
+  ]
+}
