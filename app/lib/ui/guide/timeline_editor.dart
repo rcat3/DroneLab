@@ -1459,6 +1459,13 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   void _trimHere() => _edit(() => clips.trim(_t));
 
   void _delete() {
+    final cue = _storySel;
+    if (cue != null && clips.others.any((o) => identical(o, cue))) {
+      _lastStoryEdit = null;
+      _edit(() => clips.others.removeWhere((o) => identical(o, cue)));
+      setState(() => _storySel = null);
+      return;
+    }
     if (_picked.isEmpty) return;
     final gone = _picked.toList()..sort();
     _edit(() {
@@ -1469,6 +1476,168 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       clips.tidyTracks();
     });
   }
+
+  /// What Copy or Cut took: clips as they were, or a story cue. It is kept for the whole app, so what was taken from one
+  /// scene can be put in another.
+  static _Clipboard? _clipboard;
+
+  bool get _hasSelection => (_storySel != null && clips.others.any((o) => identical(o, _storySel))) || _picked.isNotEmpty;
+
+  void _copy() {
+    final cue = _storySel;
+    if (cue != null && clips.others.any((o) => identical(o, cue))) {
+      _clipboard = _Clipboard(const [], jsonDecode(jsonEncode(cue)) as Map<String, dynamic>);
+    } else if (_picked.isNotEmpty) {
+      _clipboard = _Clipboard([for (final i in _picked.toList()..sort()) clips.clips[i].copy()], null);
+    } else {
+      return;
+    }
+    setState(() {});
+  }
+
+  void _cut() {
+    if (!_hasSelection) return;
+    _copy();
+    _delete();
+  }
+
+  /// What was copied, put at [at] seconds (the playhead if none): clips keep their places relative to each other.
+  void _paste({double? at}) {
+    final b = _clipboard;
+    if (b == null) return;
+    final cue = b.cue;
+    if (cue != null) {
+      if (widget.scene == null) return; // story cues are for a story's scenes
+      final made = jsonDecode(jsonEncode(cue)) as Map<String, dynamic>;
+      made['t'] = _round3((at ?? _t).clamp(0.0, math.max(doc.length, 0.0)).toDouble());
+      _lastStoryEdit = null;
+      _edit(() => clips.others.add(made));
+      setState(() {
+        _sel = null;
+        _selT = null;
+        _storySel = made;
+        if (widget.scene != null) _leftTab = 2;
+      });
+      return;
+    }
+    if (b.clips.isEmpty) return;
+    final missing = {
+      for (final c in b.clips)
+        if (_fileOf(c) case (final f, _) when !_files.containsKey(f)) f.split('/').last,
+    };
+    if (missing.isNotEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text("Can't paste here: this recording doesn't have ${missing.join(', ')}")),
+      );
+      return;
+    }
+    final by = (at ?? _t) - b.clips.map((c) => c.start).reduce(math.min);
+    _edit(() {
+      final made = <int>{};
+      for (final c in b.clips) {
+        final copy = c.copy()..start = _round3(math.max(0, c.start + by));
+        clips.clips.add(copy);
+        _settle(copy);
+        made.add(clips.clips.length - 1);
+      }
+      _storySel = null;
+      _picked
+        ..clear()
+        ..addAll(made);
+      _selRaw = made.last;
+    });
+  }
+
+  bool get _canPaste => _clipboard != null && (_clipboard!.cue == null || widget.scene != null);
+
+  /// The right-click menu of empty space on the tracks: just Paste.
+  Future<void> _emptyMenu(Offset at, double time) async {
+    final pick = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        PopupMenuItem(value: 'paste', enabled: _canPaste, child: const Text('Paste here')),
+        PopupMenuItem(value: 'playhead', enabled: _canPaste, child: const Text('Paste at the playhead (Ctrl+V)')),
+      ],
+    );
+    if (!mounted) return;
+    if (pick == 'paste') _paste(at: _snapTo(time, -1));
+    if (pick == 'playhead') _paste();
+  }
+
+  /// The right-click menu of the selected clips or cue.
+  Future<void> _itemMenu(int? clip, Map<String, dynamic>? cue, Offset at, double time) async {
+    setState(() {
+      if (cue != null) {
+        _sel = null;
+        _selT = null;
+        _storySel = cue;
+      } else if (clip != null && !_picked.contains(clip)) {
+        _sel = clip;
+        _selT = null;
+      }
+    });
+    final canPaste = _canPaste;
+    final pick = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(at.dx, at.dy, at.dx, at.dy),
+      items: [
+        const PopupMenuItem(value: 'cut', child: Text('Cut (Ctrl+X)')),
+        const PopupMenuItem(value: 'copy', child: Text('Copy (Ctrl+C)')),
+        PopupMenuItem(value: 'paste', enabled: canPaste, child: const Text('Paste here')),
+        PopupMenuItem(value: 'playhead', enabled: canPaste, child: const Text('Paste at the playhead (Ctrl+V)')),
+        const PopupMenuDivider(),
+        const PopupMenuItem(value: 'delete', child: Text('Delete')),
+      ],
+    );
+    if (pick == null || !mounted) return;
+    switch (pick) {
+      case 'cut':
+        _cut();
+      case 'copy':
+        _copy();
+      case 'paste':
+        _paste(at: _snapTo(time, -1));
+      case 'playhead':
+        _paste();
+      case 'delete':
+        _delete();
+    }
+  }
+
+  bool _cueDragging = false;
+  double _cueDragAt = 0;
+
+  /// A story cue's flag dragged along the ruler: the whole drag is one step to undo.
+  void _dragStoryCue(Map<String, dynamic> cue, double seconds) {
+    if (!_cueDragging) {
+      _cueDragging = true;
+      _cueStepped = false;
+      _cueDragAt = TimelineDoc.timeOf(cue);
+      _lastStoryEdit = null;
+    }
+    _cueDragAt += seconds;
+    final t = _round3(_snapTo(_cueDragAt, -1).clamp(0.0, math.max(doc.length, 0.0)).toDouble());
+    if (t == TimelineDoc.timeOf(cue)) return;
+    if (!_cueStepped) {
+      _cueStepped = true;
+      _edit(() {
+        cue['t'] = t;
+        _sel = null;
+        _selT = null;
+        _storySel = cue;
+      });
+    } else {
+      setState(() {
+        cue['t'] = t;
+        doc = clips.toTimeline();
+        _dirty = true;
+      });
+    }
+  }
+
+  /// This drag has made its step to undo.
+  bool _cueStepped = false;
 
   /// The selected clips again, put after the last of them (or where the playhead is, if that is later).
   void _duplicate() {
@@ -2164,6 +2333,12 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         _step(_redo, _undo);
       } else if (k == LogicalKeyboardKey.keyD) {
         _duplicate();
+      } else if (k == LogicalKeyboardKey.keyC) {
+        _copy();
+      } else if (k == LogicalKeyboardKey.keyX) {
+        _cut();
+      } else if (k == LogicalKeyboardKey.keyV) {
+        _paste();
       } else if (k == LogicalKeyboardKey.keyA) {
         _selectAll();
       } else if (k == LogicalKeyboardKey.arrowLeft || k == LogicalKeyboardKey.arrowRight) {
@@ -2231,6 +2406,10 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
               if (isStoryCue(c)) c,
           ],
           selectedStoryCue: _storySel,
+          onStoryCueDrag: _dragStoryCue,
+          onItemMenu: _itemMenu,
+          onEmptyMenu: _emptyMenu,
+          onStoryCueDragEnd: () => _cueDragging = false,
           onStoryCue: (c) => setState(() {
             _sel = null;
             _selT = null;
@@ -2279,9 +2458,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
         ),
         const SizedBox(width: 8),
         IconButton(
-          tooltip: 'Delete the clip',
+          tooltip: 'Delete the selected clips or cue',
           icon: const Icon(Icons.delete_outline),
-          onPressed: _sel == null ? null : _delete,
+          onPressed: _hasSelection ? _delete : null,
         ),
         IconButton(
           tooltip: 'Split at the playhead (S)',
@@ -3011,4 +3190,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       if (mounted) setState(() => _saving = false);
     }
   }
+}
+
+/// What Copy and Cut took: clips (as they were), or one story cue.
+class _Clipboard {
+  final List<Clip> clips;
+  final Map<String, dynamic>? cue;
+  const _Clipboard(this.clips, this.cue);
 }
