@@ -935,7 +935,7 @@ class _InspectorState extends State<Inspector> {
         _choice(
           'Made for',
           '${src['layout'] ?? 'mono'}',
-          const ['mono', 'sbs', 'hsbs', 'tb', 'htb', 'eq', 'eqtb', 'eqsbs'],
+          const ['mono', 'sbs', 'hsbs', 'tb', 'htb', 'eq', 'eqtb', 'eqsbs', 'eq180', 'eq180tb', 'eq180sbs'],
           (x) => put({
             ...src,
             'layout': x,
@@ -951,6 +951,9 @@ class _InspectorState extends State<Inspector> {
             'eq': '360° picture (head tracking)',
             'eqtb': 'Stereo 360°, top and bottom',
             'eqsbs': 'Stereo 360°, side by side',
+            'eq180': '180° picture (head tracking)',
+            'eq180tb': 'Stereo 180°, top and bottom',
+            'eq180sbs': 'Stereo 180°, side by side',
           },
         ),
       ],

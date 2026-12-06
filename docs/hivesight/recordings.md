@@ -54,6 +54,18 @@ The editor's preview and an ordinary exported video show a flat view of the sphe
 
 `tools/mono2stereo` can make a 3D 360 video from a mono one (`mono2stereo.py --equirect FILE`).  The depth is estimated, so it is a mild effect and ragged at the edges of near things; it is worth trying on a short clip first.  The file it writes is marked as a 360 video, so YouTube and VR players treat it as one too.
 
+### 180° pictures: shooting 360, keeping the front
+
+A 360 camera sees everything, so there is nowhere to stand, no lights and no crew out of shot.  A **180° picture** is the front half of the sphere: put the crew and the lights behind the camera, shoot as usual, and keep only the half in front.  The Vessel shows it like a 360 picture, so the viewer can still look around within the half, and behind it is black.  The edge fades out over a few degrees so it is never a hard cut.
+
+`tools/hivesight-sender/to180.py IN OUT --yaw DEG` makes one from an equirectangular (2:1) file such as an Insta360 Studio export.  `--yaw` is how many degrees to the right of the file's middle the front is (the camera's front lens is the middle of the file, so often 0, but you can choose after the shoot).  `--pitch` tilts the front up and `--roll` levels a tilted camera.  A stacked or side-by-side stereo 360 file stays stereo.  Videos keep their sound.  Photos work too.  The size is one eye's width and height (2880 for a mono picture, 1920 for a stereo one); 2880 pixels across 180° is 1.5 times the sharpness of the 3840 pixels across 360° that the phone plays, so shoot and export at the camera's highest resolution.  The file is marked as the front half of a sphere, so VR players treat it as VR180 too.
+
+A file from a VR180 camera is already 180°.  Camera files are often bigger than the phone plays smoothly, so shrink one with `to180.py IN OUT --resize --size 1920` (one eye's width and height; it never enlarges and doesn't turn the picture).  Side by side VR180 files are *Stereo 180°, side by side*, a square one is *180°*.  Raw fisheye files straight off a camera need the maker's software to turn them into half-equirectangular first.
+
+Set the clip's *Made for* to **180°** (or **Stereo 180°, top / bottom** or **side by side**).  A 180 file is square, so it is not guessed: the layout has to be chosen.  Action and keep-where-they-were-looking settings work as for 360.
+
+Shooting tips: lock the camera's exposure, white balance and ISO by hand, because automatic exposure measures both lenses and a bright light behind the camera, outside the 180, would still darken or tint the front half.  Point one lens at the action so the subject is away from the stitch lines, which end up where the 180 ends.  Record sound separately or with an external microphone, because the camera hears the crew.  A tripod or a stick still shows in the bottom of the picture.  In a live 360 session a 180 picture is put in the middle of the frame and its edge is cut off without the fade.
+
 ### Have a script or an AI make it
 
 An AI can build a recording from an idea, check it, preview it and save it, with no Guide window open.  It can make a [story](stories.md) too, and run it with different facts to check every branch.  See [AI guides](ai-guides.md).
