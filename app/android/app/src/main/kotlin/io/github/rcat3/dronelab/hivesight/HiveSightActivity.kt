@@ -352,7 +352,7 @@ class HiveSightActivity : Activity() {
             ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
             ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)
             ButtonIntent.RECENTER -> head.recenter()
-            ButtonIntent.MENU -> if (playing) showTransport() else showSettings()
+            ButtonIntent.MENU, ButtonIntent.BACK -> if (playing) showTransport() else showSettings()
         }
         return true
     }
