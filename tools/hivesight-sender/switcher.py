@@ -28,6 +28,7 @@ from gi.repository import GLib, Gst  # noqa: E402
 import audiomix  # noqa: E402
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
+import stereo_calibration  # noqa: E402
 import stills  # noqa: E402
 
 log = logging.getLogger("hivesight")
@@ -123,9 +124,13 @@ def program_desc(encoder_chain: str, dscp: int, latency_ms: int = 60) -> str:
     )
 
 
-def arrange(layout: str, sw: int, sh: int) -> str:
+def arrange(layout: str, sw: int, sh: int, windows=None) -> str:
     """Pipeline text from a decoded I420 picture of sw x sh to one program
-    frame, ending in the appsink 'vsink' (the caller sets its sync)."""
+    frame, ending in the appsink 'vsink' (the caller sets its sync).
+    [windows]: where each eye's picture is cut, as two (x, y, w, h), when it
+    isn't the layout's own: a stereo camera's correction
+    (stereo_calibration.py). They're whole pixels, in the eye's shape, and
+    used as they are."""
     if PROGRAM_360 and layout.startswith("eq"):     # one picture for both eyes, whole: the phone looks into it
         # (a stereo one plays as its left eye: the live frame has room for one)
         x, y, w, h = {"eqtb": (0, 0, sw, sh // 2), "eqsbs": (0, 0, sw // 2, sh),
@@ -136,10 +141,14 @@ def arrange(layout: str, sw: int, sh: int) -> str:
         return (f"queue max-size-buffers=3 ! videocrop right={max(0, sw - x - w) // 2 * 2} bottom={max(0, sh - y - h) // 2 * 2} ! "
                 f"videoscale add-borders=true ! "
                 f"video/x-raw,width={fw},height={H},pixel-aspect-ratio=1/1 ! {pad}")
-    left, right, stretch = stills.eye_regions(layout, sw, sh)
+    if windows:
+        left, right = windows
+        stretch = True
+    else:
+        left, right, stretch = stills.eye_regions(layout, sw, sh)
 
     def eye(r, n):
-        x, y, w, h = (v // 2 * 2 for v in r)
+        x, y, w, h = r if windows else (v // 2 * 2 for v in r)
         return (f"queue max-size-buffers=3 ! videocrop left={x} right={max(0, sw - x - w)} top={y} "
                 f"bottom={max(0, sh - y - h)} ! videoscale {'' if stretch else 'add-borders=true '}! "
                 f"video/x-raw,width={EYE_W},height={EYE_H},pixel-aspect-ratio=1/1 ! eyes.sink_{n}")
@@ -314,14 +323,31 @@ class CameraSource(_PipelineSource):
                     f"appsink name=vsink{eyes}")
         else:
             w, h, fps = args.width, args.height, args.fps
+            windows = self._calibrated_windows(args, w, h)
             if args.format == "mjpeg":
                 caps, dec = f"image/jpeg,width={w},height={h},framerate={fps}/1", "jpegdec ! "
             else:
                 caps, dec = f"video/x-raw,format=YUY2,width={w},height={h},framerate={fps}/1", ""
             desc = (f"v4l2src device={args.device} do-timestamp=true ! {caps} ! {dec}videoconvert ! "
                     f"video/x-raw,format=I420 ! videorate drop-only=true max-rate={FPS} ! "
-                    f"{arrange(args.layout, w, h)}appsink name=vsink")
+                    f"{arrange(args.layout, w, h, windows)}appsink name=vsink")
         self._build(desc, sync=False, on_error=on_error)
+
+    @staticmethod
+    def _calibrated_windows(args, w, h):
+        """The eyes' windows from this camera's calibration, if it has one for this mode."""
+        if args.layout != "sbs" or getattr(args, "no_camera_calibration", False):
+            return None
+        cal = stereo_calibration.load(args.device)
+        if cal is None:
+            return None
+        windows = stereo_calibration.windows(cal, w, h)
+        if windows is None:
+            log.info("camera calibration %s is for %dx%d, not used at %dx%d", cal["file"], *cal["frame"], w, h)
+        else:
+            log.info("camera calibration %s: left eye moved %+.1f, %+.1f, right %+.1f, %+.1f pixels",
+                     cal["file"], *cal["shift"]["left"], *cal["shift"]["right"])
+        return windows
 
     clip = None     # a ClipWriter while a recording is being made: what the camera shows is kept
 

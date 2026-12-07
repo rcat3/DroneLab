@@ -29,6 +29,7 @@ import 'rules.dart';
 import 'invites.dart';
 import 'sent_sounds.dart';
 import 'hivesight_invite.dart';
+import 'hivesight_power.dart';
 import 'server_invites.dart';
 import 'conversations.dart';
 import 'notifier.dart';
@@ -347,6 +348,7 @@ class CommController extends ChangeNotifier {
     _audio.stopWhenIdle = p.getBool('powerIdleAudio') ?? true;
     holdWakeLock = p.getBool('powerWakeLock') ?? true;
     holdWifiLock = p.getBool('powerWifiLock') ?? false;
+    hsPower = HiveSightPower.load(p);
     developerOptions = p.getBool('developerOptions') ?? false;
     voiceResponder.on = developerOptions && (p.getBool('voiceResponder') ?? false);
     textResponder.on = developerOptions && (p.getBool('textResponder') ?? false);
@@ -1280,6 +1282,19 @@ class CommController extends ChangeNotifier {
     await _prefs?.setBool('powerWifiLock', on);
     await applyBackgroundLocks();
     await _updateBackground();
+    notifyListeners();
+  }
+
+  // ----- HiveSight view power saving (experimental) -----
+
+  /// What the Vessel view (a recording or a session, on this phone) does to save power; it reads them
+  /// from the saved settings as it opens, so a change shows from the next time it opens.
+  HiveSightPower hsPower = const HiveSightPower();
+
+  Future<void> setHiveSightPower(HiveSightPower p) async {
+    hsPower = p;
+    final prefs = _prefs;
+    if (prefs != null) await p.save(prefs);
     notifyListeners();
   }
 

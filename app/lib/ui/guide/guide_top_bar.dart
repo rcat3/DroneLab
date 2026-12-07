@@ -9,6 +9,7 @@ import '../../comm/hivesight_api.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_invite.dart';
 import '../theme.dart';
+import 'camera_settings.dart';
 import 'guide_layout.dart';
 import 'recordings_manager.dart';
 import 'scripts_dialog.dart';
@@ -135,6 +136,11 @@ class GuideTopBar extends StatelessWidget {
         const SizedBox(width: 4),
         IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
         IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
+        IconButton(
+          tooltip: g.options.camera.isEmpty ? 'Camera settings (pick a camera on the Source tab first)' : 'Camera settings: exposure, brightness, line frequency...',
+          icon: const Icon(Icons.tune),
+          onPressed: g.options.camera.isEmpty ? null : () => showCameraSettings(context, g),
+        ),
         IconButton(
           tooltip: 'My recordings: open, make or manage them',
           icon: const Icon(Icons.edit_note),
