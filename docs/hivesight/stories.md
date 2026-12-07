@@ -46,7 +46,14 @@ A scene's *start* settings are used for the first scene, and on a cut.  Anything
 
 A goto, gosub or loop can say how the new scene's first picture comes in: **cut** (straight), **fade** (out through black and in) or **dissolve** (the new picture mixes over the old, nothing black), with a time of 0 to 60 seconds.  It replaces the transition of the picture cue the scene shows at that point; with none given, that cue's own is used.
 
-It is about the picture only.  Toys, sound and settings are not faded: that is what carrying on and cutting are for.  A video that comes next is made ready a couple of seconds before the exit, so a plain cut between two videos doesn't flash black.
+### How the sound and toys change over
+
+The same transition can also give the sound and the toys time, in seconds (0 to 60; 0 means the scene's own cues decide, as before):
+
+- **Sound**: the music crosses over to the music of the arriving scene (the old fades out while the new fades in over that time), and a voice is replaced the same way.  On a **cut** with no new music, the old sound fades out over that time instead of stopping at once.
+- **Toys**: they glide from what they were doing to what the arriving scene says first (a toys cue at the arrival point), a step at a time, instead of jumping.  On a **cut** with no toys cue there, they glide down to nothing instead of stopping at once.  A toys cue later in the scene happens when it says, as always.
+
+In the editor these are two more fields under *On arrival*; leave the picture on *As the scene says* to change only the sound or the toys.  Settings (the spiral, the pulse) are not faded: their own glides do that.  A video that comes next is made ready a couple of seconds before the exit, so a plain cut between two videos doesn't flash black.
 
 ## Choices and conditions
 

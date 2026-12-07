@@ -191,15 +191,29 @@ sealed class Cond {
 /** A story can't call itself deeper than this. */
 const val STORY_MAX_DEPTH = 16
 
-/** How the picture changes when a jump arrives in a scene: the shape of a picture cue's `transition`. */
-class StoryTransition(val effect: String, val s: Double) {
+/**
+ * How a jump arrives in a scene: the shape of a picture cue's `transition`, with how long the sound ([sound]) and the
+ * toys ([toys]) take to change over, in seconds (0: the scene's own cues say). [effect] `scene` leaves the picture to
+ * the scene's own cue.
+ */
+class StoryTransition(val effect: String, val s: Double, val sound: Double = 0.0, val toys: Double = 0.0) {
     /** A picture cue's `transition` object, as [Pictures.take] reads it. */
     fun toJson(): JSONObject = JSONObject().put("effect", effect).put("s", s)
 
-    override fun toString() = if (effect == "cut") "cut" else "$effect ${Cond.text(s)} s"
+    /** Whether the picture is told how to arrive (rather than left to the scene's own cue). */
+    val hasPicture get() = effect != "scene"
+
+    override fun toString(): String {
+        val parts = listOfNotNull(
+            if (effect != "cut" && effect != "scene") "$effect ${Cond.text(s)} s" else null,
+            if (sound > 0) "sound ${Cond.text(sound)} s" else null,
+            if (toys > 0) "toys ${Cond.text(toys)} s" else null,
+        )
+        return if (parts.isEmpty()) "cut" else parts.joinToString(", ")
+    }
 
     companion object {
-        val effects = listOf("cut", "fade", "dissolve")
+        val effects = listOf("cut", "fade", "dissolve", "scene")
         const val MAX_SECONDS = 60.0
 
         fun parse(o: Any?): StoryTransition {
@@ -208,7 +222,11 @@ class StoryTransition(val effect: String, val s: Double) {
             require(effect in effects) { "Unknown transition \"$effect\"" }
             val s = o.opt("s") ?: 0
             require(s is Number && s.toDouble() in 0.0..MAX_SECONDS) { "A transition's \"s\" is seconds, 0 to 60" }
-            return StoryTransition(effect, s.toDouble())
+            val sound = o.opt("sound_s") ?: 0
+            require(sound is Number && sound.toDouble() in 0.0..MAX_SECONDS) { "A transition's \"sound_s\" is seconds, 0 to 60" }
+            val toys = o.opt("toys_s") ?: 0
+            require(toys is Number && toys.toDouble() in 0.0..MAX_SECONDS) { "A transition's \"toys_s\" is seconds, 0 to 60" }
+            return StoryTransition(effect, s.toDouble(), sound.toDouble(), toys.toDouble())
         }
     }
 }

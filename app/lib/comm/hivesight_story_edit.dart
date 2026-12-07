@@ -52,7 +52,7 @@ const storyCueTypes = ['marker', 'set_var', 'jump', 'choice'];
 
 bool isStoryCue(Map<String, dynamic> e) => storyCueTypes.contains(e['type']);
 
-String _arrival(StoryAction a) => a.transition == null || a.transition!.effect == 'cut' ? '' : ' (${a.transition})';
+String _arrival(StoryAction a) => a.transition == null || a.transition!.isPlain ? '' : ' (${a.transition})';
 
 /// Words for [a], short: "go to toys", "call intro (then end)", "loop 3×", "The End: fin".
 String actionSummary(StoryAction a) {
@@ -553,7 +553,7 @@ class StoryDraft {
     final tags = [
       when,
       if (a.cut) 'cut',
-      if (a.transition != null && a.transition!.effect != 'cut') '${a.transition}',
+      if (a.transition != null && !a.transition!.isPlain) '${a.transition}',
       if (a.at is String) '→ ${a.at}' else if (a.at is num) '→ ${_sec((a.at as num).toDouble())} s',
       if (a.kind == 'loop') a.count == null ? 'for ever' : '×${a.count}',
     ];
