@@ -38,6 +38,9 @@ class AskMenu(
 
     @Volatile private var pickedIndex = -1
 
+    /** Nothing is asked, or on its way up or down. */
+    val idle: Boolean get() = asking == null && synchronized(lock) { pending == null && !closeReq }
+
     /** Whether there is a head sensor to look with: without one a choice can't be put. */
     fun available(): Boolean = head()?.available == true
 

@@ -81,6 +81,9 @@ object Params {
     /** The audio settings back to their defaults (before a scene's start sets its own). */
     fun resetAudio() { for ((k, v) in DEFAULTS) if (isAudio(k)) map[k] = allowed(k, v) }
 
+    /** Changes when any setting does (a cheap check for whether the picture could be moving). */
+    fun signature(): Int = map.hashCode()
+
     fun f(key: String): Float = (map[key] as? Number)?.toFloat() ?: 0f
     fun i(key: String): Int = (map[key] as? Number)?.toInt() ?: 0
     fun b(key: String): Boolean = map[key] as? Boolean ?: false

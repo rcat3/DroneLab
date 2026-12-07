@@ -86,6 +86,77 @@ class DeveloperPage extends StatelessWidget {
                 ),
                 AutoOffRow(comm: comm),
               ]),
+              const SectionHeader('HiveSight view power saving (experimental)'),
+              Panel(children: [
+                _HsChoice(
+                  title: 'Screen refresh rate',
+                  help: 'The refresh rate the screen is held at while a recording or session is in front. Highest '
+                      '(120 Hz on most phones that have it) is how it has always been; 60 or 30 use the nearest '
+                      'rate the screen offers. Applies when the view next opens.',
+                  value: comm.hsPower.refresh,
+                  choices: const [('highest', 'Highest'), ('60', '60 Hz'), ('30', '30 Hz')],
+                  onChanged: (v) => comm.setHiveSightPower(comm.hsPower.copyWith(refresh: v)),
+                ),
+                Explained(
+                  help: 'Off draws the picture every frame, even while nothing moves. On draws about 10 times a '
+                      'second while the picture is black, a colour or a still with no effects, words or choices '
+                      'up, and goes back to every frame as soon as anything changes. Applies when the view next '
+                      'opens.',
+                  builder: (context, info) => PanelRow(
+                    title: 'Draw less while nothing moves',
+                    trailing: [
+                      info,
+                      Switch(
+                        value: comm.hsPower.slowWhenStill,
+                        onChanged: (v) => comm.setHiveSightPower(comm.hsPower.copyWith(slowWhenStill: v)),
+                      ),
+                    ],
+                  ),
+                ),
+                Explained(
+                  help: 'On keeps the phone at a speed it can hold for ever (Android\'s sustained performance '
+                      'mode): steady, but it stops the phone clocking down. Off lets it idle down, and heat can '
+                      'make it slow down later. Applies when the view next opens.',
+                  builder: (context, info) => PanelRow(
+                    title: 'Sustained performance mode',
+                    trailing: [
+                      info,
+                      Switch(
+                        value: comm.hsPower.sustained,
+                        onChanged: (v) => comm.setHiveSightPower(comm.hsPower.copyWith(sustained: v)),
+                      ),
+                    ],
+                  ),
+                ),
+                _HsChoice(
+                  title: 'Head sensor rate',
+                  help: 'How often the head sensor reports while a 360 picture shows. Fastest is how it has always '
+                      'been; 100 or 50 Hz ask for less. Too low and the picture lags behind the head. Applies when '
+                      'the view next opens.',
+                  value: comm.hsPower.head,
+                  choices: const [('fastest', 'Fastest'), ('100', '100 Hz'), ('50', '50 Hz')],
+                  onChanged: (v) => comm.setHiveSightPower(comm.hsPower.copyWith(head: v)),
+                ),
+                _HsChoice(
+                  title: 'Live video decoder',
+                  help: 'For a live session\'s video, not recordings. Realtime is how it has always been: the '
+                      'fastest clocks, the lowest delay. Relaxed asks for normal priority and half the rate, which '
+                      'might add some delay or dropped frames. Applies when the view next opens.',
+                  value: comm.hsPower.decoder,
+                  choices: const [('realtime', 'Realtime'), ('relaxed', 'Relaxed')],
+                  onChanged: (v) => comm.setHiveSightPower(comm.hsPower.copyWith(decoder: v)),
+                ),
+                _HsChoice(
+                  title: 'Wi-Fi lock in a live session',
+                  help: 'The Wi-Fi mode held while a live session is in front (a recording plays from the phone and '
+                      'holds none). Low latency is how it has always been. High performance keeps the radio awake '
+                      'but without the latency tuning; None lets Wi-Fi power save, which may add jitter to a live '
+                      'stream. Applies when the view next opens.',
+                  value: comm.hsPower.wifi,
+                  choices: const [('low-latency', 'Low latency'), ('high-perf', 'High performance'), ('none', 'None')],
+                  onChanged: (v) => comm.setHiveSightPower(comm.hsPower.copyWith(wifi: v)),
+                ),
+              ]),
               const SectionHeader('Auto responders'),
               Panel(children: [
                 Explained(
@@ -168,4 +239,40 @@ class DeveloperPage extends StatelessWidget {
       },
     );
   }
+}
+
+/// One of the HiveSight view's power choices, in a dropdown.
+class _HsChoice extends StatelessWidget {
+  final String title;
+  final String help;
+  final String value;
+  final List<(String, String)> choices;
+  final ValueChanged<String> onChanged;
+  const _HsChoice({
+    required this.title,
+    required this.help,
+    required this.value,
+    required this.choices,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) => Explained(
+        help: help,
+        builder: (context, info) => PanelRow(
+          title: title,
+          trailing: [
+            info,
+            DropdownButton<String>(
+              value: choices.any((c) => c.$1 == value) ? value : choices.first.$1,
+              underline: const SizedBox.shrink(),
+              dropdownColor: Kc.raised,
+              onChanged: (v) {
+                if (v != null) onChanged(v);
+              },
+              items: [for (final c in choices) DropdownMenuItem(value: c.$1, child: Text(c.$2))],
+            ),
+          ],
+        ),
+      );
 }

@@ -43,7 +43,9 @@ class VideoDecoder(
 
     fun start() {
         running = true
-        thread = Thread(::run, "video-decode").apply { priority = Thread.MAX_PRIORITY; start() }
+        thread = Thread(::run, "video-decode").apply {
+            priority = if (PowerOptions.now.decoder == "relaxed") Thread.NORM_PRIORITY else Thread.MAX_PRIORITY; start()
+        }
     }
 
     fun stop() {
@@ -96,11 +98,13 @@ class VideoDecoder(
                 fmt.setByteBuffer("csd-0", ByteBuffer.wrap(sps))
                 fmt.setByteBuffer("csd-1", ByteBuffer.wrap(pps))
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-            fmt.setInteger(MediaFormat.KEY_PRIORITY, 0) // realtime
-            fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, 120)
+            // "relaxed" (a power saving experiment) leaves out what asks the phone for its fastest clocks
+            val fast = PowerOptions.now.decoder != "relaxed"
+            if (fast && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) fmt.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            fmt.setInteger(MediaFormat.KEY_PRIORITY, if (fast) 0 else 1) // 0: realtime
+            fmt.setInteger(MediaFormat.KEY_OPERATING_RATE, if (fast) 120 else 60)
             // Qualcomm (Galaxy S23 is Snapdragon) vendor low-latency switches; ignored elsewhere.
-            fmt.setInteger("vendor.qti-ext-dec-low-latency.enable", 1)
+            if (fast) fmt.setInteger("vendor.qti-ext-dec-low-latency.enable", 1)
             fmt.setInteger("vendor.qti-ext-dec-picture-order.enable", 1)
             fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             val c = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)

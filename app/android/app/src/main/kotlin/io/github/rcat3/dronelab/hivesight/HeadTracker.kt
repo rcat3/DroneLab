@@ -40,7 +40,7 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
         if (on) return
         on = true
         wantCenter = true
-        sensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_FASTEST) }
+        sensor?.let { sm.registerListener(this, it, PowerOptions.now.headPeriodUs) }
     }
 
     /** Stops listening and forgets the last picture's aim: the next run starts again from straight ahead. */

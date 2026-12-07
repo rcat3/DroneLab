@@ -140,8 +140,31 @@ class StereoRenderer(
         width = w; height = h
     }
 
+    /**
+     * Whether nothing on the screen is moving (a recording's black, still or colour with no effects, words or choice
+     * up): worked out from the last frame, for the power saving experiment that draws less often then.
+     */
+    private fun still(): Boolean {
+        if (!blank || exiting || lastEq || !fadeSettled || photicRamp > 0f || Params.b("photic.on")) return false
+        if (Params.f("spiral.amount") > 0f) return false
+        val s = slots[cur]
+        if (s.mode == 1 || s.frameAvailable || synchronized(slotLock) { dissolveT } > 0.001f) return false
+        val sig = Params.signature()
+        val same = sig == lastSig && pictureMix == lastMix
+        lastSig = sig; lastMix = pictureMix
+        return same && words.idle && menu.idle
+    }
+    private var lastSig = 0
+    private var lastMix = 1f
+    private var lastEq = false
+    private var fadeSettled = false
+
     override fun onDrawFrame(gl: GL10?) {
         if (slots[0].texture == null) return
+        // About 10 draws a second while nothing moves: asleep, the draw loop keeps the screen and the GPU idle
+        if (PowerOptions.now.slowWhenStill && still()) {
+            try { Thread.sleep(STILL_FRAME_MS) } catch (_: InterruptedException) {}
+        }
         for (sl in slots) {
             if (sl.renewWanted) {
                 sl.renewWanted = false
@@ -175,6 +198,7 @@ class StereoRenderer(
         val rate = 1f / Params.f("fx.fade_s").coerceAtLeast(0.01f)
         if (exiting) { fade = 0f; words.clearNow() }
         else fade = if (fade < target) minOf(target, fade + rate * dt) else maxOf(target, fade - rate * dt)
+        fadeSettled = fade == target
 
         spin = (spin + 2 * Math.PI * Params.f("spiral.speed") * dt) % (2 * Math.PI)
         zoomPhase = (zoomPhase + Params.f("spiral.zoom_hz") * dt) % 1.0
@@ -258,6 +282,7 @@ class StereoRenderer(
         GLES20.glUniform1f(u["uEqB"]!!, if (eqB) (if (gb.half) 2f else 1f) else 0f)
         // the sensor runs only while a 360 picture shows (including one dissolving in, or the view would jump when it became the
         // current picture and the sensor started), and it starts straight ahead
+        lastEq = eqA || eqB
         if (eqA || eqB) head?.want()
         // Each 360 picture is turned when it first shows so that its action (heading) is where the author meant it
         // (see HeadTracker.aim); a double tap brings the action of the ones showing round in front again
@@ -435,6 +460,9 @@ class StereoRenderer(
 
         /** Flicker ceiling. Above this a 120 Hz display can't render a clean sine anyway. */
         const val MAX_PHOTIC_HZ = 30f
+
+        /** How long a frame takes while nothing moves, with the slow-when-still option. */
+        const val STILL_FRAME_MS = 90L
         const val PREVIEW_WIDTH = 640
 
         fun hsv(h: Float, s: Float, v: Float = 1f): FloatArray {
