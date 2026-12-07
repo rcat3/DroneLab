@@ -137,6 +137,38 @@ class SenderCamera {
   const SenderCamera(this.path, this.name, this.modes);
 }
 
+/// One of a camera's own controls (exposure, brightness, power line frequency...).
+class CameraControl {
+  final int id;
+  final String name;
+  final String type; // int, bool, menu or button
+  final int min, max, step, defaultValue, value;
+  final List<({int value, String label})> menu;
+  final bool readOnly;
+
+  /// The camera has it switched off for now (manual exposure off while auto's on, say).
+  final bool inactive;
+  const CameraControl(this.id, this.name, this.type, this.min, this.max, this.step, this.defaultValue, this.value,
+      this.menu, this.readOnly, this.inactive);
+
+  factory CameraControl.fromJson(Map<String, dynamic> j) => CameraControl(
+    (j['id'] as num).toInt(),
+    j['name'] as String,
+    j['type'] as String,
+    (j['min'] as num).toInt(),
+    (j['max'] as num).toInt(),
+    (j['step'] as num).toInt(),
+    (j['default'] as num).toInt(),
+    ((j['value'] ?? j['default']) as num).toInt(),
+    [
+      for (final m in (j['menu'] as List<dynamic>? ?? const []))
+        (value: (m['value'] as num).toInt(), label: m['label'] as String),
+    ],
+    j['readonly'] as bool? ?? false,
+    j['inactive'] as bool? ?? false,
+  );
+}
+
 /// A Vessel connected to the session.
 class GuideVessel {
   final String id; // the sender's: their address and port
@@ -419,6 +451,26 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
       mics = [for (final m in j['mics'] as List<dynamic>) (name: m['name'] as String, label: m['label'] as String)];
       notifyListeners();
     } catch (_) {}
+  }
+
+  /// The controls of the camera at [path], as it has them now; null if they can't be read.
+  Future<List<CameraControl>?> cameraControls(String path) => _cameraControls(['--camera-controls', path]);
+
+  /// Set one control, and read them all back (setting one can change others: auto exposure, say).
+  Future<List<CameraControl>?> setCameraControl(String path, int id, int value) =>
+      _cameraControls(['--camera-set', path, '$id', '$value']);
+
+  Future<List<CameraControl>?> _cameraControls(List<String> args) async {
+    final s = script;
+    if (s == null) return null;
+    try {
+      final r = await Process.run(python, [s, ...args]);
+      if (r.exitCode != 0) return null;
+      final j = jsonDecode((r.stdout as String).trim().split('\n').last) as List<dynamic>;
+      return [for (final c in j) CameraControl.fromJson(c as Map<String, dynamic>)];
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> start() async {

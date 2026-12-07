@@ -115,6 +115,9 @@ class Words {
     private var blinkOn = true
     private var distClock = 0.0
 
+    /** Nothing is showing, or on its way, on any layer. */
+    val idle: Boolean get() = queue.isEmpty() && layers.all { it.idle }
+
     fun show(layer: Int, j: JSONObject) {
         if (layer !in 0 until LAYERS) return
         queue.add(Show(layer, Cue(j)))
@@ -218,6 +221,8 @@ class Words {
         private var layoutDx = 0f
         private var layoutPad = 0
         private var textPx = 12f
+
+        val idle get() = shown == null && pending == null && !pendingClear && more.isEmpty() && alpha <= 0.002f
 
         val drawable get() = shown != null && alpha > 0.002f && texA != 0
 
