@@ -64,7 +64,7 @@ class Player(
     /** Bring the state at [startAt] up (settings, words, picture) and stop there, with no sound and no toys: a seek while paused. */
     private val startHeld: Boolean = false,
     /** A `cut` jump: stop the sound and toys (unless the jump has them fade out, which the player does), clear the words and picture and put the settings back, before the new scene is set up. */
-    private val onCut: (stopSound: Boolean, stopToys: Boolean) -> Unit = { _, _ -> },
+    private val onCut: (stopSound: Boolean, stopToys: Boolean, keepAudio: Boolean) -> Unit = { _, _, _ -> },
     /** What conditions see of the phone, as [Vars.storyFacts] has it. */
     private val factsOf: () -> Map<String, Any?> = { emptyMap() },
     /** A scene starts playing (its length is what `remaining` counts down to). */
@@ -100,6 +100,8 @@ class Player(
     /** What the toys are doing as far as we have said, and a glide that is moving them somewhere (a jump's `toys_s`). */
     private val toyState = ToyState()
     private var glide: ToyGlide? = null
+    /** The audio settings (beats, noise, volumes) gliding to what a cut jump's scene sets (its `sound_s`). */
+    private var settings: SettingsGlide? = null
     /** The exit the next scene's picture was last got ready for (an event's index, or past the end for the scene's end). */
     private var primedKey = -1
 
@@ -177,11 +179,12 @@ class Player(
             val e = events[next++]
             val t = e.optDouble("t", 0.0)
             when (e.optString("type")) {
-                "set" -> { val p = e.optString("path"); ramps.removeAll { it.path == p }; setValue(p, e.opt("value")) }
+                "set" -> { val p = e.optString("path"); ramps.removeAll { it.path == p }; settings?.drop(p); setValue(p, e.opt("value")) }
                 "ramp" -> {
                     val path = e.optString("path")
                     if (settable(path)) {
                         ramps.removeAll { it.path == path }
+                        settings?.drop(path)
                         val s = e.optDouble("s", 0.0).coerceIn(0.0, 3600.0)
                         val frac = if (s <= 0) 1.0 else ((at - t) / s).coerceIn(0.0, 1.0)
                         val from = Params.f(path)
@@ -256,10 +259,20 @@ class Player(
             ramps.clear()
             // the sound and toys fade out over the jump's time instead of stopping (an arriving cue takes over from there)
             val glideToys = toysS > 0 && toyState.active
-            onCut(soundS <= 0, !glideToys)
+            // the beats, noise and volumes glide to the scene's too, over the same time
+            val oldAudio = if (soundS > 0) Params.audioSnapshot() else null
+            settings = null
+            onCut(soundS <= 0, !glideToys, soundS > 0)
             if (soundS > 0) soundsOf()?.fadeOutAll(soundS.toFloat())
             if (glideToys) glide = ToyGlide.to(toyState, ToyState.stop(), toysS, now) else toyState.see(ToyState.stop())
+            if (oldAudio != null) Params.resetAudio()
             applyStart(scene)
+            if (oldAudio != null) {
+                val (g, start) = SettingsGlide.between(oldAudio, Params.audioSnapshot(), now, soundS)
+                for ((k, v) in oldAudio) Params.set(k, v, persist = false)
+                for ((k, v) in start) Params.set(k, v, persist = false)
+                settings = g
+            }
         }
         t0 = now - (go.at * 1000).toLong()
         // How the picture comes in: the jump's say replaces the transition of the picture cue at the arrival point (one
@@ -337,12 +350,14 @@ class Player(
                         "set" -> {
                             val path = e.optString("path")
                             ramps.removeAll { it.path == path }
+                            settings?.drop(path)
                             setValue(path, e.opt("value"))
                         }
                         "ramp" -> {
                             val path = e.optString("path")
                             if (settable(path)) {
                                 ramps.removeAll { it.path == path }
+                                settings?.drop(path)
                                 ramps.add(Ramp(path, Params.f(path), e.optDouble("to").toFloat(), now,
                                     (e.optDouble("s", 0.0).coerceIn(0.0, 3600.0) * 1000).toLong()))
                             }
@@ -404,6 +419,11 @@ class Player(
                     prime(t, next)
                 }
                 glideTick(now)
+                settings?.let { g ->
+                    val (values, done) = g.at(now)
+                    for ((k, v) in values) setValue(k, v)
+                    if (done) { for ((k, v) in g.finishFor()) setValue(k, v); settings = null }
+                }
                 val it = ramps.iterator()
                 while (it.hasNext()) {
                     val r = it.next()

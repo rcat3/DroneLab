@@ -421,12 +421,12 @@ class HiveSightActivity : Activity() {
     private fun newRunner() = StoryRunner(story!!).also { it.begin() }
 
     /** A `cut` jump in a story: what the last scene had showing, saying and playing is stopped, as a seek does. */
-    private fun cutScene(stopSound: Boolean, stopToys: Boolean) {
+    private fun cutScene(stopSound: Boolean, stopToys: Boolean, keepAudio: Boolean) {
         if (stopSound) sounds?.release()
         if (stopToys) stopToys("cut")
         pictures?.take(JSONObject().put("kind", "black"), null)
         renderer.words.clear(null, 0f)
-        Params.resetForPlayback()
+        Params.resetForPlayback(keepAudio)
     }
 
     private fun newPlayer(startAt: Double, held: Boolean = false, fresh: Boolean = false): Player {

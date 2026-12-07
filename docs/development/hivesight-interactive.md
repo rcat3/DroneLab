@@ -108,7 +108,7 @@ scene shows at the arrival point (the last `picture` cue at or before `at`); wit
 `effect: scene` leaves the picture to the scene's own cue (the transition is only for the next two). `sound_s` and `toys_s`
 (0 to 60, default 0) are how long sound and toys take to change over. Player.kt: the arriving `audio`/`audio_stop` cue at
 the arrival point gets `fade_s` = `sound_s` (Sounds retires the old track by fading it, then stops it); a cut with `sound_s`
-fades everything out (`Sounds.fadeOutAll`) instead of releasing it. Toys: Player keeps a `ToyState` of the levels it has sent
+fades everything out (`Sounds.fadeOutAll`) instead of releasing it, and glides the audio settings (`mix.*`, `beats.*`) from their old values to the scene's start over the same time (`SettingsGlide`: numbers in a line; the beats' volume goes down or up from nothing, `beats.on` and `beats.source` switch at the end; a cue's `set`/`ramp` takes a setting out of the glide). Toys: Player keeps a `ToyState` of the levels it has sent
 and, for the toys cue at the arrival point (set or stop), starts a `ToyGlide` (ToyGlide.kt, unit-tested) that steps the levels
 along a line, at most five commands a second, and ends by sending the cue itself; a cut with `toys_s` and toys running glides
 them down to a stop. A glide goes on into the next scene; any other toys cue ends it by taking over.

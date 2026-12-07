@@ -50,7 +50,7 @@ A goto, gosub or loop can say how the new scene's first picture comes in: **cut*
 
 The same transition can also give the sound and the toys time, in seconds (0 to 60; 0 means the scene's own cues decide, as before):
 
-- **Sound**: the music crosses over to the music of the arriving scene (the old fades out while the new fades in over that time), and a voice is replaced the same way.  On a **cut** with no new music, the old sound fades out over that time instead of stopping at once.
+- **Sound**: the music crosses over to the music of the arriving scene (the old fades out while the new fades in over that time), and a voice is replaced the same way.  On a **cut** with no new music, the old sound fades out over that time instead of stopping at once.  On a cut the **binaural beats, noise and volumes** glide too: from what they were to what the arriving scene's start sets, over the same time (beats that the new scene doesn't use fade out; ones it starts fade in).  On a jump that carries on they keep going as they are, and the scene's own `set` and `ramp` cues change them.
 - **Toys**: they glide from what they were doing to what the arriving scene says first (a toys cue at the arrival point), a step at a time, instead of jumping.  On a **cut** with no toys cue there, they glide down to nothing instead of stopping at once.  A toys cue later in the scene happens when it says, as always.
 
 In the editor these are two more fields under *On arrival*; leave the picture on *As the scene says* to change only the sound or the toys.  Settings (the spiral, the pulse) are not faded: their own glides do that.  A video that comes next is made ready a couple of seconds before the exit, so a plain cut between two videos doesn't flash black.
