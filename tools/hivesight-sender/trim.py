@@ -19,9 +19,11 @@ WORTH_IT = 0.8        # only trimmed if what's used is less than this part of th
 LOOK_BACK_S = 120.0   # how far before the start to look for a keyframe
 
 
-def spans(timeline: dict) -> dict[str, tuple[float, float] | None]:
+def spans(timeline: dict, tail: float | None = 0.0) -> dict[str, tuple[float, float] | None]:
     """For each video file the picture cues play: the (first, last) second of it that is used, or None if all
-    of it must stay (it loops, or it's a file the timeline uses another way)."""
+    of it must stay (it loops, or it's a file the timeline uses another way). [tail] is for a scene of a story:
+    the picture showing when the scene ends may play on into the next scene (a dissolve, or the next scene
+    has no picture of its own): that many seconds more, or None to keep the whole of it."""
     out: dict[str, tuple[float, float] | None] = {}
     cur: dict | None = None
     events = timeline.get("events", [])
@@ -65,6 +67,11 @@ def spans(timeline: dict) -> dict[str, tuple[float, float] | None]:
             if "paused" in e:
                 cur["paused"] = bool(e["paused"])
     advance(end_t + MARGIN_S)
+    if cur is not None:
+        if tail is None:
+            out[cur["name"]] = None
+        elif tail > 0:
+            widen(cur["name"], cur["pos"], cur["pos"] + tail)
     # A file the sound cues also play (not a video's own sound) is left whole
     for e in events:
         if e.get("type") == "audio" and e.get("file") in out:
@@ -157,14 +164,57 @@ def source_url(src, workdir: str, name: str) -> str:
     return f"subfile,,start,{offset},end,{offset + size},,:{path}"
 
 
-def trim_recording(timeline: dict, media: dict, workdir: str, progress=None):
-    """The timeline and media with the videos cut down to what's used, the copies made in [workdir]; None if
+def _transition_s(obj) -> float:
+    """The longest transition `s` anywhere in a timeline or a graph (a picture's, a jump's, a scene's `next`)."""
+    best = 0.0
+    if isinstance(obj, dict):
+        tr = obj.get("transition")
+        if isinstance(tr, dict):
+            try:
+                best = float(tr.get("s", 0) or 0)
+            except (TypeError, ValueError):
+                pass
+        for v in obj.values():
+            best = max(best, _transition_s(v))
+    elif isinstance(obj, list):
+        for v in obj:
+            best = max(best, _transition_s(v))
+    return best
+
+
+def merged_spans(timelines: dict[str, dict], graph: dict | None = None) -> dict[str, tuple[float, float] | None]:
+    """[spans] over several timelines (a story's scenes share their videos): the part of each file any of them
+    uses, or None if one of them needs all of it. With more than one timeline they are a story's scenes: the
+    picture showing when a scene ends plays on through the longest transition, and if some scene starts with no
+    picture of its own (it carries the last one on), that picture is kept whole."""
+    out: dict[str, tuple[float, float] | None] = {}
+    story = len(timelines) > 1 or "" not in timelines
+    tail: float | None = 0.0
+    if story:
+        bare = any(not any(e.get("type") == "picture" and float(e.get("t", 0)) <= 0.05 for e in tl.get("events", []))
+                   for tl in timelines.values())
+        tail = None if bare else max([_transition_s(tl) for tl in timelines.values()] + [_transition_s(graph or {})])
+    for tl in timelines.values():
+        for name, used in spans(tl, tail).items():
+            if name in out and out[name] is None:
+                continue
+            if used is None or name not in out:
+                out[name] = used
+            else:
+                a, b = out[name]
+                out[name] = (min(a, used[0]), max(b, used[1]))
+    return out
+
+
+def trim_timelines(timelines: dict[str, dict], media: dict, workdir: str, progress=None, graph: dict | None = None):
+    """The timelines and media with the videos cut down to what's used, the copies made in [workdir]; None if
     nothing would be saved (or ffmpeg isn't there). A [media] value is a path, or (path, offset, size) for a
     video inside a recording's zip; the result maps each trimmed name to its new path (the rest are as given).
+    A video used by several timelines (a story's scenes) is cut once, to the part any of them uses.
     [progress](text, done, of) is told as it goes."""
     starts: dict[str, float] = {}
     new_media = dict(media)
-    todo = [(n, u) for n, u in spans(timeline).items() if u is not None and n in media]
+    todo = [(n, u) for n, u in merged_spans(timelines, graph).items() if u is not None and n in media]
     for i, (name, used) in enumerate(todo):
         if progress:
             progress(f"Cutting video {i + 1} of {len(todo)}", i, len(todo))
@@ -187,7 +237,13 @@ def trim_recording(timeline: dict, media: dict, workdir: str, progress=None):
         new_media[name] = dest
     if not starts:
         return None
-    return shift(timeline, starts), new_media
+    return {k: shift(tl, starts) for k, tl in timelines.items()}, new_media
+
+
+def trim_recording(timeline: dict, media: dict, workdir: str, progress=None):
+    """[trim_timelines] for a recording with one timeline: (timeline, media) or None."""
+    got = trim_timelines({"": timeline}, media, workdir, progress)
+    return None if got is None else (got[0][""], got[1])
 
 
 def main(argv: list[str]) -> int:
@@ -197,18 +253,24 @@ def main(argv: list[str]) -> int:
     import json
     job = json.load(open(argv[1]))
     media = {n: tuple(v) for n, v in job["media"].items()}
+    # a story gives "scenes" ({file name: timeline}) instead of one "timeline"
+    timelines = job["scenes"] if "scenes" in job else {"": job["timeline"]}
 
     def say(text, i, n):
         print(json.dumps({"progress": text, "i": i, "of": n}), flush=True)
 
-    got = trim_recording(job["timeline"], media, job["workdir"], say)
+    got = trim_timelines(timelines, media, job["workdir"], say, job.get("graph"))
     if got is None:
         print(json.dumps({"result": None}), flush=True)
     else:
-        tl, out = got
-        print(json.dumps({"result": {"timeline": tl, "media": {n: p for n, p in out.items() if isinstance(p, str)
-                                                              and n in job["media"] and p != job["media"][n][0]}}}),
-              flush=True)
+        tls, out = got
+        result = {"media": {n: p for n, p in out.items() if isinstance(p, str)
+                            and n in job["media"] and p != job["media"][n][0]}}
+        if "scenes" in job:
+            result["scenes"] = tls
+        else:
+            result["timeline"] = tls[""]
+        print(json.dumps({"result": result}), flush=True)
     return 0
 
 

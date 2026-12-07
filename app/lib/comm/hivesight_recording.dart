@@ -277,6 +277,18 @@ class Recording {
     return _text('timeline.json');
   }
 
+  /// A story's graph.json text and its scenes' texts (by their file names in the recording), as they are kept.
+  Future<(String, Map<String, String>)> storyTexts() async {
+    if (!isStory) throw const RecordingException('This is not an interactive recording');
+    return (
+      await _text('graph.json'),
+      {
+        for (final name in _entries.keys)
+          if (name.startsWith('scenes/')) name: await _text(name),
+      },
+    );
+  }
+
   Future<String> _text(String name) async {
     final f = await File(path).open();
     try {

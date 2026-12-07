@@ -174,7 +174,10 @@ class StoryEdge {
   /// It is the `then` of another action (what happens after a loop, or when a call returns).
   final bool follows;
 
-  const StoryEdge(this.from, this.to, this.kind, this.label, {this.cue, this.option, this.endName, this.follows = false});
+  /// A jump that cuts (stops what the scene left running); any other jump to a scene carries on.
+  final bool cut;
+
+  const StoryEdge(this.from, this.to, this.kind, this.label, {this.cue, this.option, this.endName, this.follows = false, this.cut = false});
 
   @override
   String toString() => '$from -$kind-> ${to ?? endName ?? '.'} [$label]';
@@ -557,7 +560,7 @@ class StoryDraft {
     final label = tags.join(' · ');
     switch (a.kind) {
       case 'goto' || 'gosub' || 'loop':
-        out.add(StoryEdge(from, a.scene ?? from, a.kind, label, cue: cue, option: option, follows: follows));
+        out.add(StoryEdge(from, a.scene ?? from, a.kind, label, cue: cue, option: option, follows: follows, cut: a.cut));
       case 'end':
         out.add(StoryEdge(from, null, 'end', label, cue: cue, option: option, endName: a.name ?? 'end', follows: follows));
       default:

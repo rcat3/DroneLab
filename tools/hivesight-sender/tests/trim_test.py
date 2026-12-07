@@ -42,6 +42,18 @@ def run(check):
                        {"media/01-a.mp4": 18.0})["events"]
     check("a trimmed video's places move back", moved[0]["source"]["from_s"] == 2.0 and moved[1]["seek"] == 7.0, f"{moved}")
 
+    # A story: scenes share a video; it is cut once, for the part any scene uses, and every scene moves with it
+    sa = {"events": [pic(0, "media/01-a.mp4", 20.0), {"t": 10, "type": "end"}]}
+    sb = {"events": [pic(0, "media/01-a.mp4", 40.0), {"t": 5, "type": "end"}]}
+    sp = trim.merged_spans({"a": sa, "b": sb})["media/01-a.mp4"]
+    check("story: a shared video's span covers every scene", sp[0] == 20.0 and abs(sp[1] - (45.0 + 2 * m)) < 1e-6, f"{sp}")
+    sc = {"events": [{"t": 0, "type": "words", "text": "no picture"}, {"t": 3, "type": "end"}]}
+    check("story: a picture a scene carries on into is kept whole",
+          trim.merged_spans({"a": sa, "c": sc})["media/01-a.mp4"] is None, "")
+    sp = trim.merged_spans({"a": sa, "b": sb}, {"scenes": [{"next": {"do": "goto", "scene": "b", "transition": {"effect": "dissolve", "s": 4}}}]})
+    check("story: the last picture plays on through a transition",
+          abs(sp["media/01-a.mp4"][1] - (45.0 + 2 * m + 4)) < 1e-6, f"{sp}")
+
     # The real thing: a minute of video with a keyframe every 2 seconds
     d = Path(tempfile.mkdtemp())
     src = d / "long.mp4"
@@ -69,6 +81,14 @@ def run(check):
     check("it's much smaller", Path(media["media/01-long.mp4"]).stat().st_size < src.stat().st_size * 0.5, "")
     whole = {"events": [pic(0, "media/01-long.mp4", 2.0), {"t": 50, "type": "end"}]}
     check("a video that's mostly used is left alone", trim.trim_recording(whole, {"media/01-long.mp4": str(src)}, str(out)) is None, "")
+
+    sa = {"events": [pic(0, "media/01-long.mp4", 21.0), {"t": 5, "type": "end"}]}
+    sb = {"events": [pic(0, "media/01-long.mp4", 41.0), {"t": 5, "type": "end"}]}
+    out2 = d / "work-story"
+    out2.mkdir()
+    got = trim.trim_timelines({"a": sa, "b": sb}, {"media/01-long.mp4": str(src)}, str(out2))
+    ok = got is not None and got[0]["a"]["events"][0]["source"]["from_s"] == 1.0 and got[0]["b"]["events"][0]["source"]["from_s"] == 21.0
+    check("story: two scenes share one cut and both move back", ok, f"{got and got[0]}")
 
     # A video inside another recording's zip, trimmed by the command line (what the Guide's manager runs)
     import json
