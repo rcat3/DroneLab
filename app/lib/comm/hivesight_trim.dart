@@ -14,12 +14,14 @@ import 'hivesight_recording_writer.dart';
 /// The recording's files after trimming: [files] has the cut copies in place of the videos they
 /// replace. Call [dispose] when the recording has been written (the copies are in a temporary folder).
 class TrimOutcome {
+  /// The cut timeline; for a story, empty: its scenes are in [scenes].
   final String timeline;
+  final Map<String, String> scenes;
   final List<EditedMedia> files;
   final int before;
   final int after;
   final Directory _dir;
-  TrimOutcome(this.timeline, this.files, this.before, this.after, this._dir);
+  TrimOutcome(this.timeline, this.files, this.before, this.after, this._dir, {this.scenes = const {}});
 
   Future<void> dispose() async {
     try {
@@ -33,8 +35,13 @@ bool get canTrimVideos => HiveSightGuide.script != null;
 
 /// Cuts each video in [files] that [timelineText] uses part of. Null if nothing would be saved (the videos
 /// loop, are mostly used, or there aren't any). [progress] hears what's being done and how far (0 to 1, or null).
+///
+/// A story gives [sceneTexts] (its scenes' timelines by file name) and its [graphText] instead of a timeline: a video
+/// the scenes share is cut once, to the part any scene uses.
 Future<TrimOutcome?> trimVideos({
-  required String timelineText,
+  String timelineText = '',
+  Map<String, String>? sceneTexts,
+  String? graphText,
   required List<EditedMedia> files,
   required void Function(String text, double? fraction) progress,
 }) async {
@@ -48,7 +55,11 @@ Future<TrimOutcome?> trimVideos({
     final job = File('${dir.path}/job.json');
     await job.writeAsString(
       jsonEncode({
-        'timeline': jsonDecode(timelineText),
+        if (sceneTexts != null) ...{
+          'scenes': {for (final e in sceneTexts.entries) e.key: jsonDecode(e.value)},
+          'graph': jsonDecode(graphText ?? '{}'),
+        } else
+          'timeline': jsonDecode(timelineText),
         'media': {
           for (final f in files) f.name: [f.path, f.offset, f.size],
         },
@@ -93,7 +104,15 @@ Future<TrimOutcome?> trimVideos({
       }
     }
     keep = true;
-    return TrimOutcome(jsonEncode(result['timeline']), out, before, after, dir);
+    final scenes = result['scenes'];
+    return TrimOutcome(
+      scenes == null ? jsonEncode(result['timeline']) : '',
+      out,
+      before,
+      after,
+      dir,
+      scenes: scenes == null ? const {} : {for (final e in (scenes as Map).entries) e.key as String: jsonEncode(e.value)},
+    );
   } finally {
     if (!keep) {
       try {

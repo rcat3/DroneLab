@@ -157,7 +157,7 @@ model and what it checks: `StoryDraft`, tested in `hivesight_story_edit_test.dar
   (and any files added); nothing is written until the map is saved. A scene's `end` cue only sets how long it is: the
   story's own exits say where it goes (the player ignores it in a story).
 - **Saving** writes a signed story through `writeStoryRecording` (the story's files shared by all its scenes), as a new
-  file or over your own. Videos are not trimmed.
+  file or over your own. Trim (at save, or later in the manager) cuts each video once, to the part any scene uses (`trim.py`'s `trim_timelines`); the picture showing when a scene ends is cut a transition longer, and kept whole if some scene starts with no picture of its own (it carries the last one on).
 - **Limits**: a scene is still a timeline, held to the same checks as any recording's (`TimelineDoc.problems`: settings
   a recording may set, toys, media), and the player still applies the settings, light-pulse consent and toy permissions
   to every scene. Nothing in the editor can write a cue that gets round them, and a branch can't either.

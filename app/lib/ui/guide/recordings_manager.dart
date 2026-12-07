@@ -460,9 +460,12 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     if (ok != true || !mounted) return;
     try {
       final done = await runWithProgress(context, 'Trimming', (report) async {
-        final text = await r.timelineText();
+        final story = r.isStory;
+        final texts = story ? await r.storyTexts() : null;
         final out = await trimVideos(
-          timelineText: text,
+          timelineText: story ? '' : await r.timelineText(),
+          sceneTexts: texts?.$2,
+          graphText: texts?.$1,
           files: r.mediaFiles,
           progress: report,
         );
@@ -473,19 +476,36 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           final path = over
               ? i.path
               : await _freePath(dir, _safeName('${r.title} (trimmed)'));
-          await writeEditedRecording(
-            path,
-            me: me,
-            authorName: g.comm.server.username,
-            title: over ? r.title : '${r.title} (trimmed)',
-            description: r.description,
-            timelineText: out.timeline,
-            media: out.files,
-            origin: r.origin,
-            created: r.created,
-            progress: (done, total) =>
-                report('Writing the recording', done / total),
-          );
+          void writing(int done, int total) =>
+              report('Writing the recording', done / total);
+          if (story) {
+            await writeStoryRecording(
+              path,
+              me: me,
+              authorName: g.comm.server.username,
+              title: over ? r.title : '${r.title} (trimmed)',
+              description: r.description,
+              graphText: texts!.$1,
+              sceneTexts: out.scenes,
+              media: out.files,
+              origin: r.origin,
+              created: r.created,
+              progress: writing,
+            );
+          } else {
+            await writeEditedRecording(
+              path,
+              me: me,
+              authorName: g.comm.server.username,
+              title: over ? r.title : '${r.title} (trimmed)',
+              description: r.description,
+              timelineText: out.timeline,
+              media: out.files,
+              origin: r.origin,
+              created: r.created,
+              progress: writing,
+            );
+          }
           return (before: out.before, after: out.after);
         } finally {
           await out.dispose();
@@ -676,7 +696,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
               ),
             PopupMenuItem(
               value: 'trim',
-              enabled: r.features.contains('video') && canTrimVideos && !r.isStory,
+              enabled: r.features.contains('video') && canTrimVideos,
               child: const Text('Trim videos…'),
             ),
             PopupMenuItem(

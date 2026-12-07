@@ -19,13 +19,14 @@ import '../../comm/hivesight_story.dart';
 import '../../comm/hivesight_story_edit.dart';
 import '../../comm/hivesight_story_explore.dart';
 import '../../comm/hivesight_story_play.dart';
+import '../../comm/hivesight_trim.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../theme.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
 import 'story_forms.dart';
-import 'timeline_editor.dart' show SceneEdit, SceneEditing, TimelineEditorPage;
-import 'timeline_util.dart' show clock, titleWithoutEdited;
+import 'timeline_editor.dart' show SceneEdit, SceneEditing, TimelineEditorPage, mediaKindOf;
+import 'timeline_util.dart' show clock, formatBytes, titleWithoutEdited;
 
 const _nodeW = 168.0, _nodeH = 78.0;
 const _pillW = 104.0, _pillH = 24.0;
@@ -96,9 +97,12 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
   /// What the map draws as chosen: the arrow of a cue, or the scene's exit.
   _EdgeKey? _selEdge;
 
-  final _hScroll = ScrollController();
-  final _vScroll = ScrollController();
+  /// The map is zoomed and panned by this (mouse wheel zooms, dragging empty space pans).
+  final _view = TransformationController();
   final _canvasKey = GlobalKey();
+  Size _viewport = Size.zero, _content = const Size(800, 520);
+
+  double get _zoom => _view.value.getMaxScaleOnAxis();
 
   // dragging a scene, and drawing a new arrow
   String? _connectFrom;
@@ -122,8 +126,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
 
   @override
   void dispose() {
-    _hScroll.dispose();
-    _vScroll.dispose();
+    _view.dispose();
     super.dispose();
   }
 
@@ -472,57 +475,107 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
       h = math.max(h, r.bottom + 200);
     }
     final playing = _play?.over == false ? _play!.scene : null;
+    _content = Size(w, h);
     return LayoutBuilder(
       builder: (context, box) {
-        final cw = math.max(w, box.maxWidth), ch = math.max(h, box.maxHeight);
-        return Scrollbar(
-          controller: _hScroll,
-          child: SingleChildScrollView(
-            controller: _hScroll,
-            scrollDirection: Axis.horizontal,
-            child: Scrollbar(
-              controller: _vScroll,
-              child: SingleChildScrollView(
-                controller: _vScroll,
-                child: SizedBox(
-                  key: _canvasKey,
-                  width: cw,
-                  height: ch,
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _select(null),
-                          child: CustomPaint(
-                            painter: _MapPainter(
-                              arrows: arrows,
-                              selected: _selEdge,
-                              route: _route?.edges ?? const {},
-                              routeColor: _route?.natural == false ? Kc.warn : Kc.green,
-                              connect: _connectFrom == null || _connectAt == null
-                                  ? null
-                                  : (rects[_connectFrom!]!.centerRight, _connectAt!),
+        _viewport = Size(box.maxWidth, box.maxHeight);
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: ClipRect(
+                child: InteractiveViewer(
+                  transformationController: _view,
+                  constrained: false,
+                  minScale: 0.2,
+                  maxScale: 2.5,
+                  boundaryMargin: const EdgeInsets.all(600),
+                  child: SizedBox(
+                    key: _canvasKey,
+                    width: w,
+                    height: h,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => _select(null),
+                            child: CustomPaint(
+                              painter: _MapPainter(
+                                arrows: arrows,
+                                selected: _selEdge,
+                                route: _route?.edges ?? const {},
+                                routeColor: _route?.natural == false ? Kc.warn : Kc.green,
+                                connect: _connectFrom == null || _connectAt == null
+                                    ? null
+                                    : (rects[_connectFrom!]!.centerRight, _connectAt!),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      for (final id in draft.scenes.keys) _node(id, rects[id]!, review, playing == id, _route?.scenes.contains(id) == true),
-                      for (final (e, r) in pills) _pill(e, r),
-                      for (final a in arrows)
-                        if (leadsOn(a.edge)) _arrowLabel(a),
-                      if (draft.scenes.isEmpty)
-                        const Center(child: Text('No scenes. Add one with + Scene.', style: TextStyle(color: Kc.muted))),
-                    ],
+                        for (final id in draft.scenes.keys) _node(id, rects[id]!, review, playing == id, _route?.scenes.contains(id) == true),
+                        for (final (e, r) in pills) _pill(e, r),
+                        for (final a in arrows)
+                          if (leadsOn(a.edge)) _arrowLabel(a),
+                        if (draft.scenes.isEmpty)
+                          const Center(child: Text('No scenes. Add one with + Scene.', style: TextStyle(color: Kc.muted))),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+            Positioned(
+              right: 12,
+              bottom: 12,
+              child: Material(
+                color: Kc.raised,
+                borderRadius: BorderRadius.circular(8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(tooltip: 'Zoom out', icon: const Icon(Icons.remove), onPressed: () => _zoomBy(1 / 1.25)),
+                    ListenableBuilder(
+                      listenable: _view,
+                      builder: (_, _) => Tooltip(
+                        message: 'Back to 100%',
+                        child: InkWell(
+                          onTap: () => _setZoom(1),
+                          child: SizedBox(width: 48, child: Center(child: Text('${(_zoom * 100).round()}%'))),
+                        ),
+                      ),
+                    ),
+                    IconButton(tooltip: 'Zoom in', icon: const Icon(Icons.add), onPressed: () => _zoomBy(1.25)),
+                    IconButton(tooltip: 'Fit the whole map', icon: const Icon(Icons.fit_screen), onPressed: _fit),
+                  ],
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
+  }
+
+  /// Zoom around the middle of what is showing.
+  void _setZoom(double z) {
+    z = z.clamp(0.2, 2.5);
+    final m = _view.value, old = _zoom;
+    final centre = Offset(_viewport.width / 2, _viewport.height / 2);
+    // the point of the map under the centre stays there
+    final mapPoint = (centre - Offset(m.getTranslation().x, m.getTranslation().y)) / old;
+    final t = centre - mapPoint * z;
+    _view.value = Matrix4.identity()
+      ..translateByDouble(t.dx, t.dy, 0, 1)
+      ..scaleByDouble(z, z, 1, 1);
+  }
+
+  void _zoomBy(double f) => _setZoom(_zoom * f);
+
+  void _fit() {
+    if (_viewport.isEmpty) return;
+    final z = math.min(_viewport.width / _content.width, _viewport.height / _content.height).clamp(0.2, 1.0);
+    _view.value = Matrix4.identity()..scaleByDouble(z, z, 1, 1);
   }
 
   Widget _node(String id, Rect r, StoryReview review, bool playing, bool onRoute) {
@@ -555,8 +608,8 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
           _select(id);
         },
         onPanUpdate: (d) => setState(() {
-          s.x = math.max(0, s.x! + d.delta.dx);
-          s.y = math.max(0, s.y! + d.delta.dy);
+          s.x = math.max(0, s.x! + d.delta.dx / _zoom);
+          s.y = math.max(0, s.y! + d.delta.dy / _zoom);
           _dirty = true;
         }),
         child: Stack(
@@ -1563,7 +1616,8 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     final about = TextEditingController(text: src?.description ?? widget.about);
     final folder = await recordingsFolder();
     if (!mounted) return;
-    var over = false;
+    var over = false, trim = false;
+    final hasVideo = _files.keys.any((n) => mediaKindOf(n) == 'video');
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
@@ -1614,6 +1668,16 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                         ],
                       ),
                     ),
+                  if (hasVideo && canTrimVideos)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: trim,
+                      onChanged: (v) => setState(() => trim = v ?? trim),
+                      title: const Text('Cut each video down to the part used'),
+                      subtitle: const Text(
+                        "Makes the file much smaller, without re-encoding. The videos can't be made longer afterwards.",
+                      ),
+                    ),
                   Text('Signed with your key, so it will say it is yours. It goes in $folder.', style: const TextStyle(color: Kc.muted)),
                 ],
               ),
@@ -1632,7 +1696,26 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
     if (ok != true || t.isEmpty || !mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _saving = true);
+    TrimOutcome? cut;
     try {
+      var graphText = draft.graphText();
+      var sceneTexts = draft.sceneTexts();
+      var files = _files.values.toList();
+      if (trim) {
+        cut = await runWithProgress(
+          context,
+          'Trimming',
+          (report) => trimVideos(sceneTexts: sceneTexts, graphText: graphText, files: files, progress: report),
+        );
+        if (cut == null) {
+          messenger.showSnackBar(
+            const SnackBar(content: Text('Nothing to trim: the videos are mostly used, or loop. Saved whole.')),
+          );
+        } else {
+          sceneTexts = cut.scenes;
+          files = cut.files;
+        }
+      }
       final String path;
       if (over && mine) {
         path = src.path;
@@ -1654,9 +1737,9 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
           authorName: widget.g.comm.server.username,
           title: t,
           description: a,
-          graphText: draft.graphText(),
-          sceneTexts: draft.sceneTexts(),
-          media: _files.values.toList(),
+          graphText: graphText,
+          sceneTexts: sceneTexts,
+          media: files,
           origin: src?.origin ?? 'hand',
           progress: (done, total) => report('Writing the story', done / total),
         );
@@ -1666,17 +1749,32 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
       setState(() {
         _source = r;
         _dirty = false;
+        if (cut != null) {
+          // the scenes now point into the cut videos
+          final texts = sceneTexts;
+          draft = StoryDraft.fromGraph(StoryGraph.parse(graphText, (f) => texts[f]!));
+          _sel = draft.scenes.containsKey(_sel) ? _sel : null;
+          _selCue = null;
+          _selEdge = null;
+          _play = null;
+          _explored = null;
+          _route = null;
+          _undo.clear();
+          _redo.clear();
+        }
         // what the editor reads its files from is the file just kept
         _files
           ..clear()
           ..addEntries([for (final m in r.mediaFiles) MapEntry(m.name, m)]);
       });
-      messenger.showSnackBar(SnackBar(content: Text('Kept ${clock(length)} of scenes as $path')));
+      final saved = cut == null ? '' : 'Trimmed videos from ${formatBytes(cut.before)} to ${formatBytes(cut.after)}. ';
+      messenger.showSnackBar(SnackBar(content: Text('${saved}Kept ${clock(length)} of scenes as $path')));
     } on FileSystemException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Couldn't save it: ${e.osError?.message ?? e.message}")));
     } on RecordingException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Couldn't save it: $e")));
     } finally {
+      await cut?.dispose();
       if (mounted) setState(() => _saving = false);
     }
   }
@@ -1762,8 +1860,29 @@ class _MapPainter extends CustomPainter {
       } else {
         path.quadraticBezierTo(g.c.dx, g.c.dy, g.b.dx, g.b.dy);
       }
+      // a jump that carries on (what the scene left running flows into the next) has a soft band under it
+      final jump = e.to != null && !e.cut;
+      if (jump) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = color.withValues(alpha: sel || onRoute ? 0.32 : 0.2)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 9
+            ..strokeCap = StrokeCap.round,
+        );
+      }
       // what a cue does is dashed; how a scene ends is solid
       canvas.drawPath(e.cue != null ? _dash(path) : path, p);
+      if (e.cut && e.to != null) {
+        // a cut: a short bar across the line just after it leaves the scene
+        final m = path.computeMetrics().first;
+        final tan = m.getTangentForOffset(math.min(26, m.length / 2));
+        if (tan != null) {
+          final n = Offset(-tan.vector.dy, tan.vector.dx);
+          canvas.drawLine(tan.position - n * 7, tan.position + n * 7, Paint()..color = p.color..strokeWidth = 3.2);
+        }
+      }
       final tip = g.b;
       final from = g.loop ? Offset(g.b.dx + 6, g.b.dy - 22) : g.c;
       final dir = (tip - from);
