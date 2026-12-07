@@ -39,6 +39,21 @@ Moving the base to another direct channel leaves your own unit unable to hear it
 
 While the text responder's on, anyone who texts that phone privately can use the commands.
 
+## HiveSight view power saving
+
+Experiments in saving battery while a recording or a live session is in front on the phone (the Vessel's view).  They are under *HiveSight view power saving* and each starts at how the view has always worked, so nothing changes until you change it.  Each applies the next time the view opens.
+
+| Option | Choices | What it does |
+|---|---|---|
+| Screen refresh rate | Highest, 60 Hz, 30 Hz | The rate the screen is held at, using the nearest one it offers.  Highest is 120 Hz on phones that have it. |
+| Draw less while nothing moves | Off, on | On draws about 10 times a second while the picture is black, a color or a still with no effects, words or choices up, and every frame again as soon as anything changes. |
+| Sustained performance mode | On, off | On keeps the phone at a speed it can hold for ever: steady, but it stops it clocking down.  Off lets it idle down, and heat may slow it later. |
+| Head sensor rate | Fastest, 100 Hz, 50 Hz | How often the head sensor reports while a 360 picture shows.  Too low and the picture lags behind the head. |
+| Live video decoder | Realtime, relaxed | For a live session's video, not recordings.  Relaxed asks for normal priority and half the rate, which may add delay or dropped frames. |
+| Wi-Fi lock in a live session | Low latency, high performance, none | High performance keeps the radio awake without the latency tuning; none lets Wi-Fi power save, which may add jitter to a live stream. |
+
+A recording playing from the phone holds no Wi-Fi lock, whatever this says.
+
 ## Over adb
 
 With the phone on USB and developer options shown in the app, the same commands work from a computer, the answer coming back on the broadcast's `data=` line, and in `adb logcat -s flutter`:

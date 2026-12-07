@@ -60,6 +60,16 @@ Each panel shows its main controls, and keeps the rest in sections that fold ope
 
 The *Calibrate* tab sets how the picture is drawn for the Vessel's headset: **lens spacing** and **height**, the **distortion** of the lenses, **zoom**, **convergence** and **vertical** alignment of the two eyes.  The settings are saved on the Vessel's phone, so you only need to do it once for a headset.  *Grid* draws a grid to line things up by, and *Stats on the Vessel* shows the connection's numbers in their view.  With several Vessels, every phone takes the same values.
 
+### Lining up a stereo camera's eyes
+
+A stereo USB camera's two lenses are never quite level with each other, and the difference makes the picture hard to look at in the headset.  The sender can measure it once and then crop the eyes to line up, by itself, every time that camera is used.  It needs OpenCV (on Debian or Ubuntu, `sudo apt install python3-opencv`) and the checkerboard in `tools/hivesight-sender/checkerboard/`, printed at 100% on A4 or US Letter and stuck flat on something stiff.  Measure the 100 mm bar printed under it: if it isn't 100 mm, give the real size of a square with `--square-mm`.
+
+1. `tools/hivesight-sender/calibrate_stereo.py capture POSES --device /dev/v4l/by-id/...-video-index0` opens the camera's picture and keeps a frame each time the board is seen in both eyes, held still, in a pose unlike the ones kept.  Move the board about, near and far, tilted every way and towards the edges, until it chimes (about 20 poses).
+2. `calibrate_stereo.py solve POSES --install` works out how far each eye has to move and saves it where the sender looks.  If it names a pose with a badly found corner, leave that one out with `--skip` and solve again.
+3. `calibrate_stereo.py verify POSES` says how far apart vertically the eyes' corners are before and after.  Some is left for a board close to the camera and off to the side; that is the lenses' distortion, not a fault.
+
+The correction belongs to that camera, so it is only needed once.
+
 ## Voice
 
 Your voice goes to the Vessel through the effect you pick, made on your computer.  The effects include the display unit's own presets (Natural, Female, Robot, Dalek and the rest, the same sound as on a mask), with more you can shape in the *Adjust* section.  Whichever microphone you choose, the Vessel hears you through the effect, and *Mic live* and *Push-to-talk* in the top bar control when you're heard.
