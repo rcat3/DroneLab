@@ -2029,8 +2029,19 @@ def main():
     ap.add_argument("--list-devices", action="store_true")
     ap.add_argument("--list-devices-json", action="store_true",
                     help="cameras and microphones as one JSON line, for the Guide page")
+    ap.add_argument("--camera-controls", metavar="DEVICE",
+                    help="a camera's controls (exposure, brightness, power line frequency...) as one JSON line")
+    ap.add_argument("--camera-set", nargs=3, metavar=("DEVICE", "ID", "VALUE"),
+                    help="set one of a camera's controls, then print them all as --camera-controls does")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
+    if args.camera_controls or args.camera_set:
+        import v4l2ctl
+        dev = args.camera_controls or args.camera_set[0]
+        if args.camera_set:
+            v4l2ctl.set_control(dev, args.camera_set[1], args.camera_set[2])
+        print(json.dumps(v4l2ctl.list_controls(dev)))
+        return
     if args.program == "360":
         try:
             pw, ph = (int(x) for x in args.program_size.lower().split("x"))
