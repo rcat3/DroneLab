@@ -100,14 +100,15 @@ class HiveSightActivity : Activity() {
         phoneBrightness = (android.provider.Settings.System.getInt(
             contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0.05f, 1f)
         Params.onChange = { k -> if (k == "fx.screen") ui.post { applyBrightness() } }
+        val power = PowerOptions.read(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            preferredDisplayModeId = highestRefreshMode()
+            preferredDisplayModeId = refreshMode(power.refresh)
         }
         applyBrightness()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (pm.isSustainedPerformanceModeSupported) window.setSustainedPerformanceMode(true)
+        if (power.sustained && pm.isSustainedPerformanceModeSupported) window.setSustainedPerformanceMode(true)
 
         val dm = resources.displayMetrics
         val pxPerMm = maxOf(dm.xdpi, dm.ydpi) / 25.4f
@@ -194,8 +195,14 @@ class HiveSightActivity : Activity() {
         glView.onResume()
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         // Disables Wi-Fi power save while we're in the foreground: big jitter win.
-        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "hivesight").apply {
-            setReferenceCounted(false); acquire()
+        // A recording plays from the phone: nothing in the view uses Wi-Fi, so it holds no lock whatever the option says
+        val wifiMode = if (playing) null else when (PowerOptions.now.wifi) {
+            "none" -> null
+            "high-perf" -> @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            else -> WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        }
+        wifiLock = wifiMode?.let {
+            wm.createWifiLock(it, "hivesight").apply { setReferenceCounted(false); acquire() }
         }
         if (playing) audio.start(network = false) else { decoder.start(); video.start(); audio.start() }
         inFront = true
@@ -588,13 +595,16 @@ class HiveSightActivity : Activity() {
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN
     }
 
-    private fun highestRefreshMode(): Int {
+    /** The screen's mode at its highest refresh rate ([which] "highest"), or the nearest to 60 or 30 Hz. */
+    private fun refreshMode(which: String): Int {
         @Suppress("DEPRECATION")
         val d = windowManager.defaultDisplay
         val cur = d.mode
-        return d.supportedModes
+        val modes = d.supportedModes
             .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-            .maxByOrNull { it.refreshRate }?.modeId ?: 0
+        val want = which.toFloatOrNull() ?: return modes.maxByOrNull { it.refreshRate }?.modeId ?: 0
+        // The nearest rate, a higher one before a lower one at the same distance
+        return modes.minWithOrNull(compareBy({ kotlin.math.abs(it.refreshRate - want) }, { -it.refreshRate }))?.modeId ?: 0
     }
 
     /** Newer Android versions gate LAN access behind a runtime permission. */
