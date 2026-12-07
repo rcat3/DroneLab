@@ -1366,7 +1366,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
         lines.add((e.at, switch (s) {
           Go() =>
             'Go to ${s.scene}${s.at > 0 ? ' at ${s.at.toStringAsFixed(1)} s' : ''}${s.cut ? ' (cut)' : ''}'
-                '${s.transition == null || s.transition!.effect == 'cut' ? '' : ', the picture ${s.transition!.effect == 'fade' ? 'fades' : 'dissolves'} over ${s.transition!.s == s.transition!.s.roundToDouble() ? s.transition!.s.round() : s.transition!.s} s'}',
+                '${s.transition == null || s.transition!.isPlain ? '' : ', ${s.transition}'}',
           Ended() => 'The End: ${s.name}',
           _ => 'Waits here',
         }));

@@ -238,8 +238,9 @@ def story_tour():
     def say(t, text, layer=0):
         return {"t": t, "type": "words", "layer": layer, "text": text, "fade": 0.5, "size": 0.1}
 
-    def tr(effect, s=0.0):
-        return {"effect": effect, "s": s}
+    def tr(effect, s=0.0, sound=0.0, toys=0.0):
+        # effect "scene" leaves the picture to the scene's own cue: the transition is only for sound_s / toys_s
+        return {"effect": effect, "s": s, **({"sound_s": sound} if sound else {}), **({"toys_s": toys} if toys else {})}
 
     goto = lambda scene, **kw: {"do": "goto", "scene": scene, **kw}
     clear = lambda t: {"t": t, "type": "words_clear", "fade": 0.5}
@@ -250,14 +251,14 @@ def story_tour():
                   {"t": 1.0, "type": "set_var", "name": "rounds", "add": 1},
                   say(1.5, "Story tour. {{toy_count}} toys."),
                   {"t": 2.5, "type": "choice", "options": [
-                      {"when": "toy_count >= 1", "do": goto("toys", transition=tr("fade", 1.0))},
+                      {"when": "toy_count >= 1", "do": goto("toys", transition=tr("fade", 1.0, toys=2.0))},
                       {"when": "name == \"forever\"", "do": goto("forever")}],
                    "default": {"do": "continue"}},
                   clear(4.0), end(5.0)],
         "toys": [pic(0, "#204080"), say(0.5, "The toys way."), {"t": 1.0, "type": "toys", "v": vibe(15)},
                  {"t": 3.0, "type": "toys", "v": vibe(0)},
                  # a loop from a cue: this scene twice (a cut), then on to the hub's marker
-                 {"t": 3.5, "type": "jump", "do": {"do": "loop", "scene": "toys", "count": 2, "transition": tr("cut"),
+                 {"t": 3.5, "type": "jump", "do": {"do": "loop", "scene": "toys", "count": 2, "transition": tr("cut", toys=1.0),
                                                    "then": goto("hub", at="back", cut=True)}},
                  end(4.0)],
         "hub": [pic(0, "#206020"), {"t": 1.0, "type": "marker", "name": "back"},
@@ -277,7 +278,7 @@ def story_tour():
                    say(4.5, "Coda."),
                    {"t": 6.0, "type": "choice", "options": [
                        {"when": "toy_count >= 1", "do": goto("toys_end", transition=tr("cut"))}],
-                    "default": {"do": "gosub", "scene": "bridge", "transition": tr("cut"), "then": goto("outro")}},
+                    "default": {"do": "gosub", "scene": "bridge", "transition": tr("cut", sound=1.0), "then": goto("outro")}},
                    end(8.0)],
         "bridge": [pic(0, "#000000"), say(0.5, "A bridge."), end(2.0)],
         "outro": [pic(0, "#404040"), say(0.5, "Nearly over."), end(3.0)],
@@ -290,7 +291,7 @@ def story_tour():
                 e["text"] = f"[{sid}] {e['text']}"
     graph = {"entry": "intro", "vars": {"rounds": 0}, "scenes": {
         "intro": {"next": goto("hub", transition=tr("dissolve", 1.0))},
-        "toys": {"next": goto("hub", at="back", cut=True)},
+        "toys": {"next": goto("hub", at="back", cut=True, transition=tr("scene", sound=2.0, toys=2.0))},
         "hub": {"next": goto("hub", cut=True)},
         "detour": {},
         "loopy": {"next": {"do": "loop", "count": 2, "transition": tr("fade", 0.5), "then": goto("hub")}},

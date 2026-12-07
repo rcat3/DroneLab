@@ -1,5 +1,6 @@
 package io.github.rcat3.dronelab.hivesight
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -33,6 +34,9 @@ import java.io.RandomAccessFile
  * `picture` cue that then takes it finds it there: a cut is instant (no black), a fade or dissolve starts from it. A
  * picture that isn't what was prepared (the story went another way) drops it and takes the usual path.
  *
+ * A still can be got ready too: [prepare] decodes its file on a thread of its own (a big 360 picture takes a good part of a
+ * second), and the `picture` cue that shows it then finds the bitmap done. One at a time; a still nobody takes is let go.
+ *
  * A video's own sound isn't played yet.
  */
 class Pictures(
@@ -56,6 +60,9 @@ class Pictures(
     private var incoming = false
     /** The video got ready beforehand, if any: in the idle picture, held on its first frame. */
     private var prepared: Prepared? = null
+    /** The still being decoded (or decoded) ahead of its picture cue, by [stillKey]. Only touched on [h]'s thread. */
+    private var preparedStill: Pair<String, java.util.concurrent.Future<Bitmap?>>? = null
+    private val decoder = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "still-decode") }
 
     private class Prepared(val key: String, val idx: Int) {
         var player: VideoPlayer? = null
@@ -161,6 +168,7 @@ class Pictures(
      * next shows it with no gap. Anything that isn't a video is left for [take]. Does nothing while a dissolve is on.
      */
     fun prepare(source: JSONObject) {
+        if (source.optString("kind") == "image") { prepareStill(source); return }
         if (source.optString("kind") != "file") return
         h.post {
             if (incoming) return@post
@@ -175,16 +183,30 @@ class Pictures(
         }
     }
 
+    /** What makes a still's decoding the same work: the file and how it is laid out (which sets how big it is made). */
+    private fun stillKey(src: JSONObject) = src.optString("file") + "|" + src.optString("layout", "mono")
+
+    private fun prepareStill(source: JSONObject) {
+        val key = stillKey(source)
+        val src = JSONObject(source.toString())
+        h.post {
+            if (preparedStill?.first == key) return@post
+            preparedStill = key to decoder.submit<Bitmap?> { decodeStill(src) }
+        }
+    }
+
     /** Lets a prepared video go if the picture cue that was to take it hasn't come in [PREPARED_KEEP_MS] (the story went elsewhere). */
     fun expirePrepared() {
         h.post {
+            // a still nobody takes is let go too
+            preparedStill?.let { st -> h.postDelayed({ if (preparedStill === st) preparedStill = null }, PREPARED_KEEP_MS) }
             val p = prepared ?: return@post
             h.postDelayed({ if (prepared === p) { Log.i(TAG, "prepared video not used"); dropPrepared() } }, PREPARED_KEEP_MS)
         }
     }
 
     /** Drops the prepared video, if there is one. */
-    fun unprepare() { h.post { dropPrepared() } }
+    fun unprepare() { h.post { dropPrepared(); preparedStill = null } }
 
     private fun dropPrepared() {
         val p = prepared ?: return
@@ -264,7 +286,8 @@ class Pictures(
 
     fun release() {
         h.removeCallbacksAndMessages(null)
-        h.post { for (o in players) o.stop(); players.clear(); video = null; inVideo = null; prepared = null }
+        h.post { for (o in players) o.stop(); players.clear(); video = null; inVideo = null; prepared = null; preparedStill = null }
+        decoder.shutdown()
         thread.quitSafely()
     }
 
@@ -315,19 +338,27 @@ class Pictures(
 
     private fun range(name: String): LongArray? = ranges[name]
 
-    private fun still(src: JSONObject, sl: PictureSlot) {
+    /** The picture's file read and decoded to the size it is shown at; null if it can't be. Run on any thread. */
+    private fun decodeStill(src: JSONObject): Bitmap? {
         val r = range(src.optString("file"))
-        if (r == null || r[1] > 64L shl 20) { sl.mode = 0; return }
+        if (r == null || r[1] > 64L shl 20) return null
+        val bytes = ByteArray(r[1].toInt())
+        RandomAccessFile(zip, "r").use { it.seek(r[0]); it.readFully(bytes) }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        // A 360 picture is spread over the whole sphere, so it gets more pixels (a stereo pair is two of them)
+        val limit = when (src.optString("layout", "mono")) { "eq", "eq180" -> 6144; else -> 4096 }
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    }
+
+    private fun still(src: JSONObject, sl: PictureSlot) {
         try {
-            val bytes = ByteArray(r[1].toInt())
-            RandomAccessFile(zip, "r").use { it.seek(r[0]); it.readFully(bytes) }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            var sample = 1
-            // A 360 picture is spread over the whole sphere, so it gets more pixels (a stereo pair is two of them)
-            val limit = when (src.optString("layout", "mono")) { "eq", "eq180" -> 6144; else -> 4096 }
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > limit) sample *= 2
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            // the one got ready beforehand, if it is this picture (waits if it is still being decoded)
+            val ready = preparedStill?.takeIf { it.first == stillKey(src) }
+            preparedStill = null
+            val bmp = (if (ready != null) ready.second.get() else null) ?: decodeStill(src)
             if (bmp == null) { sl.mode = 0; return }
             // Placed in the eye's frame as the Guide had it: zoom, place and fit are settings (image.*)
             for (k in listOf("zoom", "x", "y")) if (src.has(k)) Params.set("image.$k", src.optDouble(k), persist = false)

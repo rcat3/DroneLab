@@ -1,5 +1,7 @@
 package io.github.rcat3.dronelab.hivesight
 
+import android.os.Handler
+import android.os.Looper
 import org.json.JSONObject
 import java.io.File
 
@@ -22,6 +24,22 @@ class Sounds(
 
     private var voice: Playing? = null
     private var music: Playing? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val retiring = ArrayList<Playing>()
+
+    /** Lets [p] fade out over [s] seconds, then stops it (a track that has faded to nothing would otherwise go on decoding). */
+    private fun retire(p: Playing, s: Float) {
+        p.track.fadeTo(0f, s)
+        retiring.add(p)
+        handler.postDelayed({ synchronized(this) { if (retiring.remove(p)) { p.track.stop(); p.decoder.stop() } } }, (s * 1000).toLong() + 300)
+    }
+
+    /** Everything playing fades out over [s] seconds (a cut that takes its time). */
+    @Synchronized
+    fun fadeOutAll(s: Float) {
+        for (p in listOfNotNull(voice, music)) retire(p, s)
+        voice = null; music = null
+    }
 
     @Synchronized
     fun play(e: JSONObject) {
@@ -34,11 +52,11 @@ class Sounds(
         val d = AudioFileDecoder(zip, r[0], r[1], e.optDouble("from_s", 0.0), false, track)
         val now = Playing(track, d, r, gain)
         if (isVoice) {
-            voice?.let { it.track.stop(); it.decoder.stop() }
+            voice?.let { if (fade > 0f) retire(it, fade) else { it.track.stop(); it.decoder.stop() } }
             voice = now
             audioOf()?.localVoice?.add(track)
         } else {
-            music?.let { old -> old.track.fadeTo(0f, fade) }
+            music?.let { old -> if (fade > 0f) retire(old, fade) else old.track.fadeTo(0f, fade) }
             music = now
             audioOf()?.localMedia?.add(track)
         }
@@ -67,13 +85,16 @@ class Sounds(
     @Synchronized
     fun stop(e: JSONObject) {
         if (e.optString("track") != "music") return
-        music?.track?.fadeTo(0f, e.optDouble("fade_s", 0.0).coerceIn(0.0, 60.0).toFloat())
+        val fade = e.optDouble("fade_s", 0.0).coerceIn(0.0, 60.0).toFloat()
+        music?.let { if (fade > 0f) retire(it, fade) else it.track.fadeTo(0f, fade) }
         music = null
     }
 
     @Synchronized
     fun release() {
-        for (p in listOfNotNull(voice, music)) { p.track.stop(); p.decoder.stop() }
+        handler.removeCallbacksAndMessages(null)
+        for (p in listOfNotNull(voice, music) + retiring) { p.track.stop(); p.decoder.stop() }
+        retiring.clear()
         voice = null; music = null
     }
 }

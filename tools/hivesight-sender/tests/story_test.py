@@ -99,6 +99,8 @@ def run(check):
     for label, a in (("a transition on an end", {"do": "end", "transition": {"effect": "fade", "s": 1}}),
                      ("a transition longer than 60 s", {"do": "goto", "scene": "b", "transition": {"effect": "fade", "s": 61}}),
                      ("an unknown effect", {"do": "goto", "scene": "b", "transition": {"effect": "wipe"}}),
+                     ("a sound change over longer than 60 s", {"do": "goto", "scene": "b", "transition": {"effect": "scene", "sound_s": 61}}),
+                     ("a negative toys change over", {"do": "goto", "scene": "b", "transition": {"effect": "scene", "toys_s": -1}}),
                      ("a goto with no scene", {"do": "goto"}), ("an unknown action", {"do": "jump"}),
                      ("a count of 0", {"do": "loop", "count": 0}), ("a stray field", {"do": "end", "when": "x"})):
         try:
@@ -192,8 +194,11 @@ def run(check):
     kinds = {a["do"] for a in acts}
     check("story tour: it uses every action", kinds == set(story.ACTION_KINDS), str(set(story.ACTION_KINDS) - kinds))
     seen = {(a["do"], a["transition"]["effect"]) for a in acts if a.get("transition")}
-    want = {(k, e) for k in ("goto", "gosub", "loop") for e in story.TRANSITION_EFFECTS}
+    # "scene" (the picture left to the scene) only rides on a goto here; sound_s and toys_s ride on the others
+    want = {(k, e) for k in ("goto", "gosub", "loop") for e in story.TRANSITION_EFFECTS if e != "scene"} | {("goto", "scene")}
     check("story tour: every transition effect is on a goto, a gosub and a loop", want <= seen, str(want - seen))
+    check("story tour: sound and toys take time on some jumps",
+          any(a.get("transition", {}).get("sound_s") for a in acts) and any(a.get("transition", {}).get("toys_s") for a in acts), "")
     check("story tour: it has a count-less loop, a gosub with then, a jump to a marker, visits and a variable",
           any(a["do"] == "loop" and a.get("count") is None for a in acts) and any(a["do"] == "gosub" and a.get("then") for a in acts)
           and any(isinstance(a.get("at"), str) for a in acts) and g.has_endless_loop(), "")
