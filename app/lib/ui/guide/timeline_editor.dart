@@ -2653,6 +2653,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                               video: _videoFile,
                               volume: _sound ? 1 : 0,
                               preload: _preload(),
+                              asks: askingAt(doc.events, _t, doc.length),
                             ),
                     ),
                   ),
