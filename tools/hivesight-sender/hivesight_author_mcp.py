@@ -218,7 +218,10 @@ TOOLS: dict[str, tuple[str, dict]] = {
                       "vars": {"type": "object", "description": "variables' starting values, to test a path directly"},
                       "visits": {"type": "object", "description": "{scene: times it counts as entered before the story starts}"},
                       "seconds": {"type": "number", "minimum": 1, "description": "how much story time to run (default 3600)"},
-                      "notes": {"type": "boolean", "description": "list what each cue did (default true)"}})),
+                      "notes": {"type": "boolean", "description": "list what each cue did (default true)"},
+                      "viewer": {"type": "object", "description": "what the viewer does at each choice put to them (with `ask`): "
+                                 "{\"scene@seconds\": \"label or icon of the option they look at\" | \"nothing\", \"*\": the same for every other}; "
+                                 "unnamed ones pick the first option on offer. \"nothing\" lets the window run out so the default is taken"}})),
     "save": ("Check, sign (with the Guide's key) and write the recording, then read it back to make sure it opens. It "
              "never overwrites a file. Adds an `end` cue if there isn't one.",
              obj({"draft": DRAFT, "filename": {"type": "string", "description": "file name without .hivesight (default: the title)"}})),
@@ -335,8 +338,13 @@ def reference(o: Options) -> str:
         "get ready 2.5 s before the exit so a cut shows no black gap.",
         "- Story cues, at a time like any cue: marker {name} (a place to jump to, nothing happens); set_var {name, value | add} "
         "(a variable set, or a number added to it); jump {do: action} (take the action when the cue is reached); choice {options: "
-        "[{when: \"condition\", do: action}, ...], default: action, window?} (the first option whose condition holds is taken, "
-        "else the default, which is required: silence must not stall it; `window` does nothing until there are inputs to wait for). "
+        "[{when: \"condition\", do: action, set?: {name, value | add}}, ...], default: action, ask?} (an option's `set` sets a "
+        "variable, as a set_var cue would, when that option is taken; the first option whose condition holds is taken, "
+        "else the default, which is required: silence must not stall it. With `ask: {window?: 8, dwell?: 2, layout?: row|stack}` the "
+        "choice is put to the viewer instead: every option whose condition holds is shown (give each a `label` up to 32 letters "
+        "and/or an `icon` from " + ", ".join(storymod.STORY_ICONS) + "; at most 4 options; `yaw`/`pitch` degrees move one) and the "
+        "viewer picks by looking at it for `dwell` seconds; if nothing is picked in `window` seconds, or the scene ends, the default "
+        "is taken. The scene plays on meanwhile; with no head sensor the default is taken at once). "
         "Cues that only run the story (set_var, jump, choice) never run again when a jump brings a scene's earlier state up.",
         "- Conditions: `toy_count >= 2 and battery > 20`, `visits.intro == 0`, `not charging`, `name contains \"a\"`; and, or, not "
         "(&&, ||, !), == != < <= > >= contains, parentheses, numbers, \"text\", true false null. Facts: " + ", ".join(storymod.FACT_NAMES)
@@ -535,7 +543,7 @@ class Author:
         if tool == "story_map":
             return st.story_map()
         if tool == "simulate":
-            return st.simulate(a.get("facts"), a.get("vars"), a.get("visits"), a.get("seconds", 3600), a.get("notes", True))
+            return st.simulate(a.get("facts"), a.get("vars"), a.get("visits"), a.get("seconds", 3600), a.get("notes", True), a.get("viewer"))
         if tool == "add_media":
             return st.add_media(a.get("file"), a.get("name"))
         if tool == "validate":

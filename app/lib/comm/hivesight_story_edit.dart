@@ -428,6 +428,7 @@ class StoryDraft {
         if (e['type'] == 'choice') {
           for (final o in (e['options'] as List? ?? const [])) {
             (o as Map)['when'] = renameInCondition('${o['when']}', from, to);
+            if (o['set'] is Map && (o['set'] as Map)['name'] == from) (o['set'] as Map)['name'] = to;
           }
         }
       }
@@ -435,12 +436,16 @@ class StoryDraft {
     return null;
   }
 
-  /// The story's variables: those with a start value and those a `set_var` cue sets.
+  /// The story's variables: those with a start value and those a `set_var` cue or a choice option sets.
   Set<String> get variables => {
     ...vars.keys,
     for (final s in scenes.values)
       for (final e in s.doc.events)
-        if (e['type'] == 'set_var' && e['name'] is String) e['name'] as String,
+        if (e['type'] == 'set_var' && e['name'] is String)
+          e['name'] as String
+        else if (e['type'] == 'choice')
+          for (final o in (e['options'] as List? ?? const []))
+            if (o is Map && o['set'] is Map && (o['set'] as Map)['name'] is String) (o['set'] as Map)['name'] as String,
   };
 
   /// Names a condition may use: what the phone knows, the story's variables and `visits.<scene>`, so the editor
@@ -483,15 +488,16 @@ class StoryDraft {
   static Map<String, dynamic> jumpCue(double t, StoryAction to) => {'t': t, 'type': 'jump', 'do': to.toJson()};
 
   /// A choice: [options] are (condition, action) pairs, tried in order; [otherwise] is the default a choice must have.
+  /// [ask] (`{window, dwell, layout}`) puts it to the viewer instead.
   static Map<String, dynamic> choiceCue(
     double t,
     StoryAction otherwise, {
     List<(String, StoryAction)> options = const [],
-    double? window,
+    Map<String, dynamic>? ask,
   }) => {
     't': t,
     'type': 'choice',
-    if (window != null && window > 0) 'window': window,
+    'ask': ?ask,
     'options': [
       for (final o in options) {'when': o.$1, 'do': o.$2.toJson()},
     ],
@@ -635,7 +641,15 @@ class StoryDraft {
     Map<String, Object?> facts = const {},
     Map<String, Object?> vars = const {},
     Map<String, int> visits = const {},
-  }) => StoryPlayback(toGraph(), facts: facts, vars: vars, visits: visits);
+    int? Function(Asking asking)? viewer,
+  }) => StoryPlayback(toGraph(), facts: facts, vars: vars, visits: visits, viewer: viewer);
+
+  /// The choices put to the viewer, as (scene, time, cue) in story order, for the simulator to answer.
+  List<(String, double, Map<String, dynamic>)> get askedChoices => [
+    for (final s in scenes.values)
+      for (final e in s.doc.events)
+        if (e['type'] == 'choice' && e['ask'] is Map) (s.id, TimelineDoc.timeOf(e), e),
+  ];
 }
 
 /// The values the simulate panel starts with (what a phone with two toys and a half-full battery might say).

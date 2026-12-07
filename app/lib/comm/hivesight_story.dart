@@ -27,9 +27,15 @@
 /// - `stop`: wait where it is (what a scene with no `next` does).
 ///
 /// Cues the player runs in a scene, besides the timeline's own: `marker {name}` (a place to jump to, nothing
-/// happens), `set_var {name, value | add}`, `jump {do}`, and `choice {window?, options: [{when, do}], default}`:
-/// at its time (plus the window, once there are inputs to wait for), the first option whose condition holds
-/// is taken, otherwise the default, which a choice must have.
+/// happens), `set_var {name, value | add}`, `jump {do}`, and `choice {options: [{when, do, label?, icon?, yaw?, pitch?}],
+/// default, ask?}`: at its time the first option whose condition holds is taken, otherwise the default, which a
+/// choice must have.
+///
+/// A choice with an `ask {window?, dwell?, layout?}` block is put to the viewer instead: every option whose condition
+/// holds is shown (its `label` and/or `icon`, laid out as a `row` or a `stack` in front of the viewer, optionally
+/// moved by `yaw`/`pitch` degrees) and the viewer picks one by looking at it for `dwell` seconds (or a button). The scene
+/// plays on meanwhile; when `window` seconds pass (or the scene ends first) the default is taken. [StoryRunner.cue]
+/// gives an [Asking] for such a choice, and the player tells the runner [StoryRunner.answer] or [StoryRunner.timeout].
 library;
 
 import 'dart:convert';
@@ -73,6 +79,22 @@ Map<String, Object?> storyFacts(VarsFacts f) => {
   'elapsed': f.elapsed,
   'remaining': f.remaining,
 };
+
+/// The icons an asked choice's options can show (the phone draws each as a small shape of its own).
+const storyIcons = ['yes', 'no', 'left', 'right', 'up', 'down', 'door', 'heart', 'star', 'stop', 'play', 'question'];
+
+/// How an asked choice's options are arranged in front of the viewer.
+const askLayouts = ['row', 'stack'];
+
+/// An asked choice's defaults: how long the options stay up, and how long the viewer must look to pick one.
+const askWindowDefault = 8.0;
+const askDwellDefault = 2.0;
+
+/// The most options an asked choice can show.
+const askMaxOptions = 4;
+
+/// The longest an option's label can be.
+const askMaxLabel = 32;
 
 /// How the picture changes when a jump arrives in a scene: the shape of a picture cue's `transition`.
 class StoryTransition {
@@ -320,6 +342,12 @@ class StoryGraph {
     for (final s in scenes.values) {
       for (final e in s.doc.events) {
         if (e['type'] == 'set_var' && e['name'] is String) set.add(e['name'] as String);
+        if (e['type'] == 'choice') {
+          for (final o in (e['options'] as List?) ?? const []) {
+            final w = o is Map ? o['set'] : null;
+            if (w is Map && w['name'] is String) set.add(w['name'] as String);
+          }
+        }
       }
     }
 
@@ -394,9 +422,20 @@ class StoryGraph {
                 err(s.id, 'Choice at ${e['t']} s: ${x.message}');
               }
               checkAction(s, StoryAction.fromJson((o as Map)['do']), fromExit: false);
+              if (o['set'] != null) {
+                final w = o['set'];
+                final n = w is Map ? w['name'] : null;
+                if (n is! String || !RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(n)) {
+                  err(s.id, 'Choice at ${e['t']} s: an option\'s variable name is letters, digits and _');
+                } else if (storyFactNames.contains(n) || n == 'visits') {
+                  err(s.id, 'Choice at ${e['t']} s: "$n" is a value the player knows; name the variable something else');
+                }
+                if (w is Map && (w['value'] == null) == (w['add'] == null)) {
+                  err(s.id, 'Choice at ${e['t']} s: an option\'s set has either a value or an add');
+                }
+              }
             }
-            final w = e['window'];
-            if (w != null && (w is! num || w < 0)) err(s.id, 'A choice\'s window is a number of seconds');
+            if (e['ask'] != null) _checkAsk(e, opts, (m) => err(s.id, 'Choice at ${e['t']} s: $m'));
           }
         } on FormatException catch (x) {
           err(s.id, '${type == 'choice' ? 'Choice' : 'Cue'} at ${e['t']} s: ${x.message}');
@@ -432,6 +471,33 @@ class StoryGraph {
     }
     out.sort((a, b) => (a.error ? 0 : 1) - (b.error ? 0 : 1));
     return out;
+  }
+
+  /// The mistakes in a choice's `ask` block and its options' labels, icons and places, as messages.
+  static void _checkAsk(Map e, List opts, void Function(String) bad) {
+    final ask = e['ask'];
+    if (ask is! Map) return bad('"ask" is an object');
+    for (final k in ask.keys) {
+      if (!const {'window', 'dwell', 'layout'}.contains(k)) bad('"ask" has no field "$k"');
+    }
+    final w = ask['window'], d = ask['dwell'], l = ask['layout'];
+    if (w != null && (w is! num || w <= 0 || w > 600)) bad('The window is a number of seconds, up to 600');
+    if (d != null && (d is! num || d < 0.5 || d > 10)) bad('The dwell is a number of seconds, 0.5 to 10');
+    if (l != null && !askLayouts.contains(l)) bad('The layout is ${askLayouts.join(' or ')}');
+    if (opts.isEmpty) bad('A choice put to the viewer needs options');
+    if (opts.length > askMaxOptions) bad('A choice put to the viewer has at most $askMaxOptions options');
+    for (final o in opts) {
+      final m = o as Map;
+      final label = m['label'], icon = m['icon'];
+      if (label != null && (label is! String || label.length > askMaxLabel)) bad('A label is text of up to $askMaxLabel letters');
+      if (icon != null && !storyIcons.contains(icon)) bad('Unknown icon "$icon" (${storyIcons.join(', ')})');
+      if ((label is! String || label.trim().isEmpty) && icon == null) bad('Each option needs a label or an icon');
+      for (final k in const ['yaw', 'pitch']) {
+        final x = m[k];
+        final lim = k == 'yaw' ? 60 : 40;
+        if (x != null && (x is! num || x.abs() > lim)) bad('An option\'s $k is degrees, up to $lim either way');
+      }
+    }
   }
 
   static void _walk(StoryAction a, void Function(StoryAction) f) {
@@ -496,6 +562,40 @@ class Stopped extends StoryStep {
   const Stopped();
   @override
   String toString() => 'Stopped';
+}
+
+/// An option of an asked choice that is on offer: [index] is its place in the cue's `options`.
+class AskedOption {
+  final int index;
+  final String label;
+  final String? icon;
+
+  /// Degrees to move it from its place in the layout (right, up); null: where the layout puts it.
+  final double? yaw, pitch;
+  const AskedOption(this.index, this.label, this.icon, this.yaw, this.pitch);
+  @override
+  String toString() => '$index:${label.isEmpty ? '-' : label}${icon == null ? '' : ':$icon'}';
+}
+
+/// A choice put to the viewer: [options] are on offer from the cue's time [t] until [closes] (scene seconds: the
+/// window's end, or the scene's if that comes first). The player shows them, and calls [StoryRunner.answer] with
+/// the one picked, or [StoryRunner.timeout] when nothing is by [closes] or the scene ends.
+class Asking extends StoryStep {
+  final double t;
+  final double closes;
+  final double dwell;
+  final String layout;
+  final List<AskedOption> options;
+  final Map<String, dynamic> cue;
+  const Asking(this.t, this.closes, this.dwell, this.layout, this.options, this.cue);
+
+  /// The seconds the options stay up for.
+  double get window => closes - t;
+
+  @override
+  String toString() => 'ask ${_g(closes)} dwell=${_g(dwell)} $layout ${options.join(' ')}';
+
+  static String _g(double x) => x == x.roundToDouble() ? x.round().toString() : x.toString();
 }
 
 class _Frame {
@@ -603,11 +703,63 @@ class StoryRunner {
     final t = TimelineDoc.timeOf(cue);
     if (cue['type'] == 'jump') return act(StoryAction.fromJson(cue['do']), t: t);
     final v = values;
-    for (final o in (cue['options'] as List? ?? const [])) {
+    final opts = (cue['options'] as List? ?? const []);
+    if (cue['ask'] is Map) {
+      final shown = <AskedOption>[
+        for (var i = 0; i < opts.length; i++)
+          if (Cond.parse('${(opts[i] as Map)['when']}').holds(v)) _asked(i, opts[i] as Map),
+      ];
+      if (shown.isNotEmpty) {
+        final ask = cue['ask'] as Map;
+        final window = (ask['window'] as num?)?.toDouble() ?? askWindowDefault;
+        final end = graph.scenes[scene]!.length;
+        final closes = t + window < end ? t + window : (end > t ? end : t);
+        return Asking(
+          t,
+          closes,
+          (ask['dwell'] as num?)?.toDouble() ?? askDwellDefault,
+          ask['layout'] as String? ?? askLayouts.first,
+          shown,
+          cue,
+        );
+      }
+      return act(StoryAction.fromJson(cue['default']), t: t);
+    }
+    for (final o in opts) {
       final m = o as Map;
-      if (Cond.parse('${m['when']}').holds(v)) return act(StoryAction.fromJson(m['do']), t: t);
+      if (Cond.parse('${m['when']}').holds(v)) return _take(m, t);
     }
     return act(StoryAction.fromJson(cue['default']), t: t);
+  }
+
+  /// Takes the option [o]: its `set` (a variable, as a `set_var` cue has it) is done, then its action.
+  StoryStep _take(Map o, double t) {
+    if (o['set'] is Map) setVar(Map<String, dynamic>.from(o['set'] as Map));
+    return act(StoryAction.fromJson(o['do']), t: t);
+  }
+
+  static AskedOption _asked(int i, Map o) => AskedOption(
+    i,
+    (o['label'] as String?) ?? '',
+    o['icon'] as String?,
+    (o['yaw'] as num?)?.toDouble(),
+    (o['pitch'] as num?)?.toDouble(),
+  );
+
+  /// The viewer picked [option] (its `index` in the cue's options) of the [asking] choice; [t] is how far into the
+  /// scene playing it is (default: when the choice was put).
+  StoryStep answer(Asking asking, int option, {double? t}) {
+    if (!asking.options.any((o) => o.index == option)) throw ArgumentError('Option $option was not on offer');
+    final o = (asking.cue['options'] as List)[option] as Map;
+    return _take(o, t ?? asking.t);
+  }
+
+  /// Nothing was picked by [Asking.closes], or the scene ended first ([atEnd]): the default is taken. If the default
+  /// is to keep playing and the scene has ended, its exit is taken after all.
+  StoryStep timeout(Asking asking, {double? t, bool atEnd = false}) {
+    final at = t ?? (atEnd ? graph.scenes[scene]!.length : asking.t);
+    final step = act(StoryAction.fromJson(asking.cue['default']), t: at, fromExit: atEnd);
+    return atEnd && step is Stay ? sceneEnded() : step;
   }
 
   /// Does [a]; [t] is how far into the scene playing it is (where a call comes back to).
@@ -662,7 +814,8 @@ class StoryRunner {
     final t = TimelineDoc.timeOf(cue);
     if (cue['type'] == 'jump') return _peek(StoryAction.fromJson(cue['do']), t);
     final v = values;
-    for (final o in (cue['options'] as List? ?? const [])) {
+    // An asked choice can't know what the viewer will pick: the guess is what silence does
+    for (final o in (cue['ask'] is Map ? const [] : (cue['options'] as List? ?? const []))) {
       final m = o as Map;
       if (Cond.parse('${m['when']}').holds(v)) return _peek(StoryAction.fromJson(m['do']), t);
     }

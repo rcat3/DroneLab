@@ -30,6 +30,16 @@ def mk(scenes: dict, entry="a", vars=None) -> story.Graph:
 def run(check):
     cases = json.loads(CASES.read_text())
 
+    check("story: the icons are the shared ones", list(story.STORY_ICONS) == cases["icons"], str(story.STORY_ICONS))
+    wrong_ask = []
+    for c in cases["ask_checks"]:
+        opts = [{"when": "true", "do": {"do": "end"}, **o} for o in c["options"]]
+        cue = {"t": 1, "type": "choice", "ask": c["ask"], "options": opts, "default": {"do": "end"}}
+        errs = [str(i) for i in mk({"a": {"events": [cue, words()]}}).validate() if i.error]
+        direct = story.check_ask(c["ask"], opts)
+        if (not errs) != c["valid"] or (not direct) != c["valid"]:
+            wrong_ask.append((c["name"], errs, direct))
+    check("story: choices put to the viewer are checked as the app checks them", not wrong_ask, str(wrong_ask[:2]))
     bad = [c for c in cases["conditions"] if story.Cond.parse(c["cond"]).holds(c["values"]) != c["holds"]]
     check("story: conditions give the shared answers", not bad, str(bad[:2]))
     wrong = [c for c in cases["names"] if sorted(story.Cond.parse(c["cond"]).names) != sorted(c["names"])]
@@ -47,6 +57,7 @@ def run(check):
         g = graph_of(c)
         r = story.Runner(g, c.get("facts"))
         failure = None
+        asked = None
         for n, op in enumerate(c["ops"]):
             for _ in range(op.get("repeat", 1)):
                 kind = op["op"]
@@ -59,6 +70,12 @@ def run(check):
                     got = r.scene_ended()
                 elif kind == "cue":
                     got = r.cue(op["cue"])
+                    if isinstance(got, story.Asking):
+                        asked = got
+                elif kind == "answer":
+                    got = r.answer(asked, op["option"])
+                elif kind == "timeout":
+                    got = r.timeout(asked, at_end=bool(op.get("atEnd")))
                 elif kind == "peekEnd":
                     got = r.peek_end()
                 else:
@@ -91,6 +108,28 @@ def run(check):
             check(f"story: {label} is refused", True, "")
     nested = story.check_action({"do": "gosub", "scene": "s", "then": {"do": "goto", "scene": "a", "transition": {"effect": "dissolve", "s": 1}}})
     check("story: a then keeps its own transition", nested["then"]["transition"]["effect"] == "dissolve", str(nested))
+
+    # ---- a choice put to the viewer
+    opt = {"when": "true", "label": "Go", "do": {"do": "end"}}
+    for label, ask, opts, want in (
+            ("a good ask", {}, [opt, {**opt, "icon": "door"}], None),
+            ("a full ask", {"window": 12, "dwell": 3, "layout": "stack"}, [{**opt, "yaw": -20, "pitch": 5}], None),
+            ("no options", {}, [], "needs options"),
+            ("five options", {}, [opt] * 5, "at most 4"),
+            ("an option with nothing to show", {}, [{"when": "true", "do": {"do": "end"}}], "label or an icon"),
+            ("an unknown icon", {}, [{**opt, "icon": "banana"}], "Unknown icon"),
+            ("a long label", {}, [{**opt, "label": "x" * 33}], "up to 32"),
+            ("a yaw too far", {}, [{**opt, "yaw": 90}], "yaw"),
+            ("a window of 0", {"window": 0}, [opt], "window"),
+            ("a dwell too short", {"dwell": 0.1}, [opt], "dwell"),
+            ("an unknown layout", {"layout": "ring"}, [opt], "layout"),
+            ("a stray field", {"speed": 1}, [opt], 'no field "speed"'),
+            ("an ask that is not an object", "yes", [opt], '"ask" is an object')):
+        msgs = story.check_ask(ask, opts)
+        check(f"story: {label} is judged right", (not msgs) if want is None else any(want in m for m in msgs), str(msgs))
+    g_ask = mk({"a": {"events": [{"t": 1, "type": "choice", "ask": {"layout": "ring"}, "options": [opt],
+                                   "default": {"do": "continue"}}, words()]}})
+    check("story: validate reports a bad ask", any("layout" in str(i) for i in g_ask.validate() if i.error), "")
 
     # ---- validate
     def problems(g):

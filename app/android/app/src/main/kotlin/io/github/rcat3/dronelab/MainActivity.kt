@@ -27,11 +27,51 @@ import io.flutter.plugin.common.MethodChannel
  * MPRemoteCommandCenter's togglePlayPauseCommand.
  */
 class MainActivity : FlutterActivity() {
+    /**
+     * A controller's mapped buttons (the HiveSight setup) work the app's own screens too: they reach Flutter as the arrow
+     * and select keys it already moves focus and presses with. Keys that type (letters, space) are left alone.
+     */
+    override fun onPostResume() {
+        super.onPostResume()
+        noFrame()
+    }
+
+    /** Android outlines whatever view takes focus from a controller (the whole screen, in yellow); the app draws its own. */
+    private fun noFrame() {
+        fun walk(v: android.view.View) {
+            v.defaultFocusHighlightEnabled = false
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(window.decorView)
+    }
+
+    private var backDown = false
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val intent = io.github.rcat3.dronelab.hivesight.Controls.intentFor(e.keyCode)
+        val to = when (intent) {
+            null, io.github.rcat3.dronelab.hivesight.ButtonIntent.MENU, io.github.rcat3.dronelab.hivesight.ButtonIntent.RECENTER -> 0
+            else -> io.github.rcat3.dronelab.hivesight.Controls.menuKey(intent)
+        }
+        if (to == 0 || e.isPrintingKey) return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN) noFrame()
+        if (e.action == KeyEvent.ACTION_DOWN && !io.github.rcat3.dronelab.hivesight.Controls.accept(intent!!, e)) return true
+        if (intent == io.github.rcat3.dronelab.hivesight.ButtonIntent.BACK && to != e.keyCode) {
+            // A real Back key the system handles itself; a mapped button goes the same way directly.
+            if (e.action == KeyEvent.ACTION_DOWN) backDown = true
+            else if (e.action == KeyEvent.ACTION_UP && backDown) { backDown = false; @Suppress("DEPRECATION") onBackPressed() }
+            return true
+        }
+        if (to == e.keyCode) return super.dispatchKeyEvent(e)
+        return super.dispatchKeyEvent(KeyEvent(e.downTime, e.eventTime, e.action, to, e.repeatCount))
+    }
+
     private var session: MediaSession? = null
     private var channel: MethodChannel? = null
     private var dev: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        io.github.rcat3.dronelab.hivesight.Controls.attach(this)
         super.onCreate(savedInstanceState)
         requestLocalNetworkIfNeeded()
         receive(intent)
@@ -186,6 +226,11 @@ class MainActivity : FlutterActivity() {
         }
         hiveChannel.setMethodCallHandler { call, result ->
             when (call.method) {
+                // Which controller buttons mean what (the view's own dialogs, shown from here)
+                "controllerSetup" -> {
+                    io.github.rcat3.dronelab.hivesight.ControlsDialog.show(this) {}
+                    result.success(null)
+                }
                 "quietAccess" -> result.success(
                     Build.VERSION.SDK_INT >= 30 && io.github.rcat3.dronelab.hivesight.Quiet.hasAccess(this))
                 "quietSettings" -> if (Build.VERSION.SDK_INT >= 30) {

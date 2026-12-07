@@ -43,6 +43,10 @@ import org.json.JSONObject
  * scene shows at the arrival point. And a moment before a jump, the first video of the scene it is going to is got
  * ready ([prime], [Pictures.prepare]) so that it shows without a gap; the choice is looked at with [StoryRunner.peekCue]
  * (what the facts say now), and a guess that turns out wrong costs nothing but the old, short gap.
+ *
+ * A choice with an `ask` block is put to the viewer ([Asking], shown by [AskMenu]): the scene plays on while the options
+ * are up, and the first of the viewer picking one (the runner's `answer`), the window running out or the scene ending
+ * (its `timeout`, the default) decides. With no head sensor to look with, the default is taken at once.
  */
 class Player(
     /** Which scene is playing and what comes next: one run of the story, kept by the view across pauses and seeks. */
@@ -65,8 +69,15 @@ class Player(
     private val factsOf: () -> Map<String, Any?> = { emptyMap() },
     /** A scene starts playing (its length is what `remaining` counts down to). */
     private val onScene: (Scene) -> Unit = {},
+    /** Where a choice put to the viewer is shown and picked (null: there is none, so such a choice takes its default). */
+    private val menuOf: () -> AskMenu? = { null },
 ) {
     private var scene: Scene = runner.current
+    init {
+        // words can show the story's variables, and keep up as they change
+        runner.onVars = { Vars.storyVars = it }
+        Vars.storyVars = HashMap(runner.vars)
+    }
     private var events: List<JSONObject> = scene.events
     /** The author made it to loop (`on_end: loop`): at its end it begins again at once, with no gap. A story goes round by its own loops. */
     val loops: Boolean get() = runner.story.isSingle && scene.loops
@@ -101,6 +112,7 @@ class Player(
         running = false
         thread?.interrupt()
         thread = null
+        menuOf()?.close()
         picturesOf()?.unprepare()
     }
 
@@ -255,10 +267,21 @@ class Player(
         var next = if (startAt > 0 || startHeld) catchUp(startAt, ramps, begin, silent = startHeld) else 0
         if (startHeld) { heldAt = startAt; return }
         try {
+            // The choice put to the viewer that is waiting for an answer
+            var pending: Asking? = null
             while (running) {
                 val now = System.nanoTime() / 1_000_000L
                 val t = (now - t0) / 1000.0
                 var swapped = false
+                /** Does what the runner decided. */
+                fun handle(step: Step) {
+                    // "keep playing": nothing changes, the scene goes on
+                    if (step is Stay) picturesOf()?.unprepare()
+                    else {
+                        val n = take(step, ramps, now)
+                        if (n != null) { next = n; swapped = true }
+                    }
+                }
                 while (next < events.size && events[next].optDouble("t", 0.0) <= t) {
                     val e = events[next++]
                     when (e.optString("type")) {
@@ -298,15 +321,29 @@ class Player(
                         "jump", "choice" -> {
                             runner.facts = factsOf()
                             val step = runner.cue(e)
-                            // "keep playing": nothing changes, the scene goes on
-                            if (step is Stay) picturesOf()?.unprepare()
-                            else {
-                                val n = take(step, ramps, now)
-                                if (n != null) { next = n; swapped = true }
-                            }
+                            if (step is Asking) {
+                                val menu = menuOf()
+                                if (menu != null && menu.available()) { menu.open(step); pending = step }
+                                else handle(runner.timeout(step)) // nothing to look with: nobody answers
+                            } else handle(step)
                         }
                     }
                     if (swapped || ended) break
+                }
+                // A choice put to the viewer: picked, or its window is over
+                pending?.let { a ->
+                    if (swapped || ended) { menuOf()?.close(); pending = null }
+                    else {
+                        val menu = menuOf()
+                        val picked = menu?.takePicked() ?: -1
+                        if (picked >= 0 && a.options.any { it.index == picked }) {
+                            menu?.close(); pending = null
+                            handle(runner.answer(a, picked, t))
+                        } else if (t >= a.closes) {
+                            menu?.close(); pending = null
+                            handle(runner.timeout(a, t, atEnd = a.closes >= duration - 1e-6))
+                        }
+                    }
                 }
                 // the jump's transition is for the picture at its arrival point, not for one that comes later
                 // (t is the old scene's clock in the pass that swapped scenes, so only a pass that didn't swap can say)

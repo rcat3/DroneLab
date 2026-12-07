@@ -17,12 +17,14 @@ import android.os.PowerManager
 import androidx.annotation.RequiresApi
 import android.view.Gravity
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -63,7 +65,7 @@ class HiveSightActivity : Activity() {
         val timeline = intent.getStringExtra("timeline")
         val s = if (timeline == null) sessionOf(intent) else null
         if (s == null && timeline == null) { finish(); return }
-        Params.init(this)
+        Params.init(this); Controls.attach(this)
         Vars.begin(this)
         if (s != null) {
             session = s
@@ -119,6 +121,8 @@ class HiveSightActivity : Activity() {
             beatHz = { if (::audio.isInitialized) audio.currentBeatHz else 0f },
             onSurfaceReady = { decoder.surface = it },
             requestRender = { glView.requestRender() })
+        // Picking an option by looking at it: a short buzz
+        renderer.onMenuPick = { ui.post { glView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) } }
         if (playing) {
             val zip = intent.getStringExtra("file")
             val ranges = runCatching {
@@ -302,6 +306,7 @@ class HiveSightActivity : Activity() {
             text = "Flip screen (reverse landscape)"
             isChecked = prefs.getBoolean("reverse", false)
         }
+        var dlg: AlertDialog? = null
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0)
             addView(TextView(context).apply { text = if (playing) "Playing $playTitle" else "Guided by ${session.guide}" })
@@ -315,11 +320,19 @@ class HiveSightActivity : Activity() {
                 text = "\nVolume"
             })
             addView(volumeBar(this@HiveSightActivity))
+            addView(Button(context).apply {
+                text = "Controller buttons…"
+                setOnClickListener {
+                    prefs.edit().putBoolean("reverse", reverse.isChecked).apply(); applyOrientation()
+                    dlg?.dismiss()
+                    ControlsDialog.show(this@HiveSightActivity) { hideSystemUi() }
+                }
+            })
             addView(TextView(context).apply {
                 text = "\nLens calibration is adjusted from the Guide page and saved on this phone."
             })
         }
-        AlertDialog.Builder(this).setTitle("HiveSight").setView(box)
+        dlg = AlertDialog.Builder(this).setTitle("HiveSight").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 prefs.edit().putBoolean("reverse", reverse.isChecked).apply()
                 applyOrientation()
@@ -327,7 +340,21 @@ class HiveSightActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Leave HiveSight") { _, _ -> leaveSession() }
             .setOnDismissListener { hideSystemUi() }
-            .show()
+            .create().also { Controls.drive(it); it.show() }
+    }
+
+    // ------------------------------------------------------------ controllers
+    /** A mapped controller button does what it means; anything else is left to the phone. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val intent = Controls.intentFor(e.keyCode) ?: return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN && Controls.accept(intent, e)) when (intent) {
+            ButtonIntent.CONFIRM -> renderer.menu.confirm()
+            ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
+            ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)
+            ButtonIntent.RECENTER -> head.recenter()
+            ButtonIntent.MENU, ButtonIntent.BACK -> if (playing) showTransport() else showSettings()
+        }
+        return true
     }
 
     // ------------------------------------------------------------------ misc
@@ -409,7 +436,8 @@ class HiveSightActivity : Activity() {
         return Player(r, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
             toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } }, startHeld = held,
             onCut = ::cutScene, factsOf = { Vars.storyFacts(Vars.snapshot()) },
-            onScene = { sc -> if (!story!!.isSingle) Vars.lengthSeconds = sc.length })
+            onScene = { sc -> if (!story!!.isSingle) Vars.lengthSeconds = sc.length },
+            menuOf = { renderer.menu })
     }
 
     /** Begins the recording again from the start: what it had showing, saying and playing is cleared first. */

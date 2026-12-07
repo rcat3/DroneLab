@@ -14,6 +14,7 @@ person every time you make them). Three recordings:
   toys         vibration on V1 in steps, with words (a unit with a toy on V1 needed)
   story        branching: a choice on the toys connected, a marker jump, a loop and two ends
   story-tour   every story action and a transition of each kind, on colour pictures (no media), ends 'plain' or 'with toys'
+  ask-tour     choices put to the viewer: look at an option (a row, a stack, icons only, four at once) to pick it; needs a phone in a viewer
   sound        a video with its own beeps, two music tones crossfading, and a voice (tone) track
 """
 from __future__ import annotations
@@ -302,6 +303,63 @@ def story_tour():
     return graph, {sid: {"start": {}, "events": ev} for sid, ev in scenes.items()}
 
 
+def ask_tour():
+    """Choices put to the viewer (the `ask` block), on colour pictures: look at an option until its ring fills (or press a
+    controller's confirm button) to pick it. Five scenes of choices in a row, a stack, icons only and four options at once, with
+    one option that shows only with a toy connected, then an End named for what was picked last. Doing nothing takes each
+    choice's default. Returns (graph, scenes)."""
+    def pic(t, rgb):
+        return {"t": t, "type": "picture", "source": {"kind": "color", "rgb": int(rgb.lstrip("#"), 16)},
+                "transition": {"effect": "cut", "s": 0}}
+
+    def say(t, text, layer=0, **kw):
+        return {"t": t, "type": "words", "layer": layer, "text": text, "fade": 0.5, "size": 0.09, **kw}
+
+    goto = lambda scene, **kw: {"do": "goto", "scene": scene, **kw}
+    clear = lambda t: {"t": t, "type": "words_clear", "fade": 0.5}
+    end = lambda t: {"t": t, "type": "end"}
+    opt = lambda label, to, icon=None, when="true", **kw: {"when": when, "label": label, **({"icon": icon} if icon else {}),
+                                                           "do": goto(to), **kw}
+    scenes = {
+        "intro": [pic(0, "#202030"), say(0.5, "Choices to look at. Keep your eyes on an option until its ring fills.", size=0.07),
+                  clear(4.0), say(4.8, "Where to?"), clear(6.5),
+                  {"t": 7.0, "type": "choice", "ask": {"window": 14, "dwell": 2, "layout": "row"},
+                   "options": [opt("Red room", "red", "left"), opt("Blue room", "blue", "right"),
+                               opt("Toys room", "second", "star", when="toy_count >= 1")],
+                   "default": goto("nothing")},
+                  end(21.0)],
+        "red": [pic(0, "#802020"), say(0.5, "You chose red.")] + [end(3.0)],
+        "blue": [pic(0, "#203080"), say(0.5, "You chose blue.")] + [end(3.0)],
+        "nothing": [pic(0, "#303030"), say(0.5, "You chose nothing, so you were sent here.")] + [end(3.0)],
+        "second": [pic(0, "#205030"), say(0.5, "Icons only, in a stack, with a short dwell."), clear(3.0),
+                   {"t": 3.6, "type": "choice", "ask": {"window": 10, "dwell": 1.2, "layout": "stack"},
+                    "options": [{"when": "true", "icon": "yes", "do": goto("third")}, {"when": "true", "icon": "no", "do": goto("third")},
+                                {"when": "true", "icon": "heart", "do": goto("third")}],
+                    "default": {"do": "continue"}},
+                   end(14.0)],
+        "third": [pic(0, "#504020"), say(0.5, "Four at once."), clear(2.5),
+                  {"t": 3.1, "type": "choice", "ask": {"window": 10},
+                   "options": [opt("Yes", "yes", "yes"), opt("No", "no", "no"), opt("Maybe so", "maybe", "question"),
+                               opt("Take me home", "home", "door")],
+                   "default": goto("silent")},
+                  end(14.0)],
+    }
+    for name, rgb in (("yes", "#206020"), ("no", "#802020"), ("maybe", "#806020"), ("home", "#204060"), ("silent", "#101010")):
+        scenes[name] = [pic(0, rgb), say(0.5, f"The End: {name}."), end(3.0)]
+    for sid, ev in scenes.items():
+        for e in ev:
+            if e["type"] == "words" and e.get("layer", 0) == 0:
+                e["text"] = f"[{sid}] {e['text']}"
+    graph = {"entry": "intro", "vars": {}, "scenes": {
+        "intro": {"next": goto("nothing")},
+        "red": {"next": goto("second")}, "blue": {"next": goto("second")}, "nothing": {"next": goto("second")},
+        "second": {"next": goto("third")},
+        "third": {"next": goto("silent")},
+        **{n: {"next": {"do": "end", "name": n}} for n in ("yes", "no", "maybe", "home", "silent")},
+    }}
+    return graph, {sid: {"start": {"fx": {"fade": 1.0}}, "events": ev} for sid, ev in scenes.items()}
+
+
 def colors():
     """The simplest picture test: solid colours, nothing else. Part A (0-9 s) is picture cues only; part B (9-18 s) sets the
     picture's level (fx.fade) to full first. If A is black and B is coloured the level is the cause."""
@@ -359,6 +417,13 @@ def main():
                                           "loop, on plain colours. With no toys: intro, hub, a call to detour, hub again, loopy twice, "
                                           "hub, finale, bridge, outro, bridge, then End 'plain'. With a toy on V1 it goes by the toys "
                                           "scene and ends 'with toys'.", origin="script")
+    print(f"{p}: {m['length_s']:.0f} s in all, {len(scenes)} scenes, {p.stat().st_size // 1024} KB")
+    graph, scenes = ask_tour()
+    p = out / "ask-tour.hivesight"
+    m = recording.build_story(p, title="Ask tour", author=TEST_AUTHOR, author_name="Test Author", graph=graph, scenes=scenes,
+                              description="Choices put to the viewer: look at an option until the ring fills, or do nothing and the "
+                                          "default is taken. A row of three, a stack of icons, then four at once, then an End.",
+                              origin="script")
     print(f"{p}: {m['length_s']:.0f} s in all, {len(scenes)} scenes, {p.stat().st_size // 1024} KB")
     with tempfile.TemporaryDirectory() as work:
         tl, media = sound(Path(work))

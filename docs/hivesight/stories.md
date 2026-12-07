@@ -77,9 +77,26 @@ What a condition can look at:
 
 The phone's facts are read when the cue is reached, and the Guide never sees them: they stay on the Vessel's phone.
 
+## Asking the viewer
+
+A choice normally decides by itself, from facts.  Switch on **Ask the viewer** and it is put to the person in the headset instead: the options appear in front of them, and they pick one by **looking at it**.
+
+- **What they see**: each option whose condition is true is shown as a panel with its words and/or one small picture (yes, no, left, right, up, down, door, heart, star, stop, play, question).  An option whose condition is false is not shown, so a choice can offer "Go back" only after a first visit.  Up to four options, with words of up to 32 letters.
+- **How they pick**: they keep their gaze on a panel and a ring fills; when it is full the option is taken.  Looking away lets the ring drain.  How long it takes is **Look for** (2 seconds unless you change it, 0.5 to 10).  Nothing is picked in the first moment the panels appear, so a glance on the way past doesn't count.
+- **Layout**: **Side by side** or **One above another**.  The panels are laid out where the viewer is facing when they appear, and stay put in the room while they look around.  Double-tapping the phone (re-centring) puts them in front of the viewer again.
+- **If nobody answers**: the scene carries on playing while the options are up.  When the **Window** (8 seconds unless you change it, up to 600) has passed, or the scene ends first, the **Otherwise** is taken, as with any choice.  If there is no head sensor, or no option is on offer, the Otherwise is taken at once.  Give it a real way on, or *keep playing*.
+- **With a controller**: the same choice can be answered with buttons.  The direction buttons move a highlight between the options and **Select** takes the one highlighted; **Select** while looking at an option takes it at once.  The other intents are **Back**, **Menu** (opens the player's controls) and **Face forward** (the same as double-tapping).
+- **Choosing the buttons**: the defaults suit most gamepads (D-pad and A, B, Y/X, Start; L1 and R1 for left and right).  To change them, open the HiveSight settings on the phone and choose **Controller buttons…**: press *Set* next to an intent, then the button you want; *Test controller* shows what a button sends.  Anything that sends key presses can be used (a gamepad, a keyboard-mode remote, a Bluetooth keyboard), and the same buttons move around the app's own screens, with a pink outline round what is selected.
+
+In the editor, the choice's form has the switch at the top.  Each option gets a **Shown as** field and an **Icon**, besides its condition (**Offered when**: write *Always* for an option that is shown whatever the facts) and where it leads.  In **Simulate**, *The viewer, when asked* lists each such choice and says what the simulated viewer does at it: picks the first option on offer, looks at one you name, or says nothing so the Otherwise is taken.  The authoring server's `add_events` takes the same `ask` block, and its `simulate` takes `viewer` answers.
+
 ## Variables and counters
 
 A story can have **variables**, each given a starting value (a number, true/false or short text) in the story's settings.  A **set variable** cue changes one: it can *set* it to a value, or *add* a number to it.  A name can't be one of the phone's facts above or start with `visits`.
+
+A variable can be shown in **words**: write it in double braces like the other words variables, e.g. *Score: {{score}}* or *You went {{path|nowhere}}*.  It is filled in on the phone and keeps up while the words are on screen, so a number you add to in the scene shows the new value within a moment.  Whole numbers show without a decimal point, and a variable with no value shows its fallback.  If a story variable has the same name as one of the built-in ones (`date`, `time`, `now`, `guide`...), the story's wins.  The editor's preview shows the variable's starting value.
+
+A choice can remember what was picked: switch on **Also set a variable** in an option and taking that option sets (or adds to) a variable, just as the cue does, before it goes on to where it leads.  Do this in an asked choice to keep the viewer's answer for later (*path = left*) and have a later choice or scene branch on it.  Only the option taken does it; if nobody answers, the Otherwise runs and no variable is touched.
 
 A scene's **visit count** (`visits.hub`) goes up each time it's entered, so a choice can take a different way the second time round without a variable.  A **loop** counts its own passes.  Loops and visits are the easy way to say "three times round, then on".
 

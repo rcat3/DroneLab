@@ -19,6 +19,13 @@ TRANSITION_MAX_S = 60.0
 ACTION_KINDS = ("goto", "gosub", "return", "loop", "end", "stop", "continue")
 FACT_NAMES = ("name", "toy_count", "toy_level", "battery", "charging", "hour", "minute", "weekday",
               "session_s", "elapsed", "remaining")
+# A choice put to the viewer (the cue's `ask` block): the icons an option can show, the layouts and the defaults
+STORY_ICONS = ("yes", "no", "left", "right", "up", "down", "door", "heart", "star", "stop", "play", "question")
+ASK_LAYOUTS = ("row", "stack")
+ASK_WINDOW_DEFAULT = 8.0
+ASK_DWELL_DEFAULT = 2.0
+ASK_MAX_OPTIONS = 4
+ASK_MAX_LABEL = 32
 VAR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -239,6 +246,41 @@ def check_transition(j: Any) -> dict:
     return {"effect": effect, "s": float(s)}
 
 
+def _is_num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def check_ask(ask: Any, options: list) -> list[str]:
+    """What is wrong with a choice's `ask` block and its options' labels, icons and places (empty: nothing)."""
+    if not isinstance(ask, dict):
+        return ['"ask" is an object']
+    out = [f'"ask" has no field "{k}"' for k in sorted(set(ask) - {"window", "dwell", "layout"})]
+    w, d, lay = ask.get("window"), ask.get("dwell"), ask.get("layout")
+    if w is not None and (not _is_num(w) or w <= 0 or w > 600):
+        out.append("The window is a number of seconds, up to 600")
+    if d is not None and (not _is_num(d) or d < 0.5 or d > 10):
+        out.append("The dwell is a number of seconds, 0.5 to 10")
+    if lay is not None and lay not in ASK_LAYOUTS:
+        out.append(f"The layout is {' or '.join(ASK_LAYOUTS)}")
+    if not options:
+        out.append("A choice put to the viewer needs options")
+    if len(options) > ASK_MAX_OPTIONS:
+        out.append(f"A choice put to the viewer has at most {ASK_MAX_OPTIONS} options")
+    for o in options:
+        label, icon = o.get("label"), o.get("icon")
+        if label is not None and (not isinstance(label, str) or len(label) > ASK_MAX_LABEL):
+            out.append(f"A label is text of up to {ASK_MAX_LABEL} letters")
+        if icon is not None and icon not in STORY_ICONS:
+            out.append(f'Unknown icon "{icon}" ({", ".join(STORY_ICONS)})')
+        if (not isinstance(label, str) or not label.strip()) and icon is None:
+            out.append("Each option needs a label or an icon")
+        for k, lim in (("yaw", 60), ("pitch", 40)):
+            x = o.get(k)
+            if x is not None and (not _is_num(x) or abs(x) > lim):
+                out.append(f"An option's {k} is degrees, up to {lim} either way")
+    return out
+
+
 def check_action(j: Any) -> dict:
     """The action as graph.json holds it (unknown keys are refused), or a StoryError saying what is wrong."""
     if not isinstance(j, dict):
@@ -407,6 +449,8 @@ class Graph:
         known = set(self.vars)
         for s in self.scenes.values():
             known |= {e["name"] for e in s.events if e.get("type") == "set_var" and isinstance(e.get("name"), str)}
+            known |= {o["set"]["name"] for e in s.events if e.get("type") == "choice" for o in e.get("options") or []
+                      if isinstance(o.get("set"), dict) and isinstance(o["set"].get("name"), str)}
 
         def check_action_in(s: Scene, a: dict, from_exit: bool):
             def target(x: dict):
@@ -473,9 +517,18 @@ class Graph:
                             except StoryError as x:
                                 err(s.id, f'Choice at {e.get("t")} s: {x}')
                             check_action_in(s, check_action(o.get("do")), False)
-                        w = e.get("window")
-                        if w is not None and (isinstance(w, bool) or not isinstance(w, (int, float)) or w < 0):
-                            err(s.id, "A choice's window is a number of seconds")
+                            w = o.get("set")
+                            if w is not None:
+                                n = w.get("name") if isinstance(w, dict) else None
+                                if not isinstance(n, str) or not VAR_NAME.match(n):
+                                    err(s.id, f'Choice at {e.get("t")} s: an option\'s variable name is letters, digits and _')
+                                elif n in FACT_NAMES or n == "visits":
+                                    err(s.id, f'Choice at {e.get("t")} s: "{n}" is a value the player knows; name the variable something else')
+                                if isinstance(w, dict) and ("value" in w) == ("add" in w):
+                                    err(s.id, f'Choice at {e.get("t")} s: an option\'s set has either a value or an add')
+                        if e.get("ask") is not None:
+                            for m in check_ask(e["ask"], e.get("options") or []):
+                                err(s.id, f'Choice at {e.get("t")} s: {m}')
                 except StoryError as x:
                     err(s.id, f'{"Choice" if ty == "choice" else "Cue"} at {e.get("t")} s: {x}')
         for n in sorted(used):
@@ -522,6 +575,33 @@ class Ended:
 
     def __str__(self):
         return f"end {self.name}"
+
+
+@dataclass(frozen=True)
+class AskedOption:
+    index: int
+    label: str
+    icon: str | None = None
+    yaw: float | None = None
+    pitch: float | None = None
+
+    def __str__(self):
+        return f"{self.index}:{self.label or '-'}{':' + self.icon if self.icon else ''}"
+
+
+@dataclass(frozen=True)
+class Asking:
+    """A choice put to the viewer: the options are on offer from `t` until `closes` (scene seconds: the window's end,
+    or the scene's if that comes first). Runner.answer picks one; Runner.timeout takes the default."""
+    t: float
+    closes: float
+    dwell: float
+    layout: str
+    options: tuple
+    cue: dict
+
+    def __str__(self):
+        return f"ask {_g(self.closes)} dwell={_g(self.dwell)} {self.layout} {' '.join(str(o) for o in self.options)}"
 
 
 class _Fixed:
@@ -585,13 +665,55 @@ class Runner:
         if cue["type"] == "jump":
             return check_action(cue["do"])
         v = self.values()
-        for o in cue.get("options") or []:
+        # An asked choice can't know what the viewer will pick: the guess is what silence does
+        for o in ([] if cue.get("ask") is not None else cue.get("options") or []):
             if Cond.parse(f'{o.get("when")}').holds(v):
                 return check_action(o["do"])
         return check_action(cue["default"])
 
+    def _chosen(self, cue: dict):
+        """The option a classic choice takes now, or None for its default."""
+        v = self.values()
+        for o in cue.get("options") or []:
+            if Cond.parse(f'{o.get("when")}').holds(v):
+                return o
+        return None
+
     def cue(self, cue: dict):
-        return self.act(self._pick(cue), float(cue.get("t", 0)))
+        t = float(cue.get("t", 0))
+        ask = cue.get("ask")
+        if cue["type"] == "choice" and isinstance(ask, dict):
+            v = self.values()
+            shown = tuple(AskedOption(i, o.get("label") or "", o.get("icon"), o.get("yaw"), o.get("pitch"))
+                          for i, o in enumerate(cue.get("options") or []) if Cond.parse(f'{o.get("when")}').holds(v))
+            if not shown:
+                return self.act(check_action(cue["default"]), t)
+            window = float(ask.get("window", ASK_WINDOW_DEFAULT))
+            end = self.graph.scenes[self.scene].length
+            closes = t + window if t + window < end else max(end, t)
+            return Asking(t, closes, float(ask.get("dwell", ASK_DWELL_DEFAULT)), ask.get("layout") or ASK_LAYOUTS[0],
+                          shown, cue)
+        if cue["type"] == "choice":
+            o = self._chosen(cue)
+            if o is not None and isinstance(o.get("set"), dict):
+                self.set_var(o["set"])
+        return self.act(self._pick(cue), t)
+
+    def answer(self, asking: Asking, option: int, t: float | None = None):
+        """The viewer picked `option` (its index in the cue's options)."""
+        if not any(o.index == option for o in asking.options):
+            raise StoryError(f"Option {option} was not on offer")
+        o = asking.cue["options"][option]
+        if isinstance(o.get("set"), dict):
+            self.set_var(o["set"])
+        return self.act(check_action(o["do"]), asking.t if t is None else t)
+
+    def timeout(self, asking: Asking, t: float | None = None, at_end: bool = False):
+        """Nothing was picked by `closes`, or the scene ended first (`at_end`): the default is taken. A default that
+        keeps playing, with the scene over, lets the scene's exit go after all."""
+        at = t if t is not None else (self.graph.scenes[self.scene].length if at_end else asking.t)
+        step = self.act(check_action(asking.cue["default"]), at, at_end)
+        return self.scene_ended() if at_end and step is Stay else step
 
     def act(self, a: dict, t: float, from_exit: bool = False):
         k = a["do"]
@@ -667,8 +789,12 @@ class Runner:
 class Playback:
     """Plays a story on a clock (StoryPlayback in the app). `log` lists each scene change, `notes` what cues did."""
 
-    def __init__(self, graph: Graph, facts: dict | None = None, vars: dict | None = None, visits: dict | None = None):
+    def __init__(self, graph: Graph, facts: dict | None = None, vars: dict | None = None, visits: dict | None = None,
+                 viewer=None):
+        """`viewer(asking, scene)` says what the viewer does at a choice put to them: the option's index, or None for
+        no answer (the window runs out and the default is taken). With none given, the first option on offer is picked."""
         self.graph = graph
+        self.viewer = viewer
         self.runner = Runner(graph, facts)
         self.runner.vars.update(vars or {})
         self.runner.visits.update(visits or {})
@@ -747,12 +873,23 @@ class Playback:
             self.notes.append((self.clock, self.scene, f'{e["name"]} is now {text(self.runner.vars.get(e["name"]))}'))
         elif ty in ("jump", "choice"):
             frm, took = self.scene, ""
-            if ty == "choice":
+            if ty == "choice" and not isinstance(e.get("ask"), dict):
                 v = self.runner.values()
                 opts = e.get("options") or []
                 i = next((n for n, o in enumerate(opts) if Cond.parse(f'{o.get("when")}').holds(v)), -1)
                 took = "choice: nothing held, took the default" if i < 0 else f'choice: took "{opts[i].get("when")}"'
             step = self.runner.cue(e)
+            if isinstance(step, Asking):
+                pick = step.options[0].index if self.viewer is None else self.viewer(step, frm)
+                if pick is None:
+                    took = "choice put to the viewer: no answer, took the default"
+                    step = self.runner.timeout(step)
+                else:
+                    o = e["options"][pick]
+                    took = f'choice put to the viewer: picked "{o.get("label") or o.get("icon")}"'
+                    step = self.runner.answer(step, pick)
+            elif ty == "choice" and isinstance(e.get("ask"), dict):
+                took = "choice put to the viewer: no option held, took the default"
             if took:
                 self.notes.append((self.clock, frm, took + (", kept playing" if step is Stay else "")))
             elif step is Stay:

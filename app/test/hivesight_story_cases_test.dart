@@ -16,6 +16,7 @@ String say(StoryStep? s) => switch (s) {
   Ended() => 'end ${s.name}',
   Stay() => 'stay',
   Stopped() => 'stop',
+  Asking() => s.toString(),
 };
 
 StoryGraph graphOf(Map c) {
@@ -48,10 +49,30 @@ void main() {
     }
   });
 
+  test('icons', () => expect(storyIcons, List<String>.from(cases['icons'])));
+
+  test('choices put to the viewer are checked as the others check them', () {
+    for (final c in cases['ask_checks'] as List) {
+      final cue = {
+        't': 1,
+        'type': 'choice',
+        'ask': c['ask'],
+        'options': [
+          for (final o in c['options'] as List) {'when': 'true', 'do': {'do': 'end'}, ...Map<String, dynamic>.from(o as Map)},
+        ],
+        'default': {'do': 'end'},
+      };
+      final g = graphOf({'entry': 'a', 'scenes': {'a': {'events': [cue, {'t': 10, 'type': 'words', 'text': 'x'}]}}});
+      final errors = [for (final i in g.validate()) if (i.error) i.message];
+      expect(errors.isEmpty, c['valid'], reason: '${c['name']}: $errors');
+    }
+  });
+
   for (final c in cases['runs'] as List) {
     test('${c['name']}', () {
       final r = StoryRunner(graphOf(c), facts: Map<String, Object?>.from(c['facts'] ?? {}));
       var n = 0;
+      Asking? asked;
       for (final op in c['ops'] as List) {
         for (var i = 0; i < (op['repeat'] ?? 1); i++) {
           final cue = op['cue'] == null ? null : Map<String, dynamic>.from(op['cue']);
@@ -66,6 +87,11 @@ void main() {
               got = r.sceneEnded();
             case 'cue':
               got = r.cue(cue!);
+              if (got is Asking) asked = got;
+            case 'answer':
+              got = r.answer(asked!, op['option'] as int);
+            case 'timeout':
+              got = r.timeout(asked!, atEnd: op['atEnd'] == true);
             case 'peekEnd':
               got = r.peekEnd();
             default:
