@@ -19,7 +19,7 @@ class StoryCasesTest {
     private fun say(s: Step?): String = when (s) {
         null -> "none"
         is Go -> "go ${s.scene} ${g(s.at)}${if (s.cut) " cut" else ""}" +
-            (s.transition?.let { " tr=${it.effect}:${g(it.s)}" } ?: "")
+            (s.transition?.let { " tr=${it.effect}:${g(it.s)}" + (if (it.sound > 0) " snd:${g(it.sound)}" else "") + (if (it.toys > 0) " toys:${g(it.toys)}" else "") } ?: "")
         is Ended -> "end ${s.name}"
         Stay -> "stay"
         Stopped -> "stop"

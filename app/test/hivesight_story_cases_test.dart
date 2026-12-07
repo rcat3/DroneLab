@@ -12,7 +12,7 @@ String g(num x) => x == x.roundToDouble() ? x.round().toString() : x.toString();
 String say(StoryStep? s) => switch (s) {
   null => 'none',
   Go() =>
-    'go ${s.scene} ${g(s.at)}${s.cut ? ' cut' : ''}${s.transition == null ? '' : ' tr=${s.transition!.effect}:${g(s.transition!.s)}'}',
+    'go ${s.scene} ${g(s.at)}${s.cut ? ' cut' : ''}${s.transition == null ? '' : ' tr=${s.transition!.effect}:${g(s.transition!.s)}${s.transition!.sound > 0 ? ' snd:${g(s.transition!.sound)}' : ''}${s.transition!.toys > 0 ? ' toys:${g(s.transition!.toys)}' : ''}'}',
   Ended() => 'end ${s.name}',
   Stay() => 'stay',
   Stopped() => 'stop',

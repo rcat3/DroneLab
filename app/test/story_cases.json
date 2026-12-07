@@ -194,6 +194,20 @@
       ]
     },
     {
+      "name": "a transition can take time for the sound and the toys too",
+      "entry": "a",
+      "scenes": {
+        "a": {"next": {"do": "goto", "scene": "b", "transition": {"effect": "scene", "sound_s": 2, "toys_s": 1.5}}},
+        "b": {"next": {"do": "goto", "scene": "c", "cut": true, "transition": {"effect": "dissolve", "s": 1, "sound_s": 3}}},
+        "c": {}
+      },
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "sceneEnded", "expect": "go b 0 tr=scene:0 snd:2 toys:1.5"},
+        {"op": "sceneEnded", "expect": "go c 0 cut tr=dissolve:1 snd:3"}
+      ]
+    },
+    {
       "name": "keep playing: a choice or a jump stays; a scene's end has nothing to keep",
       "entry": "a",
       "facts": {"toy_count": 0},

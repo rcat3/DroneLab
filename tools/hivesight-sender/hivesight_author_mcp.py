@@ -55,8 +55,8 @@ T = {"type": "number", "minimum": 0, "description": "seconds from the start of t
 SCENE = {"type": "string", "description": "the scene, for a story (can be left out only when it has one)"}
 VARS = {"type": "object", "description": "the story's variables and what each starts as: {rounds: 0, mood: \"calm\"} (numbers, true/false, short text)"}
 ACTION = {"type": "object", "description": "an action: {do: goto|gosub|loop|return|end|stop|continue, scene?, at? (seconds or a marker's name), "
-          "cut? (true: stop everything and set the scene up fresh), transition? ({effect: cut|fade|dissolve, s: 0..60}, how the "
-          "picture arrives: goto, gosub and loop only), count? (loop), name? (end), then? (an action: after a loop's last "
+          "cut? (true: stop everything and set the scene up fresh), transition? ({effect: cut|fade|dissolve|scene, s: 0..60, sound_s?: 0..60, toys_s?: 0..60}, how the "
+          "picture arrives and how long sound and toys take to change over: goto, gosub and loop only), count? (loop), name? (end), then? (an action: after a loop's last "
           "time, or where a gosub's scene returns to)}"}
 
 
@@ -334,7 +334,10 @@ def reference(o: Options) -> str:
         "- `transition {effect: cut|fade|dissolve, s: 0..60}` on a goto, gosub or loop says how the target's first PICTURE comes "
         "in: it replaces the transition of the picture cue the scene shows at the arrival point (the last picture cue at or "
         "before `at`); none means that cue's own. A fade goes out through black and in; a dissolve mixes with nothing black. "
-        "It is for the picture only (toys, sound and settings are `cut`'s business). Other actions have no transition. Videos "
+        "`effect: scene` leaves the picture to the scene's own cue. `sound_s` / `toys_s` (default 0 = the scene's own cues decide) "
+        "give sound and toys time to change over: the music crosses over to the arriving scene's (on a cut with none, the old "
+        "sound fades out), and toys glide to the toys cue at the arrival point (on a cut with none, down to nothing); settings are "
+        "`cut`'s business. Other actions have no transition. Videos "
         "get ready 2.5 s before the exit so a cut shows no black gap.",
         "- Story cues, at a time like any cue: marker {name} (a place to jump to, nothing happens); set_var {name, value | add} "
         "(a variable set, or a number added to it); jump {do: action} (take the action when the cue is reached); choice {options: "

@@ -40,7 +40,7 @@ import org.json.JSONObject
  * Scene changes keep the position ([position], [duration]) in the scene playing.
  *
  * A jump can say how the picture arrives (`transition`): it replaces the transition of the picture cue the target
- * scene shows at the arrival point. And a moment before a jump, the first video of the scene it is going to is got
+ * scene shows at the arrival point. And a moment before a jump, the first video or still of the scene it is going to is got
  * ready ([prime], [Pictures.prepare]) so that it shows without a gap; the choice is looked at with [StoryRunner.peekCue]
  * (what the facts say now), and a guess that turns out wrong costs nothing but the old, short gap.
  *
@@ -63,8 +63,8 @@ class Player(
     private val onEnd: () -> Unit,
     /** Bring the state at [startAt] up (settings, words, picture) and stop there, with no sound and no toys: a seek while paused. */
     private val startHeld: Boolean = false,
-    /** A `cut` jump: stop the sound and toys, clear the words and picture and put the settings back, before the new scene is set up. */
-    private val onCut: () -> Unit = {},
+    /** A `cut` jump: stop the sound and toys (unless the jump has them fade out, which the player does), clear the words and picture and put the settings back, before the new scene is set up. */
+    private val onCut: (stopSound: Boolean, stopToys: Boolean, keepAudio: Boolean) -> Unit = { _, _, _ -> },
     /** What conditions see of the phone, as [Vars.storyFacts] has it. */
     private val factsOf: () -> Map<String, Any?> = { emptyMap() },
     /** A scene starts playing (its length is what `remaining` counts down to). */
@@ -94,6 +94,14 @@ class Player(
     /** The transition the jump just taken asks for, until the picture cue at its arrival point has used it. */
     private var arrival: JSONObject? = null
     private var arrivalAt = 0.0
+    /** How long the jump just taken gives the sound and the toys to change over, until the first cue at its arrival point has used it. */
+    private var arrivalSoundS = 0.0
+    private var arrivalToysS = 0.0
+    /** What the toys are doing as far as we have said, and a glide that is moving them somewhere (a jump's `toys_s`). */
+    private val toyState = ToyState()
+    private var glide: ToyGlide? = null
+    /** The audio settings (beats, noise, volumes) gliding to what a cut jump's scene sets (its `sound_s`). */
+    private var settings: SettingsGlide? = null
     /** The exit the next scene's picture was last got ready for (an event's index, or past the end for the scene's end). */
     private var primedKey = -1
 
@@ -125,6 +133,39 @@ class Player(
 
     private fun vibeKind(b64: String): Int = runCatching { Base64.decode(b64, Base64.DEFAULT)[0].toInt() and 0xFF }.getOrDefault(-1)
 
+    /** Sends a toys command (base64) to the app, noting what it says. */
+    private fun sendToys(v: String) {
+        runCatching { Base64.decode(v, Base64.DEFAULT) }.getOrNull()?.let { toyState.see(it) }
+        HiveSightActivity.onToys?.invoke(v)
+    }
+
+    /** A toys cue (a set or a stop) at the arrival of a jump with `toys_s`: the toys glide there instead of jumping. */
+    private fun toysArrive(v: String, now: Long) {
+        val b = runCatching { Base64.decode(v, Base64.DEFAULT) }.getOrNull()
+        val kind = b?.firstOrNull()?.toInt()?.and(0xFF)
+        if (arrivalToysS > 0 && b != null && (kind == ToyState.SET || kind == ToyState.STOP)) {
+            glide = ToyGlide.to(toyState, b, arrivalToysS, now)
+            arrivalToysS = 0.0
+        } else {
+            glide = null
+            sendToys(v)
+        }
+    }
+
+    /** Moves a glide along: sends the next step, or the target itself at the end. */
+    private fun glideTick(now: Long) {
+        val g = glide ?: return
+        val (cmd, done) = g.next(now, toyState) ?: return
+        if (done) glide = null
+        if (toysOn) sendToys(Base64.encodeToString(cmd, Base64.NO_WRAP))
+    }
+
+    /** The cue with the fade the jump gave the sound, when it is at the jump's arrival point. */
+    private fun withSoundFade(e: JSONObject): JSONObject {
+        if (arrivalSoundS <= 0 || e.optDouble("t", 0.0) > arrivalAt + 1e-6) return e
+        return JSONObject(e.toString()).put("fade_s", arrivalSoundS)
+    }
+
     /** What [events] up to [at] have done, done now: the settings, words showing, the picture, sound and toys. */
     private fun catchUp(at: Double, ramps: ArrayList<Ramp>, now: Long, silent: Boolean = false): Int {
         val words = HashMap<Int, JSONObject>()
@@ -138,11 +179,12 @@ class Player(
             val e = events[next++]
             val t = e.optDouble("t", 0.0)
             when (e.optString("type")) {
-                "set" -> { val p = e.optString("path"); ramps.removeAll { it.path == p }; setValue(p, e.opt("value")) }
+                "set" -> { val p = e.optString("path"); ramps.removeAll { it.path == p }; settings?.drop(p); setValue(p, e.opt("value")) }
                 "ramp" -> {
                     val path = e.optString("path")
                     if (settable(path)) {
                         ramps.removeAll { it.path == path }
+                        settings?.drop(path)
                         val s = e.optDouble("s", 0.0).coerceIn(0.0, 3600.0)
                         val frac = if (s <= 0) 1.0 else ((at - t) / s).coerceIn(0.0, 1.0)
                         val from = Params.f(path)
@@ -180,12 +222,12 @@ class Player(
             e ?: continue
             val c = JSONObject(e.toString())
             c.put("from_s", c.optDouble("from_s", 0.0) + (at - e.optDouble("t")))
-            c.put("fade_s", 0.0)
+            c.put("fade_s", arrivalSoundS)
             soundsOf()?.play(c)
         }
         if (!silent && toysOn && lastToys != null && vibeKind(lastToys) != 0x40) {
-            for (p in parts) HiveSightActivity.onToys?.invoke(p)
-            HiveSightActivity.onToys?.invoke(lastToys)
+            for (p in parts) sendToys(p)
+            toysArrive(lastToys, now)
         }
         return next
     }
@@ -209,26 +251,46 @@ class Player(
         events = scene.events
         duration = scene.length
         onScene(scene)
+        val soundS = go.transition?.sound ?: 0.0
+        val toysS = go.transition?.toys ?: 0.0
+        // a glide still under way goes on into the next scene (a cue there that sets the toys takes over from where it is)
         if (go.cut) {
+            glide = null
             ramps.clear()
-            onCut()
+            // the sound and toys fade out over the jump's time instead of stopping (an arriving cue takes over from there)
+            val glideToys = toysS > 0 && toyState.active
+            // the beats, noise and volumes glide to the scene's too, over the same time
+            val oldAudio = if (soundS > 0) Params.audioSnapshot() else null
+            settings = null
+            onCut(soundS <= 0, !glideToys, soundS > 0)
+            if (soundS > 0) soundsOf()?.fadeOutAll(soundS.toFloat())
+            if (glideToys) glide = ToyGlide.to(toyState, ToyState.stop(), toysS, now) else toyState.see(ToyState.stop())
+            if (oldAudio != null) Params.resetAudio()
             applyStart(scene)
+            if (oldAudio != null) {
+                val (g, start) = SettingsGlide.between(oldAudio, Params.audioSnapshot(), now, soundS)
+                for ((k, v) in oldAudio) Params.set(k, v, persist = false)
+                for ((k, v) in start) Params.set(k, v, persist = false)
+                settings = g
+            }
         }
         t0 = now - (go.at * 1000).toLong()
         // How the picture comes in: the jump's say replaces the transition of the picture cue at the arrival point (one
         // reached by the catch-up now, or, from the start, the one at t 0 the loop reaches next)
-        arrival = go.transition?.toJson()
+        arrival = go.transition?.takeIf { it.hasPicture }?.toJson()
         arrivalAt = go.at
+        arrivalSoundS = soundS
+        arrivalToysS = toysS
         primedKey = -1
         val n = if (go.at > 0) catchUp(go.at, ramps, now) else 0
-        if (go.at > 0) arrival = null
+        if (go.at > 0) { arrival = null; arrivalSoundS = 0.0; arrivalToysS = 0.0 }
         // a video got ready for this jump that no picture cue takes is let go after a moment
         picturesOf()?.expirePrepared()
         return n
     }
 
     /**
-     * A moment before the scene's next exit (a `jump` or `choice` cue, else its end), gets the first video of the scene it
+     * A moment before the scene's next exit (a `jump` or `choice` cue, else its end), gets the first video or still of the scene it
      * would go to ready, as far as the facts now say. Only once per exit.
      */
     private fun prime(t: Double, next: Int) {
@@ -288,12 +350,14 @@ class Player(
                         "set" -> {
                             val path = e.optString("path")
                             ramps.removeAll { it.path == path }
+                            settings?.drop(path)
                             setValue(path, e.opt("value"))
                         }
                         "ramp" -> {
                             val path = e.optString("path")
                             if (settable(path)) {
                                 ramps.removeAll { it.path == path }
+                                settings?.drop(path)
                                 ramps.add(Ramp(path, Params.f(path), e.optDouble("to").toFloat(), now,
                                     (e.optDouble("s", 0.0).coerceIn(0.0, 3600.0) * 1000).toLong()))
                             }
@@ -311,9 +375,12 @@ class Player(
                             picturesOf()?.take(it, tr)
                         }
                         "video" -> picturesOf()?.video(e)
-                        "toys" -> if (toysOn) HiveSightActivity.onToys?.invoke(e.optString("v"))
-                        "audio" -> soundsOf()?.play(e)
-                        "audio_stop" -> soundsOf()?.stop(e)
+                        "toys" -> if (toysOn) {
+                            if (e.optDouble("t", 0.0) <= arrivalAt + 1e-6) toysArrive(e.optString("v"), now)
+                            else { glide = null; sendToys(e.optString("v")) }
+                        }
+                        "audio" -> soundsOf()?.play(withSoundFade(e))
+                        "audio_stop" -> soundsOf()?.stop(withSoundFade(e))
                         "audio_ctl" -> soundsOf()?.control(e)
                         // in a story an `end` cue only sets how long its scene is: the story's own exits say what comes next
                         "end" -> { if (runner.story.isSingle) ended = true }
@@ -348,8 +415,14 @@ class Player(
                 // the jump's transition is for the picture at its arrival point, not for one that comes later
                 // (t is the old scene's clock in the pass that swapped scenes, so only a pass that didn't swap can say)
                 if (!swapped && !ended) {
-                    if (arrival != null && t > arrivalAt + 0.1) arrival = null
+                    if (t > arrivalAt + 0.1) { arrival = null; arrivalSoundS = 0.0; arrivalToysS = 0.0 }
                     prime(t, next)
+                }
+                glideTick(now)
+                settings?.let { g ->
+                    val (values, done) = g.at(now)
+                    for ((k, v) in values) setValue(k, v)
+                    if (done) { for ((k, v) in g.finishFor()) setValue(k, v); settings = null }
                 }
                 val it = ramps.iterator()
                 while (it.hasNext()) {

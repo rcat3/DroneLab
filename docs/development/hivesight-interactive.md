@@ -102,9 +102,16 @@ option's label or icon, or "nothing".
 `session_s`, `elapsed`, `remaining`; the story's own `vars`; `visits.<scene>` (times entered).
 A missing value fails every comparison except `!=`/`== null`. Text ignores case.
 
-**How the picture arrives**: `transition {effect: cut|fade|dissolve, s}` (0 to 60 s, the shape of a picture cue's) on a `goto`,
+**How the picture arrives**: `transition {effect: cut|fade|dissolve|scene, s, sound_s?, toys_s?}` (0 to 60 s, the shape of a picture cue's) on a `goto`,
 `gosub` or `loop` says how the target scene's first picture comes in. It *replaces* the transition of the picture cue the
 scene shows at the arrival point (the last `picture` cue at or before `at`); with none, that cue's own transition is used.
+`effect: scene` leaves the picture to the scene's own cue (the transition is only for the next two). `sound_s` and `toys_s`
+(0 to 60, default 0) are how long sound and toys take to change over. Player.kt: the arriving `audio`/`audio_stop` cue at
+the arrival point gets `fade_s` = `sound_s` (Sounds retires the old track by fading it, then stops it); a cut with `sound_s`
+fades everything out (`Sounds.fadeOutAll`) instead of releasing it, and glides the audio settings (`mix.*`, `beats.*`) from their old values to the scene's start over the same time (`SettingsGlide`: numbers in a line; the beats' volume goes down or up from nothing, `beats.on` and `beats.source` switch at the end; a cue's `set`/`ramp` takes a setting out of the glide). Toys: Player keeps a `ToyState` of the levels it has sent
+and, for the toys cue at the arrival point (set or stop), starts a `ToyGlide` (ToyGlide.kt, unit-tested) that steps the levels
+along a line, at most five commands a second, and ends by sending the cue itself; a cut with `toys_s` and toys running glides
+them down to a stop. A glide goes on into the next scene; any other toys cue ends it by taking over.
 A fade goes out through black and in; a dissolve mixes the new picture over the old with nothing black. It is about the
 picture only, not toys, sound or settings (`cut` is for those). Other actions (`end`, `return`, `continue`, `stop`) have none.
 
@@ -157,7 +164,7 @@ model and what it checks: `StoryDraft`, tested in `hivesight_story_edit_test.dar
   (and any files added); nothing is written until the map is saved. A scene's `end` cue only sets how long it is: the
   story's own exits say where it goes (the player ignores it in a story).
 - **Saving** writes a signed story through `writeStoryRecording` (the story's files shared by all its scenes), as a new
-  file or over your own. Videos are not trimmed.
+  file or over your own. Trim (at save, or later in the manager) cuts each video once, to the part any scene uses (`trim.py`'s `trim_timelines`); the picture showing when a scene ends is cut a transition longer, and kept whole if some scene starts with no picture of its own (it carries the last one on).
 - **Limits**: a scene is still a timeline, held to the same checks as any recording's (`TimelineDoc.problems`: settings
   a recording may set, toys, media), and the player still applies the settings, light-pulse consent and toy permissions
   to every scene. Nothing in the editor can write a cue that gets round them, and a branch can't either.
@@ -176,7 +183,10 @@ the scene's), and asks the runner what a `jump` or `choice` cue, or the scene's 
   the prepared video is dropped and the jump takes the usual path, with a gap of 0.1 to 0.3 s. Nothing but the picture
   is touched, so every limit holds as before. On the phone tested (S911U) two decoders run at once, an 8K HEVC beside
   another 8K HEVC included; a third is untested, so a choice does not prepare more than one. A `cut` jump's black clear
-  waits 0.4 s for a prepared video to be taken (so it doesn't flash black first).
+  waits 0.4 s for a prepared video to be taken (so it doesn't flash black first). A first picture that is a still is prepared
+  too, by decoding its file on a thread of its own (`Pictures.prepareStill`): a big 360 still takes a good part of a second to
+  decode, and the picture cue that shows it then finds the bitmap done (it waits for one still being decoded rather than
+  decoding it twice). One still at a time, dropped after 1.5 s if nobody takes it; the GL upload still happens when it shows.
 - **Carry on** (the default): the new scene's events and clock replace the old ones and nothing else
   happens. Sound, toys, settings and ramps go on; the new scene's cues change what they say. The new scene's
   `start` block is *not* applied (it is the state a scene starts a recording with); say what a scene needs at

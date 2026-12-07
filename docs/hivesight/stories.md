@@ -8,7 +8,7 @@ A story needs a phone with an app new enough to follow one (the recording says s
 
 ## Making one
 
-**In the editor.**  On a computer, in the Guide's *My recordings*: **New story** starts one, **Open** on a story edits it, and **Make interactive…** on an ordinary recording turns it into a story whose one scene is that recording.  The *story map* shows each scene as a box with arrows between them; drag from a scene's round handle onto another scene to make it go there.  Double-click a scene to open its timeline in the usual editor (it has a **Story** tab for the story cues).  *Simulate* plays the story on a clock so you can check it without a headset.  The details are in [Recordings](recordings.md#edit-one) and the [developer notes](../development/hivesight-interactive.md#the-story-map-editor).
+**In the editor.**  On a computer, in the Guide's *My recordings*: **New story** starts one, **Open** on a story edits it, and **Make interactive…** on an ordinary recording turns it into a story whose one scene is that recording.  The *story map* shows each scene as a box with arrows between them; drag from a scene's round handle onto another scene to make it go there.  The mouse wheel zooms the map, dragging empty space moves it, and the buttons in its corner zoom, go back to 100% or fit the whole story.  An arrow that carries on has a soft band under it; an arrow that cuts has a short bar across it.  Double-click a scene to open its timeline in the usual editor (it has a **Story** tab for the story cues).  *Simulate* plays the story on a clock so you can check it without a headset.  The details are in [Recordings](recordings.md#edit-one) and the [developer notes](../development/hivesight-interactive.md#the-story-map-editor).
 
 **With an AI or a script.**  The [authoring server](ai-guides.md#making-a-recording-from-an-idea) has the same tools: it makes a story with `new_story`, adds scenes, says how each is left, checks it, runs it with different facts, previews a scene and saves it, signed with your key.  It can open a story you made in the editor, too, and change it, saving the result as a new file.  Ask for what you'd like ("a story that opens with a short induction, then goes the toys way if a toy is connected and the plain way if not, and comes round to one of two endings"), and then open the file in the editor to look at the map.
 
@@ -38,7 +38,7 @@ A scene is left in one of two ways: it **plays to its end**, and then its exit i
 
 A jump **carries on** by default.  Sound, toys, settings and glides go on from where they were, and the new scene's cues change what they say, so one scene flows into the next: the music keeps playing, a toy keeps its pattern, the spiral keeps turning.  A jump to a place in a scene also brings up what that scene had said earlier (its words, picture and so on, as they are at that point), without stopping what it said nothing about.
 
-**Cut** is the other way: it stops the sound and toys, clears the words and picture, puts the settings back, applies the scene's own starting state and sets the target up as if it had played from the start.  Use it when a scene must look as you made it whatever came before.
+**Cut** is the other way: it stops the sound and toys, clears the words and picture, puts the settings back, applies the scene's own starting state and sets the target up as if it had played from the start.  Use it when a scene must look as you made it whatever came before.  On the map a carrying-on arrow has a soft band under it, and a cutting one a short bar across it.
 
 A scene's *start* settings are used for the first scene, and on a cut.  Anything else a scene needs at its start belongs in cues at 0 seconds.
 
@@ -46,7 +46,14 @@ A scene's *start* settings are used for the first scene, and on a cut.  Anything
 
 A goto, gosub or loop can say how the new scene's first picture comes in: **cut** (straight), **fade** (out through black and in) or **dissolve** (the new picture mixes over the old, nothing black), with a time of 0 to 60 seconds.  It replaces the transition of the picture cue the scene shows at that point; with none given, that cue's own is used.
 
-It is about the picture only.  Toys, sound and settings are not faded: that is what carrying on and cutting are for.  A video that comes next is made ready a couple of seconds before the exit, so a plain cut between two videos doesn't flash black.
+### How the sound and toys change over
+
+The same transition can also give the sound and the toys time, in seconds (0 to 60; 0 means the scene's own cues decide, as before):
+
+- **Sound**: the music crosses over to the music of the arriving scene (the old fades out while the new fades in over that time), and a voice is replaced the same way.  On a **cut** with no new music, the old sound fades out over that time instead of stopping at once.  On a cut the **binaural beats, noise and volumes** glide too: from what they were to what the arriving scene's start sets, over the same time (beats that the new scene doesn't use fade out; ones it starts fade in).  On a jump that carries on they keep going as they are, and the scene's own `set` and `ramp` cues change them.
+- **Toys**: they glide from what they were doing to what the arriving scene says first (a toys cue at the arrival point), a step at a time, instead of jumping.  On a **cut** with no toys cue there, they glide down to nothing instead of stopping at once.  A toys cue later in the scene happens when it says, as always.
+
+In the editor these are two more fields under *On arrival*; leave the picture on *As the scene says* to change only the sound or the toys.  Settings (the spiral, the pulse) are not faded: their own glides do that.  A video that comes next is made ready a couple of seconds before the exit, so a plain cut between two videos doesn't flash black.
 
 ## Choices and conditions
 

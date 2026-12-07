@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 MAX_DEPTH = 16                       # a story can't call itself deeper than this
-TRANSITION_EFFECTS = ("cut", "fade", "dissolve")
+TRANSITION_EFFECTS = ("cut", "fade", "dissolve", "scene")  # "scene": the picture cue's own; sound_s / toys_s alone
 TRANSITION_MAX_S = 60.0
 ACTION_KINDS = ("goto", "gosub", "return", "loop", "end", "stop", "continue")
 FACT_NAMES = ("name", "toy_count", "toy_level", "battery", "charging", "hour", "minute", "weekday",
@@ -243,7 +243,14 @@ def check_transition(j: Any) -> dict:
     s = j.get("s", 0)
     if isinstance(s, bool) or not isinstance(s, (int, float)) or s < 0 or s > TRANSITION_MAX_S:
         raise StoryError("A transition's \"s\" is seconds, 0 to 60")
-    return {"effect": effect, "s": float(s)}
+    out = {"effect": effect, "s": float(s)}
+    for key in ("sound_s", "toys_s"):
+        v = j.get(key, 0)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0 or v > TRANSITION_MAX_S:
+            raise StoryError(f'A transition\'s "{key}" is seconds, 0 to 60')
+        if v > 0:
+            out[key] = float(v)
+    return out
 
 
 def _is_num(x) -> bool:
@@ -566,7 +573,9 @@ class Go:
 
     def __str__(self):
         return (f"go {self.scene} {_g(self.at)}{' cut' if self.cut else ''}"
-                f"{'' if not self.transition else ' tr=' + self.transition['effect'] + ':' + _g(self.transition['s'])}")
+                f"{'' if not self.transition else ' tr=' + self.transition['effect'] + ':' + _g(self.transition['s'])}"
+                f"{'' if not self.transition or not self.transition.get('sound_s') else ' snd:' + _g(self.transition['sound_s'])}"
+                f"{'' if not self.transition or not self.transition.get('toys_s') else ' toys:' + _g(self.transition['toys_s'])}")
 
 
 @dataclass(frozen=True)
