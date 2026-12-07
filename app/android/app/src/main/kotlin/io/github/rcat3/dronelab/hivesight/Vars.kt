@@ -15,7 +15,7 @@ import java.util.Locale
  * reads a little differently to each person who plays it. They are filled in again
  * about four times a second while a phrase shows, so a clock or a count keeps up.
  *
- * A story's own variables can be used the same way (`{{score}}`, `{{path|nowhere}}`) and keep up as they change.
+ * A story's own variables can be used the same way (`{{score}}`, `{{path|nowhere}}`, also with capitals in the name: `{{MyChoice}}`, matched exactly) and keep up as they change.
  *
  * `{{variable}}`, `{{variable|fallback}}`, `{{variable:format}}`, `{{toys[0]}}`,
  * `{{toys[1:3]}}`. A variable with nothing to say (no toys connected) shows its
@@ -139,6 +139,9 @@ object Vars {
             val head = (if (bar < 0) body else body.substring(0, bar)).trim()
             val fallback = if (bar < 0) "" else body.substring(bar + 1).trim()
             val e = expr.matchEntire(head)
+            // a story variable is found by its own name exactly, whatever its case (MyChoice)
+            val own = e?.groupValues?.get(1)?.takeIf { facts.vars.containsKey(it) }
+            if (own != null) return@replace varText(facts.vars[own])?.takeIf { it.isNotEmpty() } ?: fallback
             val w = e?.let { written(it.groupValues[1]) }
             val out = (if (e == null || w == null) null else value(w.first, e.groups[2]?.value, e.groups[3]?.value, facts))
                 ?.takeIf { it.isNotEmpty() } ?: fallback

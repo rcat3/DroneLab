@@ -79,8 +79,9 @@ void main() {
     expect(fillWordsVariables('{{score}} {{path}} {{flag}} {{half}}', f), '3 left true 2.5');
     expect(fillWordsVariables('{{PATH}} [{{empty|none}}] [{{gone|nothing}}]', f), 'LEFT [none] [nothing]');
     expect(fillWordsVariables('{{date:%Y}}', VarsFacts(now: now, vars: {'date': 'mine'})), 'mine');
-    storyWordsVariables = {'score': 0};
-    expect(unknownWordsVariables('{{score}} {{nope}}'), ['nope']);
+    expect(fillWordsVariables('{{MyChoice}} {{MyChoice|x}}', VarsFacts(now: now, vars: {'MyChoice': 1})), '1 1');
+    storyWordsVariables = {'score': 0, 'MyChoice': 1};
+    expect(unknownWordsVariables('{{score}} {{MyChoice}} {{Mychoice}} {{nope}}'), ['Mychoice', 'nope']);
     storyWordsVariables = {};
   });
 

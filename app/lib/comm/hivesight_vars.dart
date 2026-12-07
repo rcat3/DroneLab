@@ -126,6 +126,11 @@ String fillWordsVariables(String text, VarsFacts f) {
     final head = (bar < 0 ? body : body.substring(0, bar)).trim();
     final fallback = bar < 0 ? '' : body.substring(bar + 1).trim();
     final e = _expr.firstMatch(head);
+    // a story variable is found by its own name exactly, whatever its case (MyChoice)
+    if (e != null && f.vars.containsKey(e[1])) {
+      final x = storyVariableText(f.vars[e[1]]);
+      return x == null || x.isEmpty ? fallback : x;
+    }
     final w = e == null ? null : _written(e[1]!);
     final v = w == null ? null : _value(w.$1, e![2], e[3], f);
     final out = v == null || v.isEmpty ? fallback : v;
@@ -142,6 +147,7 @@ List<String> unknownWordsVariables(String text) {
     final head = (bar < 0 ? m[1]! : m[1]!.substring(0, bar)).trim();
     final e = _expr.firstMatch(head);
     final name = e == null ? null : _written(e[1]!)?.$1;
+    if (e != null && storyWordsVariables.containsKey(e[1])) continue;
     if ((name == null || !known.contains(name)) && !bad.contains(head)) {
       bad.add(head);
     }
