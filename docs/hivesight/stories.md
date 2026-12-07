@@ -94,6 +94,8 @@ In the editor, the choice's form has the switch at the top.  Each option gets a 
 
 A story can have **variables**, each given a starting value (a number, true/false or short text) in the story's settings.  A **set variable** cue changes one: it can *set* it to a value, or *add* a number to it.  A name can't be one of the phone's facts above or start with `visits`.
 
+A variable can be shown in **words**: write it in double braces like the other words variables, e.g. *Score: {{score}}* or *You went {{path|nowhere}}*.  It is filled in on the phone and keeps up while the words are on screen, so a number you add to in the scene shows the new value within a moment.  Whole numbers show without a decimal point, and a variable with no value shows its fallback.  If a story variable has the same name as one of the built-in ones (`date`, `time`, `now`, `guide`...), the story's wins.  The editor's preview shows the variable's starting value.
+
 A choice can remember what was picked: switch on **Also set a variable** in an option and taking that option sets (or adds to) a variable, just as the cue does, before it goes on to where it leads.  Do this in an asked choice to keep the viewer's answer for later (*path = left*) and have a later choice or scene branch on it.  Only the option taken does it; if nobody answers, the Otherwise runs and no variable is touched.
 
 A scene's **visit count** (`visits.hub`) goes up each time it's entered, so a choice can take a different way the second time round without a variable.  A **loop** counts its own passes.  Loops and visits are the easy way to say "three times round, then on".

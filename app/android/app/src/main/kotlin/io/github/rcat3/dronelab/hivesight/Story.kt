@@ -371,6 +371,8 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
     private class Frame(val scene: String, val at: Double, val then: StoryAction?)
 
     val vars: MutableMap<String, Any?> = HashMap(story.vars)
+    /** Told a copy of the variables whenever one is set, so words that show them can keep up (from another thread, so a copy). */
+    @Volatile var onVars: ((Map<String, Any?>) -> Unit)? = null
     val visits = HashMap<String, Int>()
     private val loopPasses = HashMap<String, Int>()
     private val stack = ArrayList<Frame>()
@@ -417,6 +419,7 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
         } else {
             vars[n] = cue.opt("value").takeIf { it != JSONObject.NULL }
         }
+        onVars?.invoke(HashMap(vars))
     }
 
     /** A `jump` or `choice` cue. */

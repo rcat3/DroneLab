@@ -47,6 +47,17 @@ const wordsVariables = <WordsVariable>[
   WordsVariable('author', "The recording's author", 'by {{author}}'),
 ];
 
+/// The variables of the story being edited, with the value each starts with (null: none), so words can use them
+/// (`{{score}}`) without being flagged, and show that value in the preview. The story editor sets it.
+Map<String, Object?> storyWordsVariables = {};
+
+/// A story variable as words: a whole number without its ".0", true/false, or the text; null for no value.
+String? storyVariableText(Object? x) {
+  if (x == null) return null;
+  if (x is num && x == x.roundToDouble() && x.abs() < 1e15) return '${x.toInt()}';
+  return '$x';
+}
+
 /// What a phone knows, for filling in. [now] is a parameter so a test can fix it.
 class VarsFacts {
   final String name, guide, title, author;
@@ -56,6 +67,9 @@ class VarsFacts {
   final double? elapsed, remaining;
   final double sessionSeconds;
   final DateTime now;
+
+  /// A story's variables; one of these wins over a built-in of the same name.
+  final Map<String, Object?> vars;
 
   const VarsFacts({
     this.name = '',
@@ -70,6 +84,7 @@ class VarsFacts {
     this.remaining,
     this.sessionSeconds = 0,
     required this.now,
+    this.vars = const {},
   });
 
   /// Made-up values, for the Guide's preview and a phrase's check.
@@ -85,6 +100,7 @@ class VarsFacts {
     remaining: length == null ? null : (length - elapsed).clamp(0, length).toDouble(),
     sessionSeconds: elapsed,
     now: now ?? DateTime.now(),
+    vars: storyWordsVariables,
   );
 }
 
@@ -119,7 +135,7 @@ String fillWordsVariables(String text, VarsFacts f) {
 
 /// The variables [text] uses that aren't known ones, to warn about a typo.
 List<String> unknownWordsVariables(String text) {
-  final known = {for (final v in wordsVariables) v.name};
+  final known = {for (final v in wordsVariables) v.name, ...storyWordsVariables.keys};
   final bad = <String>[];
   for (final m in _tag.allMatches(text)) {
     final bar = m[1]!.indexOf('|');
@@ -134,6 +150,7 @@ List<String> unknownWordsVariables(String text) {
 }
 
 String? _value(String v, String? index, String? format, VarsFacts f) {
+  if (f.vars.containsKey(v)) return storyVariableText(f.vars[v]);
   switch (v) {
     case 'name':
       return f.name.trim().isEmpty ? null : f.name;

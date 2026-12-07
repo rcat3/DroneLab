@@ -15,6 +15,8 @@ import java.util.Locale
  * reads a little differently to each person who plays it. They are filled in again
  * about four times a second while a phrase shows, so a clock or a count keeps up.
  *
+ * A story's own variables can be used the same way (`{{score}}`, `{{path|nowhere}}`) and keep up as they change.
+ *
  * `{{variable}}`, `{{variable|fallback}}`, `{{variable:format}}`, `{{toys[0]}}`,
  * `{{toys[1:3]}}`. A variable with nothing to say (no toys connected) shows its
  * fallback, or nothing. Names are lower case. The same grammar is in
@@ -36,6 +38,8 @@ object Vars {
         /** Seconds the recording has left, or null when unknown. */
         val remaining: Double? = null,
         val sessionSeconds: Double = 0.0,
+        /** A story's variables; one of these wins over a built-in of the same name. */
+        val vars: Map<String, Any?> = emptyMap(),
         val now: ZonedDateTime = ZonedDateTime.now(),
         val locale: Locale = Locale.getDefault(),
     )
@@ -50,6 +54,8 @@ object Vars {
     @Volatile var elapsedOf: (() -> Double)? = null
     @Volatile var lengthSeconds = 0.0
     @Volatile var startedMs = System.currentTimeMillis()
+    /** A story's own variables as they are now (a copy the player publishes whenever one may have changed); empty outside a story. */
+    @Volatile var storyVars: Map<String, Any?> = emptyMap()
     @Volatile private var context: Context? = null
     private var batteryAt = 0L
     private var batteryPct = -1
@@ -59,7 +65,7 @@ object Vars {
     fun begin(c: Context) {
         context = c.applicationContext
         guide = ""; title = ""; author = ""
-        elapsedOf = null; lengthSeconds = 0.0; startedMs = System.currentTimeMillis(); batteryAt = 0
+        storyVars = emptyMap(); elapsedOf = null; lengthSeconds = 0.0; startedMs = System.currentTimeMillis(); batteryAt = 0
     }
 
     /** The app's facts about this phone, as JSON: name, toys (names), toy_level. */
@@ -91,6 +97,7 @@ object Vars {
             title = title, author = author, elapsed = elapsed,
             remaining = if (elapsed != null && lengthSeconds > 0) (lengthSeconds - elapsed).coerceAtLeast(0.0) else null,
             sessionSeconds = (System.currentTimeMillis() - startedMs) / 1000.0,
+            vars = storyVars,
         )
     }
 
@@ -139,7 +146,14 @@ object Vars {
         }
     }
 
-    private fun value(v: String, index: String?, format: String?, f: Facts): String? = when (v) {
+    /** A story variable as words: a whole number without its ".0", true/false, or the text; nothing if it has no value. */
+    fun varText(x: Any?): String? = when (x) {
+        null -> null
+        is Number -> { val d = x.toDouble(); if (d == Math.rint(d) && Math.abs(d) < 1e15) d.toLong().toString() else x.toString() }
+        else -> x.toString()
+    }
+
+    private fun value(v: String, index: String?, format: String?, f: Facts): String? = if (f.vars.containsKey(v)) varText(f.vars[v]) else when (v) {
         "name" -> f.name.ifBlank { null }
         "guide" -> f.guide.ifBlank { null }
         "date" -> strftime(format ?: "%-d %B %Y", f.now, f.locale)
