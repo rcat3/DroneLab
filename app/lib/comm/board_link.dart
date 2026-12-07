@@ -134,6 +134,24 @@ class BoardLink extends ChangeNotifier {
 
   bool _wanted = false;     // keep reconnecting
   Timer? _retry;
+  DateTime? _failingSince;  // when the tries in a row that didn't get a link began
+  int _slowTries = 0;       // of them, the ones since the quick start ended
+
+  /// How long to wait before the next try: 3 s for the first 2 minutes, while
+  /// someone's likely getting set up, then doubling to 2 minutes while the unit
+  /// stays away (off, or out of range), since each try scans for up to 10 s.
+  Duration _retryDelay() {
+    final since = _failingSince ??= DateTime.now();
+    if (DateTime.now().difference(since) < const Duration(minutes: 2)) return const Duration(seconds: 3);
+    final seconds = 6 << _slowTries.clamp(0, 5);
+    _slowTries++;
+    return Duration(seconds: seconds > 120 ? 120 : seconds);
+  }
+
+  void _linked() {
+    _failingSince = null;
+    _slowTries = 0;
+  }
 
   /// Look for boards with Comm switched on, and virtual units where there
   /// can be any. Bluetooth being off only stops the first.
@@ -190,6 +208,7 @@ class BoardLink extends ChangeNotifier {
       _transport = t;
     }
     _wanted = true;
+    _linked();
     _retry?.cancel();
     deviceId = id;
     name = boardName;
@@ -224,6 +243,7 @@ class BoardLink extends ChangeNotifier {
     try {
       await t.open(id, onMessage: _onValue, onDropped: dropped, overtaken: overtaken);
       if (overtaken()) return;
+      _linked();
       state = BoardState.connected;
       _watchSignal();
       notifyListeners();
@@ -305,7 +325,7 @@ class BoardLink extends ChangeNotifier {
     // Stop hearing about this link, and let go of what's left of it
     _transport.close();
     if (_wanted) {
-      _retry = Timer(const Duration(seconds: 3), _connect);
+      _retry = Timer(_retryDelay(), _connect);
     }
   }
 
