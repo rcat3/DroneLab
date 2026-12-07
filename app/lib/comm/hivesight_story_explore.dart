@@ -232,6 +232,9 @@ StoryExploration exploreStory(
         }
       case Ended():
         record('end', s.name, from, RouteHop('The End: ${s.name}', via, edge: edge, natural: natural, condition: cond));
+      case Asking():
+        // act() never asks (only StoryRunner.cue does), so there is nothing to follow here
+        break;
       case Stopped():
         record('wait', from.r.scene, from, RouteHop('Waits in ${from.r.scene}', via, edge: edge, natural: natural, condition: cond));
     }
@@ -256,18 +259,24 @@ StoryExploration exploreStory(
           final opts = (e['options'] as List? ?? const []);
           final v = n.r.values;
           var first = -1;
-          for (var o = 0; o < opts.length && first < 0; o++) {
+          final holds = <int>{};
+          for (var o = 0; o < opts.length; o++) {
             try {
-              if (Cond.parse('${(opts[o] as Map)['when']}').holds(v)) first = o;
+              if (Cond.parse('${(opts[o] as Map)['when']}').holds(v)) {
+                holds.add(o);
+                if (first < 0) first = o;
+              }
             } on FormatException {
               // an unreadable condition never holds
             }
           }
+          // A choice put to the viewer: any option on offer is one they can pick, and silence takes the default
+          final asked = e['ask'] is Map;
           for (var o = -1; o < opts.length; o++) {
             final r = n.r.copy();
             final action = StoryAction.fromJson(o < 0 ? e['default'] : (opts[o] as Map)['do']);
             final when = o < 0 ? null : '${(opts[o] as Map)['when']}';
-            enter(n, r, r.act(action, t: at), o < 0 ? 'otherwise' : 'if $when', (sc.id, i, o), o == first || (o < 0 && first < 0), when, i);
+            enter(n, r, r.act(action, t: at), o < 0 ? 'otherwise' : 'if $when', (sc.id, i, o), asked ? (o < 0 || holds.contains(o)) : (o == first || (o < 0 && first < 0)), when, i);
           }
           return;
       }

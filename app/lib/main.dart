@@ -9,6 +9,7 @@ import 'comm/comm_controller.dart';
 import 'comm/linux_pairing.dart';
 import 'comm/notifier.dart';
 import 'comm/release_check.dart';
+import 'ui/focus_outline.dart';
 import 'ui/firmware_ui.dart';
 import 'ui/incoming_recording.dart';
 import 'ui/pairing_code.dart';
@@ -113,6 +114,7 @@ class DroneLabApp extends StatelessWidget {
       theme: Kc.theme(),
       darkTheme: Kc.theme(),
       themeMode: ThemeMode.dark,
+      builder: (context, child) => FocusOutline(child: child ?? const SizedBox.shrink()),
       home: WithForegroundTask(child: Splash(child: HomePage(comm: comm))),
     );
   }

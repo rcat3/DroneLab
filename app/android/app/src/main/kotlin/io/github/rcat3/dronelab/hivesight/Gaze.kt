@@ -1,0 +1,148 @@
+package io.github.rcat3.dronelab.hivesight
+
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.tan
+
+/**
+ * Where a choice put to the viewer ([Asking]) sits and how it is picked by looking: pure maths and state, no Android,
+ * tested by GazeTest.kt. The world is the head tracker's: x east-ish, y north-ish, z up, yaw clockwise from y, with
+ * "north" the way the viewer faced at the last recenter.
+ */
+
+/** One option on offer, a flat panel facing the viewer: [fwd] is the direction to its centre, [right] and [up] its axes (unit vectors); [halfW] and [halfH] are tan of half its angle. */
+class GazeOption(val index: Int, val yaw: Float, val pitch: Float, val halfW: Float, val halfH: Float) {
+    val fwd = floatArrayOf((sin(yaw) * cos(pitch)), (cos(yaw) * cos(pitch)), sin(pitch))
+    val right = floatArrayOf(cos(yaw), -sin(yaw), 0f)
+    val up = floatArrayOf(-sin(yaw) * sin(pitch), -cos(yaw) * sin(pitch), cos(pitch))
+}
+
+object GazeLayout {
+    /** Room across the view for a row of options, degrees between the outer centres. */
+    private const val ROW_SPAN_DEG = 70f
+    private const val ROW_STEP_DEG = 27f
+    private const val STACK_STEP_DEG = 14.5f
+    private const val MAX_HALF_W_DEG = 12f
+
+    /** How far up or down from level the options may sit, whatever way the viewer looks when they appear. */
+    private const val MAX_PITCH_DEG = 20f
+
+    /**
+     * Where [options] sit for a viewer facing [facingYaw], [facingPitch] (radians): a `row` (left to right) or a `stack`
+     * (top down) centred on the way they face, each moved by its own `yaw` and `pitch` (degrees) if it has them.
+     * Panels are twice as wide as high.
+     */
+    fun place(options: List<AskedOption>, layout: String, facingYaw: Float, facingPitch: Float): List<GazeOption> {
+        val n = options.size
+        val step = if (layout == "stack") 0f else if (n > 1) min(ROW_STEP_DEG, ROW_SPAN_DEG / (n - 1)) else 0f
+        val halfWDeg = if (layout == "stack" || n == 1) MAX_HALF_W_DEG else min(MAX_HALF_W_DEG, 0.45f * step)
+        val halfW = tan(Math.toRadians(halfWDeg.toDouble())).toFloat()
+        val base = facingPitch.coerceIn(rad(-MAX_PITCH_DEG), rad(MAX_PITCH_DEG))
+        return options.mapIndexed { i, o ->
+            val k = i - (n - 1) / 2f
+            val dyaw = if (layout == "stack") 0f else k * step
+            val dpitch = if (layout == "stack") -k * STACK_STEP_DEG else 0f
+            GazeOption(
+                o.index,
+                facingYaw + rad(dyaw + (o.yaw?.toFloat() ?: 0f)),
+                (base + rad(dpitch + (o.pitch?.toFloat() ?: 0f))).coerceIn(rad(-70f), rad(70f)),
+                halfW, halfW / 2f,
+            )
+        }
+    }
+
+    private fun rad(d: Float) = Math.toRadians(d.toDouble()).toFloat()
+}
+
+/**
+ * Picking by looking. [update] is called each frame with the way the viewer looks (a unit vector in the world); an option
+ * the look rests on fills a ring over [dwell] seconds and is picked when it is full. Looking away drains it quickly. Nothing
+ * is picked in the first [lockout] seconds after the options appear, so a look that was already there does nothing. A
+ * controller can [move] a highlight and [confirm] it; the highlight holds until the look moves to something else.
+ */
+class Gaze(val dwell: Float, val lockout: Float = 0.7f) {
+    /** Seconds since the options appeared. */
+    var age = 0f; private set
+
+    /** The option the look (or the controller's highlight) is on, as a position in the list; -1 for none. */
+    var focus = -1; private set
+
+    /** How full the ring is, 0 to 1. */
+    var progress = 0f; private set
+
+    /** The option picked, as a position in the list; -1 for none yet. */
+    var picked = -1; private set
+
+    private var pinned = -1
+    private var gazeAtPin = -1
+    private var lastHit = -1
+
+    /** Whether the look is on [o] (a little more generously for the one it is already on, so the edge doesn't flicker). */
+    private fun inside(g: FloatArray, o: GazeOption, slack: Float): Boolean {
+        val f = g[0] * o.fwd[0] + g[1] * o.fwd[1] + g[2] * o.fwd[2]
+        if (f <= 0.1f) return false
+        val tx = (g[0] * o.right[0] + g[1] * o.right[1] + g[2] * o.right[2]) / f
+        val ty = (g[0] * o.up[0] + g[1] * o.up[1] + g[2] * o.up[2]) / f
+        return abs(tx) <= o.halfW * slack && abs(ty) <= o.halfH * slack
+    }
+
+    /** Moves on by [dt] seconds with the viewer looking along [g]. Returns the position picked, or -1. */
+    fun update(dt: Float, g: FloatArray, options: List<GazeOption>): Int {
+        age += dt
+        if (picked >= 0) return picked
+        var hit = -1
+        if (age >= lockout) {
+            if (focus in options.indices && inside(g, options[focus], SLACK)) hit = focus
+            else for (i in options.indices) if (inside(g, options[i], 1f)) { hit = i; break }
+        }
+        lastHit = hit
+        if (pinned >= 0 && hit == gazeAtPin) {
+            // a highlight put there by a button holds while the look stays where it was
+            focus = pinned; progress = 0f
+            return -1
+        }
+        pinned = -1
+        if (hit >= 0) {
+            if (hit != focus) { focus = hit; progress = 0f }
+            progress = min(1f, progress + dt / dwell)
+            if (progress >= 1f) picked = focus
+        } else {
+            progress = max(0f, progress - dt * DRAIN / dwell)
+            if (progress <= 0f) focus = -1
+        }
+        return picked
+    }
+
+    /** A controller moved the highlight by [delta] places (wrapping round the [n] options). */
+    fun move(delta: Int, n: Int) {
+        if (n <= 0 || picked >= 0) return
+        val base = if (pinned >= 0) pinned else focus
+        pinned = if (base < 0) (if (delta > 0) 0 else n - 1) else ((base + delta) % n + n) % n
+        gazeAtPin = lastHit
+        focus = pinned
+        progress = 0f
+    }
+
+    /** A controller's Confirm: picks the highlighted option (or the one looked at). Returns the position, or -1. */
+    fun confirm(): Int {
+        if (picked >= 0) return picked
+        if (age < CONFIRM_LOCKOUT) return -1
+        val i = if (pinned >= 0) pinned else focus
+        if (i >= 0) { picked = i; progress = 1f }
+        return picked
+    }
+
+    companion object {
+        /** An option the look is already on counts a fifth bigger, so that the edge doesn't flicker. */
+        const val SLACK = 1.2f
+
+        /** The ring empties this many times faster than it fills. */
+        const val DRAIN = 3f
+
+        /** A button can't pick in the first moments, in case it was already pressed. */
+        const val CONFIRM_LOCKOUT = 0.25f
+    }
+}

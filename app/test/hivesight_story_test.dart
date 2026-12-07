@@ -334,6 +334,40 @@ void main() {
       expect(problems(g), isEmpty);
     });
 
+    test('a choice put to the viewer: its ask, labels, icons and places are checked', () {
+      List<String> asked(Map<String, Object?> choice) {
+        final g = story({
+          'a': {
+            'events': [
+              {'t': 1, 'type': 'choice', 'default': {'do': 'continue'}, ...choice},
+              words(5),
+            ],
+          },
+        });
+        return [for (final i in g.validate()) if (i.error) i.message];
+      }
+
+      Map<String, Object?> opt([Map<String, Object?> more = const {'label': 'Go'}]) => {
+        'when': 'true',
+        'do': {'do': 'end'},
+        ...more,
+      };
+
+      expect(asked({'ask': {}, 'options': [opt(), opt({'icon': 'door'})]}), isEmpty);
+      expect(asked({'ask': {'window': 12, 'dwell': 3, 'layout': 'stack'}, 'options': [opt({'label': 'A', 'yaw': -20, 'pitch': 5})]}), isEmpty);
+      expect(asked({'ask': {}, 'options': <Object>[]}).join(), contains('needs options'));
+      expect(asked({'ask': {}, 'options': [for (var i = 0; i < 5; i++) opt()]}).join(), contains('at most 4'));
+      expect(asked({'ask': {}, 'options': [opt({})]}).join(), contains('label or an icon'));
+      expect(asked({'ask': {}, 'options': [opt({'icon': 'banana'})]}).join(), contains('Unknown icon'));
+      expect(asked({'ask': {}, 'options': [opt({'label': 'x' * 33})]}).join(), contains('up to 32'));
+      expect(asked({'ask': {}, 'options': [opt({'label': 'A', 'yaw': 90})]}).join(), contains('yaw'));
+      expect(asked({'ask': {'window': 0}, 'options': [opt()]}).join(), contains('window'));
+      expect(asked({'ask': {'dwell': 0.1}, 'options': [opt()]}).join(), contains('dwell'));
+      expect(asked({'ask': {'layout': 'ring'}, 'options': [opt()]}).join(), contains('layout'));
+      expect(asked({'ask': {'speed': 1}, 'options': [opt()]}).join(), contains('no field "speed"'));
+      expect(asked({'ask': 'yes', 'options': [opt()]}).join(), contains('"ask" is an object'));
+    });
+
     test('missing scenes, markers and defaults', () {
       final g = story({
         'a': {

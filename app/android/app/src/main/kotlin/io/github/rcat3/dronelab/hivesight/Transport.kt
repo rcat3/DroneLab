@@ -137,6 +137,9 @@ class Transport(private val a: Activity, private val h: Host) {
                     override fun onStartTrackingTouch(s: SeekBar) { dragging = true }
                     override fun onStopTrackingTouch(s: SeekBar) { dragging = false; h.seekTo(s.progress / 10.0) }
                 })
+                // A controller: Select picks it up, Left and Right move it in steps of 2 %, Select seeks there
+                keyProgressIncrement = (max / 50).coerceAtLeast(1)
+                tag = Controls.SliderEdit({ dragging = true }, { dragging = false; h.seekTo(progress / 10.0) })
             }
             box.addView(timeLabel)
             box.addView(bar)
@@ -210,6 +213,14 @@ class Transport(private val a: Activity, private val h: Host) {
             })
         })
 
+        // A controller is connected: say how it works here
+        val pad = android.view.InputDevice.getDeviceIds().any { id ->
+            android.view.InputDevice.getDevice(id)?.let { it.isExternal && !it.isVirtual } == true
+        }
+        if (pad) box.addView(label("Controller: arrows move, Select presses, Back closes", 11f).apply {
+            setTextColor(Color.GRAY); setPadding(0, dp(6), 0, 0)
+        })
+
         d.setContentView(box)
         d.setCanceledOnTouchOutside(true)
         d.setOnDismissListener { ui.removeCallbacks(ticker); dialog = null; h.closed() }
@@ -220,6 +231,7 @@ class Transport(private val a: Activity, private val h: Host) {
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
         dialog = d
+        Controls.drive(d)
         d.show()
         if (!h.counting) { timeLabel?.text = "${clock(h.position)} / ${clock(h.duration)}"; ui.post(ticker) }
     }

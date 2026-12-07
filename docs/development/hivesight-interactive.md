@@ -46,8 +46,54 @@ them and sets the target up as if it had played from the start.
 ## Cues
 
 `marker {name}` (a place to jump to), `set_var {name, value | add}`, `jump {do}`,
-`choice {window?, options: [{when, do}], default}`. A choice must have a default (silence,
+`choice {options: [{when, do, set?, label?, icon?, yaw?, pitch?}], default, ask?}`. An option's `set` is `{name, value | add}` as a `set_var` cue has it; the runner does it when that option is taken (`cue` or `answer`, via `_take`/`take`/`_chosen`), never when the default is, and never in `peekCue`. A choice must have a default (silence,
 timeout). The first option whose condition holds is taken.
+
+### A choice put to the viewer (`ask`)
+
+`ask {window?, dwell?, layout?}` on a choice puts it to the viewer instead: every option whose condition holds is shown, and
+the viewer picks one by looking at it for `dwell` seconds (default 2, 0.5 to 10) or with a controller button. The scene
+plays on meanwhile; if nothing is picked within `window` seconds (default 8, up to 600), or the scene ends first, the default
+is taken (a default of `continue` at the scene's end then lets the scene's exit go). With no option on offer the default is
+taken at once. `layout` is `row` (default) or `stack`, in front of the viewer. Each option shows its `label` (up to 32
+letters) and/or one built-in `icon` (`yes no left right up down door heart star stop play question`), and `yaw`/`pitch`
+(degrees, within 60 / 40) move it off its place in the layout. At most 4 options. A choice with no `ask` ignores labels and icons.
+
+The runner: `cue()` gives an `Asking {t, closes, dwell, layout, options[{index, label, icon, yaw, pitch}]}` for such a choice
+(`closes` is the end of the window, or of the scene if that is first). The player shows it, then calls `answer(asking, index)` or
+`timeout(asking, atEnd)`; both return the usual step. `peekCue` guesses the default (nothing known of what the viewer will pick).
+The simulator answers at once (the first option on offer, or what `viewer` says; null is silence). Dart, Kotlin and Python run the
+same cases (`ask`, `answer`, `timeout` ops in `story_cases.json`).
+
+On the phone (`Player` + `AskMenu`, `Gaze.kt`, `AskIcons.kt`): `Player` opens the menu and keeps the `Asking` pending on its own clock;
+each loop it takes `AskMenu.takePicked()` (-> `answer`) or, when `closes` passes, `timeout` (`atEnd` if `closes` is the scene's end);
+a jump or end in between closes the menu. With no head sensor (`AskMenu.available()`), or no menu, the default is taken at once.
+The menu is part of `StereoRenderer` (`menu.update(dt)` each frame, `menu.drawEye` after the words). Options are flat panels fixed in the
+world (`GazeLayout.place`: a row 27 degrees apart, squeezed to 70 degrees across for four, or a stack 14.5 degrees apart, centred on
+the way the viewer faces when they appear, pitch kept within 20 degrees of level; panels 2:1, up to 24 degrees wide), 4 lens-space
+units away (`AskMenu.DIST`, about 1.6 m), drawn through the lens like `Words` (own shader: rounded plate, label/icon texture
+512x256 made with a Canvas, brighter and 7% bigger when looked at). Only the reticle (a dot, which becomes a ring filling clockwise) is
+head-locked. `Gaze` is pure: nothing is picked in the first 0.7 s; the ring fills over `dwell` while the look is inside the panel (a fifth bigger once it
+is on it), drains 3 times as fast when it leaves, and the pick holds 0.35 s, lit, before the options fade. `Gaze.move`/`confirm` are the
+controller's hooks (not wired to keys yet). A double tap (recenter) lays the options out again in front of the viewer. The head sensor
+is started when the first menu opens (`HeadTracker.want`), so the zero ("straight ahead") of a story with a menu before its first 360
+picture is where the viewer faced then. A pause or seek during the window loses the choice (the new player does not replay choices).
+Test: `tools/hivesight-sender/make_test_recordings.py` makes `ask-tour.hivesight`; Gaze maths: `GazeTest.kt`.
+
+Controllers (`Controls.kt`, `ControlsDialog.kt`, `HiveSightActivity.dispatchKeyEvent`): key events become a `ButtonIntent` (UP, DOWN, LEFT,
+RIGHT, BACK, CONFIRM, RECENTER, MENU) through a key-code map kept in the `hivesight` prefs (`controls`; gamepad defaults, BACK/HOME/POWER
+reserved, a press repeated within `DOUBLE_MS` counts once). While a menu is up, the direction intents call `Gaze.move`, CONFIRM `Gaze.confirm`;
+otherwise they drive the player's controls, and in the app's own screens the intents become arrow/enter keys so Flutter's focus moves (the
+selection outline follows the last key, not Flutter's highlight mode, which a gamepad never sets). Sticks and hat axes aren't read: gamepads send
+DPAD keys. Not built: a tick sound on selection (haptic only), `anchor: picture` (pin an option to a direction in a 360 picture), preparing
+the gazed option's video once the ring passes about half.
+
+Authoring: the editor's choice form (`story_forms.dart`, `_askSection` and `_askOption`) writes `ask {window, dwell, layout}` (only what
+differs from the defaults) and each option's `label` and `icon`; `yaw`/`pitch` are in the format and the checks but have no form. The
+simulator panel (`story_editor.dart`) keeps `_simAnswers` ("scene@seconds" to an option index, -1 for silence) and gives
+`StoryDraft.simulate` a `viewer`. `ConditionField(always: true)` shows the condition `true` as "Always". In Python, `Playback(viewer=)` takes a
+function from the `Asking` and the scene to an option index (or None) and the MCP `simulate` tool's `viewer` maps "scene@seconds" (or "*") to an
+option's label or icon, or "nothing".
 
 ## Conditions
 
@@ -62,7 +108,7 @@ scene shows at the arrival point (the last `picture` cue at or before `at`); wit
 A fade goes out through black and in; a dissolve mixes the new picture over the old with nothing black. It is about the
 picture only, not toys, sound or settings (`cut` is for those). Other actions (`end`, `return`, `continue`, `stop`) have none.
 
-Planned: head/IMU and speech (`in.*` inputs, answer windows). See the plan in the notes.
+Planned: gaze choices (a `choice` cue's `ask` block: options the viewer looks at to pick, with a window and a dwell time). See the plan in the notes. Speech and head gestures are not planned.
 
 ## The story map editor
 
@@ -173,3 +219,7 @@ its own cues and so doesn't show the mix itself, only the phone does.
 scene's picture at the moment is `previewAt(doc, t)`. A carry-on jump is drawn as a cut (the preview draws a
 scene from its own cues; the phone carries on). `Recording.storyGraph()` reads and validates a story: errors
 refuse it to play.
+
+### Story variables in words
+
+`Vars.storyVars` (Kotlin) holds a copy of the runner's variables, published by `StoryRunner.onVars` on every `setVar` (which an option's `set` also uses) and once when a `Player` is made; `Vars.begin` clears it. `Vars.render` gives a story variable precedence over a built-in of the same name, and the words cue's existing four-times-a-second refresh keeps it live. In the Guide, `storyWordsVariables` (hivesight_vars.dart) is set by the timeline editor's build to the story's variables and their start values: it stops them being flagged as unknown and feeds the preview.

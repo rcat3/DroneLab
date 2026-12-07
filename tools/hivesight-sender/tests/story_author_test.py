@@ -74,6 +74,50 @@ def run(check):
           and refused(call, "simulate", {"facts": {"nope": 1}}) is not None
           and refused(call, "simulate", {"vars": {"nope": 1}}) is not None, "")
 
+    # a choice put to the viewer
+    call("new_story", {"name": "asky", "title": "Asked", "entry": "hall"})
+    call("add_scene", {"draft": "asky", "scene": "left"})
+    call("add_scene", {"draft": "asky", "scene": "right"})
+    call("add_scene", {"draft": "asky", "scene": "stay"})
+    call("add_events", {"draft": "asky", "scene": "hall", "events": [
+        {"t": 0, "type": "words", "layer": 0, "text": "Hall"},
+        {"t": 5, "type": "choice", "ask": {"window": 4, "dwell": 1.5, "layout": "stack"},
+         "options": [{"when": "true", "label": "Go left", "icon": "left", "set": {"name": "path", "value": "left"}, "do": {"do": "goto", "scene": "left"}},
+                     {"when": "toy_count >= 1", "label": "Go right", "do": {"do": "goto", "scene": "right", "transition": {"effect": "fade", "s": 1}}}],
+         "default": {"do": "goto", "scene": "stay"}}]})
+    for sc in ("left", "right", "stay"):
+        call("add_events", {"draft": "asky", "scene": sc, "events": [{"t": 1, "type": "words", "layer": 0, "text": sc}]})
+        call("set_exit", {"draft": "asky", "scene": sc, "do": {"do": "end", "name": sc}})
+    av = call("validate", {"draft": "asky"})
+    check("story author: a choice put to the viewer validates", not av["errors"], str(av["errors"]))
+    first = call("simulate", {"draft": "asky", "facts": {"toy_count": 2}})
+    check("story author: simulate picks the first option on offer unless told", first["end"] == "left"
+          and any('picked "Go left"' in n for n in first["notes"]), str(first["notes"]))
+    right = call("simulate", {"draft": "asky", "facts": {"toy_count": 2}, "viewer": {"hall@5": "go right"}})
+    check("story author: simulate can have the viewer look at another option", right["end"] == "right", str(right["notes"]))
+    check("story author: an option's set is done when it is taken, and only then",
+          first["vars"].get("path") == "left" and right["vars"].get("path") is None, str((first["vars"], right["vars"])))
+    nobody = call("simulate", {"draft": "asky", "facts": {"toy_count": 2}, "viewer": {"*": "nothing"}})
+    check("story author: ...or say nothing, so the default is taken", nobody["end"] == "stay"
+          and any("no answer" in n for n in nobody["notes"]), str(nobody["notes"]))
+    hidden = call("simulate", {"draft": "asky", "facts": {"toy_count": 0}, "viewer": {"*": "Go right"}})
+    check("story author: an option whose condition is false isn't on offer", hidden["end"] == "stay", str(hidden["notes"]))
+    check("story author: a viewer answer for a choice that isn't there is refused",
+          "isn't a choice" in (refused(call, "simulate", {"draft": "asky", "viewer": {"hall@9": "x"}}) or ""), "")
+    for label, ask, optlist in (
+            ("a window of nothing", {"window": 0}, None),
+            ("a dwell that is too short", {"dwell": 0.1}, None),
+            ("an unknown layout", {"layout": "ring"}, None),
+            ("an unknown ask field", {"colour": "red"}, None),
+            ("an unknown icon", {}, [{"when": "true", "icon": "banana", "do": {"do": "end"}}]),
+            ("an option setting a variable named like a fact", {}, [{"when": "true", "label": "x", "set": {"name": "battery", "add": 1}, "do": {"do": "end"}}]),
+            ("an option's set with neither value nor add", {}, [{"when": "true", "label": "x", "set": {"name": "k"}, "do": {"do": "end"}}]),
+            ("an option with neither label nor icon", {}, [{"when": "true", "do": {"do": "end"}}]),
+            ("five options", {}, [{"when": "true", "label": str(n), "do": {"do": "end"}} for n in range(5)])):
+        ev = {"t": 6, "type": "choice", "ask": ask, "default": {"do": "end"},
+              "options": optlist or [{"when": "true", "label": "x", "do": {"do": "end"}}]}
+        check(f"story author: {label} is refused in an ask", refused(call, "add_events", {"draft": "asky", "scene": "hall", "events": [ev]}) is not None, "")
+
     # refusals while adding
     call("new_draft", {"name": "plainrec"})
     check("story author: a story cue is refused in a plain recording, with the way to a story",

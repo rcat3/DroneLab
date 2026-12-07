@@ -337,6 +337,31 @@ object Stopped : Step() {
     override fun toString() = "Stopped"
 }
 
+/** The icons an asked choice's options can show (the order is how the phone's drawing code numbers them). */
+val STORY_ICONS = listOf("yes", "no", "left", "right", "up", "down", "door", "heart", "star", "stop", "play", "question")
+
+/** How an asked choice's options are arranged in front of the viewer. */
+val ASK_LAYOUTS = listOf("row", "stack")
+const val ASK_WINDOW_DEFAULT = 8.0
+const val ASK_DWELL_DEFAULT = 2.0
+
+private fun fmt(x: Double) = if (x == Math.rint(x)) x.toLong().toString() else x.toString()
+
+/** An option of an asked choice that is on offer: [index] is its place in the cue's `options`. [yaw], [pitch]: degrees off the layout's place (null: none). */
+class AskedOption(val index: Int, val label: String, val icon: String?, val yaw: Double?, val pitch: Double?) {
+    override fun toString() = "$index:${label.ifEmpty { "-" }}${if (icon == null) "" else ":$icon"}"
+}
+
+/**
+ * A choice put to the viewer: [options] are on offer from the cue's time [t] until [closes] (scene seconds: the window's
+ * end, or the scene's if that comes first). The player shows them, and calls [StoryRunner.answer] with the one picked,
+ * or [StoryRunner.timeout] when nothing is by [closes] or the scene ends.
+ */
+class Asking(val t: Double, val closes: Double, val dwell: Double, val layout: String, val options: List<AskedOption>, val cue: JSONObject) : Step() {
+    val window get() = closes - t
+    override fun toString() = "ask ${fmt(closes)} dwell=${fmt(dwell)} $layout ${options.joinToString(" ")}"
+}
+
 /**
  * Follows a story: which scene is playing, the calls waiting to return, the story's variables, how many
  * times each scene has been entered and each loop gone round. The player tells it what happened (a scene
@@ -346,6 +371,8 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
     private class Frame(val scene: String, val at: Double, val then: StoryAction?)
 
     val vars: MutableMap<String, Any?> = HashMap(story.vars)
+    /** Told a copy of the variables whenever one is set, so words that show them can keep up (from another thread, so a copy). */
+    @Volatile var onVars: ((Map<String, Any?>) -> Unit)? = null
     val visits = HashMap<String, Int>()
     private val loopPasses = HashMap<String, Int>()
     private val stack = ArrayList<Frame>()
@@ -392,6 +419,7 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
         } else {
             vars[n] = cue.opt("value").takeIf { it != JSONObject.NULL }
         }
+        onVars?.invoke(HashMap(vars))
     }
 
     /** A `jump` or `choice` cue. */
@@ -400,13 +428,57 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
         if (cue.optString("type") == "jump") return act(StoryAction.parse(cue.getJSONObject("do")), t)
         val v = values()
         val options = cue.optJSONArray("options")
+        val ask = cue.optJSONObject("ask")
+        if (ask != null) {
+            val shown = ArrayList<AskedOption>()
+            if (options != null) {
+                for (k in 0 until options.length()) {
+                    val o = options.getJSONObject(k)
+                    if (Cond.parse(o.optString("when")).holds(v)) {
+                        shown.add(AskedOption(k, o.optString("label"), o.optString("icon").ifEmpty { null },
+                            if (o.has("yaw")) o.getDouble("yaw") else null, if (o.has("pitch")) o.getDouble("pitch") else null))
+                    }
+                }
+            }
+            if (shown.isNotEmpty()) {
+                val window = if (ask.has("window")) ask.getDouble("window") else ASK_WINDOW_DEFAULT
+                val end = current.length
+                val closes = if (t + window < end) t + window else maxOf(end, t)
+                return Asking(t, closes, if (ask.has("dwell")) ask.getDouble("dwell") else ASK_DWELL_DEFAULT,
+                    ask.optString("layout").ifEmpty { ASK_LAYOUTS.first() }, shown, cue)
+            }
+            return act(StoryAction.parse(cue.getJSONObject("default")), t)
+        }
         if (options != null) {
             for (k in 0 until options.length()) {
                 val o = options.getJSONObject(k)
-                if (Cond.parse(o.optString("when")).holds(v)) return act(StoryAction.parse(o.getJSONObject("do")), t)
+                if (Cond.parse(o.optString("when")).holds(v)) return take(o, t)
             }
         }
         return act(StoryAction.parse(cue.getJSONObject("default")), t)
+    }
+
+    /** Takes the option [o]: its `set` (a variable, as a `set_var` cue has it) is done, then its action. */
+    private fun take(o: JSONObject, t: Double): Step {
+        o.optJSONObject("set")?.let { setVar(it) }
+        return act(StoryAction.parse(o.getJSONObject("do")), t)
+    }
+
+    /** The viewer picked [option] (its `index` in the cue's options) of the [asking] choice; [t] is how far into the scene playing it is. */
+    fun answer(asking: Asking, option: Int, t: Double = asking.t): Step {
+        require(asking.options.any { it.index == option }) { "Option $option was not on offer" }
+        val o = asking.cue.getJSONArray("options").getJSONObject(option)
+        return take(o, t)
+    }
+
+    /**
+     * Nothing was picked by [Asking.closes], or the scene ended first ([atEnd]): the default is taken. If the default is to
+     * keep playing and the scene has ended, its exit is taken after all.
+     */
+    fun timeout(asking: Asking, t: Double? = null, atEnd: Boolean = false): Step {
+        val at = t ?: if (atEnd) current.length else asking.t
+        val step = act(StoryAction.parse(asking.cue.getJSONObject("default")), at)
+        return if (atEnd && step === Stay) sceneEnded() else step
     }
 
     /** Does [a]; [t] is how far into the scene playing it is (where a call comes back to). */
@@ -456,7 +528,8 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
         val t = cue.optDouble("t", 0.0)
         if (cue.optString("type") == "jump") return peek(StoryAction.parse(cue.getJSONObject("do")), t)
         val v = values()
-        val options = cue.optJSONArray("options")
+        // An asked choice can't know what the viewer will pick: the guess is what silence does
+        val options = if (cue.has("ask")) null else cue.optJSONArray("options")
         if (options != null) {
             for (k in 0 until options.length()) {
                 val o = options.getJSONObject(k)

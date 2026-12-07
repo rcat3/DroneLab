@@ -29,6 +29,9 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
 
     private var on = false
 
+    /** The sensor has given a reading since it started: [facing] and [matrix] mean something. */
+    @Volatile var ready = false; private set
+
     /**
      * Starts listening when a 360 picture first needs the sensor, and then keeps listening (through flat pictures and
      * black, so that where the viewer faces, and what a carried-over picture keeps, still mean something) until [stop].
@@ -44,6 +47,7 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
     @Synchronized fun stop() {
         if (on) sm.unregisterListener(this)
         on = false
+        ready = false
         hasPrevYaw = false; hasPrevPitch = false
     }
 
@@ -110,5 +114,6 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
             s * m[0] + c * m[3], s * m[1] + c * m[4], s * m[2] + c * m[5],
             m[6], m[7], m[8],
         )
+        ready = true
     }
 }
