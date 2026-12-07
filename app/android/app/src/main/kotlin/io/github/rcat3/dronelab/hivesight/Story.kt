@@ -449,17 +449,23 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
         if (options != null) {
             for (k in 0 until options.length()) {
                 val o = options.getJSONObject(k)
-                if (Cond.parse(o.optString("when")).holds(v)) return act(StoryAction.parse(o.getJSONObject("do")), t)
+                if (Cond.parse(o.optString("when")).holds(v)) return take(o, t)
             }
         }
         return act(StoryAction.parse(cue.getJSONObject("default")), t)
+    }
+
+    /** Takes the option [o]: its `set` (a variable, as a `set_var` cue has it) is done, then its action. */
+    private fun take(o: JSONObject, t: Double): Step {
+        o.optJSONObject("set")?.let { setVar(it) }
+        return act(StoryAction.parse(o.getJSONObject("do")), t)
     }
 
     /** The viewer picked [option] (its `index` in the cue's options) of the [asking] choice; [t] is how far into the scene playing it is. */
     fun answer(asking: Asking, option: Int, t: Double = asking.t): Step {
         require(asking.options.any { it.index == option }) { "Option $option was not on offer" }
         val o = asking.cue.getJSONArray("options").getJSONObject(option)
-        return act(StoryAction.parse(o.getJSONObject("do")), t)
+        return take(o, t)
     }
 
     /**

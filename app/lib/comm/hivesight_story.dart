@@ -342,6 +342,12 @@ class StoryGraph {
     for (final s in scenes.values) {
       for (final e in s.doc.events) {
         if (e['type'] == 'set_var' && e['name'] is String) set.add(e['name'] as String);
+        if (e['type'] == 'choice') {
+          for (final o in (e['options'] as List?) ?? const []) {
+            final w = o is Map ? o['set'] : null;
+            if (w is Map && w['name'] is String) set.add(w['name'] as String);
+          }
+        }
       }
     }
 
@@ -416,6 +422,18 @@ class StoryGraph {
                 err(s.id, 'Choice at ${e['t']} s: ${x.message}');
               }
               checkAction(s, StoryAction.fromJson((o as Map)['do']), fromExit: false);
+              if (o['set'] != null) {
+                final w = o['set'];
+                final n = w is Map ? w['name'] : null;
+                if (n is! String || !RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$').hasMatch(n)) {
+                  err(s.id, 'Choice at ${e['t']} s: an option\'s variable name is letters, digits and _');
+                } else if (storyFactNames.contains(n) || n == 'visits') {
+                  err(s.id, 'Choice at ${e['t']} s: "$n" is a value the player knows; name the variable something else');
+                }
+                if (w is Map && (w['value'] == null) == (w['add'] == null)) {
+                  err(s.id, 'Choice at ${e['t']} s: an option\'s set has either a value or an add');
+                }
+              }
             }
             if (e['ask'] != null) _checkAsk(e, opts, (m) => err(s.id, 'Choice at ${e['t']} s: $m'));
           }
@@ -709,9 +727,15 @@ class StoryRunner {
     }
     for (final o in opts) {
       final m = o as Map;
-      if (Cond.parse('${m['when']}').holds(v)) return act(StoryAction.fromJson(m['do']), t: t);
+      if (Cond.parse('${m['when']}').holds(v)) return _take(m, t);
     }
     return act(StoryAction.fromJson(cue['default']), t: t);
+  }
+
+  /// Takes the option [o]: its `set` (a variable, as a `set_var` cue has it) is done, then its action.
+  StoryStep _take(Map o, double t) {
+    if (o['set'] is Map) setVar(Map<String, dynamic>.from(o['set'] as Map));
+    return act(StoryAction.fromJson(o['do']), t: t);
   }
 
   static AskedOption _asked(int i, Map o) => AskedOption(
@@ -727,7 +751,7 @@ class StoryRunner {
   StoryStep answer(Asking asking, int option, {double? t}) {
     if (!asking.options.any((o) => o.index == option)) throw ArgumentError('Option $option was not on offer');
     final o = (asking.cue['options'] as List)[option] as Map;
-    return act(StoryAction.fromJson(o['do']), t: t ?? asking.t);
+    return _take(o, t ?? asking.t);
   }
 
   /// Nothing was picked by [Asking.closes], or the scene ended first ([atEnd]): the default is taken. If the default

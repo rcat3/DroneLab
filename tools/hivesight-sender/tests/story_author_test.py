@@ -82,7 +82,7 @@ def run(check):
     call("add_events", {"draft": "asky", "scene": "hall", "events": [
         {"t": 0, "type": "words", "layer": 0, "text": "Hall"},
         {"t": 5, "type": "choice", "ask": {"window": 4, "dwell": 1.5, "layout": "stack"},
-         "options": [{"when": "true", "label": "Go left", "icon": "left", "do": {"do": "goto", "scene": "left"}},
+         "options": [{"when": "true", "label": "Go left", "icon": "left", "set": {"name": "path", "value": "left"}, "do": {"do": "goto", "scene": "left"}},
                      {"when": "toy_count >= 1", "label": "Go right", "do": {"do": "goto", "scene": "right", "transition": {"effect": "fade", "s": 1}}}],
          "default": {"do": "goto", "scene": "stay"}}]})
     for sc in ("left", "right", "stay"):
@@ -95,6 +95,8 @@ def run(check):
           and any('picked "Go left"' in n for n in first["notes"]), str(first["notes"]))
     right = call("simulate", {"draft": "asky", "facts": {"toy_count": 2}, "viewer": {"hall@5": "go right"}})
     check("story author: simulate can have the viewer look at another option", right["end"] == "right", str(right["notes"]))
+    check("story author: an option's set is done when it is taken, and only then",
+          first["vars"].get("path") == "left" and right["vars"].get("path") is None, str((first["vars"], right["vars"])))
     nobody = call("simulate", {"draft": "asky", "facts": {"toy_count": 2}, "viewer": {"*": "nothing"}})
     check("story author: ...or say nothing, so the default is taken", nobody["end"] == "stay"
           and any("no answer" in n for n in nobody["notes"]), str(nobody["notes"]))
@@ -108,6 +110,8 @@ def run(check):
             ("an unknown layout", {"layout": "ring"}, None),
             ("an unknown ask field", {"colour": "red"}, None),
             ("an unknown icon", {}, [{"when": "true", "icon": "banana", "do": {"do": "end"}}]),
+            ("an option setting a variable named like a fact", {}, [{"when": "true", "label": "x", "set": {"name": "battery", "add": 1}, "do": {"do": "end"}}]),
+            ("an option's set with neither value nor add", {}, [{"when": "true", "label": "x", "set": {"name": "k"}, "do": {"do": "end"}}]),
             ("an option with neither label nor icon", {}, [{"when": "true", "do": {"do": "end"}}]),
             ("five options", {}, [{"when": "true", "label": str(n), "do": {"do": "end"}} for n in range(5)])):
         ev = {"t": 6, "type": "choice", "ask": ask, "default": {"do": "end"},

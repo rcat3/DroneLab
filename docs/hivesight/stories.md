@@ -94,6 +94,8 @@ In the editor, the choice's form has the switch at the top.  Each option gets a 
 
 A story can have **variables**, each given a starting value (a number, true/false or short text) in the story's settings.  A **set variable** cue changes one: it can *set* it to a value, or *add* a number to it.  A name can't be one of the phone's facts above or start with `visits`.
 
+A choice can remember what was picked: switch on **Also set a variable** in an option and taking that option sets (or adds to) a variable, just as the cue does, before it goes on to where it leads.  Do this in an asked choice to keep the viewer's answer for later (*path = left*) and have a later choice or scene branch on it.  Only the option taken does it; if nobody answers, the Otherwise runs and no variable is touched.
+
 A scene's **visit count** (`visits.hub`) goes up each time it's entered, so a choice can take a different way the second time round without a variable.  A **loop** counts its own passes.  Loops and visits are the easy way to say "three times round, then on".
 
 A tip: a variable that only ever goes up, used in a condition inside a cycle, is a story that never repeats itself.  That's fine to play, but it makes *Explore every path* (below) unable to close the story up.  Count with `visits` or a loop's count where you can.

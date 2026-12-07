@@ -449,6 +449,8 @@ class Graph:
         known = set(self.vars)
         for s in self.scenes.values():
             known |= {e["name"] for e in s.events if e.get("type") == "set_var" and isinstance(e.get("name"), str)}
+            known |= {o["set"]["name"] for e in s.events if e.get("type") == "choice" for o in e.get("options") or []
+                      if isinstance(o.get("set"), dict) and isinstance(o["set"].get("name"), str)}
 
         def check_action_in(s: Scene, a: dict, from_exit: bool):
             def target(x: dict):
@@ -515,6 +517,15 @@ class Graph:
                             except StoryError as x:
                                 err(s.id, f'Choice at {e.get("t")} s: {x}')
                             check_action_in(s, check_action(o.get("do")), False)
+                            w = o.get("set")
+                            if w is not None:
+                                n = w.get("name") if isinstance(w, dict) else None
+                                if not isinstance(n, str) or not VAR_NAME.match(n):
+                                    err(s.id, f'Choice at {e.get("t")} s: an option\'s variable name is letters, digits and _')
+                                elif n in FACT_NAMES or n == "visits":
+                                    err(s.id, f'Choice at {e.get("t")} s: "{n}" is a value the player knows; name the variable something else')
+                                if isinstance(w, dict) and ("value" in w) == ("add" in w):
+                                    err(s.id, f'Choice at {e.get("t")} s: an option\'s set has either a value or an add')
                         if e.get("ask") is not None:
                             for m in check_ask(e["ask"], e.get("options") or []):
                                 err(s.id, f'Choice at {e.get("t")} s: {m}')
@@ -660,6 +671,14 @@ class Runner:
                 return check_action(o["do"])
         return check_action(cue["default"])
 
+    def _chosen(self, cue: dict):
+        """The option a classic choice takes now, or None for its default."""
+        v = self.values()
+        for o in cue.get("options") or []:
+            if Cond.parse(f'{o.get("when")}').holds(v):
+                return o
+        return None
+
     def cue(self, cue: dict):
         t = float(cue.get("t", 0))
         ask = cue.get("ask")
@@ -674,13 +693,20 @@ class Runner:
             closes = t + window if t + window < end else max(end, t)
             return Asking(t, closes, float(ask.get("dwell", ASK_DWELL_DEFAULT)), ask.get("layout") or ASK_LAYOUTS[0],
                           shown, cue)
+        if cue["type"] == "choice":
+            o = self._chosen(cue)
+            if o is not None and isinstance(o.get("set"), dict):
+                self.set_var(o["set"])
         return self.act(self._pick(cue), t)
 
     def answer(self, asking: Asking, option: int, t: float | None = None):
         """The viewer picked `option` (its index in the cue's options)."""
         if not any(o.index == option for o in asking.options):
             raise StoryError(f"Option {option} was not on offer")
-        return self.act(check_action(asking.cue["options"][option]["do"]), asking.t if t is None else t)
+        o = asking.cue["options"][option]
+        if isinstance(o.get("set"), dict):
+            self.set_var(o["set"])
+        return self.act(check_action(o["do"]), asking.t if t is None else t)
 
     def timeout(self, asking: Asking, t: float | None = None, at_end: bool = False):
         """Nothing was picked by `closes`, or the scene ended first (`at_end`): the default is taken. A default that

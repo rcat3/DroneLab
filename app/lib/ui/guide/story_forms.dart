@@ -572,10 +572,12 @@ class StoryCueEditor extends StatelessWidget {
     );
   }
 
-  Widget _setVar() {
-    final name = '${cue['name'] ?? ''}';
-    final adds = cue['add'] != null;
-    final v = adds ? cue['add'] : cue['value'];
+  /// The fields of a variable being set: a `set_var` cue, or the `set` of a choice option ([c] defaults to the cue).
+  Widget _setVar([Map? target]) {
+    final c = target ?? cue;
+    final name = '${c['name'] ?? ''}';
+    final adds = c['add'] != null;
+    final v = adds ? c['add'] : c['value'];
     final vars = draft.variables.toList()..sort();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -585,13 +587,13 @@ class StoryCueEditor extends StatelessWidget {
           value: name,
           error: name.isEmpty ? 'Needs a name' : varNameError(name),
           helper: 'Letters, digits and _. A new name makes a new variable.',
-          onChanged: (x) => edit(() => cue['name'] = x.trim()),
+          onChanged: (x) => edit(() => c['name'] = x.trim()),
           suffix: vars.isEmpty
               ? null
               : PopupMenuButton<String>(
                   tooltip: 'Variables',
                   icon: const Icon(Icons.arrow_drop_down),
-                  onSelected: (n) => edit(() => cue['name'] = n),
+                  onSelected: (n) => edit(() => c['name'] = n),
                   itemBuilder: (_) => [for (final n in vars) PopupMenuItem(value: n, height: 32, child: Text(n))],
                 ),
         ),
@@ -604,13 +606,13 @@ class StoryCueEditor extends StatelessWidget {
           ],
           selected: {adds},
           onSelectionChanged: (s) => edit(() {
-            final cur = adds ? cue['add'] : cue['value'];
-            cue.remove('add');
-            cue.remove('value');
+            final cur = adds ? c['add'] : c['value'];
+            c.remove('add');
+            c.remove('value');
             if (s.first) {
-              cue['add'] = cur is num ? cur : 1;
+              c['add'] = cur is num ? cur : 1;
             } else {
-              cue['value'] = cur ?? 0;
+              c['value'] = cur ?? 0;
             }
           }),
         ),
@@ -623,9 +625,9 @@ class StoryCueEditor extends StatelessWidget {
             final n = num.tryParse(x.trim());
             final key = adds ? 'add' : 'value';
             if (adds) {
-              if (n != null) cue[key] = n;
+              if (n != null) c[key] = n;
             } else {
-              cue[key] = n ?? (x.trim() == 'true' ? true : (x.trim() == 'false' ? false : x));
+              c[key] = n ?? (x.trim() == 'true' ? true : (x.trim() == 'false' ? false : x));
             }
           }),
         ),
@@ -697,6 +699,7 @@ class StoryCueEditor extends StatelessWidget {
                     json: options[i]['do'],
                     onSet: (a) => edit(() => options[i]['do'] = a),
                   ),
+                  _optionSet(options[i]),
                 ],
               ),
             ),
@@ -744,6 +747,33 @@ class StoryCueEditor extends StatelessWidget {
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  /// What an option also does when it is taken: set a variable (the same fields as a Set a variable cue).
+  Widget _optionSet(Map o) {
+    final on = o['set'] is Map;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: Text('Also set a variable', style: TextStyle(color: Kc.muted))),
+            Switch(
+              value: on,
+              onChanged: (v) => edit(() {
+                if (v) {
+                  final vars = draft.variables.toList()..sort();
+                  o['set'] = <String, dynamic>{'name': vars.isEmpty ? '' : vars.first, 'value': 1};
+                } else {
+                  o.remove('set');
+                }
+              }),
+            ),
+          ],
+        ),
+        if (on) _setVar(o['set'] as Map),
       ],
     );
   }

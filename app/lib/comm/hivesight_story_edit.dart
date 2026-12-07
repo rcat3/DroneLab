@@ -428,6 +428,7 @@ class StoryDraft {
         if (e['type'] == 'choice') {
           for (final o in (e['options'] as List? ?? const [])) {
             (o as Map)['when'] = renameInCondition('${o['when']}', from, to);
+            if (o['set'] is Map && (o['set'] as Map)['name'] == from) (o['set'] as Map)['name'] = to;
           }
         }
       }
@@ -435,12 +436,16 @@ class StoryDraft {
     return null;
   }
 
-  /// The story's variables: those with a start value and those a `set_var` cue sets.
+  /// The story's variables: those with a start value and those a `set_var` cue or a choice option sets.
   Set<String> get variables => {
     ...vars.keys,
     for (final s in scenes.values)
       for (final e in s.doc.events)
-        if (e['type'] == 'set_var' && e['name'] is String) e['name'] as String,
+        if (e['type'] == 'set_var' && e['name'] is String)
+          e['name'] as String
+        else if (e['type'] == 'choice')
+          for (final o in (e['options'] as List? ?? const []))
+            if (o is Map && o['set'] is Map && (o['set'] as Map)['name'] is String) (o['set'] as Map)['name'] as String,
   };
 
   /// Names a condition may use: what the phone knows, the story's variables and `visits.<scene>`, so the editor
