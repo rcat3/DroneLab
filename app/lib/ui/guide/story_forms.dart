@@ -345,14 +345,21 @@ class ActionEditor extends StatelessWidget {
                 DropdownMenuItem(value: 'dissolve', child: Text('Dissolve')),
               ],
               onChanged: (v) {
-                form.transition = v == null || v == 'scene'
+                final old = form.transition;
+                final sound = old?.sound ?? 0, toys = old?.toys ?? 0;
+                form.transition = v == null || (v == 'scene' && sound == 0 && toys == 0)
                     ? null
-                    : StoryTransition(v, v == 'cut' ? 0 : (form.transition?.s ?? 1).clamp(0.1, StoryTransition.maxSeconds).toDouble());
+                    : StoryTransition(
+                        v,
+                        v == 'cut' || v == 'scene' ? 0 : (old?.s ?? 1).clamp(0.1, StoryTransition.maxSeconds).toDouble(),
+                        sound: sound,
+                        toys: toys,
+                      );
                 onChanged();
               },
             ),
           ),
-          if (form.transition != null && form.transition!.effect != 'cut')
+          if (form.transition != null && form.transition!.effect != 'cut' && form.transition!.effect != 'scene')
             _pad(
               StoryField(
                 label: 'Seconds the ${form.transition!.effect == 'fade' ? 'fade' : 'dissolve'} takes',
@@ -360,9 +367,30 @@ class ActionEditor extends StatelessWidget {
                 onChanged: (v) {
                   final n = double.tryParse(v.trim());
                   if (n != null && n >= 0 && n <= StoryTransition.maxSeconds) {
-                    form.transition = StoryTransition(form.transition!.effect, n);
+                    form.transition = StoryTransition(form.transition!.effect, n, sound: form.transition!.sound, toys: form.transition!.toys);
                     onChanged();
                   }
+                },
+              ),
+            ),
+          for (final (label, help, toys) in const [
+            ('Seconds the sound takes to change over', 'The music crosses over to the arriving scene\'s (or, on a cut, the old sound fades out). 0: the scene\'s own cues say.', false),
+            ('Seconds the toys take to change over', 'The toys glide from what they were doing to what the arriving scene says (or, on a cut, down to nothing). 0: at once.', true),
+          ])
+            _pad(
+              StoryField(
+                label: label,
+                helper: help,
+                value: _num(toys ? form.transition?.toys ?? 0 : form.transition?.sound ?? 0),
+                onChanged: (v) {
+                  final n = double.tryParse(v.trim());
+                  if (n == null || n < 0 || n > StoryTransition.maxSeconds) return;
+                  final old = form.transition ?? const StoryTransition('scene', 0);
+                  final sound = toys ? old.sound : n, tys = toys ? n : old.toys;
+                  form.transition = old.effect == 'scene' && sound == 0 && tys == 0
+                      ? null
+                      : StoryTransition(old.effect, old.s, sound: sound, toys: tys);
+                  onChanged();
                 },
               ),
             ),

@@ -98,14 +98,20 @@ const askMaxLabel = 32;
 
 /// How the picture changes when a jump arrives in a scene: the shape of a picture cue's `transition`.
 class StoryTransition {
-  /// cut, fade (out through black and in) or dissolve (the new picture over the old).
+  /// cut, fade (out through black and in) or dissolve (the new picture over the old); `scene` leaves the picture to the
+  /// scene's own cue (the transition is only for [sound] and [toys]).
   final String effect;
 
   /// How long it takes, 0 to [maxSeconds].
   final double s;
-  const StoryTransition(this.effect, this.s);
 
-  static const effects = ['cut', 'fade', 'dissolve'];
+  /// How long the sound and the toys take to change over, 0 (the scene's own cues say) to [maxSeconds]: the music
+  /// crosses over to the arriving scene's, and the toys glide from what they were doing to what the arriving scene
+  /// says. On a cut, the old sound and toys fade out over it instead of stopping at once.
+  final double sound, toys;
+  const StoryTransition(this.effect, this.s, {this.sound = 0, this.toys = 0});
+
+  static const effects = ['cut', 'fade', 'dissolve', 'scene'];
   static const maxSeconds = 60.0;
 
   factory StoryTransition.fromJson(Object? j) {
@@ -114,19 +120,35 @@ class StoryTransition {
     if (effect is! String || !effects.contains(effect)) throw FormatException('Unknown transition "$effect"');
     final s = j['s'] ?? 0;
     if (s is! num || s < 0 || s > maxSeconds) throw const FormatException('A transition\'s "s" is seconds, 0 to 60');
-    return StoryTransition(effect, s.toDouble());
+    final sound = j['sound_s'] ?? 0, toys = j['toys_s'] ?? 0;
+    if (sound is! num || sound < 0 || sound > maxSeconds) throw const FormatException('A transition\'s "sound_s" is seconds, 0 to 60');
+    if (toys is! num || toys < 0 || toys > maxSeconds) throw const FormatException('A transition\'s "toys_s" is seconds, 0 to 60');
+    return StoryTransition(effect, s.toDouble(), sound: sound.toDouble(), toys: toys.toDouble());
   }
 
-  Map<String, dynamic> toJson() => {'effect': effect, 's': s};
+  Map<String, dynamic> toJson() => {'effect': effect, 's': s, if (sound > 0) 'sound_s': sound, if (toys > 0) 'toys_s': toys};
 
-  /// Short words: "dissolve 1 s".
+  /// Whether it says nothing worth showing: no picture effect, and no time for sound or toys.
+  bool get isPlain => (effect == 'cut' || effect == 'scene') && sound == 0 && toys == 0;
+
+  static String _n(double v) => '${v == v.roundToDouble() ? v.round() : v}';
+
+  /// Short words: "dissolve 1 s", "dissolve 1 s, sound 2 s, toys 3 s".
   @override
-  String toString() => effect == 'cut' ? 'cut' : '$effect ${s == s.roundToDouble() ? s.round() : s} s';
+  String toString() {
+    final parts = [
+      if (effect != 'cut' && effect != 'scene') '$effect ${_n(s)} s',
+      if (sound > 0) 'sound ${_n(sound)} s',
+      if (toys > 0) 'toys ${_n(toys)} s',
+    ];
+    return parts.isEmpty ? 'cut' : parts.join(', ');
+  }
 
   @override
-  bool operator ==(Object other) => other is StoryTransition && other.effect == effect && other.s == s;
+  bool operator ==(Object other) =>
+      other is StoryTransition && other.effect == effect && other.s == s && other.sound == sound && other.toys == toys;
   @override
-  int get hashCode => Object.hash(effect, s);
+  int get hashCode => Object.hash(effect, s, sound, toys);
 }
 
 class StoryAction {
