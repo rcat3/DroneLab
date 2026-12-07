@@ -69,9 +69,17 @@ object Params {
     val RECORDED_SECTIONS = setOf("mix", "beats", "fx", "spiral", "photic", "image", "color")
 
     /** Back to the defaults for what a recording sets, so it starts from the same place each time. */
-    fun resetForPlayback() {
-        for ((k, v) in DEFAULTS) if (k.substringBefore('.') in RECORDED_SECTIONS) map[k] = allowed(k, v)
+    fun resetForPlayback(keepAudio: Boolean = false) {
+        for ((k, v) in DEFAULTS) if (k.substringBefore('.') in RECORDED_SECTIONS && !(keepAudio && isAudio(k))) map[k] = allowed(k, v)
     }
+
+    /** The settings that make sound (the volumes, the beats and noise): a jump can glide these instead of resetting them. */
+    fun isAudio(key: String) = key.startsWith("mix.") || key.startsWith("beats.")
+
+    fun audioSnapshot(): Map<String, Any> = DEFAULTS.keys.filter(::isAudio).associateWith { map[it] ?: DEFAULTS[it]!! }
+
+    /** The audio settings back to their defaults (before a scene's start sets its own). */
+    fun resetAudio() { for ((k, v) in DEFAULTS) if (isAudio(k)) map[k] = allowed(k, v) }
 
     fun f(key: String): Float = (map[key] as? Number)?.toFloat() ?: 0f
     fun i(key: String): Int = (map[key] as? Number)?.toInt() ?: 0
