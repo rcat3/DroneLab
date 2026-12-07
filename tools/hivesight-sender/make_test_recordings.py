@@ -292,7 +292,7 @@ def story_tour():
     graph = {"entry": "intro", "vars": {"rounds": 0}, "scenes": {
         "intro": {"next": goto("hub", transition=tr("dissolve", 1.0))},
         "toys": {"next": goto("hub", at="back", cut=True, transition=tr("scene", sound=2.0, toys=2.0))},
-        "hub": {"next": goto("hub", cut=True)},
+        "hub": {"next": goto("hub", cut=True, transition=tr("scene", sound=3.0))},
         "detour": {},
         "loopy": {"next": {"do": "loop", "count": 2, "transition": tr("fade", 0.5), "then": goto("hub")}},
         "finale": {"next": {"do": "stop"}},
@@ -301,7 +301,10 @@ def story_tour():
         "toys_end": {"next": {"do": "end", "name": "with toys"}},
         "forever": {"next": {"do": "loop", "transition": tr("dissolve", 0.5)}},
     }}
-    return graph, {sid: {"start": {}, "events": ev} for sid, ev in scenes.items()}
+    # binaural beats to hear the cuts' sound_s: the story starts on 6 Hz and carries them on; a cut into the hub glides them to 12 Hz
+    starts = {"intro": {"beats": {"on": True, "beat_hz": 6.0, "carrier_hz": 200.0}, "mix": {"beats_vol": 0.3}},
+              "hub": {"beats": {"on": True, "beat_hz": 12.0, "carrier_hz": 200.0}, "mix": {"beats_vol": 0.3}}}
+    return graph, {sid: {"start": starts.get(sid, {}), "events": ev} for sid, ev in scenes.items()}
 
 
 def ask_tour():
