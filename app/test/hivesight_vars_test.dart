@@ -73,6 +73,17 @@ void main() {
     expect(fill('{{elapsed|-}}', VarsFacts(now: now)), '-');
   });
 
+  test("a story's variables fill in like the built-in ones, and are not unknown", () {
+    final now = DateTime(2026, 3, 5, 9, 4);
+    final f = VarsFacts(now: now, vars: {'score': 3.0, 'path': 'left', 'flag': true, 'half': 2.5, 'empty': null});
+    expect(fillWordsVariables('{{score}} {{path}} {{flag}} {{half}}', f), '3 left true 2.5');
+    expect(fillWordsVariables('{{PATH}} [{{empty|none}}] [{{gone|nothing}}]', f), 'LEFT [none] [nothing]');
+    expect(fillWordsVariables('{{date:%Y}}', VarsFacts(now: now, vars: {'date': 'mine'})), 'mine');
+    storyWordsVariables = {'score': 0};
+    expect(unknownWordsVariables('{{score}} {{nope}}'), ['nope']);
+    storyWordsVariables = {};
+  });
+
   test('unknown variables are found', () {
     expect(unknownWordsVariables('{{name}} {{naem}} {{toys[0]}} {{ nope|x }}'), ['naem', 'nope']);
     expect(unknownWordsVariables('plain'), isEmpty);

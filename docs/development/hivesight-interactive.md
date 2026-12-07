@@ -219,3 +219,7 @@ its own cues and so doesn't show the mix itself, only the phone does.
 scene's picture at the moment is `previewAt(doc, t)`. A carry-on jump is drawn as a cut (the preview draws a
 scene from its own cues; the phone carries on). `Recording.storyGraph()` reads and validates a story: errors
 refuse it to play.
+
+### Story variables in words
+
+`Vars.storyVars` (Kotlin) holds a copy of the runner's variables, published by `StoryRunner.onVars` on every `setVar` (which an option's `set` also uses) and once when a `Player` is made; `Vars.begin` clears it. `Vars.render` gives a story variable precedence over a built-in of the same name, and the words cue's existing four-times-a-second refresh keeps it live. In the Guide, `storyWordsVariables` (hivesight_vars.dart) is set by the timeline editor's build to the story's variables and their start values: it stops them being flagged as unknown and feeds the preview.

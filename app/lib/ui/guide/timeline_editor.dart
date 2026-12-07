@@ -27,6 +27,7 @@ import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_toy_cue.dart';
 import '../../comm/hivesight_trim.dart';
+import '../../comm/hivesight_vars.dart' show storyWordsVariables;
 import '../pick_big_files.dart';
 import '../theme.dart';
 import 'progress_dialog.dart';
@@ -677,6 +678,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   @override
   Widget build(BuildContext context) {
     final problems = doc.problems(_names);
+    // words may use the story's variables ({{score}}): the checks and the preview need to know them
+    final story = widget.scene == null ? null : _story;
+    storyWordsVariables = story == null ? {} : {for (final n in story.variables) n: story.vars[n]};
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {

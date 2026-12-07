@@ -73,6 +73,11 @@ class Player(
     private val menuOf: () -> AskMenu? = { null },
 ) {
     private var scene: Scene = runner.current
+    init {
+        // words can show the story's variables, and keep up as they change
+        runner.onVars = { Vars.storyVars = it }
+        Vars.storyVars = HashMap(runner.vars)
+    }
     private var events: List<JSONObject> = scene.events
     /** The author made it to loop (`on_end: loop`): at its end it begins again at once, with no gap. A story goes round by its own loops. */
     val loops: Boolean get() = runner.story.isSingle && scene.loops
