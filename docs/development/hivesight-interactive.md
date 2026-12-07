@@ -46,7 +46,7 @@ them and sets the target up as if it had played from the start.
 ## Cues
 
 `marker {name}` (a place to jump to), `set_var {name, value | add}`, `jump {do}`,
-`choice {options: [{when, do, label?, icon?, yaw?, pitch?}], default, ask?}`. A choice must have a default (silence,
+`choice {options: [{when, do, set?, label?, icon?, yaw?, pitch?}], default, ask?}`. An option's `set` is `{name, value | add}` as a `set_var` cue has it; the runner does it when that option is taken (`cue` or `answer`, via `_take`/`take`/`_chosen`), never when the default is, and never in `peekCue`. A choice must have a default (silence,
 timeout). The first option whose condition holds is taken.
 
 ### A choice put to the viewer (`ask`)

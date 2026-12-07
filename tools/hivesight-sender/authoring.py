@@ -725,15 +725,22 @@ class Draft:
             raise RecordingError("a choice's options are a list of up to 20: {when: \"condition\", do: action}")
         out = []
         for n, o in enumerate(opts, 1):
-            if not isinstance(o, dict) or set(o) - {"when", "do", "label", "icon", "yaw", "pitch"}:
-                raise RecordingError(f"option {n} is {{when, do}}, and for a choice put to the viewer also label, icon, yaw, pitch")
+            if not isinstance(o, dict) or set(o) - {"when", "do", "set", "label", "icon", "yaw", "pitch"}:
+                raise RecordingError(f"option {n} is {{when, do}}, optionally set (a variable: {{name, value|add}}), and for a choice put to the viewer also label, icon, yaw, pitch")
             w = o.get("when")
             if not isinstance(w, str) or not w.strip() or len(w) > 300:
                 raise RecordingError(f"option {n}: `when` is a condition, e.g. \"toy_count >= 1\"")
             why = storymod.condition_error(w)
             if why:
                 raise RecordingError(f"option {n}: {why}")
-            out.append({**{k: v for k, v in o.items() if k in ("label", "icon", "yaw", "pitch")},
+            if "set" in o:
+                sv = o["set"]
+                if (not isinstance(sv, dict) or set(sv) - {"name", "value", "add"} or ("value" in sv) == ("add" in sv)
+                        or not isinstance(sv.get("name"), str) or not storymod.VAR_NAME.match(sv["name"])
+                        or sv["name"] in storymod.FACT_NAMES or sv["name"] == "visits"):
+                    raise RecordingError(f"option {n}: `set` is {{name, value}} or {{name, add}}, a variable of your own "
+                                         "(letters, digits and _; not a name the player knows)")
+            out.append({**{k: v for k, v in o.items() if k in ("label", "icon", "yaw", "pitch", "set")},
                         "when": w.strip(), "do": self._action(o.get("do"), f"option {n}")})
         e["options"] = out
         if e.get("default") is None:

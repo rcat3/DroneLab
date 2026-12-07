@@ -195,6 +195,20 @@ void main() {
       expect(d.unknownNames('(((',), isEmpty);
     });
 
+    test('an option can set a variable: it counts as a variable, follows a rename, and is checked', () {
+      final d = sample();
+      final opt = ((d.scenes['intro']!.doc.events[2]['options']) as List)[0] as Map;
+      opt['set'] = {'name': 'chose', 'add': 1};
+      expect(d.variables, contains('chose'));
+      expect(d.review().issues.where((i) => i.error), isEmpty);
+      expect(d.renameVar('chose', 'picked'), isNull);
+      expect(opt['set']['name'], 'picked');
+      opt['set'] = {'name': 'battery', 'add': 1};
+      expect(d.review().issues.where((i) => i.error), isNotEmpty);
+      opt['set'] = {'name': 'ok'};
+      expect(d.review().issues.where((i) => i.error), isNotEmpty);
+    });
+
     test('variables: names, renaming', () {
       expect(varNameError('score'), isNull);
       expect(varNameError('battery'), isNotNull);

@@ -338,7 +338,8 @@ def reference(o: Options) -> str:
         "get ready 2.5 s before the exit so a cut shows no black gap.",
         "- Story cues, at a time like any cue: marker {name} (a place to jump to, nothing happens); set_var {name, value | add} "
         "(a variable set, or a number added to it); jump {do: action} (take the action when the cue is reached); choice {options: "
-        "[{when: \"condition\", do: action}, ...], default: action, ask?} (the first option whose condition holds is taken, "
+        "[{when: \"condition\", do: action, set?: {name, value | add}}, ...], default: action, ask?} (an option's `set` sets a "
+        "variable, as a set_var cue would, when that option is taken; the first option whose condition holds is taken, "
         "else the default, which is required: silence must not stall it. With `ask: {window?: 8, dwell?: 2, layout?: row|stack}` the "
         "choice is put to the viewer instead: every option whose condition holds is shown (give each a `label` up to 32 letters "
         "and/or an `icon` from " + ", ".join(storymod.STORY_ICONS) + "; at most 4 options; `yaw`/`pitch` degrees move one) and the "

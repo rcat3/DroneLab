@@ -233,6 +233,28 @@
       "after": {"visits": {"a": 1, "r": 1}}
     },
     {
+      "name": "an option's set is done when the option is taken, by pick or by the viewer, and not by a timeout",
+      "entry": "a",
+      "vars": {"score": 0},
+      "scenes": {"a": {}, "x": {}, "y": {}},
+      "ops": [
+        {"op": "begin", "expect": "go a 0 cut"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "options": [
+          {"when": "true", "set": {"name": "score", "add": 3}, "do": {"do": "goto", "scene": "x"}}],
+          "default": {"do": "continue"}}, "expect": "go x 0"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "ask": {}, "options": [
+          {"when": "true", "label": "A", "set": {"name": "path", "value": "left"}, "do": {"do": "goto", "scene": "y"}},
+          {"when": "true", "label": "B", "do": {"do": "continue"}}],
+          "default": {"do": "continue"}}, "expect": "ask 9 dwell=2 row 0:A 1:B"},
+        {"op": "timeout", "expect": "stay"},
+        {"op": "cue", "cue": {"t": 1, "type": "choice", "ask": {}, "options": [
+          {"when": "true", "label": "A", "set": {"name": "path", "value": "left"}, "do": {"do": "goto", "scene": "y"}}],
+          "default": {"do": "continue"}}, "expect": "ask 9 dwell=2 row 0:A"},
+        {"op": "answer", "option": 0, "expect": "go y 0"}
+      ],
+      "after": {"vars": {"score": 3, "path": "left"}}
+    },
+    {
       "name": "an asked choice that is not answered takes the default; window, dwell and layout can be set",
       "entry": "a",
       "scenes": {"a": {}, "d": {}},
