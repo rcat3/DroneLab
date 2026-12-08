@@ -46,11 +46,11 @@ class _RemoteSoundTabState extends State<RemoteSoundTab> {
       Expanded(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: switch (_part) {
+          children: collapsibleSections('sound', switch (_part) {
             0 => _voice(),
             1 => _visualizer(),
             _ => _playback(),
-          },
+          }),
         ),
       ),
     ]);

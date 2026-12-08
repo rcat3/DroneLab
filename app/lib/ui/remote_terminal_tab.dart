@@ -73,7 +73,7 @@ class _RemoteTerminalTabState extends State<RemoteTerminalTab> {
     final px = (s['term_scale'] as int? ?? 0) * 8;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
+      children: collapsibleSections('terminal', [
         Container(
           constraints: const BoxConstraints(minHeight: 90),
           padding: const EdgeInsets.all(14),
@@ -155,7 +155,7 @@ class _RemoteTerminalTabState extends State<RemoteTerminalTab> {
                 onTap: () => _send(t),
               ),
           ]),
-      ],
+      ]),
     );
   }
 }
