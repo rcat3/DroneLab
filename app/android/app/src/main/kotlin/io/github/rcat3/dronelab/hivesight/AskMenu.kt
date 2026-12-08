@@ -157,7 +157,7 @@ class AskMenu(
 
     private fun layOut(a: Asking, h: HeadTracker) {
         val (yaw, pitch) = h.facing()
-        options = GazeLayout.place(a.options, a.layout, yaw, pitch)
+        options = GazeLayout.place(a.options, a.layout, yaw, pitch, a.yaw.toFloat(), a.pitch.toFloat(), a.size.toFloat())
         lastRecenters = h.recenters
         gaze = Gaze(a.dwell.toFloat())
         focusLevel = FloatArray(a.options.size)

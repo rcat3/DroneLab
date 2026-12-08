@@ -25,30 +25,46 @@ object GazeLayout {
     private const val ROW_SPAN_DEG = 70f
     private const val ROW_STEP_DEG = 27f
     private const val STACK_STEP_DEG = 14.5f
+
+    /** A grid is two across, and rows as close as a stack's. */
+    private const val GRID_STEP_DEG = 27f
     private const val MAX_HALF_W_DEG = 12f
 
     /** How far up or down from level the options may sit, whatever way the viewer looks when they appear. */
     private const val MAX_PITCH_DEG = 20f
 
     /**
-     * Where [options] sit for a viewer facing [facingYaw], [facingPitch] (radians): a `row` (left to right) or a `stack`
-     * (top down) centred on the way they face, each moved by its own `yaw` and `pitch` (degrees) if it has them.
-     * Panels are twice as wide as high.
+     * Where [options] sit for a viewer facing [facingYaw], [facingPitch] (radians): a `row` (left to right), a `stack`
+     * (top down) or a `grid` (two across, filled left to right then down; a last one on its own is centred), centred on
+     * the way they face, then the whole group moved [groupYaw] right and [groupPitch] up (degrees) and drawn [size] times
+     * as big, and each option moved by its own `yaw` and `pitch` (degrees) if it has them. Panels are twice as wide as high.
      */
-    fun place(options: List<AskedOption>, layout: String, facingYaw: Float, facingPitch: Float): List<GazeOption> {
+    fun place(
+        options: List<AskedOption>, layout: String, facingYaw: Float, facingPitch: Float,
+        groupYaw: Float = 0f, groupPitch: Float = 0f, size: Float = 1f,
+    ): List<GazeOption> {
         val n = options.size
-        val step = if (layout == "stack") 0f else if (n > 1) min(ROW_STEP_DEG, ROW_SPAN_DEG / (n - 1)) else 0f
-        val halfWDeg = if (layout == "stack" || n == 1) MAX_HALF_W_DEG else min(MAX_HALF_W_DEG, 0.45f * step)
+        val grid = layout == "grid" && n > 1
+        val step = if (layout == "stack" || grid) 0f else if (n > 1) min(ROW_STEP_DEG, ROW_SPAN_DEG / (n - 1)) else 0f
+        val halfWDeg = (if (layout == "stack" || n == 1) MAX_HALF_W_DEG else if (grid) min(MAX_HALF_W_DEG, 0.45f * GRID_STEP_DEG) else min(MAX_HALF_W_DEG, 0.45f * step)) * size
         val halfW = tan(Math.toRadians(halfWDeg.toDouble())).toFloat()
         val base = facingPitch.coerceIn(rad(-MAX_PITCH_DEG), rad(MAX_PITCH_DEG))
+        val rows = (n + 1) / 2
         return options.mapIndexed { i, o ->
             val k = i - (n - 1) / 2f
-            val dyaw = if (layout == "stack") 0f else k * step
-            val dpitch = if (layout == "stack") -k * STACK_STEP_DEG else 0f
+            var dyaw = if (layout == "stack" || grid) 0f else k * step
+            var dpitch = if (layout == "stack") -k * STACK_STEP_DEG else 0f
+            if (grid) {
+                val row = i / 2
+                val inRow = if (row == rows - 1 && n % 2 == 1) 1 else 2
+                dyaw = if (inRow == 1) 0f else (if (i % 2 == 0) -0.5f else 0.5f) * GRID_STEP_DEG * size
+                dpitch = -(row - (rows - 1) / 2f) * STACK_STEP_DEG * size
+            } else if (layout == "stack") dpitch *= size
+            else dyaw *= size
             GazeOption(
                 o.index,
-                facingYaw + rad(dyaw + (o.yaw?.toFloat() ?: 0f)),
-                (base + rad(dpitch + (o.pitch?.toFloat() ?: 0f))).coerceIn(rad(-70f), rad(70f)),
+                facingYaw + rad(groupYaw + dyaw + (o.yaw?.toFloat() ?: 0f)),
+                (base + rad(groupPitch + dpitch + (o.pitch?.toFloat() ?: 0f))).coerceIn(rad(-70f), rad(70f)),
                 halfW, halfW / 2f,
             )
         }

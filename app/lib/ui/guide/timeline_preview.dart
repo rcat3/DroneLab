@@ -32,13 +32,14 @@ class PreRoll {
   const PreRoll(this.file, this.at, {this.loop = false, this.layout = 'mono'});
 }
 
-/// A choice put to the viewer, as the preview shows it while its window is open: the options laid out flat, as a row or a
-/// stack. (The headset puts them in the room and picks by gaze; here only what is offered is shown.)
+/// A choice put to the viewer, as the preview shows it while its window is open: the options laid out flat, as a row, a
+/// stack or a two-across grid, moved and scaled as the block says (roughly: the headset's room is not a flat screen). (The headset puts them in the room and picks by gaze; here only what is offered is shown.)
 class PreviewAsk {
   final String layout;
   final List<({String label, String? icon})> options;
   final double closesAt;
-  const PreviewAsk(this.layout, this.options, this.closesAt);
+  final double yaw, pitch, size;
+  const PreviewAsk(this.layout, this.options, this.closesAt, {this.yaw = 0, this.pitch = 0, this.size = 1});
 }
 
 /// The choices put to the viewer whose window is open at [t] in a scene with [events] that is [length] seconds long.
@@ -58,7 +59,15 @@ List<PreviewAsk> askingAt(List<Map<String, dynamic>> events, double t, double le
     ];
     if (opts.isEmpty) continue;
     final layout = '${ask['layout']}';
-    out.add(PreviewAsk(askLayouts.contains(layout) ? layout : askLayouts.first, opts, closes));
+    double num0(String k, double d) => ask[k] is num ? (ask[k] as num).toDouble() : d;
+    out.add(PreviewAsk(
+      askLayouts.contains(layout) ? layout : askLayouts.first,
+      opts,
+      closes,
+      yaw: num0('yaw', 0),
+      pitch: num0('pitch', 0),
+      size: num0('size', 1),
+    ));
   }
   return out;
 }
@@ -92,7 +101,8 @@ class PreviewView extends StatelessWidget {
   });
 
   /// The options of a choice put to the viewer, as flat panels in front of the picture.
-  Widget _ask(PreviewAsk a, double h) {
+  Widget _ask(PreviewAsk a, double fullH) {
+    final h = fullH * a.size;
     Widget panel(({String label, String? icon}) o) => Container(
       height: h * 0.16,
       constraints: BoxConstraints(minWidth: h * 0.32),
@@ -117,12 +127,22 @@ class PreviewView extends StatelessWidget {
     final kids = [
       for (var i = 0; i < a.options.length; i++) ...[if (i > 0) gap, panel(a.options[i])],
     ];
-    return Align(
-      alignment: const Alignment(0, 0.35),
-      child: a.layout == 'stack'
-          ? Column(mainAxisSize: MainAxisSize.min, children: kids)
-          : Row(mainAxisSize: MainAxisSize.min, children: kids),
-    );
+    final Widget group;
+    if (a.layout == 'stack') {
+      group = Column(mainAxisSize: MainAxisSize.min, children: kids);
+    } else if (a.layout == 'grid' && a.options.length > 1) {
+      final rows = <Widget>[];
+      for (var i = 0; i < a.options.length; i += 2) {
+        rows.add(Row(mainAxisSize: MainAxisSize.min, children: [
+          panel(a.options[i]),
+          if (i + 1 < a.options.length) ...[gap, panel(a.options[i + 1])],
+        ]));
+      }
+      group = Column(mainAxisSize: MainAxisSize.min, children: [for (var i = 0; i < rows.length; i++) ...[if (i > 0) gap, rows[i]]]);
+    } else {
+      group = Row(mainAxisSize: MainAxisSize.min, children: kids);
+    }
+    return Align(alignment: Alignment((a.yaw / 45).clamp(-1.0, 1.0), (0.35 - a.pitch / 30).clamp(-1.0, 1.0)), child: group);
   }
 
   /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a cursor

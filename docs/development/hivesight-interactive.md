@@ -51,11 +51,11 @@ timeout). The first option whose condition holds is taken.
 
 ### A choice put to the viewer (`ask`)
 
-`ask {window?, dwell?, layout?}` on a choice puts it to the viewer instead: every option whose condition holds is shown, and
+`ask {window?, dwell?, layout?, yaw?, pitch?, size?}` on a choice puts it to the viewer instead: every option whose condition holds is shown, and
 the viewer picks one by looking at it for `dwell` seconds (default 2, 0.5 to 10) or with a controller button. The scene
 plays on meanwhile; if nothing is picked within `window` seconds (default 8, up to 600), or the scene ends first, the default
 is taken (a default of `continue` at the scene's end then lets the scene's exit go). With no option on offer the default is
-taken at once. `layout` is `row` (default) or `stack`, in front of the viewer. Each option shows its `label` (up to 32
+taken at once. `layout` is `row` (default), `stack` or `grid` (two across, rows filled left to right, an odd last one centred), in front of the viewer; the block's `yaw`/`pitch` (degrees, within 90 / 45) move the whole group off straight ahead (so the options need not hide a character in front of the viewer) and `size` (0.5 to 1.5) scales the panels and their spacing. Each option shows its `label` (up to 32
 letters) and/or one built-in `icon` (`yes no left right up down door heart star stop play question`), and `yaw`/`pitch`
 (degrees, within 60 / 40) move it off its place in the layout. At most 4 options. A choice with no `ask` ignores labels and icons.
 
@@ -69,7 +69,7 @@ On the phone (`Player` + `AskMenu`, `Gaze.kt`, `AskIcons.kt`): `Player` opens th
 each loop it takes `AskMenu.takePicked()` (-> `answer`) or, when `closes` passes, `timeout` (`atEnd` if `closes` is the scene's end);
 a jump or end in between closes the menu. With no head sensor (`AskMenu.available()`), or no menu, the default is taken at once.
 The menu is part of `StereoRenderer` (`menu.update(dt)` each frame, `menu.drawEye` after the words). Options are flat panels fixed in the
-world (`GazeLayout.place`: a row 27 degrees apart, squeezed to 70 degrees across for four, or a stack 14.5 degrees apart, centred on
+world (`GazeLayout.place`: a row 27 degrees apart, squeezed to 70 degrees across for four, a stack 14.5 degrees apart, or a grid 27 across and 14.5 down, centred on
 the way the viewer faces when they appear, pitch kept within 20 degrees of level; panels 2:1, up to 24 degrees wide), 4 lens-space
 units away (`AskMenu.DIST`, about 1.6 m), drawn through the lens like `Words` (own shader: rounded plate, label/icon texture
 512x256 made with a Canvas, brighter and 7% bigger when looked at). Only the reticle (a dot, which becomes a ring filling clockwise) is
@@ -88,8 +88,8 @@ selection outline follows the last key, not Flutter's highlight mode, which a ga
 DPAD keys. Not built: a tick sound on selection (haptic only), `anchor: picture` (pin an option to a direction in a 360 picture), preparing
 the gazed option's video once the ring passes about half.
 
-Authoring: the editor's choice form (`story_forms.dart`, `_askSection` and `_askOption`) writes `ask {window, dwell, layout}` (only what
-differs from the defaults) and each option's `label` and `icon`; `yaw`/`pitch` are in the format and the checks but have no form. The
+Authoring: the editor's choice form (`story_forms.dart`, `_askSection` and `_askOption`) writes `ask {window, dwell, layout, yaw, pitch, size}` (only what
+differs from the defaults) and each option's `label` and `icon`; an option's own `yaw`/`pitch` are in the format and the checks but have no form. The
 simulator panel (`story_editor.dart`) keeps `_simAnswers` ("scene@seconds" to an option index, -1 for silence) and gives
 `StoryDraft.simulate` a `viewer`. `ConditionField(always: true)` shows the condition `true` as "Always". In Python, `Playback(viewer=)` takes a
 function from the `Asking` and the scene to an option index (or None) and the MCP `simulate` tool's `viewer` maps "scene@seconds" (or "*") to an
