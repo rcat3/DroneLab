@@ -12,24 +12,87 @@ import 'theme.dart';
 class SectionHeader extends StatelessWidget {
   final String text;
   final Widget? trailing;
-  const SectionHeader(this.text, {super.key, this.trailing});
+
+  /// Set by [collapsibleSections]: whether the section shows, and what a tap does.
+  final bool? expanded;
+  final VoidCallback? onToggle;
+  const SectionHeader(this.text, {super.key, this.trailing, this.expanded, this.onToggle});
 
   @override
   Widget build(BuildContext context) {
+    final title = Semantics(
+      header: true,
+      child: Text('> ${text.toUpperCase()}', style: Kc.term(16, color: Kc.green)),
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 32),
         child: Row(children: [
           Expanded(
-            child: Semantics(
-              header: true,
-              child: Text('> ${text.toUpperCase()}', style: Kc.term(16, color: Kc.green)),
-            ),
+            child: onToggle == null
+                ? title
+                : InkWell(
+                    onTap: onToggle,
+                    child: Row(children: [
+                      Flexible(child: title),
+                      Icon(expanded == false ? Icons.chevron_right : Icons.expand_more, color: Kc.green, size: 20),
+                    ]),
+                  ),
           ),
           ?trailing,
         ]),
       ),
+    );
+  }
+}
+
+/// The headings the wearer has folded away, by name, for as long as the app
+/// runs. Everything starts open.
+final _folded = ValueNotifier<Set<String>>(<String>{});
+
+/// A page's widgets with each [SectionHeader] made a fold: tapping it hides
+/// what follows, up to the next header. [scope] keeps one page's folds apart
+/// from another's with the same heading.
+List<Widget> collapsibleSections(String scope, List<Widget> flat) {
+  final out = <Widget>[];
+  for (var i = 0; i < flat.length;) {
+    final w = flat[i++];
+    if (w is! SectionHeader) {
+      out.add(w);
+      continue;
+    }
+    final body = <Widget>[];
+    while (i < flat.length && flat[i] is! SectionHeader) {
+      body.add(flat[i++]);
+    }
+    out.add(_Fold(key: ValueKey('$scope/${w.text}'), id: '$scope/${w.text}', header: w, body: body));
+  }
+  return out;
+}
+
+class _Fold extends StatelessWidget {
+  final String id;
+  final SectionHeader header;
+  final List<Widget> body;
+  const _Fold({super.key, required this.id, required this.header, required this.body});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: _folded,
+      builder: (context, folded, _) {
+        final open = !folded.contains(id);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SectionHeader(
+            header.text,
+            trailing: header.trailing,
+            expanded: open,
+            onToggle: () => _folded.value = open ? {...folded, id} : ({...folded}..remove(id)),
+          ),
+          if (open) ...body,
+        ]);
+      },
     );
   }
 }
