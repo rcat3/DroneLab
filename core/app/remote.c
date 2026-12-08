@@ -1315,10 +1315,10 @@ static bool run_command(const char *name, const char *query, const char *body, s
     }
     else if (strcmp(name, "seal") == 0 && seal_test_available())
     {
-        // start=1 runs the quick seal test, 2 the full one and 3 the
-        // feedback check; start=0 stops it
+        // start=2 runs the full seal test and 3 the feedback check (1 was
+        // the quick test, gone); start=0 stops it
         int start = query_int(query, "start", -1);
-        if (start >= 1 && start <= SEAL_TEST_MODES)
+        if (start == SEAL_TEST_FULL + 1 || start == SEAL_TEST_FEEDBACK + 1)
         {
             seal_test_start((seal_mode_t)(start - 1));
         }

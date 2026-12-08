@@ -16,14 +16,13 @@ Back to [First Start](first-start.md#6-test-the-seal-speaker-model) or the [Buil
 
 Swipe to the **Voice** feature, and to its last page, **Seal Test**.  Screw the unit into the mask, **put the mask on**, somewhere quiet, and tap **Start**.  The screen shows what to do in big letters, to read in a mirror.
 
-There are three tests.  Tap the pink line under the title, *< Quick test >*, to pick another:
+There are two tests.  Tap the pink line under the title, *< Full test >*, to pick the other:
 
-- **Quick test**, about 20 seconds, and the one to run after building a unit:
+- **Full test**, about a minute, and the one to run after building a unit:
   1. **Quiet** (3 seconds): it listens to the room.  Keep quiet and still.
-  2. **Quiet** (10 seconds): it plays a hiss through the speaker.  Keep quiet and still.
+  2. **Quiet** (about 25 seconds): it plays a hiss through the speaker five times, to see how much the result wanders, then one band of pitches at a time, from low to high, to find which feeds back first, then loud, to hear anything rattling.  Keep quiet and still.
   3. **A beep, then Say "aaah"** (5 seconds): say "aaah" steadily, at your normal speaking volume, until it finishes.
-- **Full test**, about a minute: the same, but the hiss plays five times, to see how much the result wanders, then one band of pitches at a time, from low to high, to find which feeds back first, then loud, to hear anything rattling.  For when the quick test isn't clear, or to compare two builds.
-- **Feedback check**, about 15 seconds: it plays your microphones through *Natural*, the voice effect that feeds back first, without the gate that keeps it quiet between words, turning it up a step every half second from 10 dB below full volume until it feeds back, then stops.  It squeals briefly.  It's the real thing, where the other two work it out.
+- **Feedback check**, about 15 seconds: it plays your microphones through *Natural*, the voice effect that feeds back first, without the gate that keeps it quiet between words, turning it up a step every half second from 10 dB below full volume until it feeds back, then stops.  It squeals briefly.  It's the real thing, where the full test works it out.
 
 Tap **Stop** to stop it early, and **Done** to go back to the tests from the results.  While it runs, the sound player and *Play on speaker* are paused, and they come back afterwards.
 
@@ -31,7 +30,7 @@ Tap **Stop** to stop it early, and **Done** to go back to the tests from the res
 
 In the app, **Setup → Display unit → General Setup → Seal Test** runs the full test or the feedback check on the unit, says what to do as the display does, and shows the results when it's done.  Tap any result for what it measures, how it's graded and what this run says about your unit, set against the units measured so far.  The app keeps each unit's results apart (told apart by its Bluetooth MAC address), so units are never averaged together: pick a unit from the list, add a comment (sealed or not, who it's for), delete a single run, or delete everything kept for it.  It keeps the last ten runs of each: step through them, and tap **Average of all** for their averages.  **Share the report** sends a text file by email or any app on the phone, and **Save to Downloads** keeps it, for one unit or for all of them.  The report has the app's version, the phone, and each unit's firmware, board, MAC addresses, uptime and battery, so it's what to send when someone has trouble with the sound.
 
-Wear the mask for it: the results are measured on units that were worn, and the quick and full tests need your voice.  On a desk, with nothing in front of the mask, the leak reads about 1.5 dB higher.
+Wear the mask for it: the results are measured on units that were worn, and the full test needs your voice.  On a desk, with nothing in front of the mask, the leak reads about 1.5 dB higher.
 
 <br clear="right">
 
@@ -39,7 +38,7 @@ Wear the mask for it: the results are measured on units that were worn, and the 
 
 <img src="../images/screens/seal_test_result.png" width="180" align="right" alt="The Seal Test's results">
 
-The quick test shows four numbers, with one line of advice about the worst problem it found:
+The full test shows these numbers, with one line of advice about the worst problem it found:
 
 - **Spare**, graded: how far over full volume (100% *Effect Volume*) *Natural* could go before it feeds back.  This is the result that matters.
 - **Leak**: how much of the hiss the microphones hear, against how loud the board played it.
@@ -58,7 +57,7 @@ The grades are **good**, **fair** (it works, but not as well as a good build) an
 | 0 to +6 dB | fair: it'll hold at full volume, but with little to spare, so something close in front of the mask may set it off |
 | Below 0 dB | check: "Feeds back below full volume" |
 
-The quick test works it out from the whole hiss, which is an average over every pitch, so it takes 3 dB off for the pitch that'll feed back first, to be safe.  It reads a little low: the full test, which plays each band on its own, and the feedback check usually find a few dB more.  The full test shows which band feeds back first, as *at 1.4 kHz*.
+The full test plays each band of pitches on its own and takes the weakest, and shows which feeds back first, as *at 1.4 kHz*.  The feedback check usually finds a few dB more than the full test, which errs on the cautious side.
 
 **If it says "Feeds back below full volume",** its second line says where to look first:
 
@@ -98,7 +97,7 @@ The full test shows the same, with more detail:
 - **Leak** and **Echo**, as the middle of five tries, and the lowest and highest of them.
 - **Loud**: the echo with the hiss played near full volume, against played quietly, graded *good* up to 3 dB worse, *fair* up to 6 dB worse.  A loose part that only rattles when it's loud shows up here.  If it's *check*, the advice is "Something rattles when loud": see the screws and battery, above.
 
-The board's serial log (`seal test: ...`) has every band's numbers, and what the quick test would have said.
+The board's serial log (`seal test: ...`) has every band's numbers, and what the whole hiss would have said.
 
 ### The feedback check
 
@@ -134,4 +133,4 @@ If yours reads well outside these, either way, the exact figures are in the boar
 
 The test plays a steady pink noise, with the lows the small speaker can't play taken out, at a fixed level, so every unit is tested with the same sound, and no sound file is needed.  The full test's bands are the same, filtered to half an octave at a time, from 250 Hz to 5.7 kHz.  The board's audio chip hears the speaker's own signal alongside the microphones (see the [board notes](../hardware/waveshare_esp32s3_touch_amoled_1_75.md#board-notes)), which is what the leak and the echo are measured against.  The spare comes from the echo, and how much *Natural* turns your voice up at full volume, at each pitch: where the two add up to more than nothing, it feeds back.
 
-The values are in [`core/audio/seal_test.c`](../../core/audio/seal_test.c).  The phone remote's API can run it too: `POST /api/seal?start=1` for the quick test, `2` for the full test, `3` for the feedback check, and `0` to stop, with its progress and result in `/api/state` under `seal`.
+The values are in [`core/audio/seal_test.c`](../../core/audio/seal_test.c).  The phone remote's API can run it too: `POST /api/seal?start=2` for the full test, `3` for the feedback check, and `0` to stop, with its progress and result in `/api/state` under `seal`.
