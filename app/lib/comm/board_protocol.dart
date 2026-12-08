@@ -64,6 +64,7 @@ const fromPhoneUuid = 'efe06e1d-a7ff-4823-bfbb-b3a82ea05849';
 const commVersion = 3;
 const commVersionCommands = 4;
 const commVersionRemote = 2;
+const commVersionShots = 27;     // the SD card's screenshots: GET /api/shots, GET /api/shot, POST /api/shots?del=
 const commVersionDryRecord = 26; // recording the microphone dry (0x0A flag 8), for the HiveSight Guide's own effects
 const commVersionHold = 26;      // HiveMind voice held (0x1F): the unit doesn't talk, direct comms stay up
 const commVersionLease = 25;     // a lease on the toys (0x1E): they stop if it lapses, for HiveSight

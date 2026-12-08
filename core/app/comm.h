@@ -376,8 +376,10 @@
  *      the HiveSight Guide's own effects on the computer; HiveMind voice
  *      held (0x1F, from the phone) for a HiveSight session: the board
  *      doesn't talk, on the server or direct comms, but records, and
- *      direct comms stay up */
-#define COMM_VERSION            26
+ *      direct comms stay up
+ *  27  the SD card's screenshots: GET /api/shots, GET /api/shot, POST
+ *      /api/shots?del= */
+#define COMM_VERSION            27
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
 #define COMM_HEARING_MAX        4

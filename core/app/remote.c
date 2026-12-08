@@ -73,6 +73,14 @@
  *                                     pieces that fit an answer: {"w","h",
  *                                     "n","p","d"}. Piece 0 takes the picture.
  *
+ *     GET  /api/shots                 (the app only) the screenshots on the SD
+ *                                     card: {"present","shots":[names],"more"}
+ *     POST /api/shots?del=<name>      delete one, and answer the same
+ *     GET  /api/shot?f=<name>&p=<piece>[&full=1]   one of them: shrunk to
+ *                                     160 px wide like /api/screen, or with
+ *                                     full=1 a PNG of it, in pieces
+ *                                     ("size" is its length)
+ *
  *     GET  /api/storage               (the app only) the SD card: {"present",
  *                                     "total_kb", "free_kb", "busy" (a file's coming),
  *                                     "result" (what the last delete came to:
@@ -1571,36 +1579,110 @@ static void take_snap(void)
     lv_free(full);
 }
 
-static void write_screen(json_t *j)
+/* One piece of bytes as base64 in {"w","h","n","p","d"}, the pieces that
+ * fit an answer ("size" too, if it isn't 0, for a file) */
+static void write_piece(json_t *j, const uint8_t *bytes, size_t total, int w, int h, int piece, uint32_t file_size)
 {
     static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t room = j->cap > 190 ? (j->cap - 190) / 4 * 3 : 0;
+    size_t size = room < SNAP_PIECE ? room : SNAP_PIECE;
+    size_t pieces = size > 0 ? (total + size - 1) / size : 0;
+    jprintf(j, "{\"w\":%d,\"h\":%d,\"n\":%u,\"p\":%d,\"size\":%u,\"d\":\"", w, h, (unsigned)pieces, piece,
+            (unsigned)file_size);
+    size_t from = piece > 0 ? (size_t)piece * size : 0;
+    size_t to = from + size < total ? from + size : total;
+    for (size_t i = from; bytes != NULL && i < to; i += 3)
+    {
+        uint32_t v = (uint32_t)bytes[i - from] << 16;
+        v |= i + 1 < to ? (uint32_t)bytes[i + 1 - from] << 8 : 0;
+        v |= i + 2 < to ? bytes[i + 2 - from] : 0;
+        char out[5] = { digits[v >> 18], digits[(v >> 12) & 63], i + 1 < to ? digits[(v >> 6) & 63] : '=',
+                        i + 2 < to ? digits[v & 63] : '=', '\0' };
+        jprintf(j, "%s", out);
+    }
+    jprintf(j, "\"}");
+}
+
+static void write_screen(json_t *j)
+{
     int piece = query_int(screen_query, "p", 0);
     if (piece == 0)
     {
         take_snap();
     }
     size_t total = snap != NULL ? (size_t)snap_w * snap_h * 2 : 0;
-    size_t room = j->cap > 160 ? (j->cap - 160) / 4 * 3 : 0;
+    size_t room = j->cap > 190 ? (j->cap - 190) / 4 * 3 : 0;
     size_t size = room < SNAP_PIECE ? room : SNAP_PIECE;
-    size_t pieces = size > 0 ? (total + size - 1) / size : 0;
-    jprintf(j, "{\"w\":%d,\"h\":%d,\"n\":%u,\"p\":%d,\"d\":\"", (int)snap_w, (int)snap_h, (unsigned)pieces, piece);
     size_t from = piece > 0 ? (size_t)piece * size : 0;
-    size_t to = from + size < total ? from + size : total;
-    const uint8_t *bytes = (const uint8_t *)snap;
-    for (size_t i = from; bytes != NULL && i < to; i += 3)
-    {
-        uint32_t v = (uint32_t)bytes[i] << 16;
-        v |= i + 1 < to ? (uint32_t)bytes[i + 1] << 8 : 0;
-        v |= i + 2 < to ? bytes[i + 2] : 0;
-        char out[5] = { digits[v >> 18], digits[(v >> 12) & 63], i + 1 < to ? digits[(v >> 6) & 63] : '=',
-                        i + 2 < to ? digits[v & 63] : '=', '\0' };
-        jprintf(j, "%s", out);
-    }
-    jprintf(j, "\"}");
-    if (to >= total)
+    write_piece(j, snap != NULL && from < total ? (const uint8_t *)snap + from : NULL, total, (int)snap_w, (int)snap_h,
+                piece, 0);
+    if (from + size >= total)
     {
         lv_free(snap);      // the last piece: no need to keep it
         snap = NULL;
+    }
+}
+
+/* ----- The card's screenshots, for the app ----- */
+
+static uint16_t *shot_snap;             // the one being looked at, shrunk
+static int32_t shot_w, shot_h;
+static char shot_name[24];
+static const char *shot_query;
+
+static void write_shots(json_t *j)
+{
+    jprintf(j, "{\"present\":%d,\"shots\":[", storage_save_present() ? 1 : 0);
+    listing_t l = { j, true, false };
+    screenshot_list(list_name, &l);
+    jprintf(j, "],\"more\":%d}", l.full ? 1 : 0);
+}
+
+/* GET /api/shot?f=<name>&p=<piece>[&full=1]: the preview (like /api/screen's
+ * pieces), or the file itself in pieces */
+static void write_shot(json_t *j)
+{
+    char name[24];
+    int piece = query_int(shot_query, "p", 0);
+    if (!query_str(shot_query, "f", name, sizeof(name)))
+    {
+        jprintf(j, "{\"w\":0,\"h\":0,\"n\":0,\"p\":0,\"size\":0,\"d\":\"\"}");
+        return;
+    }
+    size_t room = j->cap > 190 ? (j->cap - 190) / 4 * 3 : 0;
+    size_t size = room < SNAP_PIECE ? room : SNAP_PIECE;
+    if (query_int(shot_query, "full", 0) == 1)
+    {
+        uint32_t file = screenshot_size(name);
+        size_t from = piece > 0 ? (size_t)piece * size : 0;
+        uint8_t *chunk = file > 0 && from < file ? lv_malloc(size) : NULL;
+        int got = chunk != NULL ? screenshot_read(name, (uint32_t)from, chunk, size) : 0;
+        write_piece(j, got > 0 ? chunk : NULL, file, 0, 0, piece, file);
+        lv_free(chunk);
+        return;
+    }
+    if (piece == 0)
+    {
+        lv_free(shot_snap);
+        shot_snap = screenshot_preview(name, &shot_w, &shot_h);
+        snprintf(shot_name, sizeof(shot_name), "%s", name);
+    }
+    else if (shot_snap == NULL || strcmp(name, shot_name) != 0)
+    {
+        // A later piece of one that's been replaced by another's: say so, and
+        // leave the other's alone, which mixing them up wouldn't
+        write_piece(j, NULL, 0, 0, 0, piece, 0);
+        return;
+    }
+    size_t total = shot_snap != NULL ? (size_t)shot_w * shot_h * 2 : 0;
+    size_t from = piece > 0 ? (size_t)piece * size : 0;
+    write_piece(j, shot_snap != NULL && from < total ? (const uint8_t *)shot_snap + from : NULL, total, (int)shot_w,
+                (int)shot_h, piece, 0);
+    if (from + size >= total)
+    {
+        lv_free(shot_snap);
+        shot_snap = NULL;
+        shot_name[0] = '\0';
     }
 }
 
@@ -1650,6 +1732,20 @@ int remote_api(const char *method, const char *target, const char *body, size_t 
             set_hotspot(query);
         }
         write = write_hotspot;
+    }
+    else if (strcmp(path, "/api/shot") == 0)
+    {
+        shot_query = query;
+        write = write_shot;
+    }
+    else if (strcmp(path, "/api/shots") == 0)
+    {
+        char name[24];
+        if (strcmp(method, "POST") == 0 && query_str(query, "del", name, sizeof(name)))
+        {
+            screenshot_delete(name);
+        }
+        write = write_shots;
     }
     else if (strcmp(path, "/api/storage") == 0)
     {
