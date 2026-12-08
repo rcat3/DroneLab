@@ -27,6 +27,10 @@ There are three tests.  Tap the pink line under the title, *< Quick test >*, to 
 
 Tap **Stop** to stop it early, and **Done** to go back to the tests from the results.  While it runs, the sound player and *Play on speaker* are paused, and they come back afterwards.
 
+### From the app
+
+In the app, **Setup → Display unit → General Setup → Seal Test** runs the full test or the feedback check on the unit, says what to do as the display does, and shows the results when it's done.  Tap any result for what it measures, how it's graded and what this run says about your unit, set against the units measured so far.  The app keeps each unit's results apart (told apart by its Bluetooth MAC address), so units are never averaged together: pick a unit from the list, add a comment (sealed or not, who it's for), delete a single run, or delete everything kept for it.  It keeps the last ten runs of each: step through them, and tap **Average of all** for their averages.  **Share the report** sends a text file by email or any app on the phone, and **Save to Downloads** keeps it, for one unit or for all of them.  The report has the app's version, the phone, and each unit's firmware, board, MAC addresses, uptime and battery, so it's what to send when someone has trouble with the sound.
+
 Wear the mask for it: the results are measured on units that were worn, and the quick and full tests need your voice.  On a desk, with nothing in front of the mask, the leak reads about 1.5 dB higher.
 
 <br clear="right">

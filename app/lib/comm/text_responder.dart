@@ -11,6 +11,7 @@ import 'comm_controller.dart';
 import 'conversations.dart';
 import 'message_details.dart';
 import 'mumble_client.dart';
+import 'seal_results.dart';
 
 /// The developer options' text auto responder: the app as a second person,
 /// for testing range and relays alone. Each text heard is echoed back to
@@ -94,7 +95,8 @@ class TextResponder {
 /direct <name>  move to one (Open for the open channel)
 /voice on|off  the voice responder
 /echo on|off  echoing texts
-/heard [reset]  how each voice heard has come: packets, lost, ran dry''';
+/heard [reset]  how each voice heard has come: packets, lost, ran dry
+/sealresults [all|N]  the Seal Test's results: units, then every run as JSON''';
 
   /// Each voice heard, server and direct, since it was first heard or the
   /// last reset: for telling voice lost on the way from voice late in
@@ -121,6 +123,31 @@ class TextResponder {
     return lines.join('\n');
   }
 
+  /// The Seal Test's kept results (seal_results.dart): with no argument, the
+  /// units, each with its comment and how many runs; `all`, or a unit's
+  /// number, adds the runs, one JSON line each (the test's state, as
+  /// core/app/remote.c gives it, and what the unit said about itself).
+  Future<String> _sealResults(String arg) async {
+    final units = await SealHistory.load();
+    if (units.isEmpty) return 'No seal test results kept';
+    final which = arg.toLowerCase();
+    final n = int.tryParse(which);
+    final b = StringBuffer();
+    for (var i = 0; i < units.length; i++) {
+      final u = units[i];
+      final withRuns = which == 'all' || n == i + 1;
+      b.writeln('${i + 1}. ${u.label}  id ${u.id}  ${u.runs.length} run${u.runs.length == 1 ? '' : 's'}'
+          '${u.comment.trim().isEmpty ? '' : '  comment: ${u.comment.trim().replaceAll('\n', ' / ')}'}');
+      if (withRuns) {
+        for (final r in u.runs) {
+          b.writeln(jsonEncode(r.toJson()));
+        }
+      }
+    }
+    if (which.isEmpty) b.write('/sealresults all, or /sealresults N, adds the runs');
+    return b.toString().trimRight();
+  }
+
   /// A command's answer. [command] is the text it came in, if it did.
   Future<String> run(String line, {ConversationEntry? command}) async {
     final words = line.trim().split(RegExp(r'\s+'));
@@ -137,6 +164,9 @@ class TextResponder {
         return _status();
       case '/nearby':
         return _nearby();
+      case '/sealresults':
+        // Only the developer's own adb or socket, not a text someone sends
+        return command != null ? 'Only over adb' : _sealResults(arg);
       case '/heard':
         return _heard(reset: arg.toLowerCase() == 'reset');
       case '/details':

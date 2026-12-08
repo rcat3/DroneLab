@@ -6,12 +6,15 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.net.wifi.WifiNetworkSuggestion
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
@@ -322,6 +325,30 @@ class MainActivity : FlutterActivity() {
                     "manufacturer" to Build.MANUFACTURER,
                     "model" to Build.MODEL,
                 ))
+            } else if (call.method == "saveDownload") {
+                // A file into the Downloads folder, where the owner can find it. Android 10 and later; before that, null
+                if (Build.VERSION.SDK_INT < 29) {
+                    result.success(null)
+                } else {
+                    try {
+                        val name = call.argument<String>("name")!!
+                        val bytes = call.argument<ByteArray>("bytes")!!
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, name)
+                            put(MediaStore.Downloads.MIME_TYPE, call.argument<String>("mime") ?: "application/octet-stream")
+                            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        }
+                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        if (uri == null) {
+                            result.error("save", "Couldn't make the file", null)
+                        } else {
+                            contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            result.success("Downloads/$name")
+                        }
+                    } catch (e: Exception) {
+                        result.error("save", e.message, null)
+                    }
+                }
             } else {
                 result.notImplemented()
             }
