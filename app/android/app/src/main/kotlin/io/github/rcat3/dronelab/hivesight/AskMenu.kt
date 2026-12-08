@@ -182,7 +182,7 @@ class AskMenu(
             w(o.fwd[0] * DIST, o.fwd[1] * DIST, o.fwd[2] * DIST, 3 * i, centre)
             w(o.right[0], o.right[1], o.right[2], 9 * i, axes)
             w(o.up[0], o.up[1], o.up[2], 9 * i + 3, axes)
-            w(-o.fwd[0], -o.fwd[1], -o.fwd[2], 9 * i + 6, axes)
+            w(-o.normal[0], -o.normal[1], -o.normal[2], 9 * i + 6, axes)
             val s = 1f + 0.07f * focusLevel[i]
             half[2 * i] = o.halfW * DIST * s
             half[2 * i + 1] = o.halfH * DIST * s
