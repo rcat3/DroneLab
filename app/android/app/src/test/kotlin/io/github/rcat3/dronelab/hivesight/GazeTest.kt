@@ -46,15 +46,19 @@ class GazeTest {
         assertEquals(g[0].pitch, g[1].pitch, 1e-6f)
         assertTrue(g[0].pitch > g[2].pitch)
         assertEquals(g[0].yaw, g[2].yaw, 1e-6f)
-        assertEquals(-27.0, Math.toDegrees((g[0].yaw - g[1].yaw).toDouble()), 1e-3)
+        assertEquals(-27.0 / cos(g[0].pitch.toDouble()), Math.toDegrees((g[0].yaw - g[1].yaw).toDouble()), 1e-3)
         // three: the last one sits alone in the middle
         val three = opts(3, "grid")
         assertEquals(0.0, Math.toDegrees(three[2].yaw.toDouble()), 1e-3)
         // the whole group moved 30 degrees down, 10 right, and drawn smaller
         val opt = (0 until 4).map { AskedOption(it, "o$it", null, null, null) }
         val moved = GazeLayout.place(opt, "grid", 0f, 0f, 10f, -30f, 0.5f)
-        assertEquals(10.0 - 6.75, Math.toDegrees(moved[0].yaw.toDouble()), 1e-3)
         assertEquals(-30.0 + 3.625, Math.toDegrees(moved[0].pitch.toDouble()), 1e-3)
+        // below level a sideways step is stretched by 1 / cos(pitch), so panels side by side keep their gap on screen
+        assertEquals(10.0 - 6.75 / cos(Math.toRadians(-26.375)), Math.toDegrees(moved[0].yaw.toDouble()), 1e-2)
+        val lowGrid = GazeLayout.place(opt, "grid", 0f, 0f, 0f, -30f, 1f)
+        val apart = Math.toDegrees((lowGrid[3].yaw - lowGrid[2].yaw).toDouble()) * cos(lowGrid[3].pitch.toDouble())
+        assertTrue(apart >= 2 * Math.toDegrees(Math.atan(lowGrid[3].halfW.toDouble())))
         assertTrue(moved[0].halfW < g[0].halfW)
     }
 

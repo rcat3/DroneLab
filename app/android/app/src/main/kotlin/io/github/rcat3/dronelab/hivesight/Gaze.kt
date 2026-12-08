@@ -61,10 +61,14 @@ object GazeLayout {
                 dpitch = -(row - (rows - 1) / 2f) * STACK_STEP_DEG * size
             } else if (layout == "stack") dpitch *= size
             else dyaw *= size
+            val pitch = (base + rad(groupPitch + dpitch + (o.pitch?.toFloat() ?: 0f))).coerceIn(rad(-70f), rad(70f))
+            // Sideways steps are angles round the vertical axis, which cover less of the view the further from level a
+            // panel is (by cos pitch): stretched back, so a lower row of a grid doesn't crowd together
+            val spread = 1f / max(0.3f, cos(pitch))
             GazeOption(
                 o.index,
-                facingYaw + rad(groupYaw + dyaw + (o.yaw?.toFloat() ?: 0f)),
-                (base + rad(groupPitch + dpitch + (o.pitch?.toFloat() ?: 0f))).coerceIn(rad(-70f), rad(70f)),
+                facingYaw + rad(groupYaw + dyaw * spread + (o.yaw?.toFloat() ?: 0f)),
+                pitch,
                 halfW, halfW / 2f,
             )
         }
