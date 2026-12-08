@@ -41,6 +41,23 @@ class GazeTest {
         assertEquals(-5.0, Math.toDegrees(moved[0].pitch.toDouble()), 1e-3)
     }
 
+    @Test fun gridIsTwoAcrossAndTheGroupCanMoveAndShrink() {
+        val g = opts(4, "grid")
+        assertEquals(g[0].pitch, g[1].pitch, 1e-6f)
+        assertTrue(g[0].pitch > g[2].pitch)
+        assertEquals(g[0].yaw, g[2].yaw, 1e-6f)
+        assertEquals(-27.0, Math.toDegrees((g[0].yaw - g[1].yaw).toDouble()), 1e-3)
+        // three: the last one sits alone in the middle
+        val three = opts(3, "grid")
+        assertEquals(0.0, Math.toDegrees(three[2].yaw.toDouble()), 1e-3)
+        // the whole group moved 30 degrees down, 10 right, and drawn smaller
+        val opt = (0 until 4).map { AskedOption(it, "o$it", null, null, null) }
+        val moved = GazeLayout.place(opt, "grid", 0f, 0f, 10f, -30f, 0.5f)
+        assertEquals(10.0 - 6.75, Math.toDegrees(moved[0].yaw.toDouble()), 1e-3)
+        assertEquals(-30.0 + 3.625, Math.toDegrees(moved[0].pitch.toDouble()), 1e-3)
+        assertTrue(moved[0].halfW < g[0].halfW)
+    }
+
     @Test fun lookingFillsTheRingAndPicks() {
         val o = opts(2)
         val g = Gaze(2f)
