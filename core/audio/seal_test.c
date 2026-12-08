@@ -47,7 +47,7 @@ static const float band_hz[SEAL_BAND_COUNT] = { 250, 354, 500, 707, 1000, 1414, 
 // the bands said +12 dB.
 #define SPARE_GOOD_DB       6.0f
 #define SPARE_FAIR_DB       0.0f
-// The quick test only has the whole noise, which averages the bands: this
+// The spare from the whole noise averages the bands: this
 // much is taken off for the band that'll feed back first. On the unsealed
 // housing the whole noise came within 1.2 dB of the worst band.
 #define BROADBAND_PEAK_DB   3.0f
@@ -249,6 +249,10 @@ static void begin_step(void)
 
 void seal_test_start(seal_mode_t mode)
 {
+    if (mode != SEAL_TEST_FULL && mode != SEAL_TEST_FEEDBACK)
+    {
+        return;
+    }
     if (phase != SEAL_IDLE && phase != SEAL_DONE)
     {
         return;
@@ -287,11 +291,6 @@ void seal_test_start(seal_mode_t mode)
             add(STEP_BAND, BAND_S, 1, i);
         }
         add(STEP_LOUD, LOUD_S, 1, 0);
-        add(STEP_VOICE, VOICE_S, 1, 0);
-        break;
-    default:
-        add(STEP_QUIET, QUIET_S, 1, 0);
-        add(STEP_NOISE, NOISE_S, NOISE_SETTLE_S, 0);
         add(STEP_VOICE, VOICE_S, 1, 0);
         break;
     }
@@ -349,7 +348,7 @@ static void print_result(void)
     if (r->worst_band >= 0)
     {
         printf("seal test: Natural should feed back first at %.0f Hz, %+.1f dB over full volume "
-               "(the quick test would say %+.1f dB)\n",
+               "(from the whole noise it would be %+.1f dB)\n",
                r->bands[r->worst_band].hz, r->spare_db, r->broadband_spare_db);
     }
 }
@@ -697,6 +696,6 @@ const char *seal_test_mode_name(seal_mode_t mode)
     case SEAL_TEST_FEEDBACK:
         return "Feedback check";
     default:
-        return "Quick test";
+        return "Seal test";
     }
 }

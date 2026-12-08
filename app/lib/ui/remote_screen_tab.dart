@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../comm/remote_model.dart';
 import 'card_saving.dart';
+import 'screenshots_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -66,7 +67,7 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
       Expanded(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-          children: [
+          children: collapsibleSections('screen', [
             const SectionHeader('Show on the display'),
             if (features.isEmpty)
               const Panel(children: [PanelRow(title: 'Waiting for the unit')])
@@ -75,7 +76,19 @@ class _RemoteScreenTabState extends State<RemoteScreenTab> {
                 for (var f = 0; f < features.length; f++) ..._feature(context, f, features[f], cf, cp),
               ]),
             ...cardPictures(context, model),
-          ],
+            if (model.storageSupported && model.shotsSupported) ...[
+              const SectionHeader('Screenshots'),
+              Panel(children: [
+                PanelRow(
+                  title: 'Screenshots on the SD card',
+                  subtitle: 'Look at them, save them to the phone, or delete them',
+                  leading: const Icon(Icons.screenshot_outlined, color: Kc.pink),
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => ScreenshotsPage(model: model))),
+                ),
+              ]),
+            ],
+          ]),
         ),
       ),
     ]);

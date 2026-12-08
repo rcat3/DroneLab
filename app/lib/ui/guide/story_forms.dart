@@ -888,6 +888,7 @@ class StoryCueEditor extends StatelessWidget {
                 segments: const [
                   ButtonSegment(value: 'row', icon: Icon(Icons.view_column_outlined, size: 18), label: Text('Side by side')),
                   ButtonSegment(value: 'stack', icon: Icon(Icons.view_agenda_outlined, size: 18), label: Text('One above another')),
+                  ButtonSegment(value: 'grid', icon: Icon(Icons.grid_view_outlined, size: 18), label: Text('Grid')),
                 ],
                 selected: {'${ask['layout'] ?? askLayouts.first}'},
                 onSelectionChanged: (s) => edit(() {
@@ -897,6 +898,43 @@ class StoryCueEditor extends StatelessWidget {
                     ask['layout'] = s.first;
                   }
                 }),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (final f in const [
+                    ('pitch', 'Up (°)', 'Negative: lower', askGroupPitchMax),
+                    ('yaw', 'Right (°)', 'Negative: left', askGroupYawMax),
+                  ]) ...[
+                    Expanded(
+                      child: StoryField(
+                        label: f.$2,
+                        value: _num((ask[f.$1] as num?) ?? 0),
+                        helper: f.$3,
+                        error: _askNumberError(ask[f.$1], -f.$4, f.$4),
+                        onChanged: (x) => edit(() {
+                          final n = num.tryParse(x.trim());
+                          if (n == null) return;
+                          n == 0 ? ask.remove(f.$1) : ask[f.$1] = n;
+                        }),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: StoryField(
+                      label: 'Size',
+                      value: _num((ask['size'] as num?) ?? 1),
+                      helper: 'Where they sit, and how big',
+                      error: _askNumberError(ask['size'], askSizeMin, askSizeMax),
+                      onChanged: (x) => edit(() {
+                        final n = num.tryParse(x.trim());
+                        if (n == null) return;
+                        n == 1 ? ask.remove('size') : ask['size'] = n;
+                      }),
+                    ),
+                  ),
+                ],
               ),
               if (tooMany)
                 const Padding(

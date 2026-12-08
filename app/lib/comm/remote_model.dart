@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 
 import 'board_link.dart';
-import 'board_protocol.dart' show StorageResult, commVersionStorage;
+import 'board_protocol.dart' show StorageResult, commVersionShots, commVersionStorage;
 import 'unit_storage.dart';
 
 /// The unit's remote, for the app's own Remote tab: what the board's remote
@@ -317,27 +317,126 @@ class RemoteModel extends ChangeNotifier {
         if (n == 0) return;
         bytes.add(base64Decode(d['d'] as String));
       }
-      final raw = bytes.takeBytes();
-      if (raw.length < w * h * 2) return;
-      final rgba = Uint8List(w * h * 4);
-      for (var i = 0; i < w * h; i++) {
-        final c = raw[2 * i] | (raw[2 * i + 1] << 8);
-        final r = (c >> 11) & 0x1f, g = (c >> 5) & 0x3f, b = c & 0x1f;
-        rgba[4 * i] = (r << 3) | (r >> 2);
-        rgba[4 * i + 1] = (g << 2) | (g >> 4);
-        rgba[4 * i + 2] = (b << 3) | (b >> 2);
-        rgba[4 * i + 3] = 255;
-      }
-      final done = Completer<ui.Image>();
-      ui.decodeImageFromPixels(rgba, w, h, ui.PixelFormat.rgba8888, done.complete);
+      final img = await _image(bytes.takeBytes(), w, h);
+      if (img == null) return;
       screen?.dispose();
-      screen = await done.future;
+      screen = img;
       _lastSnap = DateTime.now();
       notifyListeners();
     } catch (_) {
     } finally {
       _snapping = false;
       _lastSnap ??= DateTime.now();
+    }
+  }
+
+  /// RGB565 little-endian pixels as an image, or null if there aren't enough.
+  Future<ui.Image?> _image(Uint8List raw, int w, int h) async {
+    if (w <= 0 || h <= 0 || raw.length < w * h * 2) return null;
+    final rgba = Uint8List(w * h * 4);
+    for (var i = 0; i < w * h; i++) {
+      final c = raw[2 * i] | (raw[2 * i + 1] << 8);
+      final r = (c >> 11) & 0x1f, g = (c >> 5) & 0x3f, b = c & 0x1f;
+      rgba[4 * i] = (r << 3) | (r >> 2);
+      rgba[4 * i + 1] = (g << 2) | (g >> 4);
+      rgba[4 * i + 2] = (b << 3) | (b >> 2);
+      rgba[4 * i + 3] = 255;
+    }
+    final done = Completer<ui.Image>();
+    ui.decodeImageFromPixels(rgba, w, h, ui.PixelFormat.rgba8888, done.complete);
+    return done.future;
+  }
+
+  // ----- The card's screenshots -----
+
+  bool get shotsSupported => (board.status?.version ?? 0) >= commVersionShots;
+
+  /// The screenshots on the card (shot_0001.bmp and on), and whether there's a card.
+  List<String> shots = const [];
+  bool shotsCard = true;
+  bool _askingShots = false;
+
+  void _takeShots(String body) {
+    final d = jsonDecode(body) as Map<String, dynamic>;
+    shots = [for (final n in (d['shots'] as List? ?? const [])) n as String];
+    shotsCard = d['present'] == 1;
+    notifyListeners();
+  }
+
+  Future<void> refreshShots() async {
+    if (_askingShots || !up || !shotsSupported) return;
+    _askingShots = true;
+    try {
+      final a = await board.request('GET', '/api/shots', '', const Duration(seconds: 10));
+      if (a.status == 200) _takeShots(a.body);
+    } catch (_) {
+    } finally {
+      _askingShots = false;
+    }
+  }
+
+  int _previewGen = 0;
+
+  /// A screenshot shrunk to 160 px wide, or null. Asking for another stops
+  /// this one's, as the unit keeps only one preview at a time.
+  Future<ui.Image?> shotPreview(String name) async {
+    final gen = ++_previewGen;
+    try {
+      final bytes = BytesBuilder();
+      var w = 0, h = 0, n = 1;
+      for (var p = 0; p < n; p++) {
+        if (gen != _previewGen) return null;
+        final a = await board.request(
+            'GET', '/api/shot?f=${Uri.encodeQueryComponent(name)}&p=$p', '', const Duration(seconds: 8));
+        if (a.status != 200) return null;
+        final d = jsonDecode(a.body) as Map<String, dynamic>;
+        w = d['w'] as int;
+        h = d['h'] as int;
+        n = d['n'] as int;
+        if (n == 0) return null;
+        bytes.add(base64Decode(d['d'] as String));
+      }
+      return await _image(bytes.takeBytes(), w, h);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The screenshot's BMP file, in pieces; [progress] gets 0 to 1, and
+  /// [cancelled] says to stop. Null if it didn't all come.
+  Future<Uint8List?> downloadShot(String name, {void Function(double)? progress, bool Function()? cancelled}) async {
+    try {
+      final bytes = BytesBuilder();
+      var n = 1, size = 0;
+      for (var p = 0; p < n; p++) {
+        if (cancelled?.call() == true) return null;
+        final a = await board.request(
+            'GET', '/api/shot?f=${Uri.encodeQueryComponent(name)}&p=$p&full=1', '', const Duration(seconds: 8));
+        if (a.status != 200) return null;
+        final d = jsonDecode(a.body) as Map<String, dynamic>;
+        n = d['n'] as int;
+        size = d['size'] as int;
+        if (n == 0) return null;
+        bytes.add(base64Decode(d['d'] as String));
+        progress?.call((p + 1) / n);
+      }
+      final out = bytes.takeBytes();
+      return out.length == size ? out : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Delete a screenshot from the card. Returns why not, or null.
+  Future<String?> deleteShot(String name) async {
+    try {
+      final a = await board.request(
+          'POST', '/api/shots?del=${Uri.encodeQueryComponent(name)}', '', const Duration(seconds: 10));
+      if (a.status != 200) return 'The unit didn\'t answer';
+      _takeShots(a.body);
+      return shots.contains(name) ? "The unit couldn't delete it" : null;
+    } catch (_) {
+      return 'The unit didn\'t answer';
     }
   }
 

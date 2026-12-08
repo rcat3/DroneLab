@@ -21,7 +21,8 @@ FACT_NAMES = ("name", "toy_count", "toy_level", "battery", "charging", "hour", "
               "session_s", "elapsed", "remaining")
 # A choice put to the viewer (the cue's `ask` block): the icons an option can show, the layouts and the defaults
 STORY_ICONS = ("yes", "no", "left", "right", "up", "down", "door", "heart", "star", "stop", "play", "question")
-ASK_LAYOUTS = ("row", "stack")
+ASK_LAYOUTS = ("row", "stack", "grid")
+ASK_GROUP_YAW_MAX, ASK_GROUP_PITCH_MAX, ASK_SIZE_MIN, ASK_SIZE_MAX = 90, 45, 0.5, 1.5
 ASK_WINDOW_DEFAULT = 8.0
 ASK_DWELL_DEFAULT = 2.0
 ASK_MAX_OPTIONS = 4
@@ -261,7 +262,7 @@ def check_ask(ask: Any, options: list) -> list[str]:
     """What is wrong with a choice's `ask` block and its options' labels, icons and places (empty: nothing)."""
     if not isinstance(ask, dict):
         return ['"ask" is an object']
-    out = [f'"ask" has no field "{k}"' for k in sorted(set(ask) - {"window", "dwell", "layout"})]
+    out = [f'"ask" has no field "{k}"' for k in sorted(set(ask) - {"window", "dwell", "layout", "yaw", "pitch", "size"})]
     w, d, lay = ask.get("window"), ask.get("dwell"), ask.get("layout")
     if w is not None and (not _is_num(w) or w <= 0 or w > 600):
         out.append("The window is a number of seconds, up to 600")
@@ -269,6 +270,13 @@ def check_ask(ask: Any, options: list) -> list[str]:
         out.append("The dwell is a number of seconds, 0.5 to 10")
     if lay is not None and lay not in ASK_LAYOUTS:
         out.append(f"The layout is {' or '.join(ASK_LAYOUTS)}")
+    for k, lim in (("yaw", ASK_GROUP_YAW_MAX), ("pitch", ASK_GROUP_PITCH_MAX)):
+        x = ask.get(k)
+        if x is not None and (not _is_num(x) or abs(x) > lim):
+            out.append(f"The group's {k} is degrees, up to {lim} either way")
+    sz = ask.get("size")
+    if sz is not None and (not _is_num(sz) or sz < ASK_SIZE_MIN or sz > ASK_SIZE_MAX):
+        out.append(f"The size is a number from {ASK_SIZE_MIN} to {ASK_SIZE_MAX}")
     if not options:
         out.append("A choice put to the viewer needs options")
     if len(options) > ASK_MAX_OPTIONS:
@@ -608,6 +616,10 @@ class Asking:
     layout: str
     options: tuple
     cue: dict
+    # The whole group moved yaw degrees right and pitch up from where the layout puts it, drawn size times as big
+    yaw: float = 0.0
+    pitch: float = 0.0
+    size: float = 1.0
 
     def __str__(self):
         return f"ask {_g(self.closes)} dwell={_g(self.dwell)} {self.layout} {' '.join(str(o) for o in self.options)}"
@@ -701,7 +713,7 @@ class Runner:
             end = self.graph.scenes[self.scene].length
             closes = t + window if t + window < end else max(end, t)
             return Asking(t, closes, float(ask.get("dwell", ASK_DWELL_DEFAULT)), ask.get("layout") or ASK_LAYOUTS[0],
-                          shown, cue)
+                          shown, cue, float(ask.get("yaw", 0)), float(ask.get("pitch", 0)), float(ask.get("size", 1)))
         if cue["type"] == "choice":
             o = self._chosen(cue)
             if o is not None and isinstance(o.get("set"), dict):

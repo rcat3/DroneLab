@@ -359,7 +359,7 @@ object Stopped : Step() {
 val STORY_ICONS = listOf("yes", "no", "left", "right", "up", "down", "door", "heart", "star", "stop", "play", "question")
 
 /** How an asked choice's options are arranged in front of the viewer. */
-val ASK_LAYOUTS = listOf("row", "stack")
+val ASK_LAYOUTS = listOf("row", "stack", "grid")
 const val ASK_WINDOW_DEFAULT = 8.0
 const val ASK_DWELL_DEFAULT = 2.0
 
@@ -375,7 +375,11 @@ class AskedOption(val index: Int, val label: String, val icon: String?, val yaw:
  * end, or the scene's if that comes first). The player shows them, and calls [StoryRunner.answer] with the one picked,
  * or [StoryRunner.timeout] when nothing is by [closes] or the scene ends.
  */
-class Asking(val t: Double, val closes: Double, val dwell: Double, val layout: String, val options: List<AskedOption>, val cue: JSONObject) : Step() {
+class Asking(
+    val t: Double, val closes: Double, val dwell: Double, val layout: String, val options: List<AskedOption>, val cue: JSONObject,
+    /** The whole group moved [yaw] degrees right and [pitch] up from where the layout puts it, and drawn [size] times as big. */
+    val yaw: Double = 0.0, val pitch: Double = 0.0, val size: Double = 1.0,
+) : Step() {
     val window get() = closes - t
     override fun toString() = "ask ${fmt(closes)} dwell=${fmt(dwell)} $layout ${options.joinToString(" ")}"
 }
@@ -463,7 +467,8 @@ class StoryRunner(val story: Story, @Volatile var facts: Map<String, Any?> = emp
                 val end = current.length
                 val closes = if (t + window < end) t + window else maxOf(end, t)
                 return Asking(t, closes, if (ask.has("dwell")) ask.getDouble("dwell") else ASK_DWELL_DEFAULT,
-                    ask.optString("layout").ifEmpty { ASK_LAYOUTS.first() }, shown, cue)
+                    ask.optString("layout").ifEmpty { ASK_LAYOUTS.first() }, shown, cue,
+                    ask.optDouble("yaw", 0.0), ask.optDouble("pitch", 0.0), ask.optDouble("size", 1.0))
             }
             return act(StoryAction.parse(cue.getJSONObject("default")), t)
         }
