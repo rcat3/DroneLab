@@ -62,6 +62,23 @@ class GazeTest {
         assertTrue(moved[0].halfW < g[0].halfW)
     }
 
+    @Test fun panelsOfAGroupAreTurnedTheSameWay() {
+        val opt = (0 until 4).map { AskedOption(it, "o$it", null, null, null) }
+        val g = GazeLayout.place(opt, "grid", 0f, 0f, 0f, -30f, 1f)
+        for (o in g) {
+            for (k in 0..2) {
+                assertEquals(g[0].right[k], o.right[k], 1e-6f)
+                assertEquals(g[0].up[k], o.up[k], 1e-6f)
+                assertEquals(g[0].normal[k], o.normal[k], 1e-6f)
+            }
+        }
+        // each panel is still hit where it is drawn: looking at its centre
+        for (o in g) {
+            val gz = Gaze(1f, 0f)
+            assertEquals(o.index, gz.update(1.1f, o.fwd, g))
+        }
+    }
+
     @Test fun lookingFillsTheRingAndPicks() {
         val o = opts(2)
         val g = Gaze(2f)

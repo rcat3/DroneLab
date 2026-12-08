@@ -13,11 +13,20 @@ import kotlin.math.tan
  * "north" the way the viewer faced at the last recenter.
  */
 
-/** One option on offer, a flat panel facing the viewer: [fwd] is the direction to its centre, [right] and [up] its axes (unit vectors); [halfW] and [halfH] are tan of half its angle. */
-class GazeOption(val index: Int, val yaw: Float, val pitch: Float, val halfW: Float, val halfH: Float) {
+/**
+ * One option on offer, a flat panel: [fwd] is the direction to its centre; [right], [up] and [normal] (unit vectors) are its
+ * frame, which comes from [frameYaw] and [framePitch] (the way the whole group faces), so that every panel of a group is
+ * turned the same way and the edges line up, instead of each leaning toward its own centre. [halfW] and [halfH] are tan
+ * of half its angle.
+ */
+class GazeOption(
+    val index: Int, val yaw: Float, val pitch: Float, val halfW: Float, val halfH: Float,
+    frameYaw: Float = yaw, framePitch: Float = pitch,
+) {
     val fwd = floatArrayOf((sin(yaw) * cos(pitch)), (cos(yaw) * cos(pitch)), sin(pitch))
-    val right = floatArrayOf(cos(yaw), -sin(yaw), 0f)
-    val up = floatArrayOf(-sin(yaw) * sin(pitch), -cos(yaw) * sin(pitch), cos(pitch))
+    val normal = floatArrayOf((sin(frameYaw) * cos(framePitch)), (cos(frameYaw) * cos(framePitch)), sin(framePitch))
+    val right = floatArrayOf(cos(frameYaw), -sin(frameYaw), 0f)
+    val up = floatArrayOf(-sin(frameYaw) * sin(framePitch), -cos(frameYaw) * sin(framePitch), cos(framePitch))
 }
 
 object GazeLayout {
@@ -70,6 +79,7 @@ object GazeLayout {
                 facingYaw + rad(groupYaw + dyaw * spread + (o.yaw?.toFloat() ?: 0f)),
                 pitch,
                 halfW, halfW / 2f,
+                facingYaw + rad(groupYaw), (base + rad(groupPitch)).coerceIn(rad(-70f), rad(70f)),
             )
         }
     }
@@ -102,10 +112,15 @@ class Gaze(val dwell: Float, val lockout: Float = 0.7f) {
 
     /** Whether the look is on [o] (a little more generously for the one it is already on, so the edge doesn't flicker). */
     private fun inside(g: FloatArray, o: GazeOption, slack: Float): Boolean {
-        val f = g[0] * o.fwd[0] + g[1] * o.fwd[1] + g[2] * o.fwd[2]
-        if (f <= 0.1f) return false
-        val tx = (g[0] * o.right[0] + g[1] * o.right[1] + g[2] * o.right[2]) / f
-        val ty = (g[0] * o.up[0] + g[1] * o.up[1] + g[2] * o.up[2]) / f
+        val gn = g[0] * o.normal[0] + g[1] * o.normal[1] + g[2] * o.normal[2]
+        if (gn <= 0.1f) return false
+        // where the look meets the panel's plane (through its centre, facing along its normal), measured from the centre
+        val k = (o.fwd[0] * o.normal[0] + o.fwd[1] * o.normal[1] + o.fwd[2] * o.normal[2]) / gn
+        val px = g[0] * k - o.fwd[0]
+        val py = g[1] * k - o.fwd[1]
+        val pz = g[2] * k - o.fwd[2]
+        val tx = px * o.right[0] + py * o.right[1] + pz * o.right[2]
+        val ty = px * o.up[0] + py * o.up[1] + pz * o.up[2]
         return abs(tx) <= o.halfW * slack && abs(ty) <= o.halfH * slack
     }
 
