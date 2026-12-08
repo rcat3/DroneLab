@@ -13,11 +13,20 @@ import kotlin.math.tan
  * "north" the way the viewer faced at the last recenter.
  */
 
-/** One option on offer, a flat panel facing the viewer: [fwd] is the direction to its centre, [right] and [up] its axes (unit vectors); [halfW] and [halfH] are tan of half its angle. */
-class GazeOption(val index: Int, val yaw: Float, val pitch: Float, val halfW: Float, val halfH: Float) {
+/**
+ * One option on offer, a flat panel: [fwd] is the direction to its centre; [right], [up] and [normal] (unit vectors) are its
+ * frame, which comes from [frameYaw] and [framePitch] (the way the whole group faces), so that every panel of a group is
+ * turned the same way and the edges line up, instead of each leaning toward its own centre. [halfW] and [halfH] are tan
+ * of half its angle.
+ */
+class GazeOption(
+    val index: Int, val yaw: Float, val pitch: Float, val halfW: Float, val halfH: Float,
+    frameYaw: Float = yaw, framePitch: Float = pitch,
+) {
     val fwd = floatArrayOf((sin(yaw) * cos(pitch)), (cos(yaw) * cos(pitch)), sin(pitch))
-    val right = floatArrayOf(cos(yaw), -sin(yaw), 0f)
-    val up = floatArrayOf(-sin(yaw) * sin(pitch), -cos(yaw) * sin(pitch), cos(pitch))
+    val normal = floatArrayOf((sin(frameYaw) * cos(framePitch)), (cos(frameYaw) * cos(framePitch)), sin(framePitch))
+    val right = floatArrayOf(cos(frameYaw), -sin(frameYaw), 0f)
+    val up = floatArrayOf(-sin(frameYaw) * sin(framePitch), -cos(frameYaw) * sin(framePitch), cos(framePitch))
 }
 
 object GazeLayout {
@@ -25,31 +34,52 @@ object GazeLayout {
     private const val ROW_SPAN_DEG = 70f
     private const val ROW_STEP_DEG = 27f
     private const val STACK_STEP_DEG = 14.5f
+
+    /** A grid is two across, and rows as close as a stack's. */
+    private const val GRID_STEP_DEG = 27f
     private const val MAX_HALF_W_DEG = 12f
 
     /** How far up or down from level the options may sit, whatever way the viewer looks when they appear. */
     private const val MAX_PITCH_DEG = 20f
 
     /**
-     * Where [options] sit for a viewer facing [facingYaw], [facingPitch] (radians): a `row` (left to right) or a `stack`
-     * (top down) centred on the way they face, each moved by its own `yaw` and `pitch` (degrees) if it has them.
-     * Panels are twice as wide as high.
+     * Where [options] sit for a viewer facing [facingYaw], [facingPitch] (radians): a `row` (left to right), a `stack`
+     * (top down) or a `grid` (two across, filled left to right then down; a last one on its own is centred), centred on
+     * the way they face, then the whole group moved [groupYaw] right and [groupPitch] up (degrees) and drawn [size] times
+     * as big, and each option moved by its own `yaw` and `pitch` (degrees) if it has them. Panels are twice as wide as high.
      */
-    fun place(options: List<AskedOption>, layout: String, facingYaw: Float, facingPitch: Float): List<GazeOption> {
+    fun place(
+        options: List<AskedOption>, layout: String, facingYaw: Float, facingPitch: Float,
+        groupYaw: Float = 0f, groupPitch: Float = 0f, size: Float = 1f,
+    ): List<GazeOption> {
         val n = options.size
-        val step = if (layout == "stack") 0f else if (n > 1) min(ROW_STEP_DEG, ROW_SPAN_DEG / (n - 1)) else 0f
-        val halfWDeg = if (layout == "stack" || n == 1) MAX_HALF_W_DEG else min(MAX_HALF_W_DEG, 0.45f * step)
+        val grid = layout == "grid" && n > 1
+        val step = if (layout == "stack" || grid) 0f else if (n > 1) min(ROW_STEP_DEG, ROW_SPAN_DEG / (n - 1)) else 0f
+        val halfWDeg = (if (layout == "stack" || n == 1) MAX_HALF_W_DEG else if (grid) min(MAX_HALF_W_DEG, 0.45f * GRID_STEP_DEG) else min(MAX_HALF_W_DEG, 0.45f * step)) * size
         val halfW = tan(Math.toRadians(halfWDeg.toDouble())).toFloat()
         val base = facingPitch.coerceIn(rad(-MAX_PITCH_DEG), rad(MAX_PITCH_DEG))
+        val rows = (n + 1) / 2
         return options.mapIndexed { i, o ->
             val k = i - (n - 1) / 2f
-            val dyaw = if (layout == "stack") 0f else k * step
-            val dpitch = if (layout == "stack") -k * STACK_STEP_DEG else 0f
+            var dyaw = if (layout == "stack" || grid) 0f else k * step
+            var dpitch = if (layout == "stack") -k * STACK_STEP_DEG else 0f
+            if (grid) {
+                val row = i / 2
+                val inRow = if (row == rows - 1 && n % 2 == 1) 1 else 2
+                dyaw = if (inRow == 1) 0f else (if (i % 2 == 0) -0.5f else 0.5f) * GRID_STEP_DEG * size
+                dpitch = -(row - (rows - 1) / 2f) * STACK_STEP_DEG * size
+            } else if (layout == "stack") dpitch *= size
+            else dyaw *= size
+            val pitch = (base + rad(groupPitch + dpitch + (o.pitch?.toFloat() ?: 0f))).coerceIn(rad(-70f), rad(70f))
+            // Sideways steps are angles round the vertical axis, which cover less of the view the further from level a
+            // panel is (by cos pitch): stretched back, so a lower row of a grid doesn't crowd together
+            val spread = 1f / max(0.3f, cos(pitch))
             GazeOption(
                 o.index,
-                facingYaw + rad(dyaw + (o.yaw?.toFloat() ?: 0f)),
-                (base + rad(dpitch + (o.pitch?.toFloat() ?: 0f))).coerceIn(rad(-70f), rad(70f)),
+                facingYaw + rad(groupYaw + dyaw * spread + (o.yaw?.toFloat() ?: 0f)),
+                pitch,
                 halfW, halfW / 2f,
+                facingYaw + rad(groupYaw), (base + rad(groupPitch)).coerceIn(rad(-70f), rad(70f)),
             )
         }
     }
@@ -82,10 +112,15 @@ class Gaze(val dwell: Float, val lockout: Float = 0.7f) {
 
     /** Whether the look is on [o] (a little more generously for the one it is already on, so the edge doesn't flicker). */
     private fun inside(g: FloatArray, o: GazeOption, slack: Float): Boolean {
-        val f = g[0] * o.fwd[0] + g[1] * o.fwd[1] + g[2] * o.fwd[2]
-        if (f <= 0.1f) return false
-        val tx = (g[0] * o.right[0] + g[1] * o.right[1] + g[2] * o.right[2]) / f
-        val ty = (g[0] * o.up[0] + g[1] * o.up[1] + g[2] * o.up[2]) / f
+        val gn = g[0] * o.normal[0] + g[1] * o.normal[1] + g[2] * o.normal[2]
+        if (gn <= 0.1f) return false
+        // where the look meets the panel's plane (through its centre, facing along its normal), measured from the centre
+        val k = (o.fwd[0] * o.normal[0] + o.fwd[1] * o.normal[1] + o.fwd[2] * o.normal[2]) / gn
+        val px = g[0] * k - o.fwd[0]
+        val py = g[1] * k - o.fwd[1]
+        val pz = g[2] * k - o.fwd[2]
+        val tx = px * o.right[0] + py * o.right[1] + pz * o.right[2]
+        val ty = px * o.up[0] + py * o.up[1] + pz * o.up[2]
         return abs(tx) <= o.halfW * slack && abs(ty) <= o.halfH * slack
     }
 

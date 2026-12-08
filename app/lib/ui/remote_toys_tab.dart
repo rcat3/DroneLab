@@ -60,7 +60,7 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
       Expanded(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          children: [
+          children: collapsibleSections('toys', [
             const SectionHeader('Channels'),
             if (controls.isEmpty)
               const Panel(children: [PanelRow(title: 'Nothing connected yet', subtitle: 'Search for toys below')])
@@ -133,7 +133,7 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
               icon: Icon(s['scan'] == 1 ? Icons.stop : Icons.search),
               label: Text(s['scan'] == 1 ? 'Searching… tap to stop' : 'Search'),
             ),
-          ],
+          ]),
         ),
       ),
       // Docked, so it's always there, and reacts the moment it's touched

@@ -11,6 +11,7 @@ import '../comm/board_link.dart';
 import '../comm/board_protocol.dart';
 import '../comm/comm_controller.dart';
 import 'people.dart';
+import 'seal_test_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -233,6 +234,19 @@ class _DisplayUnitPageState extends State<DisplayUnitPage> {
         _displayPanel(d),
         const SectionHeader('WiFi hotspot remote'),
         _hotspotPanel(d),
+        if (widget.comm.boardSettings?.hasSpeaker ?? true) ...[
+          const SectionHeader('Seal Test'),
+          Panel(children: [
+            PanelRow(
+              leading: const Icon(Icons.graphic_eq, color: Kc.pink),
+              title: 'Seal Test',
+              subtitle: 'Check the speaker housing for feedback, and send a report',
+              trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => SealTestPage(comm: widget.comm))),
+            ),
+          ]),
+        ],
       ]);
     }
     return Scaffold(

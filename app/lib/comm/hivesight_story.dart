@@ -31,9 +31,9 @@
 /// default, ask?}`: at its time the first option whose condition holds is taken, otherwise the default, which a
 /// choice must have.
 ///
-/// A choice with an `ask {window?, dwell?, layout?}` block is put to the viewer instead: every option whose condition
-/// holds is shown (its `label` and/or `icon`, laid out as a `row` or a `stack` in front of the viewer, optionally
-/// moved by `yaw`/`pitch` degrees) and the viewer picks one by looking at it for `dwell` seconds (or a button). The scene
+/// A choice with an `ask {window?, dwell?, layout?, yaw?, pitch?, size?}` block is put to the viewer instead: every option whose condition
+/// holds is shown (its `label` and/or `icon`, laid out as a `row`, a `stack` or a two-across `grid` in front of the viewer; the
+/// block's `yaw`/`pitch` degrees move the whole group and `size` scales it, and an option's own `yaw`/`pitch` move it) and the viewer picks one by looking at it for `dwell` seconds (or a button). The scene
 /// plays on meanwhile; when `window` seconds pass (or the scene ends first) the default is taken. [StoryRunner.cue]
 /// gives an [Asking] for such a choice, and the player tells the runner [StoryRunner.answer] or [StoryRunner.timeout].
 library;
@@ -84,7 +84,10 @@ Map<String, Object?> storyFacts(VarsFacts f) => {
 const storyIcons = ['yes', 'no', 'left', 'right', 'up', 'down', 'door', 'heart', 'star', 'stop', 'play', 'question'];
 
 /// How an asked choice's options are arranged in front of the viewer.
-const askLayouts = ['row', 'stack'];
+const askLayouts = ['row', 'stack', 'grid'];
+
+/// How far an asked choice's whole group may be moved (degrees, either way) and how big it may be drawn.
+const askGroupYawMax = 90.0, askGroupPitchMax = 45.0, askSizeMin = 0.5, askSizeMax = 1.5;
 
 /// An asked choice's defaults: how long the options stay up, and how long the viewer must look to pick one.
 const askWindowDefault = 8.0;
@@ -500,12 +503,18 @@ class StoryGraph {
     final ask = e['ask'];
     if (ask is! Map) return bad('"ask" is an object');
     for (final k in ask.keys) {
-      if (!const {'window', 'dwell', 'layout'}.contains(k)) bad('"ask" has no field "$k"');
+      if (!const {'window', 'dwell', 'layout', 'yaw', 'pitch', 'size'}.contains(k)) bad('"ask" has no field "$k"');
     }
     final w = ask['window'], d = ask['dwell'], l = ask['layout'];
     if (w != null && (w is! num || w <= 0 || w > 600)) bad('The window is a number of seconds, up to 600');
     if (d != null && (d is! num || d < 0.5 || d > 10)) bad('The dwell is a number of seconds, 0.5 to 10');
     if (l != null && !askLayouts.contains(l)) bad('The layout is ${askLayouts.join(' or ')}');
+    for (final (k, lim) in [('yaw', askGroupYawMax), ('pitch', askGroupPitchMax)]) {
+      final x = ask[k];
+      if (x != null && (x is! num || x.abs() > lim)) bad('The group\'s $k is degrees, up to ${lim.round()} either way');
+    }
+    final sz = ask['size'];
+    if (sz != null && (sz is! num || sz < askSizeMin || sz > askSizeMax)) bad('The size is a number from $askSizeMin to $askSizeMax');
     if (opts.isEmpty) bad('A choice put to the viewer needs options');
     if (opts.length > askMaxOptions) bad('A choice put to the viewer has at most $askMaxOptions options');
     for (final o in opts) {
@@ -609,7 +618,9 @@ class Asking extends StoryStep {
   final String layout;
   final List<AskedOption> options;
   final Map<String, dynamic> cue;
-  const Asking(this.t, this.closes, this.dwell, this.layout, this.options, this.cue);
+  /// The whole group moved [yaw] degrees right and [pitch] up from where the layout puts it, drawn [size] times as big.
+  final double yaw, pitch, size;
+  const Asking(this.t, this.closes, this.dwell, this.layout, this.options, this.cue, {this.yaw = 0, this.pitch = 0, this.size = 1});
 
   /// The seconds the options stay up for.
   double get window => closes - t;
@@ -743,6 +754,9 @@ class StoryRunner {
           ask['layout'] as String? ?? askLayouts.first,
           shown,
           cue,
+          yaw: (ask['yaw'] as num?)?.toDouble() ?? 0,
+          pitch: (ask['pitch'] as num?)?.toDouble() ?? 0,
+          size: (ask['size'] as num?)?.toDouble() ?? 1,
         );
       }
       return act(StoryAction.fromJson(cue['default']), t: t);
