@@ -1,0 +1,385 @@
+/// Box-neutral e-stim presets (estim_presets.json) and the generator that plays
+/// one as the Coyote's pulse data: per channel four 25 ms pairs of frequency
+/// (wire 10..240) and intensity (0..100) for every 100 ms.
+///
+/// The generator makes the shape only. How strong the box is set is the
+/// engine's job (see estim_calibration.dart), so nothing here can get past the
+/// wearer's maximum. Everything is deterministic from the preset, the effect
+/// value and the seed, so the golden tests (test/estim_cases.json) can pin it
+/// and a C port can run the same cases.
+///
+/// Lane values are 0..1 inside the preset's range; times are in seconds. A
+/// preset is a list of stages that play in turn and loop. A stage has a lane per
+/// value (freq, level, gate) for each channel: "both" is the base, "A" and "B"
+/// change it (a lane that names a "shape" replaces the base lane, otherwise its
+/// fields are merged into it). The effect value (0..1, the multi-adjust knob of
+/// the MK-312) moves the numbers the preset's "effect" list names, between its
+/// at0 and at1: it multiplies them, or with "op": "set" replaces them.
+library;
+
+import 'dart:convert';
+import 'dart:math' as math;
+
+/// An app frequency (10..1000) as the box's wire value (10..240).
+int estimFreqToWire(num f) {
+  final v = f.clamp(10, 1000).toDouble();
+  final w = v <= 100 ? v : (v <= 600 ? (v - 100) / 5 + 100 : (v - 600) / 10 + 200);
+  return w.round().clamp(10, 240);
+}
+
+/// 100 ms of pulses: four (frequency, intensity) pairs per channel.
+class EstimFrame {
+  final List<int> aFreq, aInt, bFreq, bInt;
+  const EstimFrame(this.aFreq, this.aInt, this.bFreq, this.bInt);
+
+  /// [frequency, intensity] per 25 ms step, for the channel 'A' or 'B'.
+  List<List<int>> channel(String ch) {
+    final f = ch == 'A' ? aFreq : bFreq, i = ch == 'A' ? aInt : bInt;
+    return [for (var k = 0; k < 4; k++) [f[k], i[k]]];
+  }
+}
+
+class _Effect {
+  final String target; // 'lane.field', or 'stage.dur'
+  final bool set;
+  final double at0, at1;
+  final int? stage;
+  final String? ch;
+  _Effect(Map m)
+    : target = m['target'] as String,
+      set = m['op'] == 'set',
+      at0 = (m['at0'] as num).toDouble(),
+      at1 = (m['at1'] as num).toDouble(),
+      stage = m['stage'] as int?,
+      ch = m['ch'] as String?;
+}
+
+class _Stage {
+  final Object? dur; // number, [min, max] or null for "until the preset ends"
+  final Map<String, Map<String, Map<String, dynamic>>> lanes; // channel -> lane -> spec
+  _Stage(this.dur, this.lanes);
+}
+
+/// One preset, parsed.
+class EstimPreset {
+  final String id, name;
+  final int? mk312Mode;
+  final double freqLo, freqHi, levelLo, levelHi;
+  final double effectDefault;
+  final List<_Effect> _effects;
+  final List<_Stage> _stages;
+  final List<String>? pickIds;
+  final List<double>? pickHold;
+
+  EstimPreset._(this.id, this.name, this.mk312Mode, this.freqLo, this.freqHi, this.levelLo, this.levelHi, this.effectDefault,
+      this._effects, this._stages, this.pickIds, this.pickHold);
+
+  factory EstimPreset.parse(Map m) {
+    final range = (m['range'] as Map?) ?? const {};
+    List<double> r(String k, List<double> d) => range[k] == null ? d : [for (final x in range[k] as List) (x as num).toDouble()];
+    final f = r('freq', [50, 150]), l = r('level', [0, 1]);
+    final stages = <_Stage>[];
+    for (final s in (m['stages'] as List?) ?? const []) {
+      s as Map;
+      final lanes = <String, Map<String, Map<String, dynamic>>>{'A': {}, 'B': {}};
+      final both = (s['both'] as Map?) ?? const {};
+      for (final ch in ['A', 'B']) {
+        final over = (s[ch] as Map?) ?? const {};
+        for (final lane in {...both.keys, ...over.keys}) {
+          final b = both[lane] == null ? <String, dynamic>{} : Map<String, dynamic>.from(both[lane] as Map);
+          final o = over[lane] == null ? <String, dynamic>{} : Map<String, dynamic>.from(over[lane] as Map);
+          lanes[ch]![lane as String] = o.containsKey('shape') ? o : {...b, ...o};
+        }
+      }
+      stages.add(_Stage(s['dur'], lanes));
+    }
+    final pick = m['pick'] as Map?;
+    return EstimPreset._(
+      m['id'] as String,
+      m['name'] as String,
+      m['mk312_mode'] as int?,
+      f[0], f[1], l[0], l[1],
+      0.5,
+      [for (final e in (m['effect'] as List?) ?? const []) _Effect(e as Map)],
+      stages,
+      pick == null ? null : [for (final x in pick['ids'] as List) x as String],
+      pick == null ? null : [for (final x in pick['hold'] as List) (x as num).toDouble()],
+    );
+  }
+}
+
+/// All the presets, in list order.
+class EstimLibrary {
+  final List<EstimPreset> presets;
+  final Map<String, EstimPreset> _byId;
+  EstimLibrary(this.presets) : _byId = {for (final p in presets) p.id: p};
+
+  factory EstimLibrary.parse(String json) =>
+      EstimLibrary([for (final p in (jsonDecode(json) as Map)['presets'] as List) EstimPreset.parse(p as Map)]);
+
+  EstimPreset? operator [](String id) => _byId[id];
+
+  /// A generator for [id], at [effect] (0..1; null for the preset's default).
+  EstimGenerator generator(String id, {double? effect, int seed = 1}) {
+    final p = _byId[id];
+    if (p == null) throw ArgumentError('no preset $id');
+    return EstimGenerator._(this, p, effect ?? p.effectDefault, _Rng(seed));
+  }
+}
+
+class _Rng {
+  int _s;
+  _Rng(int seed) : _s = (seed * 2654435761 + 1) & 0xFFFFFFFF {
+    if (_s == 0) _s = 1;
+    for (var i = 0; i < 4; i++) {
+      next();
+    }
+  }
+
+  /// xorshift32, 0 up to but not including 1.
+  double next() {
+    var x = _s;
+    x ^= (x << 13) & 0xFFFFFFFF;
+    x ^= x >> 17;
+    x ^= (x << 5) & 0xFFFFFFFF;
+    _s = x & 0xFFFFFFFF;
+    return _s / 4294967296.0;
+  }
+
+  double between(double a, double b) => a + (b - a) * next();
+}
+
+/// Looks up a lane's numbers with the effect applied.
+class _Src {
+  final EstimGenerator g;
+  final int stage;
+  final String ch, lane;
+  final Map<String, dynamic> spec;
+  _Src(this.g, this.stage, this.ch, this.lane, this.spec);
+
+  double _fx(String field, double x) => g._applyEffect('$lane.$field', stage, ch, x);
+
+  /// A single number field.
+  double n(String field, double def) {
+    final v = spec[field];
+    return _fx(field, v is num ? v.toDouble() : (v is List ? (v[0] as num).toDouble() : def));
+  }
+
+  /// A number or [min, max] field, as a random draw.
+  double draw(String field, double def) {
+    final v = spec[field];
+    if (v is List) return g._rng.between(_fx(field, (v[0] as num).toDouble()), _fx(field, (v[1] as num).toDouble()));
+    return _fx(field, v is num ? v.toDouble() : def);
+  }
+
+  String? str(String field) => spec[field] as String?;
+}
+
+abstract class _Lane {
+  double step(double dt);
+}
+
+class _Steady extends _Lane {
+  final _Src s;
+  _Steady(this.s);
+  @override
+  double step(double dt) => s.n('v', 0.5);
+}
+
+class _Tri extends _Lane {
+  final _Src s;
+  double phase = 0;
+  _Tri(this.s);
+  @override
+  double step(double dt) {
+    phase += dt / math.max(s.n('period', 4), 0.05);
+    final f = phase - phase.floorToDouble();
+    final t = 1 - (1 - 2 * f).abs();
+    final lo = s.n('min', 0), hi = s.n('max', 1);
+    return lo + (hi - lo) * t;
+  }
+}
+
+class _Ramp extends _Lane {
+  final _Src s;
+  final double stageDur;
+  double prog = 0;
+  int dir = 1;
+  _Ramp(this.s, this.stageDur);
+  @override
+  double step(double dt) {
+    final dur = math.max(s.spec.containsKey('dur') ? s.n('dur', 10) : (stageDur.isFinite ? stageDur : 10), 0.05);
+    prog += dir * dt / dur;
+    final end = s.str('end') ?? 'hold';
+    if (prog >= 1 || prog <= 0) {
+      if (end == 'loop') {
+        prog -= prog.floorToDouble();
+      } else if (end == 'reverse') {
+        dir = -dir;
+        prog = prog.clamp(0.0, 1.0);
+      } else {
+        prog = prog.clamp(0.0, 1.0);
+      }
+    }
+    final a = s.n('from', 0), b = s.n('to', 1);
+    return a + (b - a) * prog;
+  }
+}
+
+class _Random extends _Lane {
+  final _Src s;
+  double cur = 0, target = 0, left = 0, hold = 1;
+  _Random(this.s) {
+    cur = _pick();
+    target = _pick();
+    hold = left = _hold();
+  }
+  double _pick() => s.g._rng.between(s.n('min', 0), s.n('max', 1));
+  double _hold() => math.max(s.draw('hold', 1), 0.05);
+  @override
+  double step(double dt) {
+    left -= dt;
+    if (left <= 0) {
+      cur = target;
+      target = _pick();
+      hold = left = _hold();
+    }
+    return s.spec['smooth'] == true ? cur + (target - cur) * (1 - left / hold) : cur;
+  }
+}
+
+/// 1 while a channel is on, 0 while its gate is off.
+class _Gate {
+  final _Src? s;
+  bool on = true;
+  double left = 0;
+  _Gate(this.s) {
+    if (s != null) {
+      on = s!.str('start') != 'off';
+      left = _len();
+    }
+  }
+  double _len() => math.max(s!.draw(on ? 'on' : 'off', 1), 0.025);
+  bool step(double dt) {
+    if (s == null) return true;
+    left -= dt;
+    while (left <= 0) {
+      on = !on;
+      left += _len();
+    }
+    return on;
+  }
+}
+
+class _Chan {
+  final _Lane freq, level;
+  final _Gate gate;
+  _Chan(this.freq, this.level, this.gate);
+}
+
+/// Plays one preset, 100 ms a call to [next], from its start.
+class EstimGenerator {
+  final EstimLibrary _lib;
+  final EstimPreset preset;
+  double _effect;
+  final _Rng _rng;
+  int _stage = 0;
+  double _stageLeft = double.infinity;
+  Map<String, _Chan> _chans = {};
+  EstimGenerator? _sub;
+  double _subLeft = 0;
+
+  EstimGenerator._(this._lib, this.preset, this._effect, this._rng) {
+    if (preset.pickIds != null) {
+      _pickNext();
+    } else {
+      _enter(0);
+    }
+  }
+
+  /// The effect value, 0..1; takes hold from the next call, without a jump in a running wave.
+  double get effect => _effect;
+  set effect(double e) {
+    _effect = e.clamp(0.0, 1.0);
+    _sub?.effect = _effect;
+  }
+
+  double _applyEffect(String target, int stage, String ch, double x) {
+    var v = x;
+    for (final e in preset._effects) {
+      if (e.target != target || (e.stage != null && e.stage != stage) || (e.ch != null && e.ch != ch)) continue;
+      final k = e.at0 + (e.at1 - e.at0) * _effect;
+      v = e.set ? k : v * k;
+    }
+    return v;
+  }
+
+  double _draw(Object? raw, int stage) {
+    if (raw == null) return double.infinity;
+    if (raw is List) {
+      return _rng.between(_applyEffect('stage.dur', stage, '', (raw[0] as num).toDouble()),
+          _applyEffect('stage.dur', stage, '', (raw[1] as num).toDouble()));
+    }
+    return _applyEffect('stage.dur', stage, '', (raw as num).toDouble());
+  }
+
+  void _enter(int i) {
+    _stage = i;
+    final st = preset._stages[i];
+    _stageLeft = _draw(st.dur, i);
+    _chans = {};
+    for (final ch in ['A', 'B']) {
+      final lanes = st.lanes[ch]!;
+      _Lane build(String name, double def) {
+        final spec = lanes[name] ?? {'shape': 'steady', 'v': def};
+        final src = _Src(this, i, ch, name, spec);
+        switch (spec['shape']) {
+          case 'tri':
+            return _Tri(src);
+          case 'ramp':
+            return _Ramp(src, _stageLeft);
+          case 'random':
+            return _Random(src);
+          default:
+            return _Steady(src);
+        }
+      }
+
+      final g = lanes['gate'];
+      _chans[ch] = _Chan(build('freq', 0.5), build('level', 1), _Gate(g == null ? null : _Src(this, i, ch, 'gate', g)));
+    }
+  }
+
+  void _pickNext() {
+    final ids = preset.pickIds!;
+    final id = ids[(_rng.next() * ids.length).floor().clamp(0, ids.length - 1)];
+    _sub = _lib.generator(id, effect: _effect, seed: (_rng.next() * 1e6).floor() + 1);
+    final h = preset.pickHold!;
+    _subLeft = _rng.between(h[0], h[1]);
+  }
+
+  /// The next 100 ms.
+  EstimFrame next() {
+    if (_sub != null) {
+      if (_subLeft <= 0) _pickNext();
+      _subLeft -= 0.1;
+      return _sub!.next();
+    }
+    final out = {for (final ch in ['A', 'B']) ch: (<int>[], <int>[])};
+    for (var k = 0; k < 4; k++) {
+      const dt = 0.025;
+      if (_stageLeft <= 0) _enter((_stage + 1) % preset._stages.length);
+      _stageLeft -= dt;
+      for (final ch in ['A', 'B']) {
+        final c = _chans[ch]!;
+        final f = c.freq.step(dt).clamp(0.0, 1.0), l = c.level.step(dt).clamp(0.0, 1.0);
+        final on = c.gate.step(dt);
+        final hz = preset.freqLo + f * (preset.freqHi - preset.freqLo);
+        final level = preset.levelLo + l * (preset.levelHi - preset.levelLo);
+        out[ch]!.$1.add(estimFreqToWire(hz));
+        out[ch]!.$2.add(on ? (level * 100).round().clamp(0, 100) : 0);
+      }
+    }
+    return EstimFrame(out['A']!.$1, out['A']!.$2, out['B']!.$1, out['B']!.$2);
+  }
+}
