@@ -33,6 +33,16 @@ On the same unit the Linux app takes under a second a request and about 4 s for 
 - A Linux host's BlueZ reconnects to a unit it's bonded with, which then isn't there for the guest: `bluetoothctl remove` the unit after trying the Linux app.
 - A unit's log is on its USB serial port, and shows only what happens while it's being read (`pyserial`, DTR on): `cat` shows nothing.
 
+## HiveSight on Windows
+
+Far more people have Windows than Linux, so the HiveSight side is worth getting there.  Three parts, of very different sizes:
+
+1. **Playing and editing recordings and stories** (the editor, timeline, story map, Recordings manager, preview through `fvp`) is Dart and builds for Windows already.  What's left is small: the media helpers (`hivesight_media_probe.dart`, `hivesight_trim.dart`, `hivesight_export.dart`, `hivesight_recording_writer.dart`) run `python`, `ffmpeg`, `df` and `chmod`, so the zip needs an ffmpeg (and the trim and export scripts need a Python, or a port to Dart or C), and the free-space check and the key file's permissions need Windows versions.  *Show in folder* uses `explorer` there, and the QR scan entries are hidden (`mobile_scanner` has no desktop plugin; a recording or invitation can still be opened from a link or file).
+2. **Live Guide sessions** (`HiveSightGuide.supported` is Linux-only on purpose) need the sender (`tools/hivesight-sender`, Python on GStreamer through PyGObject) on Windows.  Capture, the stereo rig, encoding, the switcher, the audio mix and the voice effects are all in it, and the sources are Linux's (`v4l2src`, `pulsesrc`).  Options: port it to Windows GStreamer with a bundled Python (one code base, much packaging; camera and microphone become `ksvideosrc` and `wasapi2src`, encoders differ, `libdronelab_fx` becomes a DLL, and the installer's `pkexec` goes); or move capture and encoding into the app or a native helper (more work, but nothing to install).  Expect antivirus and firewall prompts for the Vessel port (8443).
+3. **The authoring MCP server and local agent** are developer tools and can stay Linux-only.
+
+Order: finish the app (Bluetooth first), then editing and export with ffmpeg bundled, then the live Guide as a project of its own.
+
 ## Not done
 
 The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`, the Visual C++ runtime in the zip, a `tools/dl` target, and the Windows build in the release workflow.

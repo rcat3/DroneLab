@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -55,6 +57,9 @@ class _HiveSightPageState extends State<HiveSightPage> {
     if (why != null) messenger.showSnackBar(SnackBar(content: Text(why)));
   }
 
+  /// The scanner (mobile_scanner) has no desktop plugin.
+  static final _canScan = Platform.isAndroid || Platform.isIOS;
+
   Future<void> _scan() async {
     final scanned = await Navigator.of(context).push<HiveSightInvite>(MaterialPageRoute(builder: (_) => const HiveSightScanPage()));
     if (scanned == null || !mounted) return;
@@ -85,6 +90,7 @@ class _HiveSightPageState extends State<HiveSightPage> {
                 : 'From ${last.from.isEmpty ? 'your Guide' : last.from}, until ${HiveSightInvite.clock(last.invite.expires)}',
             onTap: last == null ? null : () => _join(last.invite, who: last.who, from: last.from, fromCode: last.who.isEmpty),
           ),
+          if (_canScan)
           _Entry(
             icon: Icons.qr_code_scanner,
             title: "Scan a Guide's code",
@@ -103,6 +109,7 @@ class _HiveSightPageState extends State<HiveSightPage> {
             },
             onTap: () => _open(HiveSightRecordingsPage(comm: widget.comm)),
           ),
+          if (_canScan)
           _Entry(
             icon: Icons.qr_code_scanner,
             title: 'Get a recording from a code',

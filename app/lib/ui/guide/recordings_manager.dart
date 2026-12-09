@@ -225,7 +225,8 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
 
   Future<void> _showInFolder(_Item i) async {
     try {
-      await Process.run('xdg-open', [File(i.path).parent.path]);
+      final dir = File(i.path).parent.path;
+      await Process.run(Platform.isWindows ? 'explorer' : Platform.isMacOS ? 'open' : 'xdg-open', [dir]);
     } catch (_) {
       _say('Folder: ${File(i.path).parent.path}');
     }
