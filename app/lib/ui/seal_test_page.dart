@@ -567,9 +567,9 @@ class _SealTestPageState extends State<SealTestPage> {
       const SizedBox(height: 8),
       Row(children: [
         IconButton(
-          tooltip: 'Older',
+          tooltip: 'Newer',
           icon: const Icon(Icons.chevron_left),
-          onPressed: avg || _shown >= _runs.length - 1 ? null : () => setState(() => _shown++),
+          onPressed: avg || _shown <= 0 ? null : () => setState(() => _shown--),
         ),
         Expanded(
           child: Text(
@@ -581,9 +581,9 @@ class _SealTestPageState extends State<SealTestPage> {
           ),
         ),
         IconButton(
-          tooltip: 'Newer',
+          tooltip: 'Older',
           icon: const Icon(Icons.chevron_right),
-          onPressed: avg || _shown <= 0 ? null : () => setState(() => _shown--),
+          onPressed: avg || _shown >= _runs.length - 1 ? null : () => setState(() => _shown++),
         ),
       ]),
       if (avg) ..._averagePanels() else _runPanel(run),
