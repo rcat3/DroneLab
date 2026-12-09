@@ -52,58 +52,95 @@ void main() {
     }
   });
 
-  test('shapes', () {
-    List<int> levels(String id, String ch, int n, {double? effect}) {
-      final g = lib.generator(id, effect: effect);
-      final out = <int>[];
-      for (var i = 0; i < n; i++) {
-        final f = g.next();
-        out.addAll(ch == 'A' ? f.aInt : f.bInt);
-      }
-      return out;
+  // Levels (0..100) or wire frequencies per 25 ms step for a channel, over [frames] frames of 100 ms.
+  List<int> steps(String id, String ch, String what, int frames, {double? effect, int seed = 1}) {
+    final g = lib.generator(id, effect: effect, seed: seed);
+    final out = <int>[];
+    for (var i = 0; i < frames; i++) {
+      final f = g.next();
+      out.addAll(what == 'level' ? (ch == 'A' ? f.aInt : f.bInt) : (ch == 'A' ? f.aFreq : f.bFreq));
     }
+    return out;
+  }
 
-    // Intense: steady and full.
-    expect(levels('intense', 'A', 50).toSet(), {100});
-    // Toggle: one channel on while the other is off.
-    final ta = levels('toggle', 'A', 100), tb = levels('toggle', 'B', 100);
+  int at(List<int> v, double seconds) => v[(seconds / 0.025).round()];
+
+  test('shapes (fitted to the scope captures)', () {
+    // Intense: A steady 30 Hz and full; B the same but gated about 0.26 s on and off.
+    expect(steps('intense', 'A', 'level', 50).toSet(), {100});
+    expect(steps('intense', 'A', 'freq', 50).toSet(), {30});
+    final ib = steps('intense', 'B', 'level', 50);
+    expect(ib.contains(0) && ib.contains(100), true);
+    // Toggle: one channel on while the other is off, 4.23 s each way.
+    final ta = steps('toggle', 'A', 'level', 200), tb = steps('toggle', 'B', 'level', 200);
     for (var i = 0; i < ta.length; i++) {
       expect((ta[i] > 0) != (tb[i] > 0), true, reason: 'step $i');
     }
-    // Climb: frequency falls through the first stage.
-    final g = lib.generator('climb');
-    final fs = [for (var i = 0; i < 100; i++) g.next().aFreq.first];
-    expect(fs.first > fs.last, true);
-    for (var i = 1; i < fs.length; i++) {
-      expect(fs[i] <= fs[i - 1], true, reason: 'frame $i');
+    expect(at(ta, 4.0) > 0 && at(ta, 4.5) == 0 && at(ta, 8.6) > 0, true);
+    // Waves: A's pulse period sweeps 33 ms -> 3 ms -> 33 ms over about 120 s, B's 16 ms -> 3 ms and back in 60 s.
+    final wa = steps('waves', 'A', 'freq', 1250), wb = steps('waves', 'B', 'freq', 1250);
+    expect((at(wa, 55) - 30).abs() <= 3, true, reason: 'A slowest ${at(wa, 55)}');
+    expect(at(wa, 5) > at(wa, 30) && at(wa, 30) > at(wa, 55), true);
+    expect(at(wa, 115) > 130, true, reason: 'A fast ${at(wa, 115)}');
+    expect((at(wb, 21) - 62).abs() <= 4, true, reason: 'B slowest ${at(wb, 21)}');
+    expect(at(wb, 50) > 130, true, reason: 'B fast ${at(wb, 50)}');
+    expect(steps('waves', 'A', 'level', 50).toSet(), {100});
+    // Climb: the frequency climbs through the window, the same on both channels.
+    final ca = steps('climb', 'A', 'freq', 1200), cb = steps('climb', 'B', 'freq', 1200);
+    expect(at(ca, 10) < at(ca, 60) && at(ca, 60) < at(ca, 110), true);
+    expect(ca, cb);
+    // Stroke: steady 163 Hz (wire 163 -> 112); A's level is a slow triangle that rests at zero.
+    final sa = steps('stroke', 'A', 'level', 700);
+    expect(steps('stroke', 'A', 'freq', 20).toSet().length, 1);
+    expect(sa.reduce((a, b) => a > b ? a : b) <= 41 && sa.reduce((a, b) => a > b ? a : b) >= 38, true);
+    expect(sa.contains(0), true);
+    final sb = steps('stroke', 'B', 'level', 700);
+    expect(sb.reduce((a, b) => a < b ? a : b) >= 11, true);
+    // Rhythm: 0.5 s on, 0.56 s off, so about 19 bursts in 20 s.
+    final r = steps('rhythm', 'A', 'level', 200);
+    var bursts = 0;
+    for (var i = 1; i < r.length; i++) {
+      if (r[i] > 0 && r[i - 1] == 0) bursts++;
     }
-    // Stroke: ramps up over the stage, then starts over.
-    final st = levels('stroke', 'A', 100);
-    expect(st[0] < st[60], true);
-    expect(st[60] < st[150], true);
-    expect(st[170] < st[150], true);
-    // The effect value speeds Waves up: more direction changes at 1 than at 0.
-    int turns(List<int> v) {
+    expect(bursts >= 18 && bursts <= 20, true, reason: '$bursts bursts');
+    // Orgasm: a 3 s sawtooth between 72 % and 100 %.
+    final o = steps('orgasm', 'A', 'level', 200);
+    expect(o.reduce((a, b) => a < b ? a : b) >= 71 && o.reduce((a, b) => a > b ? a : b) == 100, true);
+    // Random 1 plays something for a minute without stopping.
+    final rr = lib.generator('random1', seed: 3);
+    var any = 0;
+    for (var i = 0; i < 600; i++) {
+      any += rr.next().aInt.fold(0, (s, v) => s + v);
+    }
+    expect(any > 0, true);
+  });
+
+  test('an effect value moves what the preset names, live, without a jump in a wave', () {
+    final tiny = EstimLibrary.parse(jsonEncode({
+      'presets': [
+        {
+          'id': 't', 'name': 'T',
+          'range': {'freq': [50, 150], 'level': [0.25, 1]},
+          'effect': [{'target': 'level.period', 'at0': 1.6, 'at1': 0.4}],
+          'stages': [{
+            'both': {'level': {'shape': 'tri', 'period': 6, 'min': 0, 'max': 1}}
+          }]
+        }
+      ]
+    }));
+    int turns(double e) {
+      final g = tiny.generator('t', effect: e);
+      final v = <int>[for (var i = 0; i < 600; i++) ...g.next().aInt];
       var t = 0;
       for (var i = 2; i < v.length; i++) {
         if ((v[i] - v[i - 1]).sign * (v[i - 1] - v[i - 2]).sign < 0) t++;
       }
       return t;
     }
-    expect(turns(levels('waves', 'A', 600, effect: 1)) > turns(levels('waves', 'A', 600, effect: 0)), true);
-    // Random 1 plays something for a minute without stopping.
-    final r = lib.generator('random1', seed: 3);
-    var any = 0;
-    for (var i = 0; i < 600; i++) {
-      any += r.next().aInt.fold(0, (s, v) => s + v);
-    }
-    expect(any > 0, true);
-  });
 
-  test('effect changes mid-run without a jump in a wave', () {
-    final g = lib.generator('waves', effect: 0, seed: 1);
-    var last = -1;
-    var worst = 0;
+    expect(turns(1) > turns(0), true);
+    final g = tiny.generator('t', effect: 0, seed: 1);
+    var last = -1, worst = 0;
     for (var n = 0; n < 400; n++) {
       if (n == 200) g.effect = 1;
       for (final v in g.next().aInt) {

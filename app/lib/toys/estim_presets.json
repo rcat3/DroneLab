@@ -1,78 +1,66 @@
 {
-  "format": 1,
-  "note": "Box-neutral e-stim presets. Every lane value is 0..1 inside the preset's range; times are seconds. Shapes are modelled on the MK-312BT modes and are to be tuned by hand. The generator makes the shape only; strength (the wearer's min..max) is the engine's.",
+  "format": 2,
+  "note": "Box-neutral e-stim presets, fitted to scope captures of the MK-312BT at multi-adjust 128 (effect 0.5), level 70, open circuit. Times are seconds, lane values 0..1 inside the preset's range. 'level' is the pulse charge (peak volts x main-phase width) as a share of Intense's at the same setting; frequency lanes move linearly in pulse period. Effect (multi-adjust) mappings are not measured yet, so the presets have none. Random 1, Random 2 and Torment are provisional.",
   "presets": [
     {
       "id": "waves", "name": "Waves", "mk312_mode": 118,
-      "range": {"freq": [40, 160], "level": [0.25, 1]},
-      "effect": [{"target": "level.period", "at0": 1.6, "at1": 0.4}],
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
       "stages": [{
-        "both": {"freq": {"shape": "tri", "period": 9, "min": 0, "max": 0.7},
-                 "level": {"shape": "tri", "period": 6, "min": 0, "max": 1}},
-        "B": {"freq": {"period": 6, "max": 0.35}, "level": {"period": 4}}
+        "both": {"freq": {"shape": "tri", "min_hz": 30, "max_hz": 333, "period": 122, "phase": 0.555},
+                 "level": {"shape": "steady", "v": 1}},
+        "B": {"freq": {"min_hz": 62, "period": 60, "phase": 0.65}}
       }]
     },
     {
       "id": "stroke", "name": "Stroke", "mk312_mode": 119,
-      "range": {"freq": [60, 120], "level": [0.2, 1]},
-      "effect": [{"target": "stage.dur", "at0": 1.6, "at1": 0.4}],
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
       "stages": [{
-        "dur": 4,
-        "both": {"freq": {"shape": "steady", "v": 0.5},
-                 "level": {"shape": "ramp", "from": 0, "to": 1}},
-        "B": {"level": {"from": 0.85}}
+        "both": {"freq": {"shape": "steady", "v_hz": 163},
+                 "level": {"shape": "tri", "min": -0.1, "max": 0.4, "period": 26.5, "phase": 0.387}},
+        "B": {"level": {"min": 0.12, "max": 0.48}}
       }]
     },
     {
       "id": "climb", "name": "Climb", "mk312_mode": 120,
-      "range": {"freq": [20, 260], "level": [0.3, 1]},
-      "effect": [{"target": "stage.dur", "at0": 1.6, "at1": 0.4}],
-      "stages": [
-        {"dur": 12, "both": {"freq": {"shape": "ramp", "from": 1, "to": 0}, "level": {"shape": "steady", "v": 0.8}}},
-        {"dur": 6, "both": {"freq": {"shape": "ramp", "from": 1, "to": 0}, "level": {"shape": "steady", "v": 0.8}}},
-        {"dur": 3, "both": {"freq": {"shape": "ramp", "from": 1, "to": 0}, "level": {"shape": "steady", "v": 0.8}},
-         "B": {"freq": {"shape": "ramp", "from": 1, "to": 0}}}
-      ]
+      "range": {"freq": [16, 333], "freq_scale": "period", "level": [0, 1]},
+      "stages": [{
+        "both": {"freq": {"shape": "ramp", "from_hz": 16, "to_hz": 333, "dur": 122, "end": "loop"},
+                 "level": {"shape": "steady", "v": 1}}
+      }]
     },
     {
       "id": "combo", "name": "Combo", "mk312_mode": 121,
-      "range": {"freq": [40, 200], "level": [0.3, 1]},
-      "effect": [{"target": "gate.off", "at0": 0.4, "at1": 2.5}],
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
       "stages": [{
-        "both": {"freq": {"shape": "tri", "period": 12, "min": 0.2, "max": 0.9},
-                 "level": {"shape": "tri", "period": 5, "min": 0.4, "max": 1},
-                 "gate": {"on": 1.2, "off": 0.6}},
-        "B": {"gate": {"start": "off"}}
+        "both": {"freq": {"shape": "random", "min_hz": 40, "max_hz": 320, "hold": [3, 5], "smooth": true},
+                 "level": {"shape": "steady", "v": 1},
+                 "gate": {"on": 4.22, "off": 4.23}}
       }]
     },
     {
       "id": "intense", "name": "Intense", "mk312_mode": 122,
-      "range": {"freq": [60, 200], "level": [0, 1]},
-      "effect": [{"target": "freq.v", "op": "set", "at0": 0.7, "at1": 1}],
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
       "stages": [{
-        "both": {"freq": {"shape": "steady", "v": 0.85}, "level": {"shape": "steady", "v": 1}}
+        "both": {"freq": {"shape": "steady", "v_hz": 30}, "level": {"shape": "steady", "v": 1}},
+        "B": {"gate": {"on": 0.26, "off": 0.26}}
       }]
     },
     {
       "id": "rhythm", "name": "Rhythm", "mk312_mode": 123,
-      "range": {"freq": [50, 150], "level": [0, 1]},
-      "effect": [{"target": "gate.on", "at0": 2, "at1": 0.5}, {"target": "gate.off", "at0": 2, "at1": 0.5}],
-      "stages": [
-        {"dur": 10, "both": {"freq": {"shape": "steady", "v": 0.5},
-                             "level": {"shape": "ramp", "from": 0.4, "to": 0.55},
-                             "gate": {"on": 0.3, "off": 0.2}}},
-        {"dur": 10, "both": {"freq": {"shape": "steady", "v": 0.5},
-                             "level": {"shape": "ramp", "from": 0.8, "to": 0.95},
-                             "gate": {"on": 0.3, "off": 0.2}}}
-      ]
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
+      "stages": [{
+        "both": {"freq": {"shape": "steady", "v_hz": 30},
+                 "level": {"shape": "ramp", "from": 0.4, "to": 1.0, "dur": 61, "end": "loop"},
+                 "gate": {"on": 0.5, "off": 0.56}},
+        "B": {"level": {"from": 0.32, "to": 1.05}}
+      }]
     },
     {
       "id": "toggle", "name": "Toggle", "mk312_mode": 130,
-      "range": {"freq": [50, 150], "level": [0, 1]},
-      "effect": [{"target": "gate.on", "at0": 2, "at1": 0.25}, {"target": "gate.off", "at0": 2, "at1": 0.25}],
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
       "stages": [{
-        "both": {"freq": {"shape": "steady", "v": 0.5}, "level": {"shape": "steady", "v": 0.9},
-                 "gate": {"on": 2, "off": 2}},
+        "both": {"freq": {"shape": "steady", "v_hz": 145}, "level": {"shape": "steady", "v": 1},
+                 "gate": {"on": 4.23, "off": 4.23}},
         "B": {"gate": {"start": "off"}}
       }]
     },
@@ -82,32 +70,27 @@
     },
     {
       "id": "random2", "name": "Random 2", "mk312_mode": 129,
-      "range": {"freq": [30, 220], "level": [0.2, 1]},
-      "effect": [{"target": "level.hold", "at0": 2, "at1": 0.4}, {"target": "freq.hold", "at0": 2, "at1": 0.4}],
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
       "stages": [{
-        "both": {"freq": {"shape": "random", "min": 0, "max": 1, "hold": [2, 6], "smooth": true},
-                 "level": {"shape": "random", "min": 0, "max": 1, "hold": [0.8, 2.5], "smooth": true}}
+        "both": {"freq": {"shape": "random", "min_hz": 40, "max_hz": 330, "hold": [2, 6], "smooth": true},
+                 "level": {"shape": "random", "min": 0.25, "max": 1, "hold": [0.8, 2.5], "smooth": true}}
       }]
     },
     {
       "id": "orgasm", "name": "Orgasm", "mk312_mode": 131,
-      "range": {"freq": [60, 200], "level": [0.3, 1]},
-      "effect": [{"target": "stage.dur", "at0": 1.6, "at1": 0.4}],
-      "stages": [
-        {"dur": 8, "both": {"freq": {"shape": "steady", "v": 0.5}, "level": {"shape": "ramp", "from": 0.2, "to": 1}}, "B": {"freq": {"v": 0.6}}},
-        {"dur": 4, "both": {"freq": {"shape": "steady", "v": 0.5}, "level": {"shape": "ramp", "from": 1, "to": 0.5}}, "B": {"freq": {"v": 0.6}}},
-        {"dur": 6, "both": {"freq": {"shape": "steady", "v": 0.5}, "level": {"shape": "ramp", "from": 0.5, "to": 1}}, "B": {"freq": {"v": 0.6}}},
-        {"dur": 3, "both": {"freq": {"shape": "steady", "v": 0.5}, "level": {"shape": "steady", "v": 1}}, "B": {"freq": {"v": 0.6}}}
-      ]
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
+      "stages": [{
+        "both": {"freq": {"shape": "steady", "v_hz": 30},
+                 "level": {"shape": "ramp", "from": 0.72, "to": 1.06, "dur": 3, "end": "loop"}}
+      }]
     },
     {
       "id": "torment", "name": "Torment", "mk312_mode": 132,
-      "range": {"freq": [50, 180], "level": [0.2, 1]},
-      "effect": [{"target": "gate.off", "at0": 0.5, "at1": 2}],
+      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
       "stages": [{
-        "both": {"freq": {"shape": "steady", "v": 0.6},
-                 "level": {"shape": "random", "min": 0.6, "max": 1, "hold": [1, 4]},
-                 "gate": {"on": [0.2, 1.5], "off": [0.1, 1.2]}}
+        "both": {"freq": {"shape": "steady", "v_hz": 30},
+                 "level": {"shape": "random", "min": 0.25, "max": 0.4, "hold": [1, 4]},
+                 "gate": {"on": [0.2, 3], "off": [0.2, 10]}}
       }]
     }
   ]
