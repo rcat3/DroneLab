@@ -15,6 +15,14 @@
 /// fields are merged into it). The effect value (0..1, the multi-adjust knob of
 /// the MK-312) moves the numbers the preset's "effect" list names, between its
 /// at0 and at1: it multiplies them, or with "op": "set" replaces them.
+///
+/// The preset's range gives the frequency span in Hz. With "freq_scale":
+/// "period" a frequency lane moves linearly in pulse period, which is how the
+/// MK-312's sweeps move (Waves, Climb). A frequency lane may state its numbers
+/// in Hz (v_hz, min_hz, max_hz, from_hz, to_hz) instead of 0..1. The level lane
+/// is the pulse charge (peak volts times main-phase width) as a share of what
+/// Intense gives at the same setting. A tri lane's "phase" (0..1) starts it part
+/// way round its cycle.
 library;
 
 import 'dart:convert';
@@ -65,14 +73,29 @@ class EstimPreset {
   final String id, name;
   final int? mk312Mode;
   final double freqLo, freqHi, levelLo, levelHi;
+  final bool freqPeriod;
   final double effectDefault;
   final List<_Effect> _effects;
   final List<_Stage> _stages;
   final List<String>? pickIds;
   final List<double>? pickHold;
 
-  EstimPreset._(this.id, this.name, this.mk312Mode, this.freqLo, this.freqHi, this.levelLo, this.levelHi, this.effectDefault,
-      this._effects, this._stages, this.pickIds, this.pickHold);
+  EstimPreset._(this.id, this.name, this.mk312Mode, this.freqLo, this.freqHi, this.levelLo, this.levelHi, this.freqPeriod,
+      this.effectDefault, this._effects, this._stages, this.pickIds, this.pickHold);
+
+  /// A frequency lane value (0..1) as Hz inside the range.
+  double vToHz(double v) {
+    if (!freqPeriod) return freqLo + v * (freqHi - freqLo);
+    final slow = 1 / freqLo, fast = 1 / freqHi;
+    return 1 / (slow + v * (fast - slow));
+  }
+
+  /// Hz as a frequency lane value, the inverse of [vToHz].
+  double hzToV(double hz) {
+    if (!freqPeriod) return (hz - freqLo) / (freqHi - freqLo);
+    final slow = 1 / freqLo, fast = 1 / freqHi;
+    return (1 / hz - slow) / (fast - slow);
+  }
 
   factory EstimPreset.parse(Map m) {
     final range = (m['range'] as Map?) ?? const {};
@@ -99,6 +122,7 @@ class EstimPreset {
       m['name'] as String,
       m['mk312_mode'] as int?,
       f[0], f[1], l[0], l[1],
+      range['freq_scale'] == 'period',
       0.5,
       [for (final e in (m['effect'] as List?) ?? const []) _Effect(e as Map)],
       stages,
@@ -188,7 +212,7 @@ class _Steady extends _Lane {
 
 class _Tri extends _Lane {
   final _Src s;
-  double phase = 0;
+  late double phase = (s.spec['phase'] as num?)?.toDouble() ?? 0;
   _Tri(this.s);
   @override
   double step(double dt) {
@@ -331,7 +355,14 @@ class EstimGenerator {
     for (final ch in ['A', 'B']) {
       final lanes = st.lanes[ch]!;
       _Lane build(String name, double def) {
-        final spec = lanes[name] ?? {'shape': 'steady', 'v': def};
+        var spec = lanes[name] ?? {'shape': 'steady', 'v': def};
+        if (name == 'freq') {
+          spec = Map<String, dynamic>.from(spec);
+          for (final k in ['v', 'min', 'max', 'from', 'to']) {
+            final hz = spec['${k}_hz'];
+            if (hz is num) spec[k] = preset.hzToV(hz.toDouble());
+          }
+        }
         final src = _Src(this, i, ch, name, spec);
         switch (spec['shape']) {
           case 'tri':
@@ -374,7 +405,7 @@ class EstimGenerator {
         final c = _chans[ch]!;
         final f = c.freq.step(dt).clamp(0.0, 1.0), l = c.level.step(dt).clamp(0.0, 1.0);
         final on = c.gate.step(dt);
-        final hz = preset.freqLo + f * (preset.freqHi - preset.freqLo);
+        final hz = preset.vToHz(f);
         final level = preset.levelLo + l * (preset.levelHi - preset.levelLo);
         out[ch]!.$1.add(estimFreqToWire(hz));
         out[ch]!.$2.add(on ? (level * 100).round().clamp(0, 100) : 0);
