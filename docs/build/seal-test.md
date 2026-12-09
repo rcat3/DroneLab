@@ -12,11 +12,18 @@ Back to [First Start](first-start.md#6-test-the-seal-speaker-model) or the [Buil
 
 ## Running it
 
-<img src="../images/screens/seal_test_voice.png" width="180" align="right" alt="The Seal Test running, asking for &quot;aaah&quot;">
+The easiest way is from the app, which runs the test on the unit, says what to do as it goes, keeps the results, and makes the report to send if something's wrong.  The unit can run it on its own too, see [On the unit](#on-the-unit).
 
-Swipe to the **Voice** feature, and to its last page, **Seal Test**.  Screw the unit into the mask, **put the mask on**, somewhere quiet, and tap **Start**.  The screen shows what to do in big letters, to read in a mirror.
+### In the app
 
-There are two tests.  Tap the pink line under the title, *< Full test >*, to pick the other:
+<img src="../images/screens/seal_test_app_run.png" width="270" align="right" alt="The app's Seal Test page, ready to run on a unit">
+
+1. Connect the app to the unit (see [Connecting](../app/connecting.md)), screw the unit into the mask and **put the mask on**, somewhere quiet.
+2. In the app, open **Setup → Display unit → General Setup → Seal Test**.
+3. Pick **Full test** or **Feedback check**, and tap **Start the test** (**Run it again** once there are results).
+4. Do as it says: keep quiet and still while it says **Quiet**, and after the beep, say "aaah" steadily at your normal speaking volume until it finishes.
+
+The two tests:
 
 - **Full test**, about a minute, and the one to run after building a unit:
   1. **Quiet** (3 seconds): it listens to the room.  Keep quiet and still.
@@ -24,21 +31,53 @@ There are two tests.  Tap the pink line under the title, *< Full test >*, to pic
   3. **A beep, then Say "aaah"** (5 seconds): say "aaah" steadily, at your normal speaking volume, until it finishes.
 - **Feedback check**, about 15 seconds: it plays your microphones through *Natural*, the voice effect that feeds back first, without the gate that keeps it quiet between words, turning it up a step every half second from 10 dB below full volume until it feeds back, then stops.  It squeals briefly.  It's the real thing, where the full test works it out.
 
-Tap **Stop** to stop it early, and **Done** to go back to the tests from the results.  While it runs, the sound player and *Play on speaker* are paused, and they come back afterwards.
-
-### From the app
-
-In the app, **Setup → Display unit → General Setup → Seal Test** runs the full test or the feedback check on the unit, says what to do as the display does, and shows the results when it's done.  Tap any result for what it measures, how it's graded and what this run says about your unit, set against the units measured so far.  The app keeps each unit's results apart (told apart by its Bluetooth MAC address), so units are never averaged together: pick a unit from the list, add a comment (sealed or not, who it's for), delete a single run, or delete everything kept for it.  It keeps the last ten runs of each: step through them, and tap **Average of all** for their averages.  **Share the report** sends a text file by email or any app on the phone, and **Save to Downloads** keeps it, for one unit or for all of them.  The report has the app's version, the phone, and each unit's firmware, board, MAC addresses, uptime and battery, so it's what to send when someone has trouble with the sound.
+Tap **Stop** to stop it early.  While it runs, the sound player and *Play on speaker* are paused, and they come back afterwards.
 
 Wear the mask for it: the results are measured on units that were worn, and the full test needs your voice.  On a desk, with nothing in front of the mask, the leak reads about 1.5 dB higher.
 
 <br clear="right">
 
+### Results kept in the app
+
+<img src="../images/screens/seal_test_app_results.png" width="270" align="right" alt="A full test's results in the app">
+
+The results appear under **Results** when it's done.  Tap any of them for what it measures, how it's graded and what this run says about your unit, set against the units measured so far.
+
+The app keeps each unit's results apart (told apart by its Bluetooth MAC address), so units are never averaged together:
+
+- Pick a unit from the **Unit** list, and add a **comment** (sealed or not, who it's for).
+- It keeps the last ten runs of each: step through them with the arrows, and tap **Average of all** for their averages.
+- **Delete this run** removes one, and **Delete this unit's results** everything kept for that unit.
+
+<br clear="right">
+
+### Make a report and email it
+
+<img src="../images/screens/seal_test_app_report.png" width="270" align="right" alt="The app's Report section, with Share the report and Save to Downloads">
+
+If the sound isn't right, run the test a few times and send a report.  It's what makes someone else able to see what's going on.
+
+1. Under **Report** at the bottom of the page, choose **one unit** (the one you picked above) or **All** your units.
+2. Tap **Share the report**.  The app makes a text file, `DroneLab Seal Test report`, with the results and comments, the app's version, the phone, and each unit's firmware, board, MAC addresses, uptime and battery.
+3. The phone's share panel opens: pick your email app (Gmail, Outlook and so on).  The report is attached to a new message with the subject *DroneLab Seal Test report*: add whoever it's for and send it.  Any other app on the share panel works the same way: a messenger, or Drive.
+
+**Save to Downloads** (on Android) keeps the file in the phone's Downloads folder instead, to attach later.  On a computer, the button is **Save the report**: it asks where to save the `.txt` file, and you attach that to an email or to an [issue](https://github.com/rcat3/DroneLab/issues) or a post in [Discussions](https://github.com/rcat3/DroneLab/discussions).
+
+The report names your phone and the units' MAC addresses, and includes any comments you typed, so read it over before you send it.
+
+<br clear="right">
+
+### On the unit
+
+<img src="../images/screens/seal_test_voice.png" width="180" align="right" alt="The Seal Test running on the unit's screen, asking for &quot;aaah&quot;">
+
+Without the app, swipe the unit to the **Voice** feature, and to its last page, **Seal Test**.  Screw the unit into the mask, put the mask on, somewhere quiet, and tap **Start**.  The screen shows what to do in big letters, to read in a mirror, and the steps are the same as above.  Tap the pink line under the title, *< Full test >*, to pick the feedback check, **Stop** to stop it early, and **Done** to go back from the results.  It shows the latest result only, and keeps no history or report, so the app's the better way to compare units or to send one.
+
+<br clear="right">
+
 ## Reading the results
 
-<img src="../images/screens/seal_test_result.png" width="180" align="right" alt="The Seal Test's results">
-
-The full test shows these numbers, with one line of advice about the worst problem it found:
+The full test shows these numbers (the app and the unit show the same ones), with one line of advice about the worst problem it found:
 
 - **Spare**, graded: how far over full volume (100% *Effect Volume*) *Natural* could go before it feeds back.  This is the result that matters.
 - **Leak**: how much of the hiss the microphones hear, against how loud the board played it.
@@ -46,8 +85,6 @@ The full test shows these numbers, with one line of advice about the worst probl
 - **Mics**, graded: whether the two microphones hear your voice the same.
 
 The grades are **good**, **fair** (it works, but not as well as a good build) and **check** (something's wrong: the advice says where to look).  The numbers are in decibels (dB), a scale where every 6 dB is double or half: 10 dB is a big difference, 1 dB barely there.  Run to run, the same unit reads within a dB or two.
-
-<br clear="right">
 
 ### Spare
 
