@@ -114,7 +114,7 @@ void main() {
     setUp(() {
       now = 1000;
       radio = FakeRadio();
-      estim = PhoneEstim(lib, radio: radio, clock: () => now);
+      estim = PhoneEstim(lib, radio: radio, clock: () => now)..gather = const Duration(milliseconds: 20);
     });
     // The box's own ticker must be stopped before the test ends: after the page has gone
     Future<void> finish(WidgetTester tester) async {
@@ -138,7 +138,7 @@ void main() {
 
     Future<void> connect(WidgetTester tester) async {
       await tester.tap(find.text('Look for it'));
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 150));
       await tester.pump();
       expect(estim.link, EstimLink.connected);
     }
@@ -249,9 +249,27 @@ void main() {
       radio.failConnect = true;
       await open(tester);
       await tester.tap(find.text('Look for it'));
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 150));
       await tester.pump();
       expect(find.text("Couldn't connect to it"), findsOneWidget);
+    });
+
+    testWidgets('several boxes in range: it lists them and connects to the one picked', (tester) async {
+      radio.inRange = ['C2:7E:77:E0:DA:12', 'D1:00:11:22:33:44'];
+      await open(tester);
+      await tester.tap(find.text('Look for it'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(estim.link, EstimLink.off);
+      expect(find.textContaining('WHICH ONE'), findsOneWidget);
+      expect(find.text('Use this'), findsNWidgets(2));
+      await tester.tap(find.text('Use this').last);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump();
+      expect(estim.link, EstimLink.connected);
+      expect(radio.connected, ['D1:00:11:22:33:44']);
+      expect(find.textContaining('WHICH ONE'), findsNothing);
+      await finish(tester);
     });
   });
 }

@@ -135,5 +135,5 @@ its soft limit puts the channel at 0, and numbered changes are answered.
 
 ## Still to do
 
-The MK-312BT as a second `EstimBox`, and choosing among several Coyotes in range (the first seen is taken now).
+The MK-312BT as a second `EstimBox`, and showing more than an address for each Coyote when several are in range.
 Neither the Bluetooth transport nor the screens have been tried on a real box and phone yet, only with fakes.

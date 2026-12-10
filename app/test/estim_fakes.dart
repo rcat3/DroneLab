@@ -31,16 +31,23 @@ class FakeRadio implements EstimRadio {
   void Function(String)? found;
   void Function()? dropped;
   bool failConnect = false;
+
+  /// Boxes in range (the first is the usual one).
+  List<String> inRange = ['C2:7E:77:E0:DA:12'];
+  final connected = <String>[];
   @override
-  Future<void> scan(void Function(String id) onFound, {bool ask = true}) async {
+  Future<void> scan(void Function(String id) onFound, {bool ask = true, String? also}) async {
     found = onFound;
-    Future<void>.delayed(const Duration(milliseconds: 5), () => onFound('C2:7E:77:E0:DA:12'));
+    for (final id in inRange) {
+      Future<void>.delayed(const Duration(milliseconds: 5), () => onFound(id));
+    }
   }
 
   @override
   Future<void> stopScan() async {}
   @override
   Future<CoyoteLink> connect(String id, void Function(Uint8List) onData, void Function() onDropped) async {
+    connected.add(id);
     if (failConnect) throw StateError("Couldn't connect to it");
     box.notify = onData;
     dropped = onDropped;

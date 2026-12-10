@@ -33,7 +33,7 @@ void main() {
   setUp(() {
     now = 1000;
     radio = FakeRadio();
-    estim = PhoneEstim(lib, radio: radio, clock: () => now);
+    estim = PhoneEstim(lib, radio: radio, clock: () => now)..gather = const Duration(milliseconds: 20);
   });
   tearDown(() => estim.dispose());
 
@@ -164,5 +164,25 @@ void main() {
     estim.cancelTest();
     expect(radio.box.a, 0);
     expect(estim.ready, false);
+  });
+
+  test('several boxes in range and none remembered: they are listed and the wearer picks', () async {
+    radio.inRange = ['C2:7E:77:E0:DA:12', 'D1:00:11:22:33:44'];
+    await estim.find(window: const Duration(seconds: 2));
+    expect(estim.link, EstimLink.off);
+    expect(estim.seen, ['C2:7E:77:E0:DA:12', 'D1:00:11:22:33:44']);
+    expect(radio.connected, isEmpty, reason: 'nothing is connected to without asking');
+    await estim.connect('D1:00:11:22:33:44');
+    expect(estim.link, EstimLink.connected);
+    expect(estim.remembered, 'D1:00:11:22:33:44');
+    expect(estim.seen, isEmpty);
+  });
+
+  test('a remembered box is connected to at once, among others', () async {
+    radio.inRange = ['C2:7E:77:E0:DA:12', 'D1:00:11:22:33:44'];
+    estim.remembered = 'd1:00:11:22:33:44';
+    await estim.find(window: const Duration(seconds: 2));
+    expect(estim.link, EstimLink.connected);
+    expect(radio.connected.single.toLowerCase(), 'd1:00:11:22:33:44');
   });
 }
