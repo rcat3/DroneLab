@@ -14,7 +14,7 @@ The DroneLab app is where DroneLab happens.  It links you to the rest of the hiv
 
 - **[Voice](voice.md)**: talk to other drones and hear them, like a radio, over the internet through a shared server, or unit to unit with no signal at all.  Your voice goes out through your voice effect; theirs comes to your headphones, through the phone.  [Call](voice.md#calls) one drone to talk alone.
 - **[Text](text.md)**: text one drone, a channel, or everyone who can hear you, in a conversation for each, with photos over the server and emoji reactions; and from any of them, put words or pictures on their displays, if they've allowed you.
-- **[HiveMind Control](control.md)**: run other drones' [toys](../features/toys.md) by channel, put words or pictures on their displays, and play sounds from their speakers, if they've allowed you, from a conversation; and set up which channel your own toys follow.
+- **[HiveMind Control](control.md)**: run other drones' [toys](../features/toys.md) by channel, play their [e-stim](../features/e-stim.md) box, put words or pictures on their displays, and play sounds from their speakers, if they've allowed you, from a conversation; and set up which channel your own toys follow.
 - **[Vibe Patterns](patterns.md)**: make your own patterns, keep those sent you, and pick favorites for your unit.
 - **[Permissions](permissions.md)**: choose who can control your display, speaker and toys, accept or decline their requests, and see a log of every command that came.
 - **[Record](record.md)**: record your voice effect to the phone as WAV files, from the unit's mic or the phone's, for videos, with a beep to line it up with the camera, or to send to play from someone's speaker.
@@ -73,7 +73,7 @@ A gray icon is a link that's off, or not connected.  Tap the strip to pull down 
 
 - [Installing the App](installing.md), and what to do if the phone won't let you.
 - [Connecting](connecting.md): pairing, the server, your avatar.
-- [Voice](voice.md), [Text](text.md), [HiveMind Control](control.md), [Vibe Patterns](patterns.md), [Permissions](permissions.md), [Record](record.md), [Remote](remote.md).
+- [Voice](voice.md), [Text](text.md), [HiveMind Control](control.md), [E-stim](../features/e-stim.md), [Vibe Patterns](patterns.md), [Permissions](permissions.md), [Record](record.md), [Remote](remote.md).
 - [HiveSight](../hivesight/README.md): being guided, guiding, recordings and AI guides.
 - [Updating the unit's firmware](firmware-updates.md).
 - [HiveMind (Comms)](../features/comms.md): the unit's side of HiveMind, setting up a server, and how it works underneath.

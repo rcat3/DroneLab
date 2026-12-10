@@ -51,8 +51,8 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   ("I feel it", the minimum) and their limit (the maximum).  A channel with no limit stays off.  Leaving the
   page ends the test with nothing kept.  Limits last for the session: turning E-stim off, or the class Off in
   Permissions, forgets them, and the next time asks again.
-- **Control page, E-STIM tab** (`ui/control_page.dart`): two level sliders (a share of the wearer's range, 0 to
-  100), the preset chips (those with an MK-312 mode number) and the effect slider.  Sent while dragged, no more
+- **Control page, E-STIM tab** (`ui/control_page.dart`): step buttons for each channel's level (−5 −1 +1 +5; a share of the wearer's range, 0 to
+  100), the preset chips (those with an MK-312 mode number) and the effect slider.  Sent while the effect slider is dragged and on each press, no more
   often than every 300 ms, and again 1.5 s after.  STOP on the E-stim tab sends 0x50; STOP on the Vibe tab also
   sends it when the person advertises E-stim.
 - **Permissions**: E-stim is a kind like the others, except that it has no ANYONE choice.
@@ -91,9 +91,11 @@ made them are outside the repo.
 
 Checked against DG-LAB's open protocol notes and against a box on the bench with nothing on its outputs.
 
-- It **advertises without a name**.  Find it by its address (the user picks and the app remembers it) or by its
-  manufacturer data id 14663.  It does not advertise while a phone app is connected.  The name `47L121000` shows
-  only once connected.
+- Out of **pairing mode** it advertises without a name, with a manufacturer payload that is not stable (the id
+  was 0x98dc on one day and 0xb49c on another, the trailing bytes change within a session), so nothing in it can be
+  matched.  In pairing mode (both wheels pulled down until the shoulder lights flash yellow and blue; firmware 10 and
+  later bond) it advertises the name `47L121000`, which is how a phone that has never used it finds it (tried on a
+  tablet).  A remembered address finds it without pairing mode.  It does not advertise while a phone app is connected.
 - Service 0x180C: write 0x150A, notify 0x150B; battery 0x180A / 0x1500.
 - **B0**, 20 bytes, every 100 ms: `0xB0`, `seq<<4 | modeA<<2 | modeB` (0 none, 1 up, 2 down, 3 set), strength A
   and B (0 to 200), four wire frequencies and four intensities for A, the same for B.  An invalid value in a

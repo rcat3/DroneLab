@@ -326,7 +326,10 @@ class PhoneEstim extends ChangeNotifier {
       if (seen.length > 1) {
         error = null;   // the list is the answer
       } else {
-        error = remembered == null ? "Couldn't find the box" : "Couldn't find the box you used before";
+        error = remembered == null
+            ? "Couldn't find the box. Put it in pairing mode (pull both wheels down until the shoulder lights flash "
+                'yellow and blue) and look again'
+            : "Couldn't find the box you used before. Is it on, and not connected to another app?";
       }
       if (!_disposed) notifyListeners();
       return;

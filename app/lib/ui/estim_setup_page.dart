@@ -208,11 +208,14 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                       subtitle: switch (e.link) {
                         EstimLink.connected => 'Connected',
                         EstimLink.connecting => 'Connecting…',
-                        EstimLink.looking => 'Looking for it…',
+                        EstimLink.looking => e.remembered == null ? 'Looking for it… it must be in pairing mode to be seen' : 'Looking for it…',
                         EstimLink.off => e.error ??
                             (e.seen.length > 1
                                 ? 'Several Coyotes found'
-                                : e.remembered == null ? 'Turn it on, close the DG-LAB app, then look for it' : 'Not connected'),
+                                : e.remembered == null
+                                    ? 'Turn it on and close the DG-LAB app. Put it in pairing mode: pull both wheels down '
+                                        'until the shoulder lights flash yellow and blue. Then look for it'
+                                    : 'Not connected'),
                       },
                       trailing: [
                         if (up)
