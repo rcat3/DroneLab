@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import 'app_profile.dart';
 import 'board_link.dart';
+import 'board_protocol.dart';
 import 'comm_controller.dart';
 import 'conversations.dart';
 import 'message_details.dart';
@@ -149,7 +150,7 @@ class TextResponder {
     return b.toString().trimRight();
   }
 
-  /// E-stim, for testing without its screens: status, find, cal minA maxA minB maxB [ramp], stop, off.
+  /// E-stim, for testing without its screens: status, find [address], cal minA maxA minB maxB [ramp], play, stop, off.
   Future<String> _estim(String arg) async {
     final e = comm.phoneEstim;
     if (e == null) return 'No e-stim presets';
@@ -158,9 +159,11 @@ class TextResponder {
         'link ${e.link.name}${e.error == null ? '' : ' (${e.error})'}, calibrated ${e.calibrated}'
         '${e.calibrated ? ' A ${e.calA.min}-${e.calA.max} B ${e.calB.min}-${e.calB.max}, ramp ${e.rampUpPerSec}/s' : ''}'
         ', box ${e.remembered ?? 'none'}, strength ${e.engine?.strengthA ?? 0}/${e.engine?.strengthB ?? 0}'
+        ' (box says ${e.engine?.box.actualA ?? '?'}/${e.engine?.box.actualB ?? '?'})'
         ', preset ${e.engine?.presetId ?? 'none'}';
     switch (w.isEmpty ? 'status' : w.first.toLowerCase()) {
       case 'find':
+        if (w.length > 1) e.remembered = w[1];   // find ADDRESS: the box's address, when it doesn't advertise as a Coyote
         await e.find();
         return status();
       case 'cal':
@@ -171,6 +174,12 @@ class TextResponder {
         e.calibrate(EstimCalibration(min: n[0]!, max: n[1]!), EstimCalibration(min: n[2]!, max: n[3]!),
             rampUp: n.length > 4 ? n[4] : null);
         return status();
+      case 'play':
+        // play A B PRESET [EFFECT]: as a command from someone allowed would (levels in %, preset's MK-312 number in hex)
+        final v = [for (final x in w.skip(1)) int.tryParse(x.startsWith('0x') ? x.substring(2) : x, radix: x.startsWith('0x') ? 16 : 10)];
+        if (v.length < 3 || v.any((x) => x == null)) return 'play levelA% levelB% 0xPRESET [effect 0-255]';
+        final ok = e.apply(OthersCommand.setEstim(levelA: v[0]!, levelB: v[1]!, preset: v[2]!, effect: v.length > 3 ? v[3]! : 128).what);
+        return '${ok ? 'playing' : 'not played (not ready?)'}: ${status()}';
       case 'stop':
         e.stopAll();
         return status();
