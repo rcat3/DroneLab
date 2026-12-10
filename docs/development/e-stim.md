@@ -1,8 +1,8 @@
 # E-stim: presets, engine and the Coyote 3
 
-The app's e-stim code is in `app/lib/toys/`.  It has three layers, so a second box (the MK-312BT) can be added
-without touching the first two.  Nothing here is hooked up to the app yet (no Bluetooth transport, rules or
-screens); this page is for changing the code that exists.
+The app's e-stim code is in `app/lib/toys/`.  It has layers, so a second box (the MK-312BT) can be added
+without touching the first ones.  The box is hooked into the command path and the rules; it has no screens yet
+(calibration and the Control page's E-STIM tab are still to do).  This page is for changing the code that exists.
 
 ## The parts
 
@@ -20,6 +20,27 @@ screens); this page is for changing the code that exists.
   host calls `tick`.
 - `coyote_driver.dart`: the Coyote 3 as an `EstimBox` (`CoyoteBox` over a `CoyoteLink` that writes without
   response), and the byte layouts of its commands.
+- `phone_estim.dart`: `PhoneEstim` finds the box (`BleEstimRadio`, by its manufacturer id or remembered address),
+  connects, arms it, runs the engine every 25 ms and plays commands.  Nothing plays until the wearer has
+  calibrated in this session (`calibrate`); `disable` forgets it.
+- `estim_command.dart`: parses the set command.
+
+## How commands reach it
+
+- **Commands** (`OthersCommand`, 0x50 to 0x5F): `0x50` stop; `0x51` set: level A and level B (0 to 100, a share of
+  what the wearer accepts, never a strength), the preset by its **MK-312 mode number** (0 keeps the one playing;
+  an unknown one is ignored), and the effect (0 to 255, 128 at rest).
+- **Units know nothing of e-stim, so the phone always takes these**, whether or not a unit is connected
+  (`CommController._estimCommand`, beside `_phoneCommand`): they are checked against the rules, played on the
+  box, and said in the conversation like any other command (`Heard.estim`).  Over direct comms the unit hears
+  them and ignores them: e-stim is by server only for now.
+- **Rules**: the E-stim class (`RuleClass.estim`) starts Off and **never goes to Anyone**: `HiveRules` takes
+  Anyone as Ask for it, so only people the wearer has allowed can play it.  Turning it Off stops the box and forgets
+  the calibration.
+- **Capabilities**: the phone offers E-stim (by asking only) while the box is connected, calibrated and the class
+  isn't Off, on top of the unit's own or the phone toys'.
+- **Developer hook** (adb or the dev socket, never a text from someone else): `/estim` for the status, `find`,
+  `cal minA maxA minB maxB [ramp per s]`, `stop`, `off`.  This is how the calibration is set until its screen exists.
 
 ## The presets come from the MK-312BT
 
@@ -88,5 +109,6 @@ Checked against DG-LAB's open protocol notes and against a box on the bench with
 
 ## Still to do
 
-The Bluetooth transport and remembered address, the phone-owned rules (maximum and ramp per channel, permission
-default off or ask), the commands, the screens, and the MK-312BT as a second `EstimBox`.
+The screens (calibration, the Control page's E-STIM tab, the Permissions tab), calibration kept as defaults,
+the user docs, and the MK-312BT as a second `EstimBox`.  The Bluetooth transport has been tried only with a fake
+box so far, not on the real one.

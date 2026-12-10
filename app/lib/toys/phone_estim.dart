@@ -1,0 +1,323 @@
+/// The e-stim box the phone runs itself (a Coyote 3): found by its address, as
+/// it advertises without a name, connected, armed with the wearer's limits, and
+/// played by commands (OthersCommand.estimStop and estimSet) through the
+/// [EstimEngine]. Nothing is played until the wearer has set their
+/// calibration in this session ([calibrate]); [disable] forgets it, so the
+/// next enabling asks again.
+///
+/// Commands reach it whether or not a unit is connected: units know nothing
+/// of e-stim.
+library;
+
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:universal_ble/universal_ble.dart';
+
+import '../comm/board_protocol.dart';
+import 'coyote_driver.dart';
+import 'estim_calibration.dart';
+import 'estim_command.dart';
+import 'estim_engine.dart';
+import 'estim_generator.dart';
+
+/// How a connection to the box is made, for tests to stand in for Bluetooth.
+abstract class EstimRadio {
+  /// Start looking: [onFound] for each Coyote seen (its id, which is its address where the platform has one).
+  Future<void> scan(void Function(String id) onFound, {bool ask = true});
+  Future<void> stopScan();
+
+  /// Connect, and take its notifications to [onData]; [onDropped] says the link's gone. Throws if it can't.
+  Future<CoyoteLink> connect(String id, void Function(Uint8List) onData, void Function() onDropped);
+  Future<void> disconnect(String id);
+}
+
+class BleEstimRadio implements EstimRadio {
+  StreamSubscription<BleDevice>? _scan;
+  final _subs = <String, List<StreamSubscription<dynamic>>>{};
+
+  @override
+  Future<void> scan(void Function(String id) onFound, {bool ask = true}) async {
+    if (!await UniversalBle.hasPermissions()) {
+      if (!ask) throw StateError('Bluetooth permission is needed');
+      await UniversalBle.requestPermissions();
+      if (!await UniversalBle.hasPermissions()) throw StateError('Bluetooth permission is needed');
+    }
+    final avail = await UniversalBle.getBluetoothAvailabilityState();
+    if (avail != AvailabilityState.poweredOn) {
+      throw StateError(avail == AvailabilityState.poweredOff ? 'Bluetooth is off' : 'Bluetooth is not available');
+    }
+    await _scan?.cancel();
+    _scan = UniversalBle.scanStream.listen((d) {
+      final isCoyote = d.manufacturerDataList.any((m) => m.companyId == coyoteCompanyId) ||
+          d.name == coyoteName ||
+          d.rawName == coyoteName;
+      if (isCoyote) onFound(d.deviceId);
+    });
+    await UniversalBle.startScan();
+  }
+
+  @override
+  Future<void> stopScan() async {
+    await _scan?.cancel();
+    _scan = null;
+    try {
+      await UniversalBle.stopScan();
+    } catch (_) {}
+  }
+
+  @override
+  Future<CoyoteLink> connect(String id, void Function(Uint8List) onData, void Function() onDropped) async {
+    final subs = _subs[id] = [];
+    subs.add(UniversalBle.connectionChangeStream(id).listen((c) {
+      if (!c.isConnected) onDropped();
+    }));
+    final linux = defaultTargetPlatform == TargetPlatform.linux;
+    var scanned = false;
+    if (linux && _scan == null) {
+      try {
+        await UniversalBle.startScan();
+        scanned = true;
+      } catch (_) {}
+    }
+    try {
+      await UniversalBle.connect(id, timeout: Duration(seconds: linux ? 30 : 15));
+    } finally {
+      if (scanned && _scan == null) {
+        try {
+          await UniversalBle.stopScan();
+        } catch (_) {}
+      }
+    }
+    await UniversalBle.discoverServices(id).timeout(const Duration(seconds: 15));
+    subs.add(UniversalBle.characteristicValueStream(id, coyoteNotify).listen(onData));
+    await UniversalBle.subscribeNotifications(id, coyoteService, coyoteNotify).timeout(const Duration(seconds: 10));
+    return _CoyoteBleLink(id);
+  }
+
+  @override
+  Future<void> disconnect(String id) async {
+    for (final s in _subs.remove(id) ?? const <StreamSubscription<dynamic>>[]) {
+      await s.cancel();
+    }
+    try {
+      await UniversalBle.disconnect(id);
+    } catch (_) {}
+  }
+}
+
+class _CoyoteBleLink implements CoyoteLink {
+  _CoyoteBleLink(this.id);
+  final String id;
+
+  @override
+  bool write(Uint8List data) {
+    UniversalBle.write(id, coyoteService, coyoteWrite, data, withoutResponse: true)
+        .catchError((Object e) => debugPrint('estim: write failed: $e'));
+    return true;
+  }
+}
+
+enum EstimLink { off, looking, connecting, connected }
+
+class PhoneEstim extends ChangeNotifier {
+  PhoneEstim(this.library, {EstimRadio? radio, int Function()? clock})
+      : _radio = radio ?? BleEstimRadio(),
+        _clock = clock ?? _wallClock;
+
+  static int _wallClock() => DateTime.now().millisecondsSinceEpoch;
+  static const tickEvery = Duration(milliseconds: 25);
+
+  final EstimLibrary library;
+  final EstimRadio _radio;
+  final int Function() _clock;
+  EstimEngine? _engine;
+  Timer? _timer;
+  bool _disposed = false;
+
+  /// Its address as the platform says it, once chosen: connected to again when seen.
+  String? remembered;
+  void Function(String?)? onRememberedChanged;
+
+  EstimLink link = EstimLink.off;
+  String? error;
+  bool _calibrated = false;
+  EstimCalibration calA = const EstimCalibration(), calB = const EstimCalibration();
+  int rampUpPerSec = 20;
+
+  /// Whether the wearer has set their calibration since E-stim was enabled: until then, nothing plays.
+  bool get calibrated => _calibrated;
+
+  /// Connected and calibrated: commands play.
+  bool get ready => link == EstimLink.connected && _calibrated;
+
+  /// What the engine's doing, for the screens and tests.
+  EstimEngine? get engine => _engine;
+
+  /// The wearer's calibration, for this session: the maximum is the only safety limit.
+  void calibrate(EstimCalibration a, EstimCalibration b, {int? rampUp}) {
+    calA = a;
+    calB = b;
+    if (rampUp != null) rampUpPerSec = rampUp.clamp(1, 200);
+    _calibrated = a.isSet || b.isSet;
+    final e = _engine;
+    if (e != null) {
+      e
+        ..calibrationA = calA
+        ..calibrationB = calB
+        ..rampUpPerSec = rampUpPerSec;
+      // Limits changed in a connected box: arm again with them
+      if (link == EstimLink.connected) e.connected(_clock());
+    }
+    notifyListeners();
+  }
+
+  /// E-stim is turned off or its wearer leaves it: stop, and forget the calibration.
+  Future<void> disable() async {
+    stopAll();
+    _calibrated = false;
+    calA = calB = const EstimCalibration();
+    await disconnect();
+  }
+
+  // ----- Looking, connecting -----
+
+  /// Look for the box for [window]; with [remembered] set, connects to it when seen, else to the first.
+  Future<void> find({Duration window = const Duration(seconds: 10)}) async {
+    if (link != EstimLink.off || _disposed) return;
+    error = null;
+    link = EstimLink.looking;
+    notifyListeners();
+    final done = Completer<String>();
+    try {
+      await _radio.scan((id) {
+        if (!done.isCompleted && (remembered == null || remembered == id)) done.complete(id);
+      });
+    } catch (e) {
+      link = EstimLink.off;
+      error = '$e'.replaceFirst('Bad state: ', '');
+      notifyListeners();
+      return;
+    }
+    String? id;
+    try {
+      id = await done.future.timeout(window);
+    } on TimeoutException {
+      id = null;
+    }
+    await _radio.stopScan();
+    if (id == null) {
+      link = EstimLink.off;
+      error = remembered == null ? "Couldn't find the box" : "Couldn't find the box you used before";
+      if (!_disposed) notifyListeners();
+      return;
+    }
+    await connect(id);
+  }
+
+  Future<void> connect(String id) async {
+    if (_disposed) return;
+    link = EstimLink.connecting;
+    error = null;
+    notifyListeners();
+    try {
+      final pending = _PendingLink();
+      final box = CoyoteBox(pending);
+      final engine = EstimEngine(box, library, rampUpPerSec: rampUpPerSec)
+        ..calibrationA = calA
+        ..calibrationB = calB;
+      _engine = engine;
+      final l = await _radio.connect(id, (d) => engine.onData(d, _clock()), () => _dropped(id));
+      pending.target = l;
+      link = EstimLink.connected;
+      if (remembered != id) {
+        remembered = id;
+        onRememberedChanged?.call(id);
+      }
+      engine.connected(_clock());
+      _timer ??= Timer.periodic(tickEvery, (_) => _tick());
+    } catch (e) {
+      link = EstimLink.off;
+      error = '$e'.replaceFirst('Bad state: ', '');
+      _engine = null;
+      try {
+        await _radio.disconnect(id);
+      } catch (_) {}
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  void _dropped(String id) {
+    if (link == EstimLink.off) return;
+    _engine?.disconnected();
+    link = EstimLink.off;
+    error = 'The box disconnected';
+    _timer?.cancel();
+    _timer = null;
+    if (!_disposed) notifyListeners();
+  }
+
+  Future<void> disconnect() async {
+    final id = remembered;
+    final had = link != EstimLink.off;
+    _engine?.disconnected();
+    _timer?.cancel();
+    _timer = null;
+    link = EstimLink.off;
+    if (had && id != null) {
+      try {
+        await _radio.disconnect(id);
+      } catch (_) {}
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  void _tick() {
+    final e = _engine;
+    if (e == null || _disposed) return;
+    e.tick(_clock());
+  }
+
+  // ----- Commands -----
+
+  /// An e-stim command's bytes: a stop, or a set. Whether it was one of ours and played.
+  bool apply(Uint8List what) {
+    if (what.isEmpty) return false;
+    if (what[0] == OthersCommand.estimStop) {
+      stopAll();
+      return true;
+    }
+    final c = EstimCommand.parse(what);
+    final e = _engine;
+    if (c == null || e == null || !ready) return false;
+    if (c.preset != 0) {
+      final id = [for (final p in library.presets) if (p.mk312Mode == c.preset) p.id].firstOrNull;
+      if (id == null) return false; // a preset this app doesn't have
+      if (e.presetId != id) e.setPreset(id, effect: c.effect);
+    }
+    e.effect = c.effect;
+    e.setLevels(c.levelA, c.levelB);
+    return true;
+  }
+
+  /// STOP now: strength 0 and no pulses.
+  void stopAll() {
+    _engine?.stop(_clock());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    stopAll();
+    _timer?.cancel();
+    final id = remembered;
+    if (id != null && link != EstimLink.off) _radio.disconnect(id);
+    super.dispose();
+  }
+}
+
+/// The box is made before its link is: writes wait for it.
+class _PendingLink implements CoyoteLink {
+  CoyoteLink? target;
+  @override
+  bool write(Uint8List data) => target?.write(data) ?? false;
+}

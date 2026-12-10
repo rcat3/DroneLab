@@ -17,7 +17,7 @@ enum ConversationKind { everyone, server, direct, person }
 /// A line in a conversation: a text, or a command for a display, its
 /// speaker or Vibe toys devices, ours or someone else's.
 class ConversationEntry {
-  static const text = 'text', display = 'display', vibe = 'vibe', sound = 'sound';
+  static const text = 'text', display = 'display', vibe = 'vibe', sound = 'sound', estim = 'estim';
   static const photo = 'photo';     // body: the picture's file, in Conversations.photosPath
 
   final DateTime time;
@@ -193,8 +193,8 @@ class Conversations extends ChangeNotifier {
     final prev = c.entries.isEmpty ? null : c.entries.last;
     // A run of Vibe levels from one person, as a slider's dragged, as one
     if (prev != null &&
-        e.kind == ConversationEntry.vibe &&
-        prev.kind == ConversationEntry.vibe &&
+        (e.kind == ConversationEntry.vibe || e.kind == ConversationEntry.estim) &&
+        prev.kind == e.kind &&
         prev.mine == e.mine &&
         prev.from == e.from &&
         prev.who == e.who &&
@@ -377,6 +377,10 @@ String describeCommand(Uint8List op, {required bool mine}) {
       return _describeSet(op, your) ?? 'set $your toys';
     case OthersCommand.vibePart:
       return 'sent $your toys a pattern';
+    case OthersCommand.estimStop:
+      return 'stopped $your e-stim';
+    case OthersCommand.estimSet:
+      return op.length >= 3 ? 'set $your e-stim to ${op[1]} % and ${op[2]} %' : 'set $your e-stim';
     case OthersCommand.message:
       final text = op.length > 5 ? utf8.decode(op.sublist(5), allowMalformed: true) : '';
       return 'put “$text” on $your display${op.length > 4 ? _forHowLong(op[3] | (op[4] << 8)) : ''}';

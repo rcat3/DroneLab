@@ -230,7 +230,7 @@ class DirectAvatarPiece {
 /// What someone sent the board, passed on as it came (commVersion 8): a
 /// text, or a command for its display or Vibe toys, done or not.
 class Heard {
-  static const text = 0, display = 1, vibe = 2, textPart = 3, call = 4, invite = 5, reaction = 6, sound = 7;    // comm_heard_t
+  static const text = 0, display = 1, vibe = 2, textPart = 3, call = 4, invite = 5, reaction = 6, sound = 7, estim = 8;    // comm_heard_t
   final bool direct;        // heard over direct comms, not the server
   final bool done;          // a command: taken, by the permission for its kind
   final int what;
@@ -745,6 +745,12 @@ class OthersCommand {
   static const vibeSet = 0x41;
   static const vibePart = 0x45;
 
+  /// E-stim (0x50 to 0x5F), which only the app's own box runs, never a unit: a stop, and a set
+  /// ([levelA], [levelB] in % of what the wearer accepts, the preset by its MK-312 mode number, 0 to
+  /// keep the one playing, and the effect 0 to 255).
+  static const estimStop = 0x50;
+  static const estimSet = 0x51;
+
   /// A picture's from: one sent, by its SHA-256, or one built into the
   /// firmware, by its name.
   static const pictureSent = 0, pictureBuiltIn = 1;
@@ -823,6 +829,14 @@ class OthersCommand {
 
   /// Stop every channel, and any reaction.
   static OthersCommand stopAll() => _make([vibeStop]);
+
+  /// Stop the e-stim box: strength 0 and no pulses.
+  static OthersCommand stopEstim() => _make([estimStop]);
+
+  /// Set the e-stim box: a level for each channel (0 to 100, % of what the wearer accepts), the preset by
+  /// its MK-312 mode number (0 keeps the one playing), and the effect (0 to 255, the multi-adjust).
+  static OthersCommand setEstim({required int levelA, required int levelB, int preset = 0, int effect = 128}) =>
+      _make([estimSet, levelA.clamp(0, 100), levelB.clamp(0, 100), preset.clamp(0, 255), effect.clamp(0, 255)]);
 
   /// Set [channels] (a bit for each) as a whole: a level for each, from
   /// [levels] (V1's first, 0 to 20), how fast their pattern plays (25 to
