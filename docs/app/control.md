@@ -97,7 +97,7 @@ The first time, the app shows the [E-stim safety notes](e-stim-safety.md) and as
 
 4. Tap **Done**.  What others send is now a share of the range between *I feel it* and your limit: a small level fades in below your lowest setting rather than switching on with a jump, and 100 % is your limit, the only thing that can't be passed.  The box is also told your limit as its own, as a second guard.
 
-**Feel** (shown while the box is connected) sets two numbers the Coyote keeps: *Low-rate throb* and *Pulse width*, each 0 to 255.  Lower is smoother and higher throbs and thumps more at the slow settings.  The box starts at 160 and 0, and **Reset** puts those back.  They stay in the box when it's off, and the app sends them every time it connects.
+**Feel** (shown while the box is connected) sets two numbers the Coyote keeps: *Low-rate throb* and *Pulse width*, each 0 to 255.  *Low-rate throb* turns each slow pulse (below about 17 Hz) into a quick cluster of two or more, which feels like a throb; at 0 every pulse is single, like the MK-312's.  *Pulse width* widens the slow pulses a little.  The app starts at 0 and 0, and **Reset** puts those back.  They stay in the box when it's off, and the app sends them every time it connects.
 
 Your limits last until you turn E-stim off, set it to *Nobody* in Permissions, or close the app, and then it asks again: set them each time you put it on.  If the box disconnects, it stops and forgets its strength; look for it again and it starts from 0 with your limits, after the box has confirmed it is at 0.  **Turn off** disconnects it and forgets your limits.
 

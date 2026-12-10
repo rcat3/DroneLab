@@ -79,7 +79,7 @@ void main() {
     expect(b0.sublist(0, 4), [0xB0, 0x5D, 12, 200]);
     expect(b0.sublist(4, 12), [100, 101, 102, 103, 0, 10, 20, 30]);
     expect(b0.sublist(12, 20), [0, 0, 0, 0, 101, 101, 101, 101]); // invalid: the box drops that channel's pulses
-    expect(coyoteBF(80, 60), [0xBF, 80, 60, 160, 160, 0, 0]);
+    expect(coyoteBF(80, 60), [0xBF, 80, 60, 0, 0, 0, 0]);
     expect(coyoteBF(80, 60, freq: 100, width: 40), [0xBF, 80, 60, 100, 100, 40, 40]);
     expect(coyoteParseB1(Uint8List.fromList([0xB1, 3, 7, 9])), (seq: 3, a: 7, b: 9));
     expect(coyoteParseB1(Uint8List.fromList([0x53, 3, 7, 9])), null);

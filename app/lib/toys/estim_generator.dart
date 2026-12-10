@@ -1,6 +1,6 @@
 /// Box-neutral e-stim presets (estim_presets.json) and the generator that plays
 /// one as the Coyote's pulse data: per channel four 25 ms pairs of frequency
-/// (wire 10..240) and intensity (0..100) for every 100 ms.
+/// (wire 10..240: the pulse PERIOD in ms, see [estimFreqToWire]) and intensity (0..100: the pulse width) for every 100 ms.
 ///
 /// The generator makes the shape only. How strong the box is set is the
 /// engine's job (see estim_calibration.dart), so nothing here can get past the
@@ -32,11 +32,25 @@ library;
 import 'dart:convert';
 import 'dart:math' as math;
 
-/// An app frequency (10..1000) as the box's wire value (10..240).
-int estimFreqToWire(num f) {
-  final v = f.clamp(10, 1000).toDouble();
-  final w = v <= 100 ? v : (v <= 600 ? (v - 100) / 5 + 100 : (v - 600) / 10 + 200);
+/// The fastest the Coyote pulses: its wire value is the pulse period in ms and the shortest is 10 ms (scope-measured,
+/// Notes/coyote3-estim.md). The MK-312's presets reach 333 Hz; above this they play at this rate instead.
+const estimMaxHz = 100.0;
+
+/// A pulse rate in Hz as the box's wire value (10..240). The wire value is the pulse PERIOD in milliseconds, in the
+/// vendor's steps: 10..100 ms one for one, 100..600 ms in fives (100..200), 600..1000 ms in tens (200..240).
+int estimFreqToWire(num hz) {
+  final p = (1000 / hz.clamp(1, estimMaxHz)).toDouble();
+  final w = p <= 100 ? p : (p <= 600 ? (p - 100) / 5 + 100 : (p - 600) / 10 + 200);
   return w.round().clamp(10, 240);
+}
+
+/// The intensity (0..100, the pulse width, about 7 + 1.5 us per step) that plays a pulse of charge [level] (a share of the
+/// MK-312 Intense's pulse) at [hz]. Above [estimMaxHz] the box can't pulse as fast, so each pulse is made wider to
+/// deliver the charge per second the MK-312 would, up to the box's widest. Nothing here can exceed the calibration wave
+/// (100 Hz, full width): it is the strongest the box makes.
+int estimIntensity(double level, double hz) {
+  final boost = hz > estimMaxHz ? hz / estimMaxHz : 1.0;
+  return (level * boost * 100).round().clamp(0, 100);
 }
 
 /// 100 ms of pulses: four (frequency, intensity) pairs per channel.
@@ -433,7 +447,7 @@ class EstimGenerator {
         final hz = pm == 1.0 ? preset.vToHz(f) : (preset.vToHz(f) / math.max(pm, 0.001)).clamp(preset.freqLo, preset.freqHi);
         final level = preset.levelLo + l * (preset.levelHi - preset.levelLo);
         out[ch]!.$1.add(estimFreqToWire(hz));
-        out[ch]!.$2.add(on ? (level * 100).round().clamp(0, 100) : 0);
+        out[ch]!.$2.add(on ? estimIntensity(level, hz) : 0);
       }
     }
     return EstimFrame(out['A']!.$1, out['A']!.$2, out['B']!.$1, out['B']!.$2);
