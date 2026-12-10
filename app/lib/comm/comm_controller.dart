@@ -3791,6 +3791,19 @@ class CommController extends ChangeNotifier {
     if (followingAlong) board.send(commandOwn(cmd.what));
   }
 
+  /// A Vibe or E-stim command from this phone's own Toys page, played on the phone's own toys and box with no
+  /// one's say: the wearer is the sender. E-stim still waits for the limits to be set and the box to be there.
+  void runOnPhone(OthersCommand cmd) {
+    final what = cmd.what;
+    if (what.isEmpty) return;
+    switch (what[0]) {
+      case OthersCommand.vibeStop || OthersCommand.vibeSet:
+        phoneToys.apply(what);
+      case OthersCommand.estimStop || OthersCommand.estimSet:
+        phoneEstim?.apply(what);
+    }
+  }
+
   // ----- Favourite patterns, on the unit -----
 
   /// The hash of the favourites the unit has, as /api/state says, and how

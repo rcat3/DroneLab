@@ -149,7 +149,10 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
               listenable: e,
               builder: (context, _) {
                 final up = e.link == EstimLink.connected;
-                return ListView(padding: const EdgeInsets.all(16), children: [
+                return ListView(
+                    // Clear of the system navigation bar, which the page draws under
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewPaddingOf(context).bottom),
+                    children: [
                   Explained(
                     help: 'A DG-LAB Coyote 3 box, run by this phone. Others can only play it if you have allowed them '
                         'in Permissions → E-stim, and only after you set your own limits here each time you turn it on. '

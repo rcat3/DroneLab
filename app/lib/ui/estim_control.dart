@@ -23,7 +23,7 @@ class EstimSender extends ChangeNotifier {
   final DateTime Function() _clock;
 
   final List<double> levels = [0, 0];
-  int preset = 0x7A;
+  int preset = 0x76;
   double effect = 128;
   bool stopped = false;
 
