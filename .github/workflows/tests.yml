@@ -44,7 +44,7 @@ jobs:
     name: App tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ffmpeg, for the tests that make a test video; python3-cryptography, for the story fixture test (it skips itself without)
         run: |
           sudo apt-get update
@@ -68,7 +68,7 @@ jobs:
     name: Sender tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: What the sender needs, and gst-launch and a decoder for the tests' test streams
         run: |
           sudo apt-get update
@@ -83,7 +83,7 @@ jobs:
     name: Virtual unit smoke test
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Submodules
         run: |
           git submodule update --init --depth 1 third_party/miniaudio third_party/lvgl \
@@ -105,7 +105,7 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0          # the tags, for the version
@@ -121,8 +121,8 @@ jobs:
     name: Android build
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
