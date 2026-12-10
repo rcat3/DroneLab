@@ -32,9 +32,33 @@ List<Map<String, Object?>> run(String id, double effect, int seed) {
 
 void main() {
   estimEffectDirectionTests();
-  test('wire frequency', () {
-    expect([10, 50, 100, 101, 350, 600, 601, 1000, 5, 5000].map(estimFreqToWire),
-        [10, 50, 100, 100, 150, 200, 200, 240, 10, 240]);
+  test('the wire value is the pulse period in ms (scope-measured), 100 Hz at the fastest', () {
+    // Hz in: 100, 50, 20, 10 (periods 10, 20, 50, 100 ms), 5, 2, 1 (200, 500, 1000 ms), then faster than the box can
+    expect([100, 50, 20, 10, 5, 2, 1, 0.5, 333, 1000].map(estimFreqToWire), [10, 20, 50, 100, 120, 180, 240, 240, 10, 10]);
+  });
+
+  test('intensity is the level, widened above the box\'s fastest rate to keep the charge per second', () {
+    expect(estimIntensity(0.5, 30), 50);
+    expect(estimIntensity(0.5, 100), 50);
+    expect(estimIntensity(0.2, 250), 50, reason: 'a 250 Hz pulse train at 0.2 is a 100 Hz one at 0.5');
+    expect(estimIntensity(0.6, 333), 100, reason: 'never past the box\'s widest');
+    expect(estimIntensity(0, 333), 0);
+  });
+
+  test('the calibration wave is the strongest the box makes, so no preset passes the wearer\'s limit', () {
+    final c = lib.generator('calibrate').next();
+    expect([c.aFreq[0], c.aInt[0]], [10, 100]);
+    for (final p in lib.presets) {
+      final g = lib.generator(p.id, effect: 0, seed: 3);
+      for (var n = 0; n < 3000; n++) {
+        final f = g.next();
+        for (var k = 0; k < 4; k++) {
+          expect(f.aFreq[k] >= 10 && f.aInt[k] <= 100, true, reason: p.id);
+          // charge per second of the step, against the calibration wave's (100 Hz, widest)
+          expect((1000 / (f.aFreq[k] <= 100 ? f.aFreq[k] : 100 + (f.aFreq[k] - 100) * 5)) * f.aInt[k] <= 100 * 100 + 1e-6, true, reason: p.id);
+        }
+      }
+    }
   });
 
   test('every preset stays in the wire ranges and is deterministic', () {
@@ -68,10 +92,13 @@ void main() {
 
   int at(List<int> v, double seconds) => v[(seconds / 0.025).round()];
 
+  // A wire value back as the pulse rate it makes (the wire value is the period in ms, in the vendor's steps).
+  double hzOf(int wire) => 1000 / (wire <= 100 ? wire : (wire <= 200 ? 100 + (wire - 100) * 5 : 600 + (wire - 200) * 10));
+
   test('shapes (fitted to the scope captures)', () {
     // Intense: A steady 30 Hz and full; B the same but gated about 0.26 s on and off.
     expect(steps('intense', 'A', 'level', 50).toSet(), {100});
-    expect(steps('intense', 'A', 'freq', 50).toSet(), {30});
+    expect(steps('intense', 'A', 'freq', 50).toSet(), {estimFreqToWire(30)});
     final ib = steps('intense', 'B', 'level', 50);
     expect(ib.contains(0) && ib.contains(100), true);
     // Toggle: one channel on while the other is off, 4.23 s each way.
@@ -82,24 +109,26 @@ void main() {
     expect(at(ta, 4.0) > 0 && at(ta, 4.5) == 0 && at(ta, 8.6) > 0, true);
     // Waves: A's pulse period sweeps 33 ms -> 3 ms -> 33 ms over about 130 s, B's 16 ms -> 3 ms and back in 60 s.
     final wa = steps('waves', 'A', 'freq', 1250), wb = steps('waves', 'B', 'freq', 1250);
-    expect((at(wa, 55) - 30).abs() <= 3, true, reason: 'A slowest ${at(wa, 55)}');
-    expect(at(wa, 5) > at(wa, 30) && at(wa, 30) > at(wa, 55), true);
-    expect(at(wa, 120) > 130, true, reason: 'A fast ${at(wa, 120)}');
-    expect((at(wb, 21) - 62).abs() <= 4, true, reason: 'B slowest ${at(wb, 21)}');
-    expect(at(wb, 50) > 130, true, reason: 'B fast ${at(wb, 50)}');
+    // (the box can't pulse faster than 100 Hz: what the MK-312 does above that is held there)
+    expect((hzOf(at(wa, 55)) - 30).abs() <= 3, true, reason: 'A slowest ${at(wa, 55)}');
+    expect(hzOf(at(wa, 5)) > hzOf(at(wa, 30)) && hzOf(at(wa, 30)) > hzOf(at(wa, 55)), true);
+    expect(hzOf(at(wa, 120)), 100, reason: 'A fast ${at(wa, 120)}');
+    expect((hzOf(at(wb, 21)) - 62).abs() <= 4, true, reason: 'B slowest ${at(wb, 21)}');
+    expect(hzOf(at(wb, 50)), 100, reason: 'B fast ${at(wb, 50)}');
     expect(steps('waves', 'A', 'level', 50).toSet(), {100});
     // Climb: three sweeps of 130.5 s, 65.5 s and 33 s, the same on both channels, then round again.
     final ca = steps('climb', 'A', 'freq', 4000), cb = steps('climb', 'B', 'freq', 4000);
-    expect(at(ca, 10) < at(ca, 60) && at(ca, 60) < at(ca, 110), true);
-    expect(at(ca, 129) > 120 && at(ca, 131) < 40, true, reason: 'end of sweep 1: ${at(ca, 129)} -> ${at(ca, 131)}');
-    expect(at(ca, 195) > 120 && at(ca, 197) < 40, true, reason: 'end of sweep 2');
-    expect(at(ca, 228) > 120 && at(ca, 230) < 40, true, reason: 'end of sweep 3');
-    expect(at(ca, 360) < 40, true);
+    expect(hzOf(at(ca, 10)) < hzOf(at(ca, 60)) && hzOf(at(ca, 60)) < hzOf(at(ca, 110)), true);
+    expect(hzOf(at(ca, 129)) > 90 && hzOf(at(ca, 131)) < 40, true, reason: 'end of sweep 1: ${at(ca, 129)} -> ${at(ca, 131)}');
+    expect(hzOf(at(ca, 195)) > 90 && hzOf(at(ca, 197)) < 40, true, reason: 'end of sweep 2');
+    expect(hzOf(at(ca, 228)) > 90 && hzOf(at(ca, 230)) < 40, true, reason: 'end of sweep 3');
+    expect(hzOf(at(ca, 360)) < 40, true);
     expect(ca, cb);
     // Stroke: steady 163 Hz (wire 163 -> 112); A's level is a slow triangle that rests at zero.
     final sa = steps('stroke', 'A', 'level', 700);
     expect(steps('stroke', 'A', 'freq', 20).toSet().length, 1);
-    expect(sa.reduce((a, b) => a > b ? a : b) <= 41 && sa.reduce((a, b) => a > b ? a : b) >= 38, true);
+    // its peak is 0.4 of Intense's pulse; at 163 Hz the box can only pulse at 100, so the pulse is widened by 1.63
+    expect(sa.reduce((a, b) => a > b ? a : b) <= 67 && sa.reduce((a, b) => a > b ? a : b) >= 63, true);
     expect(sa.contains(0), true);
     final sb = steps('stroke', 'B', 'level', 700);
     expect(sb.reduce((a, b) => a < b ? a : b) >= 11, true);
@@ -137,8 +166,8 @@ void main() {
     expect(onLen(0) * 0.025 < 0.1, true);
     // Orgasm: 30 Hz at 128, 15 Hz at 255, 333 Hz (the top of the range) at 0.
     int hz(double e) => lib.generator('orgasm', effect: e).next().aFreq[0];
-    expect(hz(128 / 255), estimFreqToWire(30));
-    expect(hz(1), estimFreqToWire(15));
+    expect((hz(128 / 255) - estimFreqToWire(30)).abs() <= 1, true);
+    expect((hz(1) - estimFreqToWire(15)).abs() <= 1, true);
     expect(hz(0), estimFreqToWire(333));
   });
 
@@ -170,7 +199,7 @@ void main() {
       final v = steps('waves', 'A', 'freq', 3000, effect: ma / 255);
       var at = 0;
       for (var i = 0; i < v.length ~/ 2; i++) {
-        if (v[i] < v[at]) at = i;
+        if (v[i] > v[at]) at = i;      // the slowest pulse is the longest period
       }
       return at;
     }
@@ -179,8 +208,9 @@ void main() {
     expect((slowest(64) * 0.025 - 27.5).abs() < 4, true, reason: '${slowest(64) * 0.025}');
     // Combo's A is a 12 s sweep, 39 to 320 Hz; its gate alternates 4.22 s on and 4.23 s off
     final ca = steps('combo', 'A', 'freq', 300);
-    expect(ca.reduce((a, b) => a < b ? a : b) <= estimFreqToWire(41), true);
-    expect(ca.reduce((a, b) => a > b ? a : b) >= estimFreqToWire(300), true);
+    // as periods: the fast end is held at the box's fastest (wire 10), the slow end is a 39 Hz pulse
+    expect(ca.reduce((a, b) => a < b ? a : b), 10);
+    expect(ca.reduce((a, b) => a > b ? a : b) >= estimFreqToWire(41), true);
   });
 
   test('an effect value moves what the preset names, live, without a jump in a wave', () {

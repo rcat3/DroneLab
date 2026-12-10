@@ -13,7 +13,7 @@ E-stim sends small electrical pulses through pads on your skin.  With DroneLab, 
 ## What it can do
 
 - **Two channels, A and B**, each from 0 to 100 % of **your** range.
-- **Eleven presets**, the shapes that play: *Waves*, *Stroke*, *Climb*, *Combo*, *Intense*, *Rhythm*, *Toggle*, *Orgasm*, *Random 1*, *Random 2* and *Torment*.  They're the names and shapes of the MK-312BT box's modes, copied from measurements of one, so a group sees the same list whichever box someone has.  A Coyote won't feel identical to an MK-312BT, and *Toggle* in particular is still being compared.  The presets play on the wearer's phone, so they play the same whoever is sending them.
+- **Eleven presets**, the shapes that play: *Waves*, *Stroke*, *Climb*, *Combo*, *Intense*, *Rhythm*, *Toggle*, *Orgasm*, *Random 1*, *Random 2* and *Torment*.  They're the names and shapes of the MK-312BT box's modes, copied from measurements of one, so a group sees the same list whichever box someone has.  A Coyote won't feel identical to an MK-312BT: it pulses at 100 Hz at the most (the MK-312 goes to 333), so faster parts of a preset are played at 100 Hz with wider pulses to keep the same strength, and *Toggle* in particular is still being compared.  The presets play on the wearer's phone, so they play the same whoever is sending them.
 - **Effect**, the preset's speed, like the MK-312's multi-adjust dial: further right is faster, and it rests in the middle.
 - **Feel**, two numbers the Coyote keeps (*Low-rate throb* and *Pulse width*), for smoother or thumpier slow settings.
 - **STOP**, always in reach, which sets both channels to 0 and stops the pulses at once.

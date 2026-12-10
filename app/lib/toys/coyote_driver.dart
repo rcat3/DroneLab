@@ -9,7 +9,8 @@
 ///
 ///   B0 (20 bytes, every 100 ms, written without response)
 ///     0xB0, seq<<4 | modeA<<2 | modeB (0 none, 1 up, 2 down, 3 set), strength A, strength B (0..200),
-///     4 x wire frequency A (10..240), 4 x intensity A (0..100), the same for B.
+///     4 x wire frequency A (10..240: the pulse period in ms, so 10 is 100 Hz), 4 x intensity A (0..100: the pulse
+///     width, about 7 + 1.5 us a step), the same for B.
 ///     An invalid value in a channel's four discards that channel's pulses.
 ///   B1 (notify): 0xB1, seq, strength A, strength B: acknowledges a change with a sequence number 1..15.
 ///   BF (write): 0xBF, limit A, limit B, 4 balance/tuning bytes. A set above a limit puts that channel at 0.
@@ -67,8 +68,9 @@ Uint8List coyoteB0({
 }
 
 /// A BF command: the box's soft limits (0..200), then its two balance parameters for both channels (0..255, kept
-/// by the box through power cycles): the frequency balance (higher is more throb at low frequencies; the
-/// vendor's middle is 160) and the intensity balance (the pulse width: higher makes low frequencies feel stronger).
+/// by the box through power cycles): the frequency balance (at slow rates it turns each pulse into a cluster of
+/// 1 ms-spaced pulses: 0 none, 160 two, 255 four, scope-measured) and the intensity balance (widens slow pulses a
+/// little).
 Uint8List coyoteBF(int limitA, int limitB, {int freq = coyoteFreqBalance, int width = coyoteWidthBalance}) =>
     Uint8List.fromList([
       0xBF,
@@ -80,8 +82,8 @@ Uint8List coyoteBF(int limitA, int limitB, {int freq = coyoteFreqBalance, int wi
       width.clamp(0, 255),
     ]);
 
-/// What the box starts with: DG-LAB's own defaults, as far as another client's code shows them.
-const coyoteFreqBalance = 160;
+/// What the app sets: the MK-312 sends single pulses, so no clusters (DG-LAB's own default, 160, doubles the slow ones).
+const coyoteFreqBalance = 0;
 const coyoteWidthBalance = 0;
 
 /// A B1 reply: its sequence number and the strengths it's at; null for anything else.

@@ -9,7 +9,8 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
 - `estim_presets.json` and `estim_generator.dart`: the shared presets and the generator that plays one.  The
   JSON is plain data (usable from Dart now and C later): a preset is a list of stages that loop, each with a
   frequency, level and gate lane per channel.  The generator makes **shape only**: per 25 ms step a pulse
-  frequency (10 to 240 on the wire) and an intensity (0 to 100), four steps per 100 ms frame.  It is
+  wire value (10 to 240: the pulse **period** in ms, so 100 Hz at the fastest) and an intensity (0 to 100: the pulse width),
+  four steps per 100 ms frame.  It is
   deterministic from the preset, the effect value and a seed.  The format is described at the top of the Dart file.
 - `estim_calibration.dart`: what a wearer feels per channel, a minimum (a sensation starts) and a maximum.
   A level from 0 to 1 maps to a strength: off at 0, a fade-in to the minimum, then minimum to maximum.  The
@@ -100,11 +101,18 @@ Checked against DG-LAB's open protocol notes and against a box on the bench with
 - **B0**, 20 bytes, every 100 ms: `0xB0`, `seq<<4 | modeA<<2 | modeB` (0 none, 1 up, 2 down, 3 set), strength A
   and B (0 to 200), four wire frequencies and four intensities for A, the same for B.  An invalid value in a
   channel's four (an intensity over 100) discards that channel's pulses: that is how pulses are dropped.
-  App frequencies 10 to 1000 map to the wire as: 10 to 100 as is, 101 to 600 `(f-100)/5+100`, 601 to 1000
-  `(f-600)/10+200` (`estimFreqToWire`).
+  The frequency byte is the pulse **period in ms** (scope-measured: wire 10, 20, 50, 100 gave pulses exactly 10, 20, 50,
+  100 ms apart), so the fastest the box pulses is 100 Hz.  A rate in Hz becomes a period (`1000 / Hz`), then the wire
+  value: 10 to 100 ms as is, 101 to 600 ms `(p-100)/5+100`, 601 to 1000 ms `(p-600)/10+200` (`estimFreqToWire`).
+  Before 2026-12-10 the generator passed Hz straight in, so a preset's fast end played as a slow pulse.  The presets
+  reach 333 Hz (the MK-312's): above 100 Hz they play at 100 Hz with each pulse widened by `Hz / 100` (up to the
+  widest) to keep the charge per second (`estimIntensity`).
+- **What the pulse is** (scope, into 10k): the intensity is the pulse width (about 7 + 1.5 us a step: 8 us at 1, 82 at 50,
+  157 at 100), the strength is the amplitude (about 3 + 0.46 V a step: 12.5 V at 20), 0 intensity is silence.  The
+  MK-312's main phase is 50 to 85 us.  Open circuit the same pulse shows as 500 us (the output capacitor charging).
 - **B1** (notify): `0xB1`, the sequence number, the strengths it is at.  A change with a nonzero sequence number
   is answered, and "increase by 0" with a sequence number reads the strengths back.
-- **BF**: `0xBF`, a soft limit per channel, and four balance bytes: the frequency balance for A and B, then the intensity balance (pulse width) for A and B.  They persist in the box through power cycles.  The app sends 160 and 0 unless the wearer changed them (Setup → E-stim → Feel); before 2026-12-10 it sent 160 for all four, which may be why the pulses felt like pokes.  An absolute set above
+- **BF**: `0xBF`, a soft limit per channel, and four balance bytes: the frequency balance for A and B, then the intensity balance (pulse width) for A and B.  They persist in the box through power cycles.  The app sends 0 and 0 unless the wearer changed them (Setup → E-stim → Feel); DG-LAB's own 160 turns each pulse slower than about 17 Hz into a pair 1 ms apart (255: four; scope-measured), which the MK-312 does not do.  The width balance only widens slow pulses a little (82 to 95 us at 10 Hz).  An absolute set above
   the limit puts that channel at **0**, it does not clamp; increments clamp.  The limit stays in the box until
   it is changed, so it is always a deliberate value.
 - With no load, no channel lights.  The logo flashes while pulses play.
