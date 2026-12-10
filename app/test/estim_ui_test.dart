@@ -131,7 +131,9 @@ void main() {
     setUp(() {
       now = 1000;
       radio = FakeRadio();
-      estim = PhoneEstim(lib, radio: radio, clock: () => now)..gather = const Duration(milliseconds: 20);
+      estim = PhoneEstim(lib, radio: radio, clock: () => now)
+        ..gather = const Duration(milliseconds: 20)
+        ..safetyVersion = estimSafetyVersion;
     });
     // The box's own ticker must be stopped before the test ends: after the page has gone
     Future<void> finish(WidgetTester tester) async {
@@ -294,6 +296,29 @@ void main() {
       expect(radio.connected, ['D1:00:11:22:33:44']);
       expect(find.textContaining('WHICH ONE'), findsNothing);
       await finish(tester);
+    });
+
+    testWidgets('nothing is offered until the safety notes are agreed, then they stay readable', (tester) async {
+      estim.safetyVersion = 0;
+      int? saved;
+      estim.onSafetyChanged = (v) => saved = v;
+      await open(tester);
+      expect(find.text('Look for it'), findsNothing);
+      await tester.tap(find.text('Read'));
+      await tester.pumpAndSettle();
+      expect(find.text('E-stim safety'), findsOneWidget);
+      expect(find.textContaining('Never let the two pads'), findsOneWidget);
+      await tester.tap(find.text('I have read these, understand the risks and accept them'));
+      await tester.pumpAndSettle();
+      expect(estim.safetyAgreed, true);
+      expect(saved, estimSafetyVersion);
+      expect(find.text('Look for it'), findsOneWidget);
+      // Readable again, with nothing to agree to
+      await tester.tap(find.text('Read'));
+      await tester.pumpAndSettle();
+      expect(find.text('I have read these, understand the risks and accept them'), findsNothing);
+      await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+      estim.dispose();
     });
   });
 }

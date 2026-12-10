@@ -125,6 +125,9 @@ class _CoyoteBleLink implements CoyoteLink {
 
 enum EstimLink { off, looking, connecting, connected }
 
+/// Goes up when the safety notes (ui/estim_safety_page.dart) change in a way everyone has to read again.
+const estimSafetyVersion = 2;
+
 class PhoneEstim extends ChangeNotifier {
   PhoneEstim(this.library, {EstimRadio? radio, int Function()? clock})
       : _radio = radio ?? BleEstimRadio(),
@@ -143,6 +146,17 @@ class PhoneEstim extends ChangeNotifier {
   /// Its address as the platform says it, once chosen: connected to again when seen.
   String? remembered;
   void Function(String?)? onRememberedChanged;
+
+  /// The version of the safety notes the wearer has agreed to (0: none), kept by the app. E-stim isn't set up
+  /// before the current one ([estimSafetyVersion]) is agreed.
+  int safetyVersion = 0;
+  void Function(int version)? onSafetyChanged;
+  bool get safetyAgreed => safetyVersion >= estimSafetyVersion;
+  void agreeToSafety() {
+    safetyVersion = estimSafetyVersion;
+    onSafetyChanged?.call(safetyVersion);
+    notifyListeners();
+  }
 
   /// How the box's pulses feel (the Coyote's balance parameters, 0..255), kept by the app.
   int feelFreq = coyoteFreqBalance, feelWidth = coyoteWidthBalance;
