@@ -43,7 +43,7 @@ void main() {
       expect(first[0], OthersCommand.estimSet);
       expect(first[1] > 0 && first[1] <= 100, true, reason: 'A: ${first[1]}');
       expect(first[2], 0);
-      expect(first[3], 0x7A, reason: 'Intense to start with');
+      expect(first[3], 0x76, reason: 'Waves to start with');
       expect(first[4], 128);
       await tester.pump(const Duration(milliseconds: 400));
       final after = sent.length;
@@ -56,10 +56,10 @@ void main() {
 
     testWidgets('a preset chip sends the preset by its MK-312 mode number', (tester) async {
       await show(tester);
-      await tester.tap(find.text('WAVES'));
+      await tester.tap(find.text('INTENSE'));
       await tester.pump();
       expect(sent.last.$1[0], OthersCommand.estimSet);
-      expect(sent.last.$1[3], 0x76);
+      expect(sent.last.$1[3], 0x7A);
       await tester.tap(find.text('TORMENT'));
       await tester.pump();
       expect(sent.last.$1[3], 0x84);
@@ -100,7 +100,7 @@ void main() {
     testWidgets('with nobody to send to, nothing moves or sends', (tester) async {
       await show(tester, canSend: false);
       await tester.drag(find.byKey(const ValueKey('estim-level-0')), const Offset(120, 0));
-      await tester.tap(find.text('WAVES'));
+      await tester.tap(find.text('INTENSE'));
       await tester.pump(const Duration(seconds: 3));
       expect(sent, isEmpty);
     });

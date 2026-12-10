@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../comm/capabilities.dart';
 import '../comm/comm_controller.dart';
 import '../comm/remote_model.dart';
+import 'control_page.dart';
 import 'remote_widgets.dart';
 import 'theme.dart';
 import 'toys_setup_page.dart';
@@ -114,6 +116,30 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
                   padding: const EdgeInsets.only(top: 8),
                   child: Text('${s['status']}', style: const TextStyle(color: Kc.muted)),
                 ),
+            ],
+            // The phone's own box, whatever the unit has (it's the phone's, not the unit's)
+            if (widget.comm.phoneEstim != null) ...[
+              const SectionHeader('E-stim'),
+              ListenableBuilder(
+                listenable: widget.comm.phoneEstim!,
+                builder: (context, _) {
+                  final e = widget.comm.phoneEstim!;
+                  return Panel(children: [
+                    PanelRow(
+                      leading: Icon(Icons.bolt, color: e.ready ? Kc.pink : Kc.muted),
+                      title: 'Coyote 3, run by this phone',
+                      subtitle: e.ready ? 'Ready' : 'Connect the box and set your limits in Setup → E-stim',
+                      trailing: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => ToysPage(comm: widget.comm, kind: Capabilities.estim))),
+                          child: const Text('Control'),
+                        ),
+                      ],
+                    ),
+                  ]);
+                },
+              ),
             ],
             SectionHeader('Toys',
                 trailing: TextButton(
