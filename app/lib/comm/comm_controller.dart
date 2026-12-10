@@ -17,6 +17,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../toys/estim_generator.dart';
+import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
 import '../toys/phone_toys.dart';
 import 'audio_out.dart';
@@ -966,11 +967,8 @@ class CommController extends ChangeNotifier {
 
   /// E-stim is offered while the box is connected, the wearer has calibrated, and it isn't Off: by
   /// asking only, never open.
-  Capabilities? _withEstim(Capabilities? c) {
-    final e = phoneEstim;
-    if (e == null || !e.ready || permissions.rules.policy(RuleClass.estim) == Policy.off) return c;
-    return Capabilities({...?c?.open, Capabilities.estim: CapOpen.ask}, {...?c?.data});
-  }
+  Capabilities? _withEstim(Capabilities? c) =>
+      Capabilities.withEstim(c, ready: phoneEstim?.ready ?? false, on: permissions.rules.policy(RuleClass.estim) != Policy.off);
 
   void _publishCaps() {
     final c = _withEstim(_baseCaps);
@@ -3176,19 +3174,12 @@ class CommController extends ChangeNotifier {
     if (cmd.body.length <= at) return;
     final what = Uint8List.sublistView(cmd.body, at);
     final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    if (!_phoneSeen.add('$hex:${cmd.counter}')) return;
-    if (_phoneSeen.length > 128) _phoneSeen.remove(_phoneSeen.first);
-    if (cmd.counter <= (_phoneCounters[hex] ?? 0)) return;
-    _phoneCounters[hex] = cmd.counter;
-    final done = permissions.rules.decide(RuleClass.estim, hex,
-            muted: false,
-            everyone: cmd.scope == OthersCommand.scopeEveryone,
-            channel: cmd.scope == OthersCommand.scopeChannel) ==
-        Decision.taken;
-    // A stop always goes through once allowed; a set needs the box connected and the wearer calibrated
-    if (done) phoneEstim?.apply(what);
+    final done = _estimInbox.take(hex, cmd.counter, cmd.scope, what);
+    if (done == null) return;
     _onHeard(Heard(false, done, Heard.estim, cmd.scope, from, cmd.key, what, cmd.counter));
   }
+
+  late final EstimInbox _estimInbox = EstimInbox(() => permissions.rules, () => phoneEstim);
 
   /// Commands already taken or refused here (by whose and which), so one that comes again isn't done twice.
   final Set<String> _phoneSeen = {};
