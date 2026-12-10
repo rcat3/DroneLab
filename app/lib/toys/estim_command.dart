@@ -15,7 +15,9 @@ class EstimCommand {
   /// The preset's MK-312 mode number, or 0 to keep the one playing.
   final int preset;
 
-  /// 0..1 (the multi-adjust, 128 at rest).
+  /// 0..1 as the multi-adjust register the presets are fitted to (128 at rest): the box's register runs the
+  /// other way from its dial, so a bigger register is slower.  The byte on the wire is the dial's way
+  /// round, more being faster, and is turned over here.
   final double effect;
   const EstimCommand(this.levelA, this.levelB, this.preset, this.effect);
 
@@ -23,7 +25,8 @@ class EstimCommand {
   static EstimCommand? parse(Uint8List what) {
     if (what.length < 5 || what[0] != OthersCommand.estimSet) return null;
     if (what[1] > 100 || what[2] > 100) return null;
-    return EstimCommand(what[1] / 100, what[2] / 100, what[3], what[4] / 255);
+    return EstimCommand(what[1] / 100, what[2] / 100, what[3],
+        (256 - what[4]).clamp(0, 255) / 255);
   }
 }
 

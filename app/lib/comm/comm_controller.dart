@@ -16,6 +16,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
@@ -3159,7 +3160,13 @@ class CommController extends ChangeNotifier {
       estimLibrary = lib;
       final e = PhoneEstim(lib)
         ..remembered = p.getString('estimBox')
-        ..onRememberedChanged = (id) => id == null ? p.remove('estimBox') : p.setString('estimBox', id);
+        ..onRememberedChanged = ((id) => id == null ? p.remove('estimBox') : p.setString('estimBox', id))
+        ..feelFreq = p.getInt('estimFeelFreq') ?? coyoteFreqBalance
+        ..feelWidth = p.getInt('estimFeelWidth') ?? coyoteWidthBalance
+        ..onFeelChanged = (f, w) {
+          p.setInt('estimFeelFreq', f);
+          p.setInt('estimFeelWidth', w);
+        };
       e.addListener(_syncPhoneCaps);
       phoneEstim = e;
     } catch (err) {

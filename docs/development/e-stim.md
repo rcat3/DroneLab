@@ -71,6 +71,7 @@ captured on a Rigol MSO5204, at level 70, open circuit, nothing on a person.  Wh
 - A mode fades in over about 2.5 s from its start.
 - Waves A's cycle is 130.5 s; Climb is three sweeps of 130.5, 65.5 and 33 s, then it repeats.  100 s windows
   can't show either.
+- The effect byte on the wire is the dial's way round (more is faster); `EstimCommand` turns it over (256 minus the byte) into the register value the presets are fitted to, where more is slower.  Toggle at register 0 alternates about every 35 ms (measured), so its gates have a floor, not zero.
 - The multi-adjust knob is the preset's **effect** (0 to 1, resting at 128/255), measured at 0, 64, 128, 192 and
   255.  Its value over 128 multiplies the gate times (Toggle, Combo), the pulse period (Rhythm, Orgasm, Intense)
   and the sweep times (Waves, Climb, Stroke's level triangle).  Those are straight lines through zero, except
@@ -101,7 +102,7 @@ Checked against DG-LAB's open protocol notes and against a box on the bench with
   `(f-600)/10+200` (`estimFreqToWire`).
 - **B1** (notify): `0xB1`, the sequence number, the strengths it is at.  A change with a nonzero sequence number
   is answered, and "increase by 0" with a sequence number reads the strengths back.
-- **BF**: `0xBF`, a soft limit per channel, and four balance bytes (160 is the middle).  An absolute set above
+- **BF**: `0xBF`, a soft limit per channel, and four balance bytes: the frequency balance for A and B, then the intensity balance (pulse width) for A and B.  They persist in the box through power cycles.  The app sends 160 and 0 unless the wearer changed them (Setup → E-stim → Feel); before 2026-12-10 it sent 160 for all four, which may be why the pulses felt like pokes.  An absolute set above
   the limit puts that channel at **0**, it does not clamp; increments clamp.  The limit stays in the box until
   it is changed, so it is always a deliberate value.
 - With no load, no channel lights.  The logo flashes while pulses play.

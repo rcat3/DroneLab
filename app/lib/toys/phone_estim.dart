@@ -144,6 +144,20 @@ class PhoneEstim extends ChangeNotifier {
   String? remembered;
   void Function(String?)? onRememberedChanged;
 
+  /// How the box's pulses feel (the Coyote's balance parameters, 0..255), kept by the app.
+  int feelFreq = coyoteFreqBalance, feelWidth = coyoteWidthBalance;
+  void Function(int freq, int width)? onFeelChanged;
+  CoyoteBox? _coyote;
+
+  /// Change how the pulses feel; goes to the box at once while it's connected.
+  void setFeel(int freq, int width) {
+    feelFreq = freq.clamp(0, 255);
+    feelWidth = width.clamp(0, 255);
+    _coyote?.setBalance(feelFreq, feelWidth);
+    onFeelChanged?.call(feelFreq, feelWidth);
+    notifyListeners();
+  }
+
   EstimLink link = EstimLink.off;
   String? error;
   bool _calibrated = false;
@@ -315,7 +329,10 @@ class PhoneEstim extends ChangeNotifier {
     notifyListeners();
     try {
       final pending = _PendingLink();
-      final box = CoyoteBox(pending);
+      final box = CoyoteBox(pending)
+        ..balanceFreq = feelFreq
+        ..balanceWidth = feelWidth;
+      _coyote = box;
       final engine = EstimEngine(box, library, rampUpPerSec: rampUpPerSec)
         ..calibrationA = calA
         ..calibrationB = calB;

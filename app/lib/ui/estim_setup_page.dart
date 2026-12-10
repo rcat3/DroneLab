@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/estim_calibration.dart';
 import '../toys/phone_estim.dart';
+import 'estim_control.dart' show StepButtons;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -94,6 +96,15 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
 
   bool get _canFinish => [for (var c = 0; c < 2; c++) _max[c] != null && _max[c]! > 0].any((x) => x);
 
+  Widget _feelRow(PhoneEstim e, String name, int value, ValueChanged<int> set) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: const TextStyle(color: Kc.muted, fontSize: 13)),
+          const SizedBox(height: 4),
+          StepButtons(keyPrefix: 'estim-feel-${name.startsWith('Low') ? 'freq' : 'width'}', value: value, max: 255, big: 10, onChanged: set),
+        ]),
+      );
+
   Widget _channel(int ch) {
     final name = ch == 0 ? 'Channel A' : 'Channel B';
     final v = _now[ch].round();
@@ -105,7 +116,7 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
       ),
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Slider(value: _now[ch], max: _ceiling.toDouble(), divisions: _ceiling, label: '$v', onChanged: (x) => _set(ch, x)),
+        child: StepButtons(keyPrefix: 'estim-test-$ch', value: v, max: _ceiling, fives: false, onChanged: (x) => _set(ch, x.toDouble())),
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
@@ -225,6 +236,27 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                         ],
                       ),
                     ]),
+                    const SectionHeader('Feel'),
+                    Panel(children: [
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                        child: Text(
+                            "How the box's pulses feel, kept in the box. Lower values are smoother, higher ones throb "
+                            'and thump more at the slow settings.',
+                            style: small),
+                      ),
+                      _feelRow(e, 'Low-rate throb', e.feelFreq, (v) => e.setFeel(v, e.feelWidth)),
+                      _feelRow(e, 'Pulse width', e.feelWidth, (v) => e.setFeel(e.feelFreq, v)),
+                      PanelRow(
+                        title: "The box's usual",
+                        subtitle: '$coyoteFreqBalance and $coyoteWidthBalance',
+                        trailing: [
+                          TextButton(
+                              onPressed: () => e.setFeel(coyoteFreqBalance, coyoteWidthBalance),
+                              child: const Text('Reset')),
+                        ],
+                      ),
+                    ]),
                     const SizedBox(height: 8),
                     Text(
                         e.calibrated
@@ -248,7 +280,7 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                       _channel(1),
                       PanelRow(
                         title: 'Allow up to the box maximum',
-                        subtitle: 'Sliders go to 200 instead of 100. Most people never need it.',
+                        subtitle: 'The strength goes to 200 instead of 100. Most people never need it.',
                         trailing: [
                           Switch(
                             value: _higher,

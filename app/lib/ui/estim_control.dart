@@ -7,7 +7,7 @@ import '../toys/estim_generator.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// How often a level's sent while its slider's dragged, and how long after the last command it's sent again,
+/// How often the effect's sent while its slider's dragged, and how long after the last command it's sent again,
 /// in case it was lost: as the Vibe tab does.
 const estimDragEvery = Duration(milliseconds: 300);
 const estimAgainAfter = Duration(milliseconds: 1500);
@@ -78,7 +78,53 @@ class EstimSender extends ChangeNotifier {
   }
 }
 
-/// The E-STIM tab of the Toys page: a slider for each channel, the presets, and the effect.
+/// A strength set by buttons, not a slider: one slip of a finger on a slider can jump it far past what was meant.
+/// Minus 5, minus 1, the value, plus 1, plus 5 (just the 1s with [fives] off, for finding limits); each press is one step and stays within 0 and [max].
+class StepButtons extends StatelessWidget {
+  final String keyPrefix;
+  final int value;
+  final int max;
+  final String unit;
+  final bool fives;
+  final int big;
+  final ValueChanged<int>? onChanged;   // null: disabled
+  const StepButtons(
+      {super.key, required this.keyPrefix, required this.value, required this.max, this.unit = '', this.fives = true, this.big = 5, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget step(int d) {
+      final to = (value + d).clamp(0, max);
+      return Expanded(
+        child: SizedBox(
+          height: 48,
+          child: FilledButton.tonal(
+            key: ValueKey('$keyPrefix${d > 0 ? '+' : ''}$d'),
+            style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: onChanged == null || to == value ? null : () => onChanged!(to),
+            child: Text(d > 0 ? '+$d' : '$d', style: Kc.term(16)),
+          ),
+        ),
+      );
+    }
+
+    return Row(children: [
+      if (fives) ...[step(-big), const SizedBox(width: 6)],
+      step(-1),
+      SizedBox(
+        width: 80,
+        child: Text('$value$unit',
+            key: ValueKey('${keyPrefix}value'),
+            textAlign: TextAlign.center,
+            style: Kc.term(22, color: Kc.pink)),
+      ),
+      step(1),
+      if (fives) ...[const SizedBox(width: 6), step(big)],
+    ]);
+  }
+}
+
+/// The E-STIM tab of the Toys page: buttons for each channel's level, the presets, and the effect.
 class EstimControlTab extends StatelessWidget {
   final EstimSender sender;
   final List<EstimPreset> presets;
@@ -91,29 +137,24 @@ class EstimControlTab extends StatelessWidget {
     return ListenableBuilder(
       listenable: sender,
       builder: (context, _) {
-        Widget level(int c) => Container(
-              padding: const EdgeInsets.fromLTRB(12, 4, 16, 4),
+        Widget level(int c) => Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               child: Row(children: [
-                SizedBox(width: 72, child: Text(c == 0 ? 'A' : 'B', style: Kc.term(16))),
+                SizedBox(width: 28, child: Text(c == 0 ? 'A' : 'B', style: Kc.term(16))),
                 Expanded(
-                  child: Slider(
-                    key: ValueKey('estim-level-$c'),
-                    value: sender.levels[c],
+                  child: StepButtons(
+                    keyPrefix: 'estim-level-$c',
+                    value: sender.levels[c].round(),
                     max: 100,
-                    divisions: 100,
-                    label: '${sender.levels[c].round()} %',
+                    unit: '%',
                     onChanged: canSend
                         ? (v) {
-                            sender.levels[c] = v;
-                            sender.changed(done: false);
+                            sender.levels[c] = v.toDouble();
+                            sender.changed(done: true);
                           }
                         : null,
-                    onChangeEnd: canSend ? (_) => sender.changed(done: true) : null,
                   ),
                 ),
-                SizedBox(
-                    width: 48,
-                    child: Text('${sender.levels[c].round()}%', textAlign: TextAlign.end, style: Kc.term(16, color: Kc.pink))),
               ]),
             );
         return ListView(padding: const EdgeInsets.all(16), children: [
@@ -158,6 +199,7 @@ class EstimControlTab extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Row(children: [
                 const SizedBox(width: 72, child: Text('EFFECT')),
+                const Text('slower', style: small),
                 Expanded(
                   child: Slider(
                     key: const ValueKey('estim-effect'),
@@ -174,11 +216,13 @@ class EstimControlTab extends StatelessWidget {
                     onChangeEnd: canSend ? (_) => sender.changed(done: true) : null,
                   ),
                 ),
+                const Text('faster', style: small),
               ]),
             ),
           ]),
           const SizedBox(height: 8),
-          const Text("The effect is the preset's speed (the MK-312's multi-adjust), 128 as it is by default", style: small),
+          const Text("The effect is the preset's speed, like the MK-312's multi-adjust dial turned clockwise: further right is faster. "
+              'It rests in the middle.', style: small),
         ]);
       },
     );
