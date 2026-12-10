@@ -77,4 +77,4 @@ Bluetooth.
 ## Not done
 
 Reactions on the phone; direct mode and the unit's display and sounds without a unit; Kiiroo's strokers (they take
-positions, not levels); iOS and Windows.  We-Vibe, Magic Motion and Kiiroo are untested on a toy.
+positions, not levels); iOS and Windows.  We-Vibe and Kiiroo are untested on a toy; Magic Motion is tested with the Candy, on a unit and on the phone.
