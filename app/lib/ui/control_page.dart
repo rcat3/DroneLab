@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../comm/board_protocol.dart';
+import '../comm/board_link.dart';
 import '../comm/capabilities.dart';
 import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
 import '../comm/patterns.dart';
+import '../toys/estim_generator.dart';
 import 'capabilities_ui.dart';
+import 'estim_control.dart';
 import 'patterns_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -30,8 +33,12 @@ import 'widgets.dart';
 /// still, greyed out, when the one sent to has nothing on them.
 class ToysPage extends StatefulWidget {
   final CommController comm;
-  final Conversation target;
-  const ToysPage({super.key, required this.comm, required this.target});
+  /// Who to send to; null for this phone's own toys, which it runs itself (no unit needed).
+  final Conversation? target;
+
+  /// The kind to show first (Capabilities.*): Vibe, or E-stim.
+  final int kind;
+  const ToysPage({super.key, required this.comm, this.target, this.kind = Capabilities.vibe});
 
   @override
   State<ToysPage> createState() => _ToysPageState();
@@ -81,7 +88,23 @@ class _Group {
 class _ToysPageState extends State<ToysPage> {
   CommController get comm => widget.comm;
 
+  /// Whether these are the phone's own toys, not someone's.
+  bool get _own => widget.target == null;
+
+  /// A command to whoever it's for: sent to them, or played here.
+  void _sendTo(OthersCommand cmd, {bool log = true}) {
+    final t = widget.target;
+    t == null ? comm.runOnPhone(cmd) : comm.sendCommandTo(t, cmd, log: log);
+  }
+
   _Section _section = _Section.levels;
+  late _ToyClass _class = widget.kind == Capabilities.estim ? _ToyClass.estim : _ToyClass.vibe;
+
+  // E-stim: what's been set and sent, in its own tab (estim_control.dart)
+  late final EstimSender _estim = EstimSender(
+    make: comm.newCommand,
+    send: (cmd, {bool log = true}) => _sendTo(cmd, log: log),
+  );
   final List<double> _levels = List.filled(OthersCommand.vibeChannels, 0);
   final Map<int, DateTime> _sentAt = {};  // by the channels sent to
   bool _more = false;
@@ -98,15 +121,22 @@ class _ToysPageState extends State<ToysPage> {
     for (final t in [..._again.values, ..._dragLater.values]) {
       t.cancel();
     }
+    _estim.dispose();
     super.dispose();
   }
 
   /// For one person who's said: the channels their toys follow; 0 if not
   /// known (a group, or they haven't said).
-  int get _theirs => capabilitiesOfConversation(comm, widget.target)?.vibeChannels ?? 0;
+  int get _theirs => _own ? comm.phoneToys.channelsMapped : (_caps?.vibeChannels ?? 0);
+
+  /// What the toys can do, as far as is known: the phone's own, or what they've said.
+  Capabilities? get _caps => _own ? null : capabilitiesOfConversation(comm, widget.target!);
+
+  /// Whether the phone's own box is set up to play: connected, with the wearer's limits set.
+  bool get _boxReady => comm.phoneEstim?.ready ?? false;
 
   /// Whether their toys can react to their voice or movement: not if they're run by their phone alone.
-  bool get _theyReact => capabilitiesOfConversation(comm, widget.target)?.reacts ?? true;
+  bool get _theyReact => !_own && (capabilitiesOfConversation(comm, widget.target!)?.reacts ?? true);
 
   /// The channels our own toys follow, while they follow along; 0 if not.
   int get _mine => comm.followingAlong ? comm.myVibeChannels : 0;
@@ -125,8 +155,8 @@ class _ToysPageState extends State<ToysPage> {
 
   void _send(OthersCommand what) {
     final cmd = comm.newCommand(what);
-    comm.sendCommandTo(widget.target, cmd);
-    comm.runOwn(cmd);
+    _sendTo(cmd);
+    if (!_own) comm.runOwn(cmd);
   }
 
   /// A group's channels, as a whole: each one's level, its pattern (a
@@ -138,7 +168,6 @@ class _ToysPageState extends State<ToysPage> {
     final g = _groups[i];
     final mask = _maskOf(g);
     if (mask == 0) return;
-    final target = widget.target;
     final custom = g.playing?.custom;
     final cmd = comm.newCommand(OthersCommand.setVibe(mask, [for (final l in _levels) l.round()],
         speed: g.speed, react: g.reacting, builtIn: g.playing?.builtIn, hash: custom?.hash));
@@ -152,11 +181,12 @@ class _ToysPageState extends State<ToysPage> {
       comm.runOwn(cmd);
       return;
     }
-    if (custom != null && parts) comm.sendPattern(target, custom, own: true);
-    comm.sendCommandTo(target, cmd);
-    comm.runOwn(cmd);
+    if (custom != null && parts && !_own) comm.sendPattern(widget.target!, custom, own: true);
+    _sendTo(cmd);
+    if (!_own) comm.runOwn(cmd);
     _again.remove(i)?.cancel();
-    if (again) _again[i] = Timer(_againAfter, () => comm.sendCommandTo(target, cmd, log: false));
+    // The phone's own toys don't lose a command on the way
+    if (again && !_own) _again[i] = Timer(_againAfter, () => _sendTo(cmd, log: false));
     _playingChanged();
   }
 
@@ -168,7 +198,7 @@ class _ToysPageState extends State<ToysPage> {
   }
 
   /// The custom patterns playing, for the app to send again now and then.
-  void _playingChanged() => comm.setPlayingPatterns(widget.target, [
+  void _playingChanged() => _own ? null : comm.setPlayingPatterns(widget.target!, [
         for (var i = 0; i < (_split ? 2 : 1); i++)
           if (_groups[i].playing?.custom != null && _maskOf(_groups[i]) != 0) _groups[i].playing!.custom!,
       ]);
@@ -198,8 +228,12 @@ class _ToysPageState extends State<ToysPage> {
     }
     _again.clear();
     _send(OthersCommand.stopAll());
-    comm.setPlayingPatterns(widget.target, const []);
+    if (_own) comm.phoneToys.stopAll();
+    if (!_own) comm.setPlayingPatterns(widget.target!, const []);
+    // STOP is for every toy they have
+    if (_own ? _boxReady : (_caps?.has(Capabilities.estim) ?? false)) _estim.stop();
   }
+
 
   /// A level for [mask]'s channels, together.
   void _level(int mask, double v, {required bool done}) {
@@ -591,10 +625,10 @@ class _ToysPageState extends State<ToysPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([comm, comm.patterns]),
+      listenable: Listenable.merge([comm, comm.patterns, _estim, if (_own) ...[comm.phoneToys, ?comm.phoneEstim]]),
       builder: (context, _) {
-        final canSend = comm.isOnline(widget.target);
-        final caps = capabilitiesOfConversation(comm, widget.target);
+        final canSend = _own || comm.isOnline(widget.target!);
+        final caps = _caps;
         const small = TextStyle(color: Kc.muted, fontSize: 13);
         return Scaffold(
           appBar: AppBar(title: const Text('Toys')),
@@ -607,38 +641,60 @@ class _ToysPageState extends State<ToysPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Explained(
-                      help: "Their toys only do it if they allow you. If not, your first command asks them for permission.",
+                      help: _own
+                          ? "These are the toys this phone runs itself, from Setup → Toys and Setup → E-stim. "
+                              "A unit isn't needed, and nobody has to allow you."
+                          : "Their toys only do it if they allow you. If not, your first command asks them for permission.",
                       helpPadding: const EdgeInsets.only(bottom: 6),
-                      builder: (context, info) => SectionHeader('To ${widget.target.audience}', trailing: info),
+                      builder: (context, info) => SectionHeader(_own ? 'On this phone' : 'To ${widget.target!.audience}', trailing: info),
                     ),
-                    if (!canSend)
+                    if (_own && _class == _ToyClass.estim && !_boxReady)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 4),
+                        child: Text('Connect the box and set your limits in Setup → E-stim first', style: small),
+                      )
+                    else if (!canSend)
                       const Padding(
                         padding: EdgeInsets.only(bottom: 4),
                         child: Text("They can't be reached just now", style: small),
                       )
-                    else if (!canControl(caps, Capabilities.vibe))
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 4),
-                        child: Text("They don't let others control Vibe toys, or have none connected", style: small),
+                    else if (!canControl(caps, _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                            _class == _ToyClass.estim
+                                ? "They don't let others control E-stim, or haven't set it up"
+                                : "They don't let others control Vibe toys, or have none connected",
+                            style: small),
                       ),
                     const SizedBox(height: 6),
-                    // The classes of toy: only Vibe so far
+                    // The classes of toy: Vibe and E-stim so far
                     SegmentedButton<_ToyClass>(
                       showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(value: _ToyClass.vibe, label: Text('VIBE')),
-                        ButtonSegment(value: _ToyClass.estim, label: Text('E-STIM'), enabled: false),
-                        ButtonSegment(value: _ToyClass.machine, label: Text('MACHINE'), enabled: false),
+                      segments: [
+                        // With a unit connected, the phone's own Vibe toys aren't the ones it runs: Remote → Toys is
+                        ButtonSegment(
+                            value: _ToyClass.vibe,
+                            label: const Text('VIBE'),
+                            enabled: !(_own && comm.board.state == BoardState.connected)),
+                        ButtonSegment(
+                            value: _ToyClass.estim,
+                            label: const Text('E-STIM'),
+                            enabled: canControl(caps, Capabilities.estim)),
+                        const ButtonSegment(value: _ToyClass.machine, label: Text('MACHINE'), enabled: false),
                       ],
-                      selected: const {_ToyClass.vibe},
-                      onSelectionChanged: (_) {},
+                      selected: {_class},
+                      onSelectionChanged: (sel) => setState(() => _class = sel.first),
                     ),
-                    if (comm.canFollowAlong) _followRow(),
+                    if (_class == _ToyClass.vibe && !_own && comm.canFollowAlong) _followRow(),
                   ],
                 ),
               ),
               // STOP, for every toy, below the classes
-              StopBar(onPressed: canSend ? _stop : null, label: _stopped ? 'STOPPED' : 'STOP'),
+              StopBar(
+                  onPressed: canSend ? (_class == _ToyClass.estim ? _estim.stop : _stop) : null,
+                  label: (_class == _ToyClass.estim ? _estim.stopped : _stopped) ? 'STOPPED' : 'STOP'),
+              if (_class == _ToyClass.vibe)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Column(
@@ -660,7 +716,15 @@ class _ToysPageState extends State<ToysPage> {
               Expanded(
                 child: SafeArea(
                   top: false,
-                  child: ListView(padding: const EdgeInsets.all(16), children: _vibe(canSend)),
+                  child: _class == _ToyClass.estim
+                      ? EstimControlTab(
+                          sender: _estim,
+                          presets: [
+                            for (final p in comm.estimLibrary?.presets ?? const <EstimPreset>[])
+                              if (p.mk312Mode != null) p
+                          ],
+                          canSend: canSend && (_own ? _boxReady : canControl(caps, Capabilities.estim)))
+                      : ListView(padding: const EdgeInsets.all(16), children: _vibe(canSend)),
                 ),
               ),
             ],

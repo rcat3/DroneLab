@@ -11,10 +11,15 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
+import '../toys/estim_generator.dart';
+import '../toys/estim_inbox.dart';
+import '../toys/phone_estim.dart';
 import '../toys/phone_toys.dart';
 import 'audio_out.dart';
 import 'auto_responder.dart';
@@ -235,6 +240,13 @@ class CommController extends ChangeNotifier {
   /// The toys the phone runs itself, when there's no unit to (toys/phone_toys.dart).
   final PhoneToys phoneToys = PhoneToys();
 
+  /// The e-stim box the phone runs, once its presets are loaded (toys/phone_estim.dart): units know nothing of
+  /// e-stim, so it takes its commands whether or not one is connected.
+  PhoneEstim? phoneEstim;
+
+  /// The shared presets (toys/estim_presets.json), for sending and for playing.
+  EstimLibrary? estimLibrary;
+
   /// Who may control what of ours, and the requests to (permissions.dart).
   late final Permissions permissions = Permissions(board);
 
@@ -388,9 +400,11 @@ class CommController extends ChangeNotifier {
     permissions.onRulesChanged = () {
       permissions.syncUnit();
       phoneToys.remap();
+      if (permissions.rules.policy(RuleClass.estim) == Policy.off) phoneEstim?.disable();
       _syncPhoneCaps();
     };
     phoneToys.addListener(_syncPhoneCaps);
+    await _loadEstim(p);
     try {
       final saved = jsonDecode(p.getString('unitSounds') ?? '{}') as Map<String, dynamic>;
       for (final e in UnitSoundEvent.values) {
@@ -937,10 +951,28 @@ class CommController extends ChangeNotifier {
   }
 
   void _syncPhoneCaps() {
-    if (board.state != BoardState.connected) _setMyCaps(_phoneCaps());
+    if (board.state != BoardState.connected) {
+      _setMyCaps(_phoneCaps());
+    } else {
+      _publishCaps(); // the unit's own are kept; e-stim is the phone's, so it's added to them
+    }
   }
 
+  /// What the unit or the phone's toys offer, before e-stim is added.
+  Capabilities? _baseCaps;
+
   void _setMyCaps(Capabilities? c) {
+    _baseCaps = c;
+    _publishCaps();
+  }
+
+  /// E-stim is offered while the box is connected, the wearer has calibrated, and it isn't Off: by
+  /// asking only, never open.
+  Capabilities? _withEstim(Capabilities? c) =>
+      Capabilities.withEstim(c, ready: phoneEstim?.ready ?? false, on: permissions.rules.policy(RuleClass.estim) != Policy.off);
+
+  void _publishCaps() {
+    final c = _withEstim(_baseCaps);
     if (c == myCaps) return;
     myCaps = c;
     _capsSentTo.clear();
@@ -3110,6 +3142,10 @@ class CommController extends ChangeNotifier {
         if (cmd.scope == OthersCommand.scopeOne) _onInvitation(who, Uint8List.sublistView(cmd.body, at + 1));
         return;
       }
+      if (cmd.body.length > at && (cmd.body[at] == OthersCommand.estimStop || cmd.body[at] == OthersCommand.estimSet)) {
+        _estimCommand(u.name, cmd);
+        return;
+      }
       if (boardTakesCommands) {
         board.send(commandFromServer(u.name, cmd.body));
       } else if (board.state != BoardState.connected) {
@@ -3117,6 +3153,42 @@ class CommController extends ChangeNotifier {
       }
     });
   }
+
+  Future<void> _loadEstim(SharedPreferences p) async {
+    try {
+      final lib = EstimLibrary.parse(await rootBundle.loadString('lib/toys/estim_presets.json'));
+      estimLibrary = lib;
+      final e = PhoneEstim(lib)
+        ..remembered = p.getString('estimBox')
+        ..onRememberedChanged = ((id) => id == null ? p.remove('estimBox') : p.setString('estimBox', id))
+        ..safetyVersion = p.getInt('estimSafety') ?? 0
+        ..onSafetyChanged = ((v) => p.setInt('estimSafety', v))
+        ..feelFreq = p.getInt('estimFeelFreq') ?? coyoteFreqBalance
+        ..feelWidth = p.getInt('estimFeelWidth') ?? coyoteWidthBalance
+        ..onFeelChanged = (f, w) {
+          p.setInt('estimFeelFreq', f);
+          p.setInt('estimFeelWidth', w);
+        };
+      e.addListener(_syncPhoneCaps);
+      phoneEstim = e;
+    } catch (err) {
+      debugPrint('estim: no presets: $err');
+    }
+  }
+
+  /// An e-stim command, taken whether or not a unit is connected (it's ours alone): decided by the rules
+  /// (E-stim starts Off, and never goes to Anyone), played on the box, and said like any other heard.
+  void _estimCommand(String from, ReadCommand cmd) {
+    const at = OthersCommand.headerLength;
+    if (cmd.body.length <= at) return;
+    final what = Uint8List.sublistView(cmd.body, at);
+    final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final done = _estimInbox.take(hex, cmd.counter, cmd.scope, what);
+    if (done == null) return;
+    _onHeard(Heard(false, done, Heard.estim, cmd.scope, from, cmd.key, what, cmd.counter));
+  }
+
+  late final EstimInbox _estimInbox = EstimInbox(() => permissions.rules, () => phoneEstim);
 
   /// Commands already taken or refused here (by whose and which), so one that comes again isn't done twice.
   final Set<String> _phoneSeen = {};
@@ -3728,6 +3800,19 @@ class CommController extends ChangeNotifier {
     if (followingAlong) board.send(commandOwn(cmd.what));
   }
 
+  /// A Vibe or E-stim command from this phone's own Toys page, played on the phone's own toys and box with no
+  /// one's say: the wearer is the sender. E-stim still waits for the limits to be set and the box to be there.
+  void runOnPhone(OthersCommand cmd) {
+    final what = cmd.what;
+    if (what.isEmpty) return;
+    switch (what[0]) {
+      case OthersCommand.vibeStop || OthersCommand.vibeSet:
+        phoneToys.apply(what);
+      case OthersCommand.estimStop || OthersCommand.estimSet:
+        phoneEstim?.apply(what);
+    }
+  }
+
   // ----- Favourite patterns, on the unit -----
 
   /// The hash of the favourites the unit has, as /api/state says, and how
@@ -3830,6 +3915,8 @@ class CommController extends ChangeNotifier {
 
   static String _kindOf(Uint8List op) => op.isEmpty
       ? ConversationEntry.vibe
+      : op[0] == OthersCommand.estimStop || op[0] == OthersCommand.estimSet
+          ? ConversationEntry.estim
       : op[0] == OthersCommand.message || op[0] == OthersCommand.clear || op[0] == OthersCommand.picture
           ? ConversationEntry.display
           : op[0] == OthersCommand.sound
@@ -3842,6 +3929,7 @@ class CommController extends ChangeNotifier {
         Heard.display => Capabilities.display,
         Heard.vibe => Capabilities.vibe,
         Heard.sound => Capabilities.sounds,
+        Heard.estim => Capabilities.estim,
         _ => null,
       };
 
@@ -4376,6 +4464,7 @@ class CommController extends ChangeNotifier {
   @override
   void dispose() {
     phoneToys.dispose();
+    phoneEstim?.dispose();
     _callTimer?.cancel();
     _soundSub?.cancel();
     _directSoundSub?.cancel();

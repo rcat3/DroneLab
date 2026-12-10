@@ -360,12 +360,13 @@ class _FeaturesTabState extends State<_FeaturesTab> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             SegmentedButton<Policy>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: Policy.off, label: Text('NOBODY')),
-                ButtonSegment(value: Policy.ask, label: Text('ALLOWED')),
-                ButtonSegment(value: Policy.anyone, label: Text('ANYONE')),
+              segments: [
+                const ButtonSegment(value: Policy.off, label: Text('NOBODY')),
+                const ButtonSegment(value: Policy.ask, label: Text('ALLOWED')),
+                // E-stim is never open to everyone
+                if (_cap != RuleClass.estim) const ButtonSegment(value: Policy.anyone, label: Text('ANYONE')),
               ],
-              selected: {p?.policy ?? Policy.off},
+              selected: {if (_cap == RuleClass.estim && p?.policy == Policy.anyone) Policy.ask else p?.policy ?? Policy.off},
               onSelectionChanged: p == null ? null : (sel) => perms.setPolicy(_cap, sel.first),
             ),
             const SizedBox(height: 8),

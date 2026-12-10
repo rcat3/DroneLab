@@ -4,6 +4,7 @@ This is for working on the firmware itself: how it's put together, and how to ad
 
 - [Adding a feature](adding-a-feature.md): a new section of the display, like Images or Level.
 - [The app's own toys](phone-toys.md), for running toys with no display unit: drivers, the engine, who runs a toy, and remembering them.
+- [E-stim: presets, engine and the Coyote 3](e-stim.md): the shared presets measured from the MK-312BT, the engine that owns strength, and the Coyote protocol and safety rules.
 - [The hardware abstraction layer](hardware-abstraction.md): how the application reaches the hardware, and how to give it something new.
 - [Adding a board](adding-a-board.md): supporting another display, in the firmware and with a housing.
 - [Voice effects and the processor](voice-effects-cpu.md): keeping the voice effects in time on the 1.75", how to measure them, and what's been learned.
