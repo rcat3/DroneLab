@@ -45,10 +45,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: ffmpeg, for the tests that make a test video
+      - name: ffmpeg, for the tests that make a test video; python3-cryptography, for the story fixture test (it skips itself without)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-cryptography
       - name: Flutter
         run: |
           git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
