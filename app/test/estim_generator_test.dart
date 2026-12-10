@@ -4,7 +4,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dronelab/comm/board_protocol.dart';
 import 'package:dronelab/toys/estim_calibration.dart';
+import 'package:dronelab/toys/estim_command.dart';
 import 'package:dronelab/toys/estim_generator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,6 +31,7 @@ List<Map<String, Object?>> run(String id, double effect, int seed) {
 }
 
 void main() {
+  estimEffectDirectionTests();
   test('wire frequency', () {
     expect([10, 50, 100, 101, 350, 600, 601, 1000, 5, 5000].map(estimFreqToWire),
         [10, 50, 100, 100, 150, 200, 200, 240, 10, 240]);
@@ -250,5 +253,34 @@ void main() {
     for (var i = 0; i < now.length; i++) {
       expect(jsonDecode(jsonEncode(now[i])), pinned[i], reason: '${now[i]['preset']} effect ${now[i]['effect']}');
     }
+  });
+}
+
+void estimEffectDirectionTests() {
+  group('the effect on the wire follows the dial: further is faster', () {
+    test('the byte is turned over into the register the presets are fitted to', () {
+      EstimCommand at(int b) => EstimCommand.parse(OthersCommand.setEstim(levelA: 0, levelB: 0, preset: 0x82, effect: b).what)!;
+      expect(at(128).effect, 128 / 255, reason: 'rest is rest');
+      expect(at(255).effect < at(128).effect, true, reason: 'the far end is the register near 0: fastest');
+      expect(at(0).effect, 1, reason: 'the near end is the slowest');
+    });
+
+    test('Toggle at its fastest alternates quickly, not both on', () async {
+      final lib = EstimLibrary.parse(File('lib/toys/estim_presets.json').readAsStringSync());
+      final g = lib.generator('toggle', effect: 0);
+      var changes = 0, last = -1, bothOn = 0;
+      for (var i = 0; i < 400; i++) {
+        final f = g.next();
+        for (var k = 0; k < 4; k++) {
+          final a = f.aInt[k] > 0, b = f.bInt[k] > 0;
+          if (a && b) bothOn++;
+          final now = a ? 1 : 0;
+          if (last >= 0 && now != last) changes++;
+          last = now;
+        }
+      }
+      expect(changes > 20, true, reason: '$changes changes in 40 s of frames');
+      expect(bothOn < 100, true, reason: '$bothOn frames with both on');
+    });
   });
 }

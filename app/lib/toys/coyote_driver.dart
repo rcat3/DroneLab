@@ -66,9 +66,23 @@ Uint8List coyoteB0({
   return out;
 }
 
-/// A BF command: the box's soft limits (0..200) and its balance/tuning bytes (160 is the middle).
-Uint8List coyoteBF(int limitA, int limitB, {int tuning = 160}) =>
-    Uint8List.fromList([0xBF, limitA.clamp(0, 200), limitB.clamp(0, 200), tuning, tuning, tuning, tuning]);
+/// A BF command: the box's soft limits (0..200), then its two balance parameters for both channels (0..255, kept
+/// by the box through power cycles): the frequency balance (higher is more throb at low frequencies; the
+/// vendor's middle is 160) and the intensity balance (the pulse width: higher makes low frequencies feel stronger).
+Uint8List coyoteBF(int limitA, int limitB, {int freq = coyoteFreqBalance, int width = coyoteWidthBalance}) =>
+    Uint8List.fromList([
+      0xBF,
+      limitA.clamp(0, 200),
+      limitB.clamp(0, 200),
+      freq.clamp(0, 255),
+      freq.clamp(0, 255),
+      width.clamp(0, 255),
+      width.clamp(0, 255),
+    ]);
+
+/// What the box starts with: DG-LAB's own defaults, as far as another client's code shows them.
+const coyoteFreqBalance = 160;
+const coyoteWidthBalance = 0;
 
 /// A B1 reply: its sequence number and the strengths it's at; null for anything else.
 ({int seq, int a, int b})? coyoteParseB1(Uint8List d) {
@@ -85,6 +99,18 @@ class CoyoteBox implements EstimBox {
 
   int _limitA = 0, _limitB = 0;
   bool _limitsSent = false;
+
+  /// The balance parameters sent with the limits (see [coyoteBF]).
+  int balanceFreq = coyoteFreqBalance, balanceWidth = coyoteWidthBalance;
+
+  /// Change them now, while connected.
+  void setBalance(int freq, int width) {
+    balanceFreq = freq.clamp(0, 255);
+    balanceWidth = width.clamp(0, 255);
+    if (_limitsSent) link.write(_bf());
+  }
+
+  Uint8List _bf() => coyoteBF(_limitA, _limitB, freq: balanceFreq, width: balanceWidth);
   bool _ready = false;
   int _seq = 0;
   int _pendingSeq = 0;
@@ -116,7 +142,7 @@ class CoyoteBox implements EstimBox {
     _wantA = _wantB = 0;
     _pendingSeq = 0;
     // The limits first, then (poll) a strength set to 0 that the box has to confirm before anything plays
-    link.write(coyoteBF(_limitA, _limitB));
+    link.write(_bf());
     _limitsSent = true;
     _lastProbe = -1;
     _probe(nowMs);
@@ -134,7 +160,7 @@ class CoyoteBox implements EstimBox {
   void poll(int nowMs) {
     if (!_limitsSent) return;
     if (_lastProbe >= 0 && nowMs - _lastProbe >= ackMs) {
-      link.write(coyoteBF(_limitA, _limitB));
+      link.write(_bf());
       _probe(nowMs);
     }
   }

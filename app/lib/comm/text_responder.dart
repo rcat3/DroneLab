@@ -180,6 +180,12 @@ class TextResponder {
         if (v.length < 3 || v.any((x) => x == null)) return 'play levelA% levelB% 0xPRESET [effect 0-255]';
         final ok = e.apply(OthersCommand.setEstim(levelA: v[0]!, levelB: v[1]!, preset: v[2]!, effect: v.length > 3 ? v[3]! : 128).what);
         return '${ok ? 'playing' : 'not played (not ready?)'}: ${status()}';
+      case 'tune':
+        // tune FREQ WIDTH: the box's balance parameters (0-255)
+        final v = [for (final x in w.skip(1)) int.tryParse(x)];
+        if (v.length != 2 || v.any((x) => x == null)) return 'tune freqBalance widthBalance (0-255; ${e.feelFreq} ${e.feelWidth} now)';
+        e.setFeel(v[0]!, v[1]!);
+        return 'feel ${e.feelFreq} ${e.feelWidth}: ${status()}';
       case 'stop':
         e.stopAll();
         return status();

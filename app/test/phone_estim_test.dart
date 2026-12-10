@@ -185,4 +185,23 @@ void main() {
     expect(estim.link, EstimLink.connected);
     expect(radio.connected.single.toLowerCase(), 'd1:00:11:22:33:44');
   });
+
+  test('the feel goes to the box with its limits, at connect and when changed', () async {
+    estim.setFeel(120, 30);
+    await connected();
+    final first = radio.box.writes.firstWhere((w) => w[0] == 0xBF);
+    expect(first.sublist(3), [120, 120, 30, 30]);
+    final n = radio.box.writes.length;
+    estim.setFeel(80, 10);
+    expect(radio.box.writes.length, n + 1);
+    expect(radio.box.writes.last.sublist(0, 1), [0xBF]);
+    expect(radio.box.writes.last.sublist(1), [60, 40, 80, 80, 10, 10]);
+    expect(estim.feelFreq, 80);
+  });
+
+  test('the feel starts at the box defaults and stays within 0 to 255', () {
+    expect([estim.feelFreq, estim.feelWidth], [160, 0]);
+    estim.setFeel(300, -5);
+    expect([estim.feelFreq, estim.feelWidth], [255, 0]);
+  });
 }

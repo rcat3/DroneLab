@@ -34,14 +34,14 @@ void main() {
     Future<void> show(WidgetTester tester, {bool canSend = true}) => tester.pumpWidget(MaterialApp(
         home: Scaffold(body: EstimControlTab(sender: sender, presets: presets, canSend: canSend))));
 
-    testWidgets('a slider sends its level as a share while dragged, at most every 300 ms, and once more after', (tester) async {
+    testWidgets('a button press sends the level one step up or down, and once more after', (tester) async {
       await show(tester);
-      await tester.drag(find.byKey(const ValueKey('estim-level-0')), const Offset(120, 0));
+      await tester.tap(find.byKey(const ValueKey('estim-level-0+1')));
       await tester.pump();
       expect(sent, isNotEmpty);
       final first = sent.first.$1;
       expect(first[0], OthersCommand.estimSet);
-      expect(first[1] > 0 && first[1] <= 100, true, reason: 'A: ${first[1]}');
+      expect(first[1], 1, reason: 'one step up from 0');
       expect(first[2], 0);
       expect(first[3], 0x76, reason: 'Waves to start with');
       expect(first[4], 128);
@@ -50,7 +50,24 @@ void main() {
       await tester.pump(estimAgainAfter + const Duration(milliseconds: 100));
       expect(sent.length, greaterThan(after - 1));
       expect(sent.last.$2, false, reason: 'the repeat is not logged again');
-      expect(sent.last.$1[1], first[1] > sent.last.$1[1] ? first[1] : sent.last.$1[1]);
+      expect(sent.last.$1[1], 1);
+      await tester.tap(find.byKey(const ValueKey('estim-level-0+5')));
+      await tester.pump();
+      expect(sent.last.$1[1], 6);
+      await tester.tap(find.byKey(const ValueKey('estim-level-0-1')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('estim-level-0-5')));
+      await tester.pump();
+      expect(sender.levels[0], 0, reason: 'never below 0');
+      expect(find.byKey(const ValueKey('estim-level-0-5')).evaluate().isNotEmpty, true);
+      // 100 is the top
+      sender.levels[0] = 98;
+      sender.changed(done: true);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('estim-level-0+5')));
+      await tester.pump();
+      expect(sender.levels[0], 100);
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('estim-level-0+1'))).onPressed, isNull);
       await finish(tester);
     });
 
@@ -77,9 +94,9 @@ void main() {
 
     testWidgets('STOP sends the e-stim stop, puts the levels to 0 and says so, and is sent again', (tester) async {
       await show(tester);
-      await tester.drag(find.byKey(const ValueKey('estim-level-1')), const Offset(150, 0));
+      await tester.tap(find.byKey(const ValueKey('estim-level-1+5')));
       await tester.pump();
-      expect(sender.levels[1] > 0, true);
+      expect(sender.levels[1], 5);
       sender.stop();
       await tester.pump();
       expect(sent.last.$1, [OthersCommand.estimStop]);
@@ -99,7 +116,7 @@ void main() {
 
     testWidgets('with nobody to send to, nothing moves or sends', (tester) async {
       await show(tester, canSend: false);
-      await tester.drag(find.byKey(const ValueKey('estim-level-0')), const Offset(120, 0));
+      await tester.tap(find.byKey(const ValueKey('estim-level-0+5')));
       await tester.tap(find.text('INTENSE'));
       await tester.pump(const Duration(seconds: 3));
       expect(sent, isEmpty);
@@ -189,19 +206,26 @@ void main() {
       await open(tester);
       await connect(tester);
       await startTest(tester);
-      final a = find.byType(Slider).first;
-      await tester.drag(a, const Offset(60, 0));
-      await tester.pump();
+      Future<void> up(int n) async {
+        for (var i = 0; i < n; i++) {
+          await tester.tap(find.byKey(const ValueKey('estim-test-0+1')));
+          await tester.pump();
+        }
+        await tester.pump();
+      }
+
+      await up(7);
       final felt = estim.testA;
-      expect(felt > 0, true);
+      expect(felt, 7);
       tick(5000);
       expect(radio.box.a, felt, reason: 'the box follows, at the ramp limit');
       await tester.tap(find.text('I FEEL IT').first);
       await tester.pump();
-      await tester.drag(a, const Offset(160, 0));
-      await tester.pump();
+      expect(find.byKey(const ValueKey('estim-test-0+5')), findsNothing, reason: 'finding limits goes by 1');
+      expect(find.byKey(const ValueKey('estim-test-0-5')), findsNothing);
+      await up(10);
       final limit = estim.testA;
-      expect(limit > felt, true);
+      expect(limit, 17);
       await tester.tap(find.text('THIS IS MY LIMIT').first);
       await tester.pump();
       expect(estim.testA, 0, reason: 'the channel goes back to 0 at its limit');
@@ -220,7 +244,7 @@ void main() {
       await open(tester);
       await connect(tester);
       await startTest(tester);
-      await tester.drag(find.byType(Slider).first, const Offset(80, 0));
+      await tester.tap(find.byKey(const ValueKey('estim-test-0+1')));
       await tester.pump();
       tick(5000);
       expect(radio.box.a > 0, true);
@@ -235,7 +259,7 @@ void main() {
       await open(tester);
       await connect(tester);
       await startTest(tester);
-      await tester.drag(find.byType(Slider).first, const Offset(80, 0));
+      await tester.tap(find.byKey(const ValueKey('estim-test-0+1')));
       await tester.pump();
       tick(5000);
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
