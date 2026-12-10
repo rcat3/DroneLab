@@ -1,97 +1,17 @@
 {
   "format": 2,
-  "note": "Box-neutral e-stim presets, fitted to scope captures of the MK-312BT at multi-adjust 128 (effect 0.5), level 70, open circuit. Times are seconds, lane values 0..1 inside the preset's range. 'level' is the pulse charge (peak volts x main-phase width) as a share of Intense's at the same setting; frequency lanes move linearly in pulse period. Effect (multi-adjust) mappings are not measured yet, so the presets have none. Random 1, Random 2 and Torment are provisional.",
+  "note": "Box-neutral e-stim presets, fitted to scope captures of the MK-312BT at multi-adjust 128 (effect 0.5), level 70, open circuit. Times are seconds, lane values 0..1 inside the preset's range. 'level' is the pulse charge (peak volts x main-phase width) as a share of Intense's at the same setting; frequency lanes move linearly in pulse period. Effect = the multi-adjust knob (0..255 / 255): it scales gate times, sweep times and pulse period linearly through zero (measured at 0, 128, 255) for Waves, Climb, Toggle, Combo, Rhythm, Orgasm and Intense; Stroke, Rhythm's gate and Intense's gate have none yet. Random 1, Random 2 and Torment are provisional.",
   "presets": [
-    {
-      "id": "waves", "name": "Waves", "mk312_mode": 118,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "tri", "min_hz": 30, "max_hz": 333, "period": 122, "phase": 0.555},
-                 "level": {"shape": "steady", "v": 1}},
-        "B": {"freq": {"min_hz": 62, "period": 60, "phase": 0.65}}
-      }]
-    },
-    {
-      "id": "stroke", "name": "Stroke", "mk312_mode": 119,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "steady", "v_hz": 163},
-                 "level": {"shape": "tri", "min": -0.1, "max": 0.4, "period": 26.5, "phase": 0.387}},
-        "B": {"level": {"min": 0.12, "max": 0.48}}
-      }]
-    },
-    {
-      "id": "climb", "name": "Climb", "mk312_mode": 120,
-      "range": {"freq": [16, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "ramp", "from_hz": 16, "to_hz": 333, "dur": 122, "end": "loop"},
-                 "level": {"shape": "steady", "v": 1}}
-      }]
-    },
-    {
-      "id": "combo", "name": "Combo", "mk312_mode": 121,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "random", "min_hz": 40, "max_hz": 320, "hold": [3, 5], "smooth": true},
-                 "level": {"shape": "steady", "v": 1},
-                 "gate": {"on": 4.22, "off": 4.23}}
-      }]
-    },
-    {
-      "id": "intense", "name": "Intense", "mk312_mode": 122,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "steady", "v_hz": 30}, "level": {"shape": "steady", "v": 1}},
-        "B": {"gate": {"on": 0.26, "off": 0.26}}
-      }]
-    },
-    {
-      "id": "rhythm", "name": "Rhythm", "mk312_mode": 123,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "steady", "v_hz": 30},
-                 "level": {"shape": "ramp", "from": 0.4, "to": 1.0, "dur": 61, "end": "loop"},
-                 "gate": {"on": 0.5, "off": 0.56}},
-        "B": {"level": {"from": 0.32, "to": 1.05}}
-      }]
-    },
-    {
-      "id": "toggle", "name": "Toggle", "mk312_mode": 130,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "steady", "v_hz": 145}, "level": {"shape": "steady", "v": 1},
-                 "gate": {"on": 4.23, "off": 4.23}},
-        "B": {"gate": {"start": "off"}}
-      }]
-    },
-    {
-      "id": "random1", "name": "Random 1", "mk312_mode": 128,
-      "pick": {"ids": ["waves", "stroke", "climb", "combo", "intense", "rhythm", "toggle", "orgasm", "torment"], "hold": [20, 40]}
-    },
-    {
-      "id": "random2", "name": "Random 2", "mk312_mode": 129,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "random", "min_hz": 40, "max_hz": 330, "hold": [2, 6], "smooth": true},
-                 "level": {"shape": "random", "min": 0.25, "max": 1, "hold": [0.8, 2.5], "smooth": true}}
-      }]
-    },
-    {
-      "id": "orgasm", "name": "Orgasm", "mk312_mode": 131,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "steady", "v_hz": 30},
-                 "level": {"shape": "ramp", "from": 0.72, "to": 1.06, "dur": 3, "end": "loop"}}
-      }]
-    },
-    {
-      "id": "torment", "name": "Torment", "mk312_mode": 132,
-      "range": {"freq": [30, 333], "freq_scale": "period", "level": [0, 1]},
-      "stages": [{
-        "both": {"freq": {"shape": "steady", "v_hz": 30},
-                 "level": {"shape": "random", "min": 0.25, "max": 0.4, "hold": [1, 4]},
-                 "gate": {"on": [0.2, 3], "off": [0.2, 10]}}
-      }]
-    }
+    {"id":"waves","name":"Waves","mk312_mode":118,"range":{"freq":[30,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"tri","min_hz":30,"max_hz":333,"period":130.5,"phase":0.58},"level":{"shape":"steady","v":1}},"B":{"freq":{"min_hz":62,"period":60,"phase":0.65}}}],"effect":[{"target":"freq.period","at0":0,"at1":1.9922}]},
+    {"id":"stroke","name":"Stroke","mk312_mode":119,"range":{"freq":[30,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"steady","v_hz":163},"level":{"shape":"tri","min":-0.1,"max":0.4,"period":26.5,"phase":0.387}},"B":{"level":{"min":0.12,"max":0.48}}}]},
+    {"id":"climb","name":"Climb","mk312_mode":120,"range":{"freq":[16,333],"freq_scale":"period","level":[0,1]},"stages":[{"dur":130.5,"both":{"freq":{"shape":"ramp","from_hz":16,"to_hz":333,"end":"hold"},"level":{"shape":"steady","v":1}}},{"dur":65.5,"both":{"freq":{"shape":"ramp","from_hz":16,"to_hz":333,"end":"hold"},"level":{"shape":"steady","v":1}}},{"dur":33,"both":{"freq":{"shape":"ramp","from_hz":16,"to_hz":333,"end":"hold"},"level":{"shape":"steady","v":1}}}],"effect":[{"target":"stage.dur","at0":0,"at1":1.9922}]},
+    {"id":"combo","name":"Combo","mk312_mode":121,"range":{"freq":[30,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"random","min_hz":40,"max_hz":320,"hold":[3,5],"smooth":true},"level":{"shape":"steady","v":1},"gate":{"on":4.22,"off":4.23}}}],"effect":[{"target":"gate.on","at0":0,"at1":1.9922},{"target":"gate.off","at0":0,"at1":1.9922}]},
+    {"id":"intense","name":"Intense","mk312_mode":122,"range":{"freq":[15,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"steady","v_hz":30},"level":{"shape":"steady","v":1}},"B":{"gate":{"on":0.26,"off":0.26}}}],"effect":[{"target":"freq.pmul","at0":0,"at1":1.9922}]},
+    {"id":"rhythm","name":"Rhythm","mk312_mode":123,"range":{"freq":[15,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"steady","v_hz":30},"level":{"shape":"ramp","from":0.4,"to":1.0,"dur":61,"end":"loop"},"gate":{"on":0.5,"off":0.56}},"B":{"level":{"from":0.32,"to":1.05}}}],"effect":[{"target":"freq.pmul","at0":0,"at1":1.9922}]},
+    {"id":"toggle","name":"Toggle","mk312_mode":130,"range":{"freq":[30,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"steady","v_hz":145},"level":{"shape":"steady","v":1},"gate":{"on":4.23,"off":4.23}},"B":{"gate":{"start":"off"}}}],"effect":[{"target":"gate.on","at0":0,"at1":1.9922},{"target":"gate.off","at0":0,"at1":1.9922}]},
+    {"id":"random1","name":"Random 1","mk312_mode":128,"pick":{"ids":["waves","stroke","climb","combo","intense","rhythm","toggle","orgasm","torment"],"hold":[20,40]}},
+    {"id":"random2","name":"Random 2","mk312_mode":129,"range":{"freq":[30,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"random","min_hz":40,"max_hz":330,"hold":[2,6],"smooth":true},"level":{"shape":"random","min":0.25,"max":1,"hold":[0.8,2.5],"smooth":true}}}]},
+    {"id":"orgasm","name":"Orgasm","mk312_mode":131,"range":{"freq":[15,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"steady","v_hz":30},"level":{"shape":"ramp","from":0.72,"to":1.06,"dur":3,"end":"loop"}}}],"effect":[{"target":"freq.pmul","at0":0,"at1":1.9922}]},
+    {"id":"torment","name":"Torment","mk312_mode":132,"range":{"freq":[30,333],"freq_scale":"period","level":[0,1]},"stages":[{"both":{"freq":{"shape":"steady","v_hz":30},"level":{"shape":"random","min":0.25,"max":0.4,"hold":[1,4]},"gate":{"on":[0.2,3],"off":[0.2,10]}}}]}
   ]
 }

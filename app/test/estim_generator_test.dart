@@ -77,17 +77,21 @@ void main() {
       expect((ta[i] > 0) != (tb[i] > 0), true, reason: 'step $i');
     }
     expect(at(ta, 4.0) > 0 && at(ta, 4.5) == 0 && at(ta, 8.6) > 0, true);
-    // Waves: A's pulse period sweeps 33 ms -> 3 ms -> 33 ms over about 120 s, B's 16 ms -> 3 ms and back in 60 s.
+    // Waves: A's pulse period sweeps 33 ms -> 3 ms -> 33 ms over about 130 s, B's 16 ms -> 3 ms and back in 60 s.
     final wa = steps('waves', 'A', 'freq', 1250), wb = steps('waves', 'B', 'freq', 1250);
     expect((at(wa, 55) - 30).abs() <= 3, true, reason: 'A slowest ${at(wa, 55)}');
     expect(at(wa, 5) > at(wa, 30) && at(wa, 30) > at(wa, 55), true);
-    expect(at(wa, 115) > 130, true, reason: 'A fast ${at(wa, 115)}');
+    expect(at(wa, 120) > 130, true, reason: 'A fast ${at(wa, 120)}');
     expect((at(wb, 21) - 62).abs() <= 4, true, reason: 'B slowest ${at(wb, 21)}');
     expect(at(wb, 50) > 130, true, reason: 'B fast ${at(wb, 50)}');
     expect(steps('waves', 'A', 'level', 50).toSet(), {100});
-    // Climb: the frequency climbs through the window, the same on both channels.
-    final ca = steps('climb', 'A', 'freq', 1200), cb = steps('climb', 'B', 'freq', 1200);
+    // Climb: three sweeps of 130.5 s, 65.5 s and 33 s, the same on both channels, then round again.
+    final ca = steps('climb', 'A', 'freq', 4000), cb = steps('climb', 'B', 'freq', 4000);
     expect(at(ca, 10) < at(ca, 60) && at(ca, 60) < at(ca, 110), true);
+    expect(at(ca, 129) > 120 && at(ca, 131) < 40, true, reason: 'end of sweep 1: ${at(ca, 129)} -> ${at(ca, 131)}');
+    expect(at(ca, 195) > 120 && at(ca, 197) < 40, true, reason: 'end of sweep 2');
+    expect(at(ca, 228) > 120 && at(ca, 230) < 40, true, reason: 'end of sweep 3');
+    expect(at(ca, 360) < 40, true);
     expect(ca, cb);
     // Stroke: steady 163 Hz (wire 163 -> 112); A's level is a slow triangle that rests at zero.
     final sa = steps('stroke', 'A', 'level', 700);
@@ -113,6 +117,26 @@ void main() {
       any += rr.next().aInt.fold(0, (s, v) => s + v);
     }
     expect(any > 0, true);
+  });
+
+  test('the multi-adjust effect scales times and pulse period like the box (0, 128, 255)', () {
+    int onLen(double e) {
+      final v = steps('toggle', 'A', 'level', 1300, effect: e);
+      var n = 0;
+      while (n < v.length && v[n] > 0) {
+        n++;
+      }
+      return n;
+    }
+
+    expect((onLen(128 / 255) * 0.025 - 4.23).abs() < 0.06, true, reason: '${onLen(128 / 255)}');
+    expect((onLen(1) * 0.025 - 8.43).abs() < 0.1, true, reason: '${onLen(1)}');
+    expect(onLen(0) * 0.025 < 0.1, true);
+    // Orgasm: 30 Hz at 128, 15 Hz at 255, 333 Hz (the top of the range) at 0.
+    int hz(double e) => lib.generator('orgasm', effect: e).next().aFreq[0];
+    expect(hz(128 / 255), estimFreqToWire(30));
+    expect(hz(1), estimFreqToWire(15));
+    expect(hz(0), estimFreqToWire(333));
   });
 
   test('an effect value moves what the preset names, live, without a jump in a wave', () {
