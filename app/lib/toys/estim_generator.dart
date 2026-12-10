@@ -14,7 +14,10 @@
 /// change it (a lane that names a "shape" replaces the base lane, otherwise its
 /// fields are merged into it). The effect value (0..1, the multi-adjust knob of
 /// the MK-312) moves the numbers the preset's "effect" list names, between its
-/// at0 and at1: it multiplies them, or with "op": "set" replaces them.
+/// at0 and at1: it multiplies them, or with "op": "set" replaces them. The
+/// target "freq.pmul" multiplies the output pulse period (frequency / value).
+/// The box's knob is linear through zero: the multiplier is value / 128, so the
+/// presets use at0 0 and at1 255/128 and the default 128 / 255 gives exactly 1.
 ///
 /// The preset's range gives the frequency span in Hz. With "freq_scale":
 /// "period" a frequency lane moves linearly in pulse period, which is how the
@@ -123,7 +126,8 @@ class EstimPreset {
       m['mk312_mode'] as int?,
       f[0], f[1], l[0], l[1],
       range['freq_scale'] == 'period',
-      0.5,
+      128 / 255, // the MK-312's multi-adjust rests at 128
+
       [for (final e in (m['effect'] as List?) ?? const []) _Effect(e as Map)],
       stages,
       pick == null ? null : [for (final x in pick['ids'] as List) x as String],
@@ -405,7 +409,9 @@ class EstimGenerator {
         final c = _chans[ch]!;
         final f = c.freq.step(dt).clamp(0.0, 1.0), l = c.level.step(dt).clamp(0.0, 1.0);
         final on = c.gate.step(dt);
-        final hz = preset.vToHz(f);
+        // "freq.pmul" stretches the pulse period of the whole channel (the multi-adjust of Rhythm, Orgasm, Intense).
+        final pm = _applyEffect('freq.pmul', _stage, ch, 1.0);
+        final hz = pm == 1.0 ? preset.vToHz(f) : (preset.vToHz(f) / math.max(pm, 0.001)).clamp(preset.freqLo, preset.freqHi);
         final level = preset.levelLo + l * (preset.levelHi - preset.levelLo);
         out[ch]!.$1.add(estimFreqToWire(hz));
         out[ch]!.$2.add(on ? (level * 100).round().clamp(0, 100) : 0);
