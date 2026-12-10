@@ -39,6 +39,8 @@ void main() {
     expect(kinds, StoryAction.kinds.toSet());
     for (final k in ['goto', 'gosub', 'loop']) {
       for (final e in StoryTransition.effects) {
+        // "scene" (the picture is left to the scene's own cue) is only used on a goto, as in story_test.py
+        if (e == 'scene' && k != 'goto') continue;
         expect(seen, contains('$k:$e'));
       }
     }
