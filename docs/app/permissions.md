@@ -25,7 +25,7 @@ Two more switches ignore some commands whoever they're from, allowed or not:
 
 With both on, only commands sent to you alone get through.
 
-**E-stim is different**: it starts at *NOBODY*, there is no *ANYONE* for it, and only the people you've switched on can play it.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.
+**E-stim is different**: it starts at *NOBODY*, there is no *ANYONE* for it, and only the people you've switched on can play it.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.  Read the [E-stim safety notes](e-stim-safety.md) before you allow anyone: they cover what it means to let others play your box.
 
 **People** is everyone on your list: anyone who's sent you a command, or been allowed something.  Switch someone on to let them control the feature.
 

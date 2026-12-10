@@ -3161,6 +3161,8 @@ class CommController extends ChangeNotifier {
       final e = PhoneEstim(lib)
         ..remembered = p.getString('estimBox')
         ..onRememberedChanged = ((id) => id == null ? p.remove('estimBox') : p.setString('estimBox', id))
+        ..safetyVersion = p.getInt('estimSafety') ?? 0
+        ..onSafetyChanged = ((v) => p.setInt('estimSafety', v))
         ..feelFreq = p.getInt('estimFeelFreq') ?? coyoteFreqBalance
         ..feelWidth = p.getInt('estimFeelWidth') ?? coyoteWidthBalance
         ..onFeelChanged = (f, w) {

@@ -6,6 +6,7 @@ import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/estim_calibration.dart';
 import '../toys/phone_estim.dart';
 import 'estim_control.dart' show StepButtons;
+import 'estim_safety_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -52,10 +53,15 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Before you start'),
-        content: const Text(
-          'Put the pads only where e-stim is safe for you, and never across the chest, on the head, '
-          'neck or throat, or with a heart condition or pacemaker. Do not use it asleep, driving, or in water.\n\n'
-          'The strength starts at 0. Raise it slowly; STOP or leaving this page sets it to 0 at once.',
+        content: const SingleChildScrollView(
+          child: Text(
+            'Pads only where e-stim is safe for you: never on the head, neck, throat or chest, or anywhere the current '
+            'could cross the heart, and never with a pacemaker, a heart condition or on broken skin. Not asleep, '
+            'driving, or in or near water.\n\n'
+            'The strength starts at 0. Raise it a step at a time and stop well before it is uncomfortable: your limit '
+            'is the most this box will ever be sent, by you or anyone else.\n\n'
+            'STOP, or leaving this page, sets it to 0 at once. Take the pads off if anything feels wrong.',
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
@@ -104,6 +110,30 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
           StepButtons(keyPrefix: 'estim-feel-${name.startsWith('Low') ? 'freq' : 'width'}', value: value, max: 255, big: 10, onChanged: set),
         ]),
       );
+
+  /// Nothing else is offered until the safety notes have been read and agreed to.
+  Widget _agreeFirst(PhoneEstim e) => ListView(padding: const EdgeInsets.all(16), children: [
+        const SectionHeader('Safety first'),
+        Panel(children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+                'E-stim can hurt you if it is used carelessly, and some people must not use it at all. Read the '
+                'safety notes before you connect a box. It takes a few minutes.'),
+          ),
+          PanelRow(
+            leading: const Icon(Icons.health_and_safety_outlined, color: Kc.pink),
+            title: 'Safety notes',
+            subtitle: 'Who should not use it, where the pads never go, and how to use it',
+            trailing: [
+              FilledButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstimSafetyPage(estim: e))),
+                child: const Text('Read'),
+              ),
+            ],
+          ),
+        ]),
+      ]);
 
   Widget _channel(int ch) {
     final name = ch == 0 ? 'Channel A' : 'Channel B';
@@ -159,6 +189,7 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
           : ListenableBuilder(
               listenable: e,
               builder: (context, _) {
+                if (!e.safetyAgreed) return _agreeFirst(e);
                 final up = e.link == EstimLink.connected;
                 return ListView(
                     // Clear of the system navigation bar, which the page draws under
@@ -191,6 +222,20 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                             onPressed: _looking || e.link != EstimLink.off ? null : _find,
                             child: const Text('Look for it'),
                           ),
+                      ],
+                    ),
+                  ]),
+                  Panel(children: [
+                    PanelRow(
+                      leading: const Icon(Icons.health_and_safety_outlined, color: Kc.muted),
+                      title: 'Safety notes',
+                      subtitle: 'Read them again whenever you like',
+                      trailing: [
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstimSafetyPage(estim: e))),
+                          child: const Text('Read'),
+                        ),
                       ],
                     ),
                   ]),
