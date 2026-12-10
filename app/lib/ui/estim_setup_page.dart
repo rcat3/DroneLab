@@ -1,0 +1,265 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../comm/comm_controller.dart';
+import '../toys/estim_calibration.dart';
+import '../toys/phone_estim.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// Setup → E-stim: find the Coyote box, then set what the wearer feels: for each channel where they first feel
+/// it (the minimum) and their limit (the maximum, the only safety limit), found by raising a steady wave from
+/// 0 at the ramp limit. Until this is done in a session, nothing anyone sends plays (toys/phone_estim.dart).
+class EstimSetupPage extends StatefulWidget {
+  final CommController comm;
+  const EstimSetupPage({super.key, required this.comm});
+
+  @override
+  State<EstimSetupPage> createState() => _EstimSetupPageState();
+}
+
+class _EstimSetupPageState extends State<EstimSetupPage> {
+  PhoneEstim? get _e => widget.comm.phoneEstim;
+
+  /// The ceilings a test can reach: the usual, and all the box does.
+  static const _usual = 100, _most = 200;
+  bool _higher = false;
+  final List<double> _now = [0, 0];
+  final List<int?> _min = [null, null], _max = [null, null];
+  int _ramp = 20;
+  bool _looking = false;
+
+  int get _ceiling => _higher ? _most : _usual;
+
+  @override
+  void dispose() {
+    // Leaving mid-test ends it with nothing kept
+    _e?.cancelTest();
+    super.dispose();
+  }
+
+  Future<void> _find() async {
+    setState(() => _looking = true);
+    await _e?.find();
+    if (mounted) setState(() => _looking = false);
+  }
+
+  Future<void> _start() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Before you start'),
+        content: const Text(
+          'Put the pads only where e-stim is safe for you, and never across the chest, on the head, '
+          'neck or throat, or with a heart condition or pacemaker. Do not use it asleep, driving, or in water.\n\n'
+          'The strength starts at 0. Raise it slowly; STOP or leaving this page sets it to 0 at once.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Start')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _now.fillRange(0, 2, 0);
+      _min.fillRange(0, 2, null);
+      _max.fillRange(0, 2, null);
+    });
+    _e?.rampUpPerSec = _ramp;
+    _e?.beginTest(ceiling: _ceiling);
+  }
+
+  void _set(int ch, double v) {
+    setState(() => _now[ch] = v);
+    _e?.testStrength(_now[0].round(), _now[1].round());
+  }
+
+  void _stop() {
+    setState(() => _now.fillRange(0, 2, 0));
+    _e?.testStrength(0, 0);
+    _e?.stopAll();
+  }
+
+  void _done() {
+    EstimCalibration of(int ch) {
+      final hi = _max[ch];
+      if (hi == null || hi <= 0) return const EstimCalibration();
+      return EstimCalibration(min: (_min[ch] ?? 0).clamp(0, hi), max: hi);
+    }
+
+    _e?.finishTest(of(0), of(1), rampUp: _ramp);
+  }
+
+  bool get _canFinish => [for (var c = 0; c < 2; c++) _max[c] != null && _max[c]! > 0].any((x) => x);
+
+  Widget _channel(int ch) {
+    final name = ch == 0 ? 'Channel A' : 'Channel B';
+    final v = _now[ch].round();
+    return Column(children: [
+      PanelRow(
+        title: name,
+        subtitle: 'Strength $v of $_ceiling'
+            '${_min[ch] == null ? '' : ' · feel it at ${_min[ch]}'}${_max[ch] == null ? '' : ' · limit ${_max[ch]}'}',
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Slider(value: _now[ch], max: _ceiling.toDouble(), divisions: _ceiling, label: '$v', onChanged: (x) => _set(ch, x)),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
+        child: Row(children: [
+          Expanded(
+            child: OutlinedButton(
+              onPressed: v > 0 ? () => setState(() => _min[ch] = v) : null,
+              child: const Text('I FEEL IT'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton(
+              onPressed: v > 0
+                  ? () {
+                      setState(() {
+                        _max[ch] = v;
+                        if (_min[ch] != null && _min[ch]! > v) _min[ch] = v;
+                        _now[ch] = 0;
+                      });
+                      _e?.testStrength(_now[0].round(), _now[1].round());
+                    }
+                  : null,
+              child: const Text('THIS IS MY LIMIT'),
+            ),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const small = TextStyle(color: Kc.muted, fontSize: 13);
+    final e = _e;
+    return Scaffold(
+      appBar: AppBar(title: const Text('E-stim')),
+      body: e == null
+          ? const Padding(padding: EdgeInsets.all(16), child: Text("E-stim isn't available", style: small))
+          : ListenableBuilder(
+              listenable: e,
+              builder: (context, _) {
+                final up = e.link == EstimLink.connected;
+                return ListView(padding: const EdgeInsets.all(16), children: [
+                  Explained(
+                    help: 'A DG-LAB Coyote 3 box, run by this phone. Others can only play it if you have allowed them '
+                        'in Permissions → E-stim, and only after you set your own limits here each time you turn it on. '
+                        'They send a share of your range, never a strength: your limit is the most the box is ever sent.',
+                    builder: (context, info) => SectionHeader('Box', trailing: info),
+                  ),
+                  Panel(children: [
+                    PanelRow(
+                      leading: Icon(Icons.bolt, color: up ? Kc.pink : Kc.muted),
+                      title: 'Coyote 3',
+                      subtitle: switch (e.link) {
+                        EstimLink.connected => 'Connected',
+                        EstimLink.connecting => 'Connecting…',
+                        EstimLink.looking => 'Looking for it…',
+                        EstimLink.off => e.error ??
+                            (e.remembered == null ? 'Turn it on, close the DG-LAB app, then look for it' : 'Not connected'),
+                      },
+                      trailing: [
+                        if (up)
+                          TextButton(onPressed: e.disable, child: const Text('Turn off'))
+                        else
+                          TextButton(
+                            onPressed: _looking || e.link != EstimLink.off ? null : _find,
+                            child: const Text('Look for it'),
+                          ),
+                      ],
+                    ),
+                  ]),
+                  if (up && !e.testing) ...[
+                    const SectionHeader('Your limits'),
+                    Panel(children: [
+                      PanelRow(
+                        leading: Icon(e.calibrated ? Icons.check_circle_outline : Icons.warning_amber_outlined,
+                            color: e.calibrated ? Kc.pink : Kc.muted),
+                        title: e.calibrated ? 'Set for this time' : 'Not set',
+                        subtitle: e.calibrated
+                            ? 'A: feel ${e.calA.min}, limit ${e.calA.max}   B: feel ${e.calB.min}, limit ${e.calB.max}'
+                            : 'Nothing plays until you have set them',
+                        trailing: [TextButton(onPressed: _start, child: Text(e.calibrated ? 'Redo' : 'Set them'))],
+                      ),
+                      PanelRow(
+                        title: 'Fastest rise',
+                        subtitle: 'How fast the strength may climb, in steps a second',
+                        trailing: [
+                          DropdownButton<int>(
+                            value: _ramp,
+                            underline: const SizedBox.shrink(),
+                            dropdownColor: Kc.raised,
+                            onChanged: (v) {
+                              if (v == null) return;
+                              setState(() => _ramp = v);
+                              e.rampUpPerSec = v;
+                            },
+                            items: [for (final r in const [5, 10, 20, 40]) DropdownMenuItem(value: r, child: Text('$r'))],
+                          ),
+                        ],
+                      ),
+                    ]),
+                    const SizedBox(height: 8),
+                    Text(
+                        e.calibrated
+                            ? 'On. People you have allowed in Permissions → E-stim can play it, up to your limits.'
+                            : 'Off until your limits are set.',
+                        style: small),
+                  ],
+                  if (e.testing) ...[
+                    const SectionHeader('Find your limits'),
+                    Panel(children: [
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                            'A steady wave plays on both channels. Raise a channel slowly until you first feel it and press '
+                            'I FEEL IT, then on to your limit, the most you would want, and press THIS IS MY LIMIT. '
+                            'A channel with no limit stays off.',
+                            style: small),
+                      ),
+                      _channel(0),
+                      const Divider(height: 1),
+                      _channel(1),
+                      PanelRow(
+                        title: 'Allow up to the box maximum',
+                        subtitle: 'Sliders go to 200 instead of 100. Most people never need it.',
+                        trailing: [
+                          Switch(
+                            value: _higher,
+                            onChanged: (on) {
+                              setState(() => _higher = on);
+                              _now.fillRange(0, 2, 0);
+                              e.beginTest(ceiling: _ceiling);
+                            },
+                          ),
+                        ],
+                      ),
+                    ]),
+                    StopBar(onPressed: _stop, label: 'STOP'),
+                    Row(children: [
+                      TextButton(
+                        onPressed: () {
+                          _stop();
+                          e.cancelTest();
+                        },
+                        child: const Text('Cancel'),
+                      ),
+                      const Spacer(),
+                      FilledButton(onPressed: _canFinish ? _done : null, child: const Text('Done')),
+                    ]),
+                  ],
+                ]);
+              },
+            ),
+    );
+  }
+}

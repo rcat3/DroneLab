@@ -242,6 +242,9 @@ class CommController extends ChangeNotifier {
   /// e-stim, so it takes its commands whether or not one is connected.
   PhoneEstim? phoneEstim;
 
+  /// The shared presets (toys/estim_presets.json), for sending and for playing.
+  EstimLibrary? estimLibrary;
+
   /// Who may control what of ours, and the requests to (permissions.dart).
   late final Permissions permissions = Permissions(board);
 
@@ -3155,6 +3158,7 @@ class CommController extends ChangeNotifier {
   Future<void> _loadEstim(SharedPreferences p) async {
     try {
       final lib = EstimLibrary.parse(await rootBundle.loadString('lib/toys/estim_presets.json'));
+      estimLibrary = lib;
       final e = PhoneEstim(lib)
         ..remembered = p.getString('estimBox')
         ..onRememberedChanged = (id) => id == null ? p.remove('estimBox') : p.setString('estimBox', id);

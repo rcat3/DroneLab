@@ -171,4 +171,43 @@ void main() {
     expect(estim.link, EstimLink.off);
     expect(estim.error, "Couldn't connect to it");
   });
+
+  test('a calibration test raises a steady wave at the ramp limit, never past its ceiling, and commands wait', () async {
+    await estim.find(window: const Duration(seconds: 2));
+    estim.beginTest(ceiling: 50);
+    await run(500);
+    expect(estim.testing, true);
+    expect(radio.box.limitA, 50);
+    expect(radio.box.a, 0);
+    estim.testStrength(200, 30);
+    await run(10000);
+    expect(radio.box.a, 50);
+    expect(radio.box.b, 30);
+    expect(estim.apply(OthersCommand.setEstim(levelA: 100, levelB: 100, preset: 0x7A).what), false);
+    estim.testStrength(0, 0);
+    await run(100);
+    expect(radio.box.a, 0, reason: 'down at once');
+    estim.testStrength(40, 0);
+    await run(300);
+    expect(radio.box.a <= 8, true, reason: 'up at the ramp limit (20 a second): ${radio.box.a}');
+    estim.finishTest(const EstimCalibration(min: 12, max: 40), const EstimCalibration(min: 5, max: 30));
+    await run(500);
+    expect(estim.testing, false);
+    expect(estim.ready, true);
+    expect(radio.box.limitA, 40);
+    expect(radio.box.a, 0);
+    // The test wave is not a preset a command can name
+    expect(estim.apply(OthersCommand.setEstim(levelA: 50, levelB: 50, preset: 0x01).what), false);
+  });
+
+  test('cancelling a test leaves it uncalibrated and silent', () async {
+    await estim.find(window: const Duration(seconds: 2));
+    estim.beginTest();
+    estim.testStrength(30, 30);
+    await run(3000);
+    expect(radio.box.a > 0, true);
+    estim.cancelTest();
+    expect(radio.box.a, 0);
+    expect(estim.ready, false);
+  });
 }

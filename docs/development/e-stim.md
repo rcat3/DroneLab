@@ -1,8 +1,8 @@
 # E-stim: presets, engine and the Coyote 3
 
 The app's e-stim code is in `app/lib/toys/`.  It has layers, so a second box (the MK-312BT) can be added
-without touching the first ones.  The box is hooked into the command path and the rules; it has no screens yet
-(calibration and the Control page's E-STIM tab are still to do).  This page is for changing the code that exists.
+without touching the first ones.  The box is hooked into the command path and the rules, with its screens: Setup → E-stim, the Control page's
+E-STIM tab, and E-stim in Permissions.  This page is for changing the code that exists.
 
 ## The parts
 
@@ -41,6 +41,21 @@ without touching the first ones.  The box is hooked into the command path and th
   isn't Off, on top of the unit's own or the phone toys'.
 - **Developer hook** (adb or the dev socket, never a text from someone else): `/estim` for the status, `find`,
   `cal minA maxA minB maxB [ramp per s]`, `stop`, `off`.  This is how the calibration is set until its screen exists.
+
+## The screens
+
+- **Setup → E-stim** (`ui/estim_setup_page.dart`): look for the box, then set the wearer's limits.  A confirmation
+  about where pads may go comes first.  A steady wave (the `calibrate` preset, which has no MK-312 number, so no
+  command can name it) plays on both channels from strength 0, rising only at the ramp limit and never past a
+  ceiling of 100 (200 if the wearer allows it).  For each channel the wearer marks where they first feel it
+  ("I feel it", the minimum) and their limit (the maximum).  A channel with no limit stays off.  Leaving the
+  page ends the test with nothing kept.  Limits last for the session: turning E-stim off, or the class Off in
+  Permissions, forgets them, and the next time asks again.
+- **Control page, E-STIM tab** (`ui/control_page.dart`): two level sliders (a share of the wearer's range, 0 to
+  100), the preset chips (those with an MK-312 mode number) and the effect slider.  Sent while dragged, no more
+  often than every 300 ms, and again 1.5 s after.  STOP on the E-stim tab sends 0x50; STOP on the Vibe tab also
+  sends it when the person advertises E-stim.
+- **Permissions**: E-stim is a kind like the others, except that it has no ANYONE choice.
 
 ## The presets come from the MK-312BT
 
@@ -109,6 +124,5 @@ Checked against DG-LAB's open protocol notes and against a box on the bench with
 
 ## Still to do
 
-The screens (calibration, the Control page's E-STIM tab, the Permissions tab), calibration kept as defaults,
-the user docs, and the MK-312BT as a second `EstimBox`.  The Bluetooth transport has been tried only with a fake
-box so far, not on the real one.
+The user docs, and the MK-312BT as a second `EstimBox`.  Neither the Bluetooth transport nor the screens have
+been tried on a real box and phone yet, only with fakes and the analyzer.
