@@ -45,6 +45,7 @@ class MessageDetailsPage extends StatelessWidget {
                   ConversationEntry.photo => 'Photo',
                   ConversationEntry.display => 'Display command',
                   ConversationEntry.sound => 'Sound command',
+                  ConversationEntry.estim => 'E-stim command',
                   _ => 'Toy command',
                 }),
                 if (e.kind == ConversationEntry.text)

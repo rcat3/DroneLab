@@ -4,6 +4,8 @@ import '../comm/board_link.dart';
 import '../comm/board_protocol.dart';
 import '../comm/comm_controller.dart';
 import '../comm/remote_model.dart';
+import '../comm/capabilities.dart';
+import 'control_page.dart';
 import 'people.dart';
 import 'remote_screen_tab.dart';
 import 'remote_sound_tab.dart';
@@ -11,6 +13,7 @@ import 'remote_terminal_tab.dart';
 import 'remote_toys_tab.dart';
 import 'setup_page.dart';
 import 'theme.dart';
+import 'widgets.dart';
 
 /// The remote: the unit's own controls, in the app, over Bluetooth, as the
 /// unit's WiFi hotspot remote has them in a web page. Screen, Sound, Toys and
@@ -92,9 +95,7 @@ class _RemotePageState extends State<RemotePage> with SingleTickerProviderStateM
             : null,
       ),
       body: !connected
-          ? const _Note(
-              'Connect to the unit first: tap the status strip at the top.\n\n'
-              "The remote runs the unit over Bluetooth, so the phone keeps its internet.")
+          ? _PhoneOnly(comm: widget.comm)
           : tooOld
               ? const _Note("The unit's firmware is too old for the remote in the app. Update the unit, "
                   "or use its WiFi remote (Settings, Phone Remote).")
@@ -114,6 +115,49 @@ class _RemotePageState extends State<RemotePage> with SingleTickerProviderStateM
                           ],
                         ),
                 ),
+    );
+  }
+}
+
+/// No unit: the phone's own toys can still be run from here, and the rest waits for a unit.
+class _PhoneOnly extends StatelessWidget {
+  final CommController comm;
+  const _PhoneOnly({required this.comm});
+
+  @override
+  Widget build(BuildContext context) {
+    final estim = comm.phoneEstim;
+    return ListenableBuilder(
+      listenable: Listenable.merge([comm.phoneToys, ?estim]),
+      builder: (context, _) {
+        final toys = comm.phoneToys.connected.length;
+        void open(int kind) => Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => ToysPage(comm: comm, kind: kind)));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          const SectionHeader('This phone\'s toys'),
+          Panel(children: [
+            PanelRow(
+              leading: Icon(Icons.vibration, color: toys > 0 ? Kc.pink : Kc.muted),
+              title: 'Vibe',
+              subtitle: toys > 0 ? '$toys connected' : 'None connected: look for them in Setup → Toys',
+              trailing: [TextButton(onPressed: () => open(Capabilities.vibe), child: const Text('Control'))],
+            ),
+            if (estim != null)
+              PanelRow(
+                leading: Icon(Icons.bolt, color: estim.ready ? Kc.pink : Kc.muted),
+                title: 'E-stim',
+                subtitle: estim.ready ? 'Ready' : 'Connect the box and set your limits in Setup → E-stim',
+                trailing: [TextButton(onPressed: () => open(Capabilities.estim), child: const Text('Control'))],
+              ),
+          ]),
+          const SizedBox(height: 16),
+          const Text(
+            'The screen, sounds and terminal need the unit: tap the status strip at the top to connect to it. '
+            'The remote runs the unit over Bluetooth, so the phone keeps its internet.',
+            style: TextStyle(color: Kc.muted, fontSize: 13),
+          ),
+        ]);
+      },
     );
   }
 }

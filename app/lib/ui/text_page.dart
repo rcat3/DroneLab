@@ -642,6 +642,7 @@ class _Entry extends StatelessWidget {
               switch (e.kind) {
                 ConversationEntry.display => Icons.monitor,
                 ConversationEntry.sound => Icons.volume_up_outlined,
+                ConversationEntry.estim => Icons.bolt,
                 _ => Icons.vibration,
               },
               size: 14,
