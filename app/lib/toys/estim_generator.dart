@@ -14,7 +14,8 @@
 /// change it (a lane that names a "shape" replaces the base lane, otherwise its
 /// fields are merged into it). The effect value (0..1, the multi-adjust knob of
 /// the MK-312) moves the numbers the preset's "effect" list names, between its
-/// at0 and at1: it multiplies them, or with "op": "set" replaces them. The
+/// at0 and at1 (or along measured "pts", [effect, value] pairs): it multiplies them, or with "op": "set"
+/// replaces them. The
 /// target "freq.pmul" multiplies the output pulse period (frequency / value).
 /// The box's knob is linear through zero: the multiplier is value / 128, so the
 /// presets use at0 0 and at1 255/128 and the default 128 / 255 gives exactly 1.
@@ -56,11 +57,17 @@ class _Effect {
   final double at0, at1;
   final int? stage;
   final String? ch;
+
+  /// Measured points [effect, value], by effect, in place of the straight line from at0 to at1.
+  final List<List<double>>? pts;
   _Effect(Map m)
     : target = m['target'] as String,
       set = m['op'] == 'set',
-      at0 = (m['at0'] as num).toDouble(),
-      at1 = (m['at1'] as num).toDouble(),
+      pts = m['pts'] == null
+          ? null
+          : [for (final p in m['pts'] as List) [for (final x in p as List) (x as num).toDouble()]],
+      at0 = m['pts'] != null ? ((m['pts'] as List).first as List)[1].toDouble() : (m['at0'] as num).toDouble(),
+      at1 = m['pts'] != null ? ((m['pts'] as List).last as List)[1].toDouble() : (m['at1'] as num).toDouble(),
       stage = m['stage'] as int?,
       ch = m['ch'] as String?;
 }
@@ -336,10 +343,22 @@ class EstimGenerator {
     var v = x;
     for (final e in preset._effects) {
       if (e.target != target || (e.stage != null && e.stage != stage) || (e.ch != null && e.ch != ch)) continue;
-      final k = e.at0 + (e.at1 - e.at0) * _effect;
+      final k = e.pts != null ? _along(e.pts!, _effect) : e.at0 + (e.at1 - e.at0) * _effect;
       v = e.set ? k : v * k;
     }
     return v;
+  }
+
+  /// The value at [x] between the points [pts] ([x, value], by x): straight lines from one to the next.
+  static double _along(List<List<double>> pts, double x) {
+    if (x <= pts.first[0]) return pts.first[1];
+    for (var i = 1; i < pts.length; i++) {
+      if (x <= pts[i][0]) {
+        final a = pts[i - 1], b = pts[i];
+        return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+      }
+    }
+    return pts.last[1];
   }
 
   double _draw(Object? raw, int stage) {

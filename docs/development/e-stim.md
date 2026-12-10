@@ -71,11 +71,16 @@ captured on a Rigol MSO5204, at level 70, open circuit, nothing on a person.  Wh
 - A mode fades in over about 2.5 s from its start.
 - Waves A's cycle is 130.5 s; Climb is three sweeps of 130.5, 65.5 and 33 s, then it repeats.  100 s windows
   can't show either.
-- The multi-adjust knob is the preset's **effect** (0 to 1, resting at 128/255).  It is linear through zero: its
-  value over 128 multiplies the gate times (Toggle, Combo), the sweep times (Waves, Climb) and the pulse
-  period (Rhythm, Orgasm, Intense).  Values near 0 are rougher than linear.
-- Not fitted exactly: Stroke's, Rhythm's and Intense's response to the effect, Combo's frequency, and the
-  random modes (they are described by ranges and timings, not one trace).
+- The multi-adjust knob is the preset's **effect** (0 to 1, resting at 128/255), measured at 0, 64, 128, 192 and
+  255.  Its value over 128 multiplies the gate times (Toggle, Combo), the pulse period (Rhythm, Orgasm, Intense)
+  and the sweep times (Waves, Climb, Stroke's level triangle).  Those are straight lines through zero, except
+  near 0, which is rougher (Waves A's cycle is 47 s there, Climb's sweeps are about a tenth, Stroke's level is
+  nearly still), so they are stored as the measured points (`"pts"`).  Rhythm's gate follows its own points:
+  0.5 s on and 0.56 s off at 128, 1.35 s and 0.23 s at 192, 1.92 s and 0.18 s at 255, and no gate at 0.  Intense's
+  gate (channel B, about 0.25 s on and 0.27 s off) does not depend on it.
+- Combo's A is a 12 s sweep and its B a 6 s one, both in pulse period over 39 to 320 Hz, under the 4.2 s gate.
+- Random 2's A is the same 12 s sweep, but its B and level differ from run to run, so they are only
+  approximate; Torment is described by the ranges of its bursts and silences.
 
 The goldens (`app/test/estim_cases.json`) pin what the generator makes now, so a change shows up as a diff;
 re-pin with `UPDATE_GOLDEN=1 flutter test test/estim_generator_test.dart`.  The captures and the scripts that
@@ -118,11 +123,17 @@ Checked against DG-LAB's open protocol notes and against a box on the bench with
 
 ## Tests
 
-`app/test/estim_generator_test.dart` (shapes fitted to the captures, effect, calibration, goldens) and
-`app/test/estim_engine_test.dart` (byte layouts, arming, ramp, maximum, STOP, link drop) run with
-`flutter test`.  The engine tests use a fake box that behaves as the bench tests found.
+Run with `flutter test`.  A fake box (`app/test/estim_fakes.dart`) behaves as the bench tests found: a set above
+its soft limit puts the channel at 0, and numbered changes are answered.
+
+- `estim_generator_test.dart`: shapes fitted to the captures, the effect, calibration, goldens.
+- `estim_engine_test.dart`: byte layouts, arming, ramp, maximum, STOP, link drop.
+- `phone_estim_test.dart`: the phone's box, finding and remembering it, the calibration test.
+- `estim_inbox_test.dart`: whose commands play (Off to start, Allowed only, never Anyone), once each and in order,
+  the ignore options, a dropped link keeping the limits, and what is advertised.
+- `estim_ui_test.dart`: the Setup page's calibration flow and the Control page's E-STIM tab.
 
 ## Still to do
 
-The user docs, and the MK-312BT as a second `EstimBox`.  Neither the Bluetooth transport nor the screens have
-been tried on a real box and phone yet, only with fakes and the analyzer.
+The MK-312BT as a second `EstimBox`, and choosing among several Coyotes in range (the first seen is taken now).
+Neither the Bluetooth transport nor the screens have been tried on a real box and phone yet, only with fakes.
