@@ -47,6 +47,13 @@ class Capabilities {
   /// Whether their toys can react: not known not to.
   bool get reacts => (data[vibe] ?? 0) & noReact == 0;
 
+  /// [c] with E-stim added while the box is [ready] (connected, the wearer's limits set) and the class is
+  /// [on]: open by asking only, never to everyone, whatever it's set to.
+  static Capabilities? withEstim(Capabilities? c, {required bool ready, required bool on}) {
+    if (!ready || !on) return c;
+    return Capabilities({...?c?.open, estim: CapOpen.ask}, {...?c?.data});
+  }
+
   /// As it's sent: how many, then each one's id, how, and data.
   Uint8List encode() => Uint8List.fromList([
         open.length,

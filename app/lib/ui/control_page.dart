@@ -9,6 +9,7 @@ import '../comm/conversations.dart';
 import '../comm/patterns.dart';
 import '../toys/estim_generator.dart';
 import 'capabilities_ui.dart';
+import 'estim_control.dart';
 import 'patterns_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -88,13 +89,11 @@ class _ToysPageState extends State<ToysPage> {
   _Section _section = _Section.levels;
   late _ToyClass _class = widget.kind == Capabilities.estim ? _ToyClass.estim : _ToyClass.vibe;
 
-  // E-stim: a share of what they accept for each channel, the preset (an MK-312 mode number), the effect
-  final List<double> _estimLevels = [0, 0];
-  int _estimPreset = 0x7A;
-  double _estimEffect = 128;
-  DateTime? _estimSentAt;
-  Timer? _estimLater, _estimAgain;
-  bool _estimStopped = false;
+  // E-stim: what's been set and sent, in its own tab (estim_control.dart)
+  late final EstimSender _estim = EstimSender(
+    make: comm.newCommand,
+    send: (cmd, {bool log = true}) => comm.sendCommandTo(widget.target, cmd, log: log),
+  );
   final List<double> _levels = List.filled(OthersCommand.vibeChannels, 0);
   final Map<int, DateTime> _sentAt = {};  // by the channels sent to
   bool _more = false;
@@ -108,9 +107,10 @@ class _ToysPageState extends State<ToysPage> {
 
   @override
   void dispose() {
-    for (final t in [..._again.values, ..._dragLater.values, ?_estimLater, ?_estimAgain]) {
+    for (final t in [..._again.values, ..._dragLater.values]) {
       t.cancel();
     }
+    _estim.dispose();
     super.dispose();
   }
 
@@ -213,127 +213,9 @@ class _ToysPageState extends State<ToysPage> {
     _send(OthersCommand.stopAll());
     comm.setPlayingPatterns(widget.target, const []);
     // STOP is for every toy they have
-    if (capabilitiesOfConversation(comm, widget.target)?.has(Capabilities.estim) ?? false) _stopEstim();
+    if (capabilitiesOfConversation(comm, widget.target)?.has(Capabilities.estim) ?? false) _estim.stop();
   }
 
-  /// E-stim's own STOP: levels to 0 and the box told, sent again in a moment in case it was lost.
-  void _stopEstim() {
-    setState(() {
-      _estimLevels.fillRange(0, 2, 0);
-      _estimStopped = true;
-    });
-    _estimLater?.cancel();
-    _estimAgain?.cancel();
-    final target = widget.target;
-    final cmd = comm.newCommand(OthersCommand.stopEstim());
-    comm.sendCommandTo(target, cmd);
-    _estimAgain = Timer(_againAfter, () => comm.sendCommandTo(target, cmd, log: false));
-  }
-
-  /// The levels, preset and effect as they are, sent: while a slider's dragged no more often than
-  /// [_dragEvery], and again a little after it's let go.
-  void _estimChanged({required bool done}) {
-    setState(() => _estimStopped = false);
-    _estimLater?.cancel();
-    final last = _estimSentAt;
-    final wait = last == null ? Duration.zero : _dragEvery - DateTime.now().difference(last);
-    if (!done && wait > Duration.zero) {
-      _estimLater = Timer(wait, () {
-        if (mounted) _sendEstim(again: true);
-      });
-      return;
-    }
-    _sendEstim(again: done);
-  }
-
-  void _sendEstim({required bool again}) {
-    _estimSentAt = DateTime.now();
-    final target = widget.target;
-    final cmd = comm.newCommand(OthersCommand.setEstim(
-        levelA: _estimLevels[0].round(), levelB: _estimLevels[1].round(), preset: _estimPreset, effect: _estimEffect.round()));
-    comm.sendCommandTo(target, cmd);
-    _estimAgain?.cancel();
-    if (again) _estimAgain = Timer(_againAfter, () => comm.sendCommandTo(target, cmd, log: false));
-  }
-
-  List<EstimPreset> get _estimPresets =>
-      [for (final p in comm.estimLibrary?.presets ?? const <EstimPreset>[]) if (p.mk312Mode != null) p];
-
-  List<Widget> _estim(bool canSend) {
-    const small = TextStyle(color: Kc.muted, fontSize: 13);
-    Widget level(int c) => Container(
-          padding: const EdgeInsets.fromLTRB(12, 4, 16, 4),
-          child: Row(children: [
-            SizedBox(width: 72, child: Text(c == 0 ? 'A' : 'B', style: Kc.term(16))),
-            Expanded(
-              child: Slider(
-                value: _estimLevels[c],
-                max: 100,
-                divisions: 100,
-                label: '${_estimLevels[c].round()} %',
-                onChanged: canSend
-                    ? (v) {
-                        setState(() => _estimLevels[c] = v);
-                        _estimChanged(done: false);
-                      }
-                    : null,
-                onChangeEnd: canSend ? (_) => _estimChanged(done: true) : null,
-              ),
-            ),
-            SizedBox(width: 48, child: Text('${_estimLevels[c].round()}%', textAlign: TextAlign.end, style: Kc.term(16, color: Kc.pink))),
-          ]),
-        );
-    return [
-      Explained(
-        help: "A share of what they accept, never a strength: 100 % is the most they set for themselves. "
-            'The level climbs at their own limit, so a high level takes a moment to arrive.',
-        helpPadding: const EdgeInsets.only(bottom: 6),
-        builder: (context, info) => Row(children: [
-          const Expanded(child: Text('Level, as a share of their range', style: small)),
-          info,
-        ]),
-      ),
-      Panel(children: [level(0), level(1)]),
-      const SizedBox(height: 12),
-      Text('PRESET', style: Kc.term(14, color: Kc.muted)),
-      const SizedBox(height: 6),
-      _grid(2, [
-        for (final p in _estimPresets)
-          _chip(p.name.toUpperCase(), _estimPreset == p.mk312Mode, canSend
-              ? () {
-                  setState(() => _estimPreset = p.mk312Mode!);
-                  _estimChanged(done: true);
-                }
-              : null),
-      ]),
-      const SizedBox(height: 12),
-      Panel(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          child: Row(children: [
-            const SizedBox(width: 72, child: Text('EFFECT')),
-            Expanded(
-              child: Slider(
-                value: _estimEffect,
-                max: 255,
-                divisions: 255,
-                label: '${_estimEffect.round()}',
-                onChanged: canSend
-                    ? (v) {
-                        setState(() => _estimEffect = v);
-                        _estimChanged(done: false);
-                      }
-                    : null,
-                onChangeEnd: canSend ? (_) => _estimChanged(done: true) : null,
-              ),
-            ),
-          ]),
-        ),
-      ]),
-      const SizedBox(height: 8),
-      const Text('The effect is the preset\'s speed (the MK-312\'s multi-adjust), 128 as it is by default', style: small),
-    ];
-  }
 
   /// A level for [mask]'s channels, together.
   void _level(int mask, double v, {required bool done}) {
@@ -725,7 +607,7 @@ class _ToysPageState extends State<ToysPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([comm, comm.patterns]),
+      listenable: Listenable.merge([comm, comm.patterns, _estim]),
       builder: (context, _) {
         final canSend = comm.isOnline(widget.target);
         final caps = capabilitiesOfConversation(comm, widget.target);
@@ -780,8 +662,8 @@ class _ToysPageState extends State<ToysPage> {
               ),
               // STOP, for every toy, below the classes
               StopBar(
-                  onPressed: canSend ? (_class == _ToyClass.estim ? _stopEstim : _stop) : null,
-                  label: (_class == _ToyClass.estim ? _estimStopped : _stopped) ? 'STOPPED' : 'STOP'),
+                  onPressed: canSend ? (_class == _ToyClass.estim ? _estim.stop : _stop) : null,
+                  label: (_class == _ToyClass.estim ? _estim.stopped : _stopped) ? 'STOPPED' : 'STOP'),
               if (_class == _ToyClass.vibe)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -804,11 +686,15 @@ class _ToysPageState extends State<ToysPage> {
               Expanded(
                 child: SafeArea(
                   top: false,
-                  child: ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: _class == _ToyClass.estim
-                          ? _estim(canSend && canControl(caps, Capabilities.estim))
-                          : _vibe(canSend)),
+                  child: _class == _ToyClass.estim
+                      ? EstimControlTab(
+                          sender: _estim,
+                          presets: [
+                            for (final p in comm.estimLibrary?.presets ?? const <EstimPreset>[])
+                              if (p.mk312Mode != null) p
+                          ],
+                          canSend: canSend && canControl(caps, Capabilities.estim))
+                      : ListView(padding: const EdgeInsets.all(16), children: _vibe(canSend)),
                 ),
               ),
             ],

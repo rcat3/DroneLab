@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../comm/comm_controller.dart';
 import '../toys/estim_calibration.dart';
 import '../toys/phone_estim.dart';
 import 'theme.dart';
@@ -12,15 +11,16 @@ import 'widgets.dart';
 /// it (the minimum) and their limit (the maximum, the only safety limit), found by raising a steady wave from
 /// 0 at the ramp limit. Until this is done in a session, nothing anyone sends plays (toys/phone_estim.dart).
 class EstimSetupPage extends StatefulWidget {
-  final CommController comm;
-  const EstimSetupPage({super.key, required this.comm});
+  /// The phone's box; null if the presets couldn't be loaded.
+  final PhoneEstim? estim;
+  const EstimSetupPage({super.key, required this.estim});
 
   @override
   State<EstimSetupPage> createState() => _EstimSetupPageState();
 }
 
 class _EstimSetupPageState extends State<EstimSetupPage> {
-  PhoneEstim? get _e => widget.comm.phoneEstim;
+  PhoneEstim? get _e => widget.estim;
 
   /// The ceilings a test can reach: the usual, and all the box does.
   static const _usual = 100, _most = 200;
