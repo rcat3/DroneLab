@@ -1,6 +1,6 @@
 # Permissions
 
-Others in the hive can control parts of your unit: put words on its [Terminal](../features/terminal.md), play a [sound](../features/sound.md#sounds-from-others) from its speaker, or run your [Vibe toys](../features/toys.md).  **Permissions** is where you choose who can, see who's asking, and look back at every command that came.  The choices are kept in the app, which gives them to your unit: your unit goes by the last it was given, so they work whether or not your phone's with you.
+Others in the hive can control parts of your unit: put words on its [Terminal](../features/terminal.md), play a [sound](../features/sound.md#sounds-from-others) from its speaker, run your [Vibe toys](../features/toys.md), or play your [E-stim](control.md#setup-e-stim) box.  **Permissions** is where you choose who can, see who's asking, and look back at every command that came.  The choices are kept in the app, which gives them to your unit: your unit goes by the last it was given, so they work whether or not your phone's with you.
 
 Open it from *Setup*, or from the [links sheet](connecting.md#the-links-sheet) that pulls down from the status strip.  When someone's asking, a yellow raised hand with a count shows on the [status strip](README.md#the-status-strip), on the links sheet and in Setup.
 
@@ -10,7 +10,7 @@ Back to [the app](README.md).
 
 <img src="../images/app/permissions_features.png" width="300" alt="The Features tab for the Terminal: Nobody, Allowed or Anyone, Ignore broadcasts and Ignore channel commands, and each person with a switch">
 
-Pick a feature from the chips at the top, *VIBE*, *DISPLAY*, *SOUNDS* and *HIVESIGHT*, and any more to come, to see one at a time.  A feature set to *NOBODY* has its icon grayed.
+Pick a feature from the chips at the top, *VIBE*, *E-STIM*, *DISPLAY*, *SOUNDS* and *HIVESIGHT*, and any more to come, to see one at a time.  A feature set to *NOBODY* has its icon grayed.
 
 **Who can control it**:
 
@@ -24,6 +24,8 @@ Two more switches ignore some commands whoever they're from, allowed or not:
 - **Ignore channel commands**: commands sent to a whole channel, server or direct, rather than just to you.
 
 With both on, only commands sent to you alone get through.
+
+**E-stim is different**: it starts at *NOBODY*, there is no *ANYONE* for it, and only the people you've switched on can play it.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.
 
 **People** is everyone on your list: anyone who's sent you a command, or been allowed something.  Switch someone on to let them control the feature.
 
@@ -85,7 +87,7 @@ Accepting, declining and allowing are noted too, in pink.  It keeps the last 500
 
 ## What others see
 
-Each unit tells the others what its wearer lets others control: over the server through its app, and over direct mode in the unit's own hello.  It says each feature that's *ALLOWED* or *ANYONE*, and leaves out those set to *NOBODY*, *Vibe* while no toy is connected, and *Sounds* on a unit without a speaker.  For Vibe, it also says which channels your toys follow, so their apps gray out the rest.  It says nothing about who in particular you've allowed.
+Each unit tells the others what its wearer lets others control: over the server through its app, and over direct mode in the unit's own hello.  It says each feature that's *ALLOWED* or *ANYONE*, and leaves out those set to *NOBODY*, *Vibe* while no toy is connected, *Sounds* on a unit without a speaker, and *E-stim* until your Coyote box is connected and your limits are set.  For Vibe, it also says which channels your toys follow, so their apps gray out the rest.  It says nothing about who in particular you've allowed.
 
 <img src="../images/app/person_capabilities.png" width="300" alt="What RCat-Linux2 lets others control: under Toys, Vibe, and under Display unit, Terminal, both only people they allow">
 
