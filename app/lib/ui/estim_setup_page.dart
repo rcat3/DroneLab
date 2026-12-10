@@ -165,7 +165,9 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                         EstimLink.connecting => 'Connecting…',
                         EstimLink.looking => 'Looking for it…',
                         EstimLink.off => e.error ??
-                            (e.remembered == null ? 'Turn it on, close the DG-LAB app, then look for it' : 'Not connected'),
+                            (e.seen.length > 1
+                                ? 'Several Coyotes found'
+                                : e.remembered == null ? 'Turn it on, close the DG-LAB app, then look for it' : 'Not connected'),
                       },
                       trailing: [
                         if (up)
@@ -178,6 +180,18 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                       ],
                     ),
                   ]),
+                  if (!up && e.link == EstimLink.off && e.seen.length > 1) ...[
+                    const SectionHeader('Which one?'),
+                    Panel(children: [
+                      for (final id in e.seen)
+                        PanelRow(
+                          leading: const Icon(Icons.bolt, color: Kc.muted),
+                          title: 'Coyote …${id.length > 5 ? id.substring(id.length - 5) : id}',
+                          subtitle: 'Turn the others off to be sure which this is',
+                          trailing: [TextButton(onPressed: () => e.connect(id), child: const Text('Use this'))],
+                        ),
+                    ]),
+                  ],
                   if (up && !e.testing) ...[
                     const SectionHeader('Your limits'),
                     Panel(children: [

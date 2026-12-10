@@ -34,7 +34,7 @@ void main() {
   setUp(() async {
     now = 1000;
     radio = FakeRadio();
-    estim = PhoneEstim(lib, radio: radio, clock: () => now);
+    estim = PhoneEstim(lib, radio: radio, clock: () => now)..gather = const Duration(milliseconds: 20);
     rules = HiveRules();
     inbox = EstimInbox(() => rules, () => estim);
     estim.calibrate(const EstimCalibration(min: 10, max: 60), const EstimCalibration(min: 10, max: 60));

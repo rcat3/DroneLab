@@ -22,8 +22,10 @@ import 'estim_generator.dart';
 
 /// How a connection to the box is made, for tests to stand in for Bluetooth.
 abstract class EstimRadio {
-  /// Start looking: [onFound] for each Coyote seen (its id, which is its address where the platform has one).
-  Future<void> scan(void Function(String id) onFound, {bool ask = true});
+  /// Start looking: [onFound] for each Coyote seen (its id, which is its address where the platform has one),
+  /// and for [also], the one used before: the box advertises without a name and its manufacturer id is not
+  /// always the same, so a remembered address is the sure way to it.
+  Future<void> scan(void Function(String id) onFound, {bool ask = true, String? also});
   Future<void> stopScan();
 
   /// Connect, and take its notifications to [onData]; [onDropped] says the link's gone. Throws if it can't.
@@ -36,7 +38,7 @@ class BleEstimRadio implements EstimRadio {
   final _subs = <String, List<StreamSubscription<dynamic>>>{};
 
   @override
-  Future<void> scan(void Function(String id) onFound, {bool ask = true}) async {
+  Future<void> scan(void Function(String id) onFound, {bool ask = true, String? also}) async {
     if (!await UniversalBle.hasPermissions()) {
       if (!ask) throw StateError('Bluetooth permission is needed');
       await UniversalBle.requestPermissions();
@@ -50,7 +52,8 @@ class BleEstimRadio implements EstimRadio {
     _scan = UniversalBle.scanStream.listen((d) {
       final isCoyote = d.manufacturerDataList.any((m) => m.companyId == coyoteCompanyId) ||
           d.name == coyoteName ||
-          d.rawName == coyoteName;
+          d.rawName == coyoteName ||
+          (also != null && d.deviceId.toLowerCase() == also.toLowerCase());
       if (isCoyote) onFound(d.deviceId);
     });
     await UniversalBle.startScan();
@@ -88,7 +91,10 @@ class BleEstimRadio implements EstimRadio {
         } catch (_) {}
       }
     }
-    await UniversalBle.discoverServices(id).timeout(const Duration(seconds: 15));
+    final services = await UniversalBle.discoverServices(id).timeout(const Duration(seconds: 15));
+    if (!services.any((x) => BleUuidParser.compareStrings(x.uuid, coyoteService))) {
+      throw StateError("That isn't a Coyote");
+    }
     subs.add(UniversalBle.characteristicValueStream(id, coyoteNotify).listen(onData));
     await UniversalBle.subscribeNotifications(id, coyoteService, coyoteNotify).timeout(const Duration(seconds: 10));
     return _CoyoteBleLink(id);
@@ -239,17 +245,31 @@ class PhoneEstim extends ChangeNotifier {
 
   // ----- Looking, connecting -----
 
-  /// Look for the box for [window]; with [remembered] set, connects to it when seen, else to the first.
+  /// The Coyotes the last look saw, when there were several and none was remembered: the wearer picks one.
+  final List<String> seen = [];
+
+  /// How long to go on looking for more once one is seen and none is remembered.
+  Duration gather = const Duration(seconds: 4);
+
+  /// Look for the box for [window]. With [remembered] set, connects to it as soon as it is seen. Without, collects
+  /// every Coyote for [gather] more: one is connected to, several are left in [seen] for the wearer to pick from
+  /// ([connect]).
   Future<void> find({Duration window = const Duration(seconds: 10)}) async {
     if (link != EstimLink.off || _disposed) return;
     error = null;
+    seen.clear();
     link = EstimLink.looking;
     notifyListeners();
     final done = Completer<String>();
     try {
       await _radio.scan((id) {
-        if (!done.isCompleted && (remembered == null || remembered == id)) done.complete(id);
-      });
+        if (remembered != null) {
+          if (!done.isCompleted && remembered!.toLowerCase() == id.toLowerCase()) done.complete(id);
+        } else if (!seen.any((x) => x.toLowerCase() == id.toLowerCase())) {
+          seen.add(id);
+          if (!_disposed) notifyListeners();
+        }
+      }, also: remembered);
     } catch (e) {
       link = EstimLink.off;
       error = '$e'.replaceFirst('Bad state: ', '');
@@ -257,18 +277,33 @@ class PhoneEstim extends ChangeNotifier {
       return;
     }
     String? id;
-    try {
-      id = await done.future.timeout(window);
-    } on TimeoutException {
-      id = null;
+    if (remembered != null) {
+      try {
+        id = await done.future.timeout(window);
+      } on TimeoutException {
+        id = null;
+      }
+    } else {
+      // Wait for the first, then a little longer for others
+      final end = DateTime.now().add(window);
+      while (seen.isEmpty && DateTime.now().isBefore(end) && !_disposed) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      if (seen.isNotEmpty) await Future<void>.delayed(gather);
+      if (seen.length == 1) id = seen.first;
     }
     await _radio.stopScan();
     if (id == null) {
       link = EstimLink.off;
-      error = remembered == null ? "Couldn't find the box" : "Couldn't find the box you used before";
+      if (seen.length > 1) {
+        error = null;   // the list is the answer
+      } else {
+        error = remembered == null ? "Couldn't find the box" : "Couldn't find the box you used before";
+      }
       if (!_disposed) notifyListeners();
       return;
     }
+    seen.clear();
     await connect(id);
   }
 
@@ -276,6 +311,7 @@ class PhoneEstim extends ChangeNotifier {
     if (_disposed) return;
     link = EstimLink.connecting;
     error = null;
+    seen.clear();
     notifyListeners();
     try {
       final pending = _PendingLink();
