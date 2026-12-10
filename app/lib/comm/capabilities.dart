@@ -13,9 +13,9 @@ import 'dart:typed_data';
 /// out from the board's own /api/state.
 class Capabilities {
   /// The ids, as OTHERS_CAP_*: the display (words and pictures), Vibe
-  /// toys, and sounds from the unit's speaker. 3 and 4 are kept for E-stim
-  /// and Machines.
-  static const display = 1, vibe = 2, sounds = 6;
+  /// toys, and sounds from the unit's speaker. E-stim is the app's own box,
+  /// never the unit's (open only by asking); 4 is kept for Machines.
+  static const display = 1, vibe = 2, estim = 3, sounds = 6;
 
   /// The plugin data's id over the server.
   static const dataId = 'dronelab-caps';

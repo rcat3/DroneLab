@@ -13,6 +13,7 @@ import 'capabilities.dart';
 /// policy: Off, Ask (only those allowed; anyone else's commands become
 /// requests, which count as consent as the person answers each), or Anyone.
 /// New ones start on Ask, E-stim on Off, and nothing ever starts on Anyone.
+/// E-stim never goes to Anyone at all: a rule that says so is taken as Ask.
 
 /// The classes, by the capabilities' ids (RULES_CLASS_*).
 class RuleClass {
@@ -119,7 +120,10 @@ class HiveRules {
   );
   Policy policy(int cls) => rule(cls).policy;
 
-  bool allows(String keyHex, int cls) => policy(cls) == Policy.anyone || (people[keyHex]?.allowed.contains(cls) ?? false);
+  /// Whether a class takes commands from anyone: never E-stim.
+  bool _open(int cls) => cls != RuleClass.estim && policy(cls) == Policy.anyone;
+
+  bool allows(String keyHex, int cls) => _open(cls) || (people[keyHex]?.allowed.contains(cls) ?? false);
 
   /// Someone who's sent a command: listed, to be allowed if the wearer wants.
   RulePerson note(String keyHex, String name) {
@@ -316,7 +320,7 @@ class HiveRules {
     if (r.policy == Policy.off) return Decision.off;
     if (everyone && r.ignore & ignoreEveryone != 0) return Decision.ignoredEveryone;
     if (channel && !everyone && r.ignore & ignoreChannel != 0) return Decision.ignoredChannel;
-    if (r.policy == Policy.anyone || (people[keyHex]?.allowed.contains(cls) ?? false)) return Decision.taken;
+    if (_open(cls) || (people[keyHex]?.allowed.contains(cls) ?? false)) return Decision.taken;
     return Decision.notAllowed;
   }
 }

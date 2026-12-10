@@ -10,6 +10,7 @@ import 'board_link.dart';
 import 'comm_controller.dart';
 import 'conversations.dart';
 import 'message_details.dart';
+import '../toys/estim_calibration.dart';
 import 'mumble_client.dart';
 import 'seal_results.dart';
 
@@ -148,6 +149,39 @@ class TextResponder {
     return b.toString().trimRight();
   }
 
+  /// E-stim, for testing without its screens: status, find, cal minA maxA minB maxB [ramp], stop, off.
+  Future<String> _estim(String arg) async {
+    final e = comm.phoneEstim;
+    if (e == null) return 'No e-stim presets';
+    final w = arg.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+    String status() =>
+        'link ${e.link.name}${e.error == null ? '' : ' (${e.error})'}, calibrated ${e.calibrated}'
+        '${e.calibrated ? ' A ${e.calA.min}-${e.calA.max} B ${e.calB.min}-${e.calB.max}, ramp ${e.rampUpPerSec}/s' : ''}'
+        ', box ${e.remembered ?? 'none'}, strength ${e.engine?.strengthA ?? 0}/${e.engine?.strengthB ?? 0}'
+        ', preset ${e.engine?.presetId ?? 'none'}';
+    switch (w.isEmpty ? 'status' : w.first.toLowerCase()) {
+      case 'find':
+        await e.find();
+        return status();
+      case 'cal':
+        final n = [for (final x in w.skip(1)) int.tryParse(x)];
+        if (n.length < 4 || n.any((x) => x == null) || n[0]! > n[1]! || n[2]! > n[3]! || n.take(4).any((x) => x! < 0 || x > 200)) {
+          return 'cal minA maxA minB maxB [ramp per s]: strengths 0 to 200, min not over max';
+        }
+        e.calibrate(EstimCalibration(min: n[0]!, max: n[1]!), EstimCalibration(min: n[2]!, max: n[3]!),
+            rampUp: n.length > 4 ? n[4] : null);
+        return status();
+      case 'stop':
+        e.stopAll();
+        return status();
+      case 'off':
+        await e.disable();
+        return status();
+      default:
+        return status();
+    }
+  }
+
   /// A command's answer. [command] is the text it came in, if it did.
   Future<String> run(String line, {ConversationEntry? command}) async {
     final words = line.trim().split(RegExp(r'\s+'));
@@ -167,6 +201,9 @@ class TextResponder {
       case '/sealresults':
         // Only the developer's own adb or socket, not a text someone sends
         return command != null ? 'Only over adb' : _sealResults(arg);
+      case '/estim':
+        // The wearer's own calibration and box: never from a text someone sends
+        return command != null ? 'Only over adb' : await _estim(arg);
       case '/heard':
         return _heard(reset: arg.toLowerCase() == 'reset');
       case '/details':
