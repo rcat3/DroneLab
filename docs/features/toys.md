@@ -16,10 +16,10 @@ It runs toys over Bluetooth itself, without any maker's app, up to three at once
 |---|---|---|
 | **Lovense** | **Tested.**  A few models have been tried with a unit and work; the rest the unit recognizes use the same commands. | Lush, Hush, Ambi, Domi, Osci, Mission, Ferri, Diamo, Gush, Calor, Tenera, Vulse, Flexer, Dolp, Fizz, Synth, Edge, Dolce, Hyphy, Gemini, Gravity, Spinel, Max, Nora, Velvo, Ridge, Lapis, Solace, Sex Machine and more. |
 | **We-Vibe** | *Probably works, untested.* | Bloom, Ditto, Jive, Pivot, Rave, Verge, Wish, 4 Plus, Gala, Nova, Sync, Melt, Moxie, Vector, Wand, Bond, Chorus and their newer versions. |
-| **Magic Motion** | *Probably works, untested.* | The Smart Mini Vibe, Smart Bean, Flamingo, Eidolon and the rest of their app-controlled line. |
+| **Magic Motion** | **Tested** with the Candy, from a unit and from the phone app; the rest of the line *probably works*. | The Candy, Smart Mini Vibe, Smart Bean, Flamingo, Eidolon and the rest of their app-controlled line. |
 | **Kiiroo** (and OhMiBod toys built on it) | *Probably works, untested.* | Kiiroo's vibrators, such as the Pearl, and OhMiBod's such as the Lumen. |
 
-The untested ones are written from the [Buttplug project](https://github.com/buttplugio/buttplug)'s descriptions of the toys, which are widely used, but nobody has tried one yet.  Your phone runs the same makers when there's no unit (see [HiveMind Control](../app/control.md#setup-pairing-and-mapping)), with its own copy of each driver, so these are untested there too.
+The untested ones, and the rest of Magic Motion's line, are written from the [Buttplug project](https://github.com/buttplugio/buttplug)'s descriptions of the toys, which are widely used, but nobody has tried one yet.  Your phone runs the same makers when there's no unit (see [HiveMind Control](../app/control.md#setup-pairing-and-mapping)), with its own copy of each driver; only Lovense and the Magic Motion Candy have been tried on the phone.
 
 **Exceptions:**
 
