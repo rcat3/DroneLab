@@ -404,7 +404,8 @@ class Permissions extends ChangeNotifier {
   }
 
   Future<void> setPolicy(int cap, Policy p) async {
-    rules.rule(cap).policy = p;
+    // E-stim is never open to everyone
+    rules.rule(cap).policy = cap == RuleClass.estim && p == Policy.anyone ? Policy.ask : p;
     rulesChanged();
   }
 

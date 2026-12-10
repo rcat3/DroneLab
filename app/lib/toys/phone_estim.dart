@@ -148,7 +148,7 @@ class PhoneEstim extends ChangeNotifier {
   bool get calibrated => _calibrated;
 
   /// Connected and calibrated: commands play.
-  bool get ready => link == EstimLink.connected && _calibrated;
+  bool get ready => link == EstimLink.connected && _calibrated && !testing;
 
   /// What the engine's doing, for the screens and tests.
   EstimEngine? get engine => _engine;
@@ -169,6 +169,64 @@ class PhoneEstim extends ChangeNotifier {
       if (link == EstimLink.connected) e.connected(_clock());
     }
     notifyListeners();
+  }
+
+  // ----- Calibrating -----
+
+  /// Whether the wearer's trying strengths to find their threshold and limit: commands don't play meanwhile.
+  bool testing = false;
+
+  /// The most a test can reach, in strength steps (0..200), and what it is now.
+  int testCeiling = 0, testA = 0, testB = 0;
+
+  /// Begin a test: a steady wave on both channels at strength 0, which [testStrength] raises (at the ramp
+  /// limit, and never past [ceiling]). The box is armed with [ceiling] as its soft limit.
+  void beginTest({int ceiling = 100}) {
+    final e = _engine;
+    if (e == null || link != EstimLink.connected) return;
+    testing = true;
+    _calibrated = false;
+    testCeiling = ceiling.clamp(1, 200);
+    testA = testB = 0;
+    e
+      ..calibrationA = EstimCalibration(min: 0, max: testCeiling)
+      ..calibrationB = EstimCalibration(min: 0, max: testCeiling)
+      ..rampUpPerSec = rampUpPerSec
+      ..setPreset('calibrate')
+      ..setLevels(0, 0)
+      ..connected(_clock());
+    notifyListeners();
+  }
+
+  /// The strengths to try, 0..[testCeiling]: down at once, up at the ramp limit.
+  void testStrength(int a, int b) {
+    final e = _engine;
+    if (!testing || e == null) return;
+    testA = a.clamp(0, testCeiling);
+    testB = b.clamp(0, testCeiling);
+    e.setLevels(testA / testCeiling, testB / testCeiling);
+    notifyListeners();
+  }
+
+  /// The test is over, with nothing kept (the wearer left, or STOP).
+  void cancelTest() {
+    if (!testing) return;
+    testing = false;
+    testA = testB = 0;
+    _engine
+      ?..stop(_clock())
+      ..setPreset(null);
+    notifyListeners();
+  }
+
+  /// The test is over and these are the wearer's limits: from now on commands play.
+  void finishTest(EstimCalibration a, EstimCalibration b, {int? rampUp}) {
+    testing = false;
+    testA = testB = 0;
+    _engine
+      ?..stop(_clock())
+      ..setPreset(null);
+    calibrate(a, b, rampUp: rampUp);
   }
 
   /// E-stim is turned off or its wearer leaves it: stop, and forget the calibration.

@@ -41,6 +41,7 @@ class ControlKind {
 /// (E-stim, Machines) go here.
 const controlKinds = [
   ControlKind(Capabilities.vibe, ControlArea.toys, 'Vibe', Icons.vibration, 'Their vibrating toys, by channel'),
+  ControlKind(Capabilities.estim, ControlArea.toys, 'E-stim', Icons.bolt, 'Their e-stim box, as a share of their own limits'),
   ControlKind(Capabilities.display, ControlArea.display, 'Display', Icons.monitor, 'Put words or pictures on their display'),
   ControlKind(Capabilities.sounds, ControlArea.display, 'Sounds', Icons.volume_up_outlined,
       "Play a sound from their unit's speaker"),
@@ -89,8 +90,8 @@ void openControl(BuildContext context, CommController comm, Conversation c, int 
       showDisplaySheet(context, comm, c);
     case Capabilities.sounds:
       showSoundSheet(context, comm, c);
-    case Capabilities.vibe:
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ToysPage(comm: comm, target: c)));
+    case Capabilities.vibe || Capabilities.estim:
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => ToysPage(comm: comm, target: c, kind: id)));
   }
 }
 
