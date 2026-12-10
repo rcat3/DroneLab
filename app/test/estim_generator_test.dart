@@ -139,6 +139,47 @@ void main() {
     expect(hz(0), estimFreqToWire(333));
   });
 
+  test('measured multi-adjust points: 64 and 192 as well as 0, 128 and 255', () {
+    // Rhythm's gate at 64, 128, 192, 255: 0.255/0.277, 0.50/0.555, 1.35/0.23, 1.92/0.18 s
+    List<double> gate(double ma) {
+      final v = steps('rhythm', 'A', 'level', 400, effect: ma / 255);
+      final runs = <int>[];
+      var n = 1;
+      for (var i = 1; i < v.length; i++) {
+        if ((v[i] > 0) == (v[i - 1] > 0)) {
+          n++;
+        } else {
+          runs.add(n);
+          n = 1;
+        }
+      }
+      // the second on-run and the off-run before it
+      final on = runs.length > 2 ? runs[2] : 0, off = runs.length > 1 ? runs[1] : 0;
+      return [on * 0.025, off * 0.025];
+    }
+
+    final g192 = gate(192), g255 = gate(255), g64 = gate(64);
+    expect((g64[0] - 0.255).abs() < 0.06 && (g64[1] - 0.277).abs() < 0.06, true, reason: '$g64');
+    expect((g192[0] - 1.35).abs() < 0.2 && (g192[1] - 0.23).abs() < 0.06, true, reason: '$g192');
+    expect((g255[0] - 1.92).abs() < 0.2 && (g255[1] - 0.18).abs() < 0.06, true, reason: '$g255');
+    // Waves' slowest point (A) moves with the knob: 55 s at 128, about half that at 64, 1.5 times at 192
+    int slowest(double ma) {
+      final v = steps('waves', 'A', 'freq', 3000, effect: ma / 255);
+      var at = 0;
+      for (var i = 0; i < v.length ~/ 2; i++) {
+        if (v[i] < v[at]) at = i;
+      }
+      return at;
+    }
+
+    expect((slowest(128) * 0.025 - 55).abs() < 3, true, reason: '${slowest(128) * 0.025}');
+    expect((slowest(64) * 0.025 - 27.5).abs() < 4, true, reason: '${slowest(64) * 0.025}');
+    // Combo's A is a 12 s sweep, 39 to 320 Hz; its gate alternates 4.22 s on and 4.23 s off
+    final ca = steps('combo', 'A', 'freq', 300);
+    expect(ca.reduce((a, b) => a < b ? a : b) <= estimFreqToWire(41), true);
+    expect(ca.reduce((a, b) => a > b ? a : b) >= estimFreqToWire(300), true);
+  });
+
   test('an effect value moves what the preset names, live, without a jump in a wave', () {
     final tiny = EstimLibrary.parse(jsonEncode({
       'presets': [
