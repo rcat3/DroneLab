@@ -727,6 +727,7 @@ static struct
     volatile rcat_hal_ble_button_state_t state;
     volatile uint16_t conn;
     volatile uint32_t held;     // a bit for each report with a key down
+    volatile uint32_t keys[BUTTON_MAX_REPORTS];   // what each report said while down: a hash, never 0
 
     // Only on the NimBLE task
     bool known;                 // the handles below are this button's
@@ -1111,6 +1112,13 @@ static int button_event_cb(struct ble_gap_event *event, void *arg)
                 {
                     down |= data[k] != 0;
                 }
+                // Which key it is: a hash of what the report said (FNV-1a), so two keys on one report differ too
+                uint32_t key = 2166136261u;
+                for (int k = 0; k < len; k++)
+                {
+                    key = (key ^ data[k]) * 16777619u;
+                }
+                button.keys[i] = down ? (key | 1u) : 0;
                 uint32_t held = button.held;
                 button.held = down ? held | (1u << i) : held & ~(1u << i);
                 break;
@@ -1246,6 +1254,19 @@ uint32_t rcat_hal_ble_button_held(void)
     return button.held;
 }
 
+uint32_t rcat_hal_ble_button_key(void)
+{
+    uint32_t held = button.held;
+    for (int i = 0; i < BUTTON_MAX_REPORTS; i++)
+    {
+        if (held & (1u << i))
+        {
+            return button.keys[i];
+        }
+    }
+    return 0;
+}
+
 #else   // no pairing on this board, so no button
 
 static bool button_finding(void)
@@ -1295,6 +1316,11 @@ rcat_hal_ble_button_state_t rcat_hal_ble_button_state(void)
 }
 
 uint32_t rcat_hal_ble_button_held(void)
+{
+    return 0;
+}
+
+uint32_t rcat_hal_ble_button_key(void)
 {
     return 0;
 }

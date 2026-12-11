@@ -11,6 +11,7 @@ import '../comm/patterns.dart';
 import '../toys/estim_generator.dart';
 import 'capabilities_ui.dart';
 import 'estim_control.dart';
+import 'estim_stop_overlay.dart';
 import 'patterns_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -691,9 +692,19 @@ class _ToysPageState extends State<ToysPage> {
                 ),
               ),
               // STOP, for every toy, below the classes
-              StopBar(
-                  onPressed: canSend ? (_class == _ToyClass.estim ? _estim.stop : _stop) : null,
-                  label: (_class == _ToyClass.estim ? _estim.stopped : _stopped) ? 'STOPPED' : 'STOP'),
+              // After the wearer's STOP, commands are refused until they tap it again: here, when it's their own box
+              HasStopButton(
+                active: _own,
+                child: _own && (comm.phoneEstim?.locked ?? false)
+                    ? StopBar(
+                        onPressed: comm.phoneEstim!.allow,
+                        label: 'TAP TO ALLOW',
+                        icon: Icons.lock_open_rounded,
+                        color: Kc.warn)
+                    : StopBar(
+                        onPressed: canSend ? (_class == _ToyClass.estim ? _estim.stop : _stop) : null,
+                        label: (_class == _ToyClass.estim ? _estim.stopped : _stopped) ? 'STOPPED' : 'STOP'),
+              ),
               if (_class == _ToyClass.vibe)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),

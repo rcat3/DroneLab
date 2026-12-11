@@ -378,8 +378,14 @@
  *      doesn't talk, on the server or direct comms, but records, and
  *      direct comms stay up
  *  27  the SD card's screenshots: GET /api/shots, GET /api/shot, POST
- *      /api/shots?del= */
-#define COMM_VERSION            27
+ *      /api/shots?del=
+ *  28  the talk button as the phone's E-stim STOP (0x18 flag 0x08 from the
+ *      phone: it doesn't talk; 0x18 flag 0x02 to the phone: it's down).  The
+ *      remote's keys are told apart: 0x18 to the phone has the held key's
+ *      number (4 bytes) after the flags, and the phone's 0x18 can end with
+ *      the number of the one that's STOP (0: any) and flag 0x10 to learn
+ *      one (no key talks) */
+#define COMM_VERSION            28
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
 #define COMM_HEARING_MAX        4

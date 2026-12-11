@@ -53,7 +53,7 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   page ends the test with nothing kept.  Limits last for the session: turning E-stim off, or the class Off in
   Permissions, forgets them, and the next time asks again.
 - **Control page, E-STIM tab** (`ui/control_page.dart`): step buttons for each channel's level (−5 −1 +1 +5; a share of the wearer's range, 0 to
-  100), the preset chips (those with an MK-312 mode number) and the effect slider.  Sent while the effect slider is dragged and on each press, no more
+  100), the preset chips (those with an MK-312 mode number) and the effect's step buttons (−10 −1 +1 +10).  Sent on each press, no more
   often than every 300 ms, and again 1.5 s after.  STOP on the E-stim tab sends 0x50; STOP on the Vibe tab also
   sends it when the person advertises E-stim.
 - **Permissions**: E-stim is a kind like the others, except that it has no ANYONE choice.
@@ -148,3 +148,13 @@ its soft limit puts the channel at 0, and numbered changes are answered.
 
 The MK-312BT as a second `EstimBox`, and showing more than an address for each Coyote when several are in range.
 Neither the Bluetooth transport nor the screens have been tried on a real box and phone yet, only with fakes.
+
+## STOP, locking and the floating button
+
+- `PhoneEstim.stopByWearer()` is the wearer's STOP (screens, the floating button, the unit's remote, a picked controller key): it stops the box and sets `locked`. `rejects()` refuses an `estimSet` while locked, in `apply` and in `EstimInbox.take` (so the conversation says it was refused); `allow()` clears it. A stop from someone else (`0x50` over the server) stops without locking.
+- `ui/estim_stop_overlay.dart`: `EstimStopOverlay` (in `MaterialApp.builder`) floats a draggable STOP while `PhoneEstim.active` (a level above 0) or locked ("TAP TO ALLOW"). `HasStopButton` wraps a screen's own STOP; while that screen is in front, the floating one hides.
+- The engine cuts the strength to 0 on a preset change and ramps `fade` from 0 to 1 over `fadeInMs` (2.5 s) times the level; the calibration wave has no fade.
+- `0x20` (both ways, COMM_VERSION 28): the app asks the unit to pair (1), cancel (2) or forget (3) its remote, and the unit says its `talk_button_state_t` and name on each change and when a phone connects (`RemoteButton`, `ui/remote_button_page.dart`). The unit polls its own pairing from `comm_poll` for this. The mic message's last 4 bytes are the key that talks (0: any); `key_stops()` in comm.c decides: the named STOP key, or with none named every key but the talk key.
+- The unit tells the remote's keys apart by a hash of the HID report (`rcat_hal_ble_button_key`, FNV-1a, never 0); it sends it after the flags in `0x18` while a key is down, and the phone's `0x18` carries the key that is STOP (0: any) and a learn flag (no key talks). The phone learns it from the next press (Setup → E-stim → Choose).
+- The unit's remote: COMM_VERSION 28. The app sets `0x18` flag `0x08` in the mic message while the option is on; the unit then doesn't talk with its button and reports it down in `0x18` (to the phone) flag `0x02`. The phone needs a unit connected.
+- A controller button: Android `ButtonIntent.STOP` (Kotlin `Controls`, none by default, set in *Controller buttons*). `MainActivity` and `HiveSightActivity` take its key and call `Controls.onStop`, which sends `estimStop` on the `dronelab/controls` channel to `main.dart`.

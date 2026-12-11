@@ -64,6 +64,7 @@ const fromPhoneUuid = 'efe06e1d-a7ff-4823-bfbb-b3a82ea05849';
 const commVersion = 3;
 const commVersionCommands = 4;
 const commVersionRemote = 2;
+const commVersionButtonStop = 28; // the talk button as E-stim's STOP: it doesn't talk (0x18 flag 8), and says it's down (0x18 flag 2)
 const commVersionShots = 27;     // the SD card's screenshots: GET /api/shots, GET /api/shot, POST /api/shots?del=
 const commVersionDryRecord = 26; // recording the microphone dry (0x0A flag 8), for the HiveSight Guide's own effects
 const commVersionHold = 26;      // HiveMind voice held (0x1F): the unit doesn't talk, direct comms stay up
@@ -122,6 +123,7 @@ const _msgPairs = 0x14;
 const _msgCopy = 0x15;        // from the board: a copy of a command heard over direct comms
 const _msgDirectVoice = 0x16; // to it: voice for it to send over direct comms
 const _msgDirectCaps = 0x17;  // from it: what a board's wearer lets others control
+const _msgButton = 0x20;      // both ways: the unit's remote button: pair, cancel or forget it; and its state
 const _msgMic = 0x18;         // to it: which mic talks, its or the phone's
 const _msgTalkHeld = 0x18;    // from it: its talk button or screen held, for the phone's mic
 const _msgDirectAvatar = 0x0D;
@@ -281,10 +283,17 @@ class AnswerPiece {
 /// A notification from the board: a [BoardSound], a [BoardStatus], an
 /// [AnswerPiece], an [AvatarAck], or null.
 Object? parseBoardMessage(Uint8List data) {
-  if (data.length == 2 && data[0] == _msgTalkHeld) return TalkHeld(data[1] != 0);
+  if ((data.length == 2 || data.length == 6) && data[0] == _msgTalkHeld) {
+    final key = data.length == 6 ? data[2] | data[3] << 8 | data[4] << 16 | data[5] << 24 : 0;
+    return TalkHeld(data[1] & 1 != 0, button: data[1] & 2 != 0, key: key);
+  }
   if (data.length == 2 && data[0] == _msgLevel) return VoiceLevel(data[1].toSigned(8).toDouble());
   if (data.length >= 3 && data[0] == _msgTalked) {
     return Talked(data[1], data[2] & 1 != 0, data[2] & 2 != 0, data[2] & 4 != 0);
+  }
+  if (data.length >= 2 && data[0] == _msgButton) {
+    final state = data[1] < RemoteButtonState.values.length ? RemoteButtonState.values[data[1]] : RemoteButtonState.none;
+    return RemoteButton(state, utf8.decode(data.sublist(2).takeWhile((b) => b != 0).toList(), allowMalformed: true));
   }
   if (data.length < 4) return null;
   switch (data[0]) {
@@ -394,14 +403,66 @@ Uint8List talkMessage(bool talk) => Uint8List.fromList([_msgTalk, talk ? 1 : 0])
 /// no voice mode. The board goes back to its own when the phone goes.
 /// [sending] and [refused] (just now) are the phone mic's, for the
 /// board's screen to show as its own.
-Uint8List micMessage({required bool phone, bool sending = false, bool refused = false}) =>
-    Uint8List.fromList([_msgMic, (phone ? 1 : 0) | (sending ? 2 : 0) | (refused ? 4 : 0)]);
+///
+/// [buttonStop]: its talk button is E-stim's STOP, [stopKey] the key of it that is (0: any), and [learn]: no key
+/// talks while the phone learns which one that is, and [talkKey] the key that talks (0: any) (commVersionButtonStop).
+Uint8List micMessage(
+        {required bool phone,
+        bool sending = false,
+        bool refused = false,
+        bool buttonStop = false,
+        bool learn = false,
+        int stopKey = 0,
+        int talkKey = 0}) =>
+    Uint8List.fromList([
+      _msgMic,
+      (phone ? 1 : 0) | (sending ? 2 : 0) | (refused ? 4 : 0) | (buttonStop ? 8 : 0) | (learn ? 16 : 0),
+      stopKey & 255,
+      stopKey >> 8 & 255,
+      stopKey >> 16 & 255,
+      stopKey >> 24 & 255,
+      talkKey & 255,
+      talkKey >> 8 & 255,
+      talkKey >> 16 & 255,
+      talkKey >> 24 & 255,
+    ]);
+
+/// The unit's remote button (a Bluetooth camera remote), as talk_button_state_t.
+enum RemoteButtonState { none, off, waiting, connecting, connected, finding, pairing, notFound, failed }
+
+class RemoteButton {
+  final RemoteButtonState state;
+  final String name;
+  const RemoteButton(this.state, this.name);
+
+  /// Looking for one or pairing with it.
+  bool get pairing => state == RemoteButtonState.finding || state == RemoteButtonState.pairing;
+
+  /// One is paired (whether or not it's awake).
+  bool get paired => const [
+        RemoteButtonState.off,
+        RemoteButtonState.waiting,
+        RemoteButtonState.connecting,
+        RemoteButtonState.connected
+      ].contains(state);
+}
+
+/// Ask the unit to pair its remote button (1), stop trying (2) or forget it (3).
+enum RemoteButtonAction { pair, cancel, forget }
+
+Uint8List buttonMessage(RemoteButtonAction a) => Uint8List.fromList([_msgButton, a.index + 1]);
 
 /// The board's talk button or screen held, or let go, while the phone's mic
 /// talks: sent again each second while held.
+///
+/// [button]: its talk button is down while it's set as E-stim's STOP (commVersionButtonStop).
 class TalkHeld {
   final bool held;
-  const TalkHeld(this.held);
+  final bool button;
+
+  /// Which key of its remote is down (the same number each time that key is pressed), 0 for none.
+  final int key;
+  const TalkHeld(this.held, {this.button = false, this.key = 0});
 }
 
 /// A packet of voice for the board to send over direct comms as its own

@@ -56,4 +56,7 @@ bool talk_button_paired(rcat_hal_ble_device_t *out);
 /* True while a key on it is held. Safe to call from any task. */
 bool talk_button_held(void);
 
+/* Which key is held, as a number that's the same each time (0: none). */
+uint32_t talk_button_key(void);
+
 #endif

@@ -227,6 +227,7 @@ class PhoneEstim extends ChangeNotifier {
       ..calibrationB = EstimCalibration(min: 0, max: testCeiling)
       ..rampUpPerSec = rampUpPerSec
       ..setPreset('calibrate')
+      ..noFade()
       ..setLevels(0, 0)
       ..connected(_clock());
     notifyListeners();
@@ -403,7 +404,20 @@ class PhoneEstim extends ChangeNotifier {
     final e = _engine;
     if (e == null || _disposed) return;
     e.tick(_clock());
+    final now = e.active;
+    if (now != _wasActive) {
+      _wasActive = now;
+      notifyListeners();
+    }
   }
+
+  bool _wasActive = false;
+
+  /// Playing, or about to: a level above 0. The screens show a STOP of their own while this is so.
+  bool get active => _engine?.active ?? false;
+
+  /// The wearer pressed a STOP: commands from others don't play until they say so ([allow]).
+  bool locked = false;
 
   // ----- Commands -----
 
@@ -414,6 +428,7 @@ class PhoneEstim extends ChangeNotifier {
       stopAll();
       return true;
     }
+    if (rejects(what)) return false;
     final c = EstimCommand.parse(what);
     final e = _engine;
     if (c == null || e == null || !ready) return false;
@@ -427,9 +442,27 @@ class PhoneEstim extends ChangeNotifier {
     return true;
   }
 
+  /// Whether [what] is a set that's refused: the wearer stopped and hasn't allowed commands again.
+  bool rejects(Uint8List what) => locked && what.isNotEmpty && what[0] == OthersCommand.estimSet;
+
   /// STOP now: strength 0 and no pulses.
   void stopAll() {
     _engine?.stop(_clock());
+  }
+
+  /// The wearer's STOP (on screen, on the unit's button): everything off, and no new command plays until [allow].
+  /// Someone else's stop doesn't lock.
+  void stopByWearer() {
+    locked = true;
+    stopAll();
+    notifyListeners();
+  }
+
+  /// The wearer allows commands again.
+  void allow() {
+    if (!locked) return;
+    locked = false;
+    notifyListeners();
   }
 
   @override

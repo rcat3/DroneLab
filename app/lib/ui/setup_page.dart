@@ -258,7 +258,7 @@ class SetupPage extends StatelessWidget {
                   title: 'E-stim',
                   subtitle: 'Connect a Coyote 3 and set your limits',
                   trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstimSetupPage(estim: comm.phoneEstim))),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstimSetupPage(estim: comm.phoneEstim, comm: comm))),
                 ),
                 PanelRow(
                   leading: const Icon(Icons.graphic_eq, color: Kc.muted),

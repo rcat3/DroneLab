@@ -14,9 +14,11 @@ E-stim sends small electrical pulses through pads on your skin.  With DroneLab, 
 
 - **Two channels, A and B**, each from 0 to 100 % of **your** range.
 - **Eleven presets**, the shapes that play: *Waves*, *Stroke*, *Climb*, *Combo*, *Intense*, *Rhythm*, *Toggle*, *Orgasm*, *Random 1*, *Random 2* and *Torment*.  They're the names and shapes of the MK-312BT box's modes, copied from measurements of one, so a group sees the same list whichever box someone has.  A Coyote won't feel identical to an MK-312BT: it pulses at 100 Hz at the most (the MK-312 goes to 333), so faster parts of a preset are played at 100 Hz with wider pulses to keep the same strength, and *Toggle* in particular is still being compared.  The presets play on the wearer's phone, so they play the same whoever is sending them.
-- **Effect**, the preset's speed, like the MK-312's multi-adjust dial: further right is faster, and it rests in the middle.
+- **Effect**, the preset's speed, like the MK-312's multi-adjust dial, set with step buttons (**−10 −1 +1 +10**): more is faster, and it rests at 128.
 - **Feel**, two numbers the Coyote keeps (*Low-rate throb* and *Pulse width*), for smoother or thumpier slow settings.
-- **STOP**, always in reach, which sets both channels to 0 and stops the pulses at once.
+- **STOP**, always in reach, which sets both channels to 0 and stops the pulses at once.  While e-stim is playing, a red **STOP** floats over every screen of the app (drag it out of the way), unless the screen already has one.  Changing the preset cuts the old one at once and brings the new one in over a couple of seconds, as the MK-312 does.
+- **A STOP of your own**: a button you can press without the screen.  Either the Bluetooth remote paired with your unit as its [talk button](comms.md#the-talk-button), or a gamepad or keyboard-mode remote paired with your phone (Android), the one used for [HiveSight](../hivesight/stories.md#asking-the-viewer).  The remote is paired and its buttons chosen under Setup → Display Unit → General Setup → *Remote button*; the controller's under Setup → E-stim.
+- **After a STOP, nothing gets in**: commands from other people are refused until you tap to allow them again, on the floating button (it turns into *TAP TO ALLOW*) or on the STOP bar.  Someone sending a STOP doesn't lock you out.
 
 ## Finding the box
 
