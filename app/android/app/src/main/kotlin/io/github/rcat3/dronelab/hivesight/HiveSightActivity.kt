@@ -353,8 +353,10 @@ class HiveSightActivity : Activity() {
     // ------------------------------------------------------------ controllers
     /** A mapped controller button does what it means; anything else is left to the phone. */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        Controls.stopKey(e)?.let { return it }
         val intent = Controls.intentFor(e.keyCode) ?: return super.dispatchKeyEvent(e)
         if (e.action == KeyEvent.ACTION_DOWN && Controls.accept(intent, e)) when (intent) {
+            ButtonIntent.STOP -> {}
             ButtonIntent.CONFIRM -> renderer.menu.confirm()
             ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
             ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)

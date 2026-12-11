@@ -196,33 +196,29 @@ class EstimControlTab extends StatelessWidget {
           const SizedBox(height: 12),
           Panel(children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               child: Row(children: [
-                const SizedBox(width: 72, child: Text('EFFECT')),
-                const Text('slower', style: small),
+                const SizedBox(width: 60, child: Text('EFFECT')),
                 Expanded(
-                  child: Slider(
-                    key: const ValueKey('estim-effect'),
-                    value: sender.effect,
+                  child: StepButtons(
+                    keyPrefix: 'estim-effect',
+                    value: sender.effect.round(),
                     max: 255,
-                    divisions: 255,
-                    label: '${sender.effect.round()}',
+                    big: 10,
                     onChanged: canSend
                         ? (v) {
-                            sender.effect = v;
-                            sender.changed(done: false);
+                            sender.effect = v.toDouble();
+                            sender.changed(done: true);
                           }
                         : null,
-                    onChangeEnd: canSend ? (_) => sender.changed(done: true) : null,
                   ),
                 ),
-                const Text('faster', style: small),
               ]),
             ),
           ]),
           const SizedBox(height: 8),
-          const Text("The effect is the preset's speed, like the MK-312's multi-adjust dial turned clockwise: further right is faster. "
-              'It rests in the middle.', style: small),
+          const Text("The effect is the preset's speed, like the MK-312's multi-adjust dial turned clockwise: more is faster. "
+              'It rests at 128, the middle of 0 to 255.', style: small),
         ]);
       },
     );

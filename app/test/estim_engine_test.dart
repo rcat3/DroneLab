@@ -101,6 +101,36 @@ void main() {
     expect(fake.writes[1].sublist(2, 4), [0, 0]);
   });
 
+  test('a new preset cuts the old one at once and comes in gradually, as the MK-312 does', () {
+    eng.setPreset('intense');
+    eng.setLevels(1, 1);
+    eng.connected(now);
+    tickFor(500);
+    tickFor(10000);
+    expect(eng.strengthA, 80);
+    eng.setPreset('waves');
+    tickFor(40);
+    expect(eng.strengthA, lessThan(5), reason: 'cut, and just starting to come up: ${eng.strengthA}');
+    tickFor(1000);
+    expect(eng.strengthA, inInclusiveRange(20, 50), reason: 'about 40 % of the way a second in: ${eng.strengthA}');
+    tickFor(2000);
+    expect(eng.strengthA, 80, reason: 'all the way after the fade');
+    // The same preset again, or the level changing, is not a new preset
+    eng.setPreset('waves');
+    tickFor(40);
+    expect(eng.strengthA, 80);
+  });
+
+  test('active: a level above 0 and not stopped', () {
+    eng.setPreset('intense');
+    eng.connected(now);
+    expect(eng.active, false);
+    eng.setLevels(0.5, 0);
+    expect(eng.active, true);
+    eng.stop(now);
+    expect(eng.active, false);
+  });
+
   test('a lost answer to the probe is asked again with the limits', () {
     fake.notify = null;
     eng.setPreset('intense');

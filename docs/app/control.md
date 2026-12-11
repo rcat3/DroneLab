@@ -44,10 +44,10 @@ Picking **E-stim** opens the same *Toys* page on its **E-STIM** tab, for someone
 
 - **A** and **B**: buttons for each channel, **−5 −1 +1 +5**, from 0 to 100 %.  There's no slider to slip on: one press is one step.  The level climbs at the rate they chose, so a high level takes a moment to arrive.
 - **PRESET**: the shape that plays: *Waves*, *Stroke*, *Climb*, *Combo*, *Intense*, *Rhythm*, *Toggle*, *Orgasm*, *Random 1*, *Random 2* and *Torment*, the same set the MK-312 box has, though they won't feel identical on a Coyote.  The presets run on their phone, so they play the same whatever you send them with.
-- **EFFECT**: the preset's speed, like turning the MK-312's multi-adjust dial clockwise: further right is faster, and it rests in the middle.
+- **EFFECT**: the preset's speed, like turning the MK-312's multi-adjust dial clockwise: more is faster, and it rests at 128 (0 to 255).  Buttons again, **−10 −1 +1 +10**, as a slider is hard to set exactly.
 - **STOP** sets both channels to 0 and stops the pulses at once.  On the Vibe tab, STOP also stops their e-stim if they have it, and it is sent again a moment later in case the first was lost.
 
-Changes go out as you press, or drag the effect, at most every third of a second, and again a moment after the last.  What you set stays on their box until it's changed or stopped.  They're noted in your conversation like the other commands: *set your e-stim to 40 % and 40 %*.  E-stim goes **over the server only**: their unit knows nothing of it, so it works with or without a unit, but not over direct mode.
+Changing the preset cuts the old one at once, and the new one fades in over a couple of seconds.  Changes go out as you press, at most every third of a second, and again a moment after the last.  What you set stays on their box until it's changed or stopped.  They're noted in your conversation like the other commands: *set your e-stim to 40 % and 40 %*.  E-stim goes **over the server only**: their unit knows nothing of it, so it works with or without a unit, but not over direct mode.
 
 ## Display unit
 
@@ -65,7 +65,7 @@ Picking **Sounds** plays a sound from their unit's speaker: one of your [recordi
 
 ## Who can control your toys
 
-The same works the other way: you choose whose commands your toys take, in [Permissions](permissions.md).  E-stim is stricter: see [Setup: E-stim](#setup-e-stim).  It's **Allowed** to start with, so someone new asks you first, and you accept or decline.  **STOP** on your own unit, or in your Remote tab, stops whatever anyone's set.
+The same works the other way: you choose whose commands your toys take, in [Permissions](permissions.md).  E-stim is stricter: see [Setup: E-stim](#setup-e-stim).  It's **Allowed** to start with, so someone new asks you first, and you accept or decline.  **STOP** on your own unit, or in your Remote tab, stops whatever anyone's set.  A STOP pressed by *you* (on screen, the floating one, or your own button) also locks commands out: the next command from anyone is refused until you tap **TAP TO ALLOW**.
 
 Which of your toys follow which channel, and what your unit's screen shows, is up to you: see [Setup: Pairing and Mapping](#setup-pairing-and-mapping).
 
@@ -92,7 +92,7 @@ The first time, the app shows the [E-stim safety notes](e-stim-safety.md) and as
 
 1. Turn the box on and close the DG-LAB app, which keeps it to itself.  Put the box in **pairing mode**: pull down (don't press) the wheels on both sides at once until the lights on its shoulders flash yellow and blue.  Out of pairing mode the box hides itself, so a phone or tablet that hasn't used it before can't see it.  Tap **Look for it**.  The app looks for a few seconds.  If it sees one Coyote it connects to it; if it sees several, it lists them (by the end of their address) and you tap **Use this** on yours, so turn the others off if you're unsure which is which.  It remembers the one you used and later only connects to it.
 2. Tap **Set them**.  It first reminds you where the pads may go: never across the chest, on the head, neck or throat, or with a heart condition or pacemaker, never while asleep, driving or in water.
-3. A steady wave plays on both channels from 0.  Raise a channel with the **+1** button (**−1** lowers it), slowly, a press at a time, and press **I FEEL IT** where you first feel it, then carry on to the most you would want and press **THIS IS MY LIMIT**.  That sets the channel to 0 again.  A channel with no limit stays off.  The strength goes to 100, or to 200 (the box's maximum) if you switch on *Allow up to the box maximum*.  The strength only climbs at the rate under *Fastest rise*, which you can set from 5 to 40 steps a second, so it never jumps.  **STOP** sets it to 0 at once, and so does leaving the page.
+3. A steady wave plays on both channels from 0.  Raise a channel with the **+1** button (**−1** lowers it), slowly, a press at a time, and press **I FEEL IT** where you first feel it, then carry on to the most you would want and press **THIS IS MY LIMIT**.  That sets the channel to 0 again.  A channel with no limit stays off.  The strength goes to 100, or to 200 (the box's maximum) if you switch on *Allow up to the box maximum*.  The strength only climbs at the rate under *Fastest rise*, which you can set from 5 to 40 steps a second, so it never jumps.  **STOP** sets it to 0 at once, and so does leaving the page.  After your box is playing, a floating **STOP** is on every screen.
 <p align="center"><img src="../images/app/estim_before_you_start.png" width="240" alt="The reminder before the limits are set">&nbsp;<img src="../images/app/estim_find_limits.png" width="240" alt="Finding your limits: a step button, I FEEL IT and THIS IS MY LIMIT for each channel"></p>
 
 4. Tap **Done**.  What others send is now a share of the range between *I feel it* and your limit: a small level fades in below your lowest setting rather than switching on with a jump, and 100 % is your limit, the only thing that can't be passed.  The box is also told your limit as its own, as a second guard.

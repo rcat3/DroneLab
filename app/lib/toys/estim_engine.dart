@@ -68,17 +68,36 @@ class EstimEngine {
   double _strengthA = 0, _strengthB = 0;
   int _stopFrames = 0;
 
+  /// How long a new preset takes to come up to the level, as the MK-312 does at a mode start, and when it began
+  /// (null: at the next tick). The strength is cut at once when the preset changes, and climbs from 0.
+  int fadeInMs = 2500;
+  int? _fadeFrom;
+  bool _fading = false;
+
+  /// Whether it's playing, or about to: a level above 0 and not stopped.
+  bool get active => state != EstimState.off && state != EstimState.stopped && (levelA > 0 || levelB > 0);
+
   String? get presetId => _presetId;
   int get strengthA => _strengthA.round();
   int get strengthB => _strengthB.round();
 
   /// Plays [id] from its start (null for none). Throws if the library hasn't it.
   void setPreset(String? id, {double? effect, int? seed}) {
+    final changed = id != _presetId;
     _presetId = id;
+    if (changed && id != null) {
+      // Cut what was playing and bring the new one in gradually
+      _strengthA = _strengthB = 0;
+      _fading = true;
+      _fadeFrom = null;
+    }
     if (effect != null) _effect = effect.clamp(0.0, 1.0);
     if (seed != null) _seed = seed;
     _gen = id == null ? null : library.generator(id, effect: _effect, seed: _seed);
   }
+
+  /// The preset just set plays at once, with no fade-in (the calibration wave).
+  void noFade() => _fading = false;
 
   /// The effect (multi-adjust) value, 0..1, live.
   set effect(double e) {
@@ -164,8 +183,14 @@ class EstimEngine {
       return w <= cur ? w.toDouble() : (cur + step).clamp(0.0, w.toDouble());
     }
 
-    _strengthA = move(_strengthA, _cap(levelA, calibrationA), maxA);
-    _strengthB = move(_strengthB, _cap(levelB, calibrationB), maxB);
+    var fade = 1.0;
+    if (_fading) {
+      final from = _fadeFrom ??= nowMs;
+      fade = fadeInMs <= 0 ? 1.0 : ((nowMs - from) / fadeInMs).clamp(0.0, 1.0);
+      if (fade >= 1.0) _fading = false;
+    }
+    _strengthA = move(_strengthA, (_cap(levelA, calibrationA) * fade).round(), maxA);
+    _strengthB = move(_strengthB, (_cap(levelB, calibrationB) * fade).round(), maxB);
     if (_lastFrame >= 0 && nowMs - _lastFrame < 100) return;
     _lastFrame = nowMs;
     final g = _gen;
