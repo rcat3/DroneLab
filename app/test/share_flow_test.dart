@@ -108,7 +108,7 @@ void main() {
   test("the one who sent isn't handed their own state back", () {
     final bob = sender('bob');
     var applied = 0;
-    bob.onBody = (_, __) => applied++;
+    bob.onBody = (_, _) => applied++;
     send('bob', set(40, 20));
     run(2000);
     send('bob', set(50, 20));
