@@ -152,10 +152,11 @@ class Arbiter {
   /// Whether [key] holds a turn in any class.
   bool holds(String key) => _turns.values.any((p) => p.any((t) => t.key == key));
 
-  /// The wearer's own STOP: everything ends, and nobody sends until [allow].
-  void stopByWearer() {
+  /// The wearer's own STOP: every turn ends, and with [locks] (the toys do lock commands out) nobody sends until
+  /// [allow].
+  void stopByWearer({bool locks = true}) {
     _turns.updateAll((_, p) => []);
-    wearerStopped = true;
+    wearerStopped = locks;
     version++;
   }
 
