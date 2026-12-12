@@ -642,16 +642,20 @@ static void share_command(comm_transport_t via, const char *from, const uint8_t 
     {
         return;
     }
-    uint8_t allowed = 0;
+    uint8_t allowed = 0, answers = 0;
     for (int k = 0; k < OTHERS_KIND_COUNT; k++)
     {
         int ci = turns_class_index(others_class((others_kind_t)k));
-        if (ci >= 0 && permitted(k, key, scope, via, NULL))
+        if (ci >= 0)
         {
-            allowed |= (uint8_t)(1u << ci);
+            answers |= (uint8_t)(1u << ci);     // this unit's classes: E-stim is the phone's
+            if (permitted(k, key, scope, via, NULL))
+            {
+                allowed |= (uint8_t)(1u << ci);
+            }
         }
     }
-    turns_host_watch(turns, key, from, classes, have, n, allowed, rcat_hal_millis());
+    turns_host_watch(turns, key, from, classes, have, n, allowed, answers, rcat_hal_millis());
 }
 
 /* A command that's been checked, without its signature: from the server,
@@ -884,6 +888,20 @@ void others_from_phone_turns(const uint8_t *msg, size_t len)
 
 /* What the phone should know of the turns: the wearer's STOP on or off, and who holds them here when there's one rule
  * for all (it counts the others', and the senders' pages show them). */
+/* Whether a toy that's connected is set to do something (a level, a pattern or a reaction): for the phone's floating STOP. */
+static bool toys_playing(void)
+{
+    for (uint8_t c = 0; c < TOYS_CHANNELS; c++)
+    {
+        const toy_channel_t *ch = toys_channel(c);
+        if (toys_driven(c) && (ch->level > 0 || ch->pattern >= 0 || ch->react != 0))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void tell_phone(uint32_t now_ms)
 {
     if (!comm_phone_connected())
@@ -892,7 +910,7 @@ static void tell_phone(uint32_t now_ms)
         holders_sent = false;
         return;
     }
-    int locked = turns->wearer_stopped ? 1 : 0;
+    int locked = (turns->wearer_stopped ? 1 : 0) | (toys_playing() ? 2 : 0);
     if (locked != lock_told)
     {
         uint8_t msg[2] = { COMM_MSG_STOP, (uint8_t)locked };

@@ -165,9 +165,9 @@ def command(who: str, key: bytes, what: bytes) -> bytes:
     return bytes([MSG_COMMAND, 0x01, len(who)]) + who.encode() + header + what
 
 
-def rules_doc() -> bytes:
+def rules_doc(off: tuple[int, ...] = ()) -> bytes:
     """Every class open to anyone; Vibe is one turn of 60 s, the rest open; STOP from others on."""
-    classes = b"".join(bytes([c, 2, 0, 0]) for c in (1, 2, 3, 6))
+    classes = b"".join(bytes([c, 0 if c in off else 2, 0, 0]) for c in (1, 2, 3, 6))
     rule = lambda mode, secs, n: bytes([mode, secs & 255, secs >> 8, n])      # noqa: E731
     sharing = bytes([2]) + rule(0, 60, 1) + b"".join(
         bytes([c]) + (rule(2, 60, 1) if c == 2 else rule(0, 60, 1)) for c in (2, 3, 1, 6))
@@ -262,6 +262,16 @@ def turns_scenario(link: Link) -> None:
     check("and the one who holds it may send here too", heard_done(told) == [True], "")
     holders = [m for m in told if m[0] == MSG_TURNS]
     check("who holds a turn here is told to the phone", any(ALICE in m for m in holders), f"{len(holders)} messages")
+
+    # a class the wearer doesn't allow is told to the sender as denied; E-stim isn't the unit's to answer for
+    link.send(bytes([MSG_RULES, 3]) + rules_doc(off=(6, 3)))
+    drain(link, 0.3)
+    link.send(command("alice", ALICE, bytes([0x58, 3, 6, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 0, 0, 0])))
+    told = drain(link, 1.5)      # a push to a watcher is held to about one a second
+    access = {m[34]: m[33:] for m in told if m[0] == MSG_SHARE and m[1:33] == ALICE and m[33] == 0x5A}
+    check("a sender is told a class isn't allowed them yet", 6 in access and access[6][6] == 5, f"{access}")
+    check("and the unit says nothing of E-stim, which is the phone's", 3 not in access, f"{list(access)}")
+    check("while the class they may have is watched as usual", 2 in access and access[2][6] != 5, f"{access.get(2)}")
 
 
 def scenario(link: Link, sock_path: str, proc: subprocess.Popen) -> None:

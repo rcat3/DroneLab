@@ -171,20 +171,26 @@ void s_mirror(const char *csv, uint32_t now, char *out)
 
 /* The host */
 
-void s_host_watch(const char *who, const uint8_t *classes, const uint32_t *have, int n, const uint8_t *allowed,
-                  int allowed_n, uint32_t now)
+static uint8_t mask_of(const uint8_t *classes, int n)
 {
-    uint8_t key[TURNS_KEY_LEN], mask = 0;
-    key_of(who, key);
-    for (int i = 0; i < allowed_n; i++)
+    uint8_t mask = 0;
+    for (int i = 0; i < n; i++)
     {
-        int ci = turns_class_index(allowed[i]);
+        int ci = turns_class_index(classes[i]);
         if (ci >= 0)
         {
             mask |= (uint8_t)(1u << ci);
         }
     }
-    turns_host_watch(&T, key, who, classes, have, n, mask, now);
+    return mask;
+}
+
+void s_host_watch(const char *who, const uint8_t *classes, const uint32_t *have, int n, const uint8_t *allowed,
+                  int allowed_n, const uint8_t *answers, int answers_n, uint32_t now)
+{
+    uint8_t key[TURNS_KEY_LEN];
+    key_of(who, key);
+    turns_host_watch(&T, key, who, classes, have, n, mask_of(allowed, allowed_n), mask_of(answers, answers_n), now);
 }
 
 void s_record(int cls, const uint8_t *body, int len, const char *from, uint32_t now)

@@ -2869,7 +2869,7 @@ class CommController extends ChangeNotifier {
   bool get stopLocked => phoneToys.locked || (phoneEstim?.locked ?? false) || _unitLocked;
 
   /// Something of ours is playing, or about to: the floating STOP shows.
-  bool get stopActive => phoneToys.active || (phoneEstim?.active ?? false);
+  bool get stopActive => phoneToys.active || (phoneEstim?.active ?? false) || (unitArbitrates && _unitPlaying);
 
   /// Bumped at every STOP and allow: a screen with levels of its own sets them to 0 then.
   int stopEpoch = 0;
@@ -3486,6 +3486,9 @@ class CommController extends ChangeNotifier {
   /// The wearer's STOP is on at the unit: as it last said, or as we told it.
   bool _unitLocked = false;
 
+  /// One of the unit's toys is set to do something, as it last said: the floating STOP shows for it.
+  bool _unitPlaying = false;
+
   /// Who is watching, by key: how to reach them when the unit has something to tell them.
   final Map<String, String> _shareHandles = {};
 
@@ -3497,6 +3500,10 @@ class CommController extends ChangeNotifier {
 
   /// The unit's STOP, or allowing: ours too, for what we run (and the unit isn't told what it said).
   void _onUnitStop(UnitStop s) {
+    if (s.playing != _unitPlaying) {
+      _unitPlaying = s.playing;
+      notifyListeners();
+    }
     if (s.locked == _unitLocked) return;
     if (s.locked) {
       _unitLocked = true;
@@ -3537,6 +3544,7 @@ class CommController extends ChangeNotifier {
       }
       _lastHolders = '';
       _holdersAt = 0;
+      _unitPlaying = false;
       _unitLocked = false;
       return;
     }
@@ -3578,7 +3586,16 @@ class CommController extends ChangeNotifier {
           if (may(Capabilities.estim)) Capabilities.estim,
           if (may(Capabilities.vibe) && board.state != BoardState.connected) Capabilities.vibe,
         };
-        shareHost.onWatch(hex, who.id, name, w, allowed);
+        // What the unit answers for (Vibe, once there's one) isn't said here, nor is it for a class they may have
+        final mine = {Capabilities.estim, if (!unitArbitrates) Capabilities.vibe};
+        shareHost.onWatch(hex, who.id, name, w, allowed, mine: mine);
+        // Opening the page for toys they aren't allowed yet is asking for them, as a command would be
+        for (final c in w.have.keys) {
+          if ((c == Capabilities.estim || c == Capabilities.vibe) && !may(c)) {
+            permissions.refused(c, cmd.key, name, who.id,
+                everyone: false, channel: false, what: 'Opened the controls for your toys');
+          }
+        }
         // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's)
         if (w.have.isEmpty || w.have.keys.any((c) => c != Capabilities.estim)) {
           if (unitArbitrates) {

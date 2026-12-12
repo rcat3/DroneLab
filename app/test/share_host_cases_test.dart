@@ -69,12 +69,14 @@ void main() {
             expect(arb.standing(cls(w[2]), w[1], now).name, w[3], reason: line);
           case 'hostwatch':
             final spec = w[2] == '-' ? <List<String>>[] : [for (final p in w[2].split(',')) p.split('=')];
-            var allowed = _classes.values.toSet();
+            var allowed = _classes.values.toSet(), answers = _classes.values.toSet();
             for (final e in w.skip(3)) {
               if (e.startsWith('allowed=')) allowed = {for (final n in e.substring(8).split(',')) if (n.isNotEmpty) cls(n)};
+              if (e.startsWith('answers=')) answers = {for (final n in e.substring(8).split(',')) if (n.isNotEmpty) cls(n)};
             }
             host.onWatch(w[1], w[1], w[1],
-                ShareWatch({for (final p in spec) cls(p[0]): p.length > 1 ? int.parse(p[1]) : 0}), allowed);
+                ShareWatch({for (final p in spec) cls(p[0]): p.length > 1 ? int.parse(p[1]) : 0}), allowed,
+                mine: answers);
           case 'record':
             host.record(cls(w[1]), _hex(w[2]), fromKey: w.length > 4 && w[3] == 'from' ? w[4] : null);
           case 'apply':
@@ -113,6 +115,11 @@ void main() {
             expect(got, isNotEmpty, reason: line);
             expect(got.last.standing.name, w[3], reason: line);
             expect(got.last.holders.isEmpty ? '-' : got.last.holders.join(','), w[4], reason: line);
+          case 'noaccess':
+            expect(
+                sent.where((e) => e.$1 == w[1] && e.$2[0] == OthersCommand.shareAccess && e.$2[1] == cls(w[2])),
+                isEmpty,
+                reason: line);
           case 'bytes':
             final mine = [for (final (h, m) in sent) if (h == w[1]) m];
             expect(mine, isNotEmpty, reason: line);

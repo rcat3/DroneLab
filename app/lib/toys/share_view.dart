@@ -49,7 +49,7 @@ class ShareView extends ChangeNotifier {
   List<String> holders(int cls) => of(cls).holders;
 
   /// Whether this sender can't send in [cls] now: someone else holds the turns, or the wearer has stopped.
-  bool locked(int cls) => standing(cls) == Standing.locked || standing(cls) == Standing.stopped;
+  bool locked(int cls) => const [Standing.locked, Standing.stopped, Standing.denied].contains(standing(cls));
 
   /// Begin watching: now, and every [ShareWatch.watchEvery].
   void start({bool keepalive = true}) {
@@ -85,7 +85,8 @@ class ShareView extends ChangeNotifier {
   void onAccess(ShareAccess a) {
     if (_disposed) return;
     final v = of(a.cls);
-    if (v.known && !revNewer(a.rev, v.accessRev) && a.rev != v.accessRev) return;
+    // Not being allowed holds whatever the revision (it has none), and ends with the next state
+    if (a.standing != Standing.denied && v.known && !revNewer(a.rev, v.accessRev) && a.rev != v.accessRev) return;
     v.accessRev = a.rev;
     v.known = true;
     v.standing = a.standing;

@@ -23,7 +23,7 @@ CASES = ROOT / "app" / "test"
 
 CLASSES = {"vibe": 2, "estim": 3, "display": 1, "sounds": 6}
 MODES = {"open": 0, "leave": 1, "timed": 2}
-STANDING = ["open", "yours", "free", "locked", "stopped"]
+STANDING = ["open", "yours", "free", "locked", "stopped", "denied"]
 VERDICT = ["ok", "locked"]
 ALL = [2, 3, 1, 6]
 
@@ -51,7 +51,7 @@ def build(out: Path) -> ctypes.CDLL:
     lib.s_standing.restype = c.c_int
     lib.s_local.argtypes = [c.c_char_p]
     lib.s_mirror.argtypes = [c.c_char_p, c.c_uint32, c.c_char_p]
-    lib.s_host_watch.argtypes = [c.c_char_p, u8p, u32p, c.c_int, u8p, c.c_int, c.c_uint32]
+    lib.s_host_watch.argtypes = [c.c_char_p, u8p, u32p, c.c_int, u8p, c.c_int, u8p, c.c_int, c.c_uint32]
     lib.s_record.argtypes = [c.c_int, u8p, c.c_int, c.c_char_p, c.c_uint32]
     lib.s_apply.argtypes = [c.c_int, u8p, c.c_int, c.c_char_p, c.c_uint32]
     lib.s_tick.argtypes = [c.c_uint32]
@@ -170,12 +170,14 @@ def run_case(lib, case) -> str | None:
             spec = [] if w[2] == "-" else [p.split("=") for p in w[2].split(",")]
             cl = [CLASSES[p[0]] for p in spec]
             have = [int(p[1]) if len(p) > 1 else 0 for p in spec]
-            allowed = ALL
+            allowed = answers = ALL
             for extra in w[3:]:
                 if extra.startswith("allowed="):
                     allowed = [CLASSES[n] for n in extra[8:].split(",") if n]
+                elif extra.startswith("answers="):
+                    answers = [CLASSES[n] for n in extra[8:].split(",") if n]
             lib.s_host_watch(w[1].encode(), buf(bytes(cl)), (ctypes.c_uint32 * max(len(have), 1))(*have), len(cl),
-                             buf(bytes(allowed)), len(allowed), now)
+                             buf(bytes(allowed)), len(allowed), buf(bytes(answers)), len(answers), now)
         elif op in ("record", "apply"):
             body = unhex(w[2])
             who = w[4].encode() if len(w) > 4 and w[3] == "from" else None
@@ -207,6 +209,10 @@ def run_case(lib, case) -> str | None:
             g = got[-1]
             if g["standing"] != w[3] or ",".join(g["holders"] or ["-"]) != w[4]:
                 return fail(f"got {g['standing']} {g['holders']}")
+        elif op == "noaccess":
+            n = len([1 for s in sent_list(lib) if s.who == w[1] and s.what[0] == 0x5A and s.what[1] == CLASSES[w[2]]])
+            if n:
+                return fail(f"{n} sent")
         elif op == "bytes":
             mine = [s.what for s in sent_list(lib) if s.who == w[1]]
             if not mine or hexs(mine[-1]) != w[2]:

@@ -279,9 +279,10 @@
  *     0x22 stop:   22, 1 and flags (bit 0 locks) from the phone: the wearer
  *                  stopped there, so this unit does too; 22, 2 from the
  *                  phone: allowed again; 22, 3 and a sender's key (32): end
- *                  their turns, and stop what they set. To the phone, 22, 1
- *                  or 0: the wearer's STOP is on here (it stops what the
- *                  phone runs too), or off.
+ *                  their turns, and stop what they set. To the phone, 22 and
+ *                  flags (bit 0 the wearer's STOP is on here, which stops what
+ *                  the phone runs too; bit 1 a toy is set to do something,
+ *                  for the phone's floating STOP), whenever they change.
  *     0x23 turns:  23, flags (bit 0 the first piece, bit 1 the last), how
  *                  many in this one (at most 4), then for each who holds a
  *                  turn there: its key (32), its name's length and the name:

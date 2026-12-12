@@ -659,19 +659,40 @@ static void flush(turns_t *t, uint32_t now)
     }
 }
 
-void turns_host_watch(turns_t *t, const uint8_t key[TURNS_KEY_LEN], const char *name, const uint8_t *classes,
-                      const uint32_t *have, int n, uint8_t allowed, uint32_t now)
+static void tell_denied(turns_t *t, const uint8_t key[TURNS_KEY_LEN], uint8_t denied)
 {
-    uint8_t want = 0;
+    for (int ci = 0; ci < TURNS_CLASSES; ci++)
+    {
+        if (denied & (1u << ci))
+        {
+            uint8_t msg[16];
+            size_t len = turns_encode_access(class_ids[ci], 0, TURNS_STANDING_DENIED, NULL, 0, msg);
+            t->send(t->ctx, key, msg, len);
+        }
+    }
+}
+
+void turns_host_watch(turns_t *t, const uint8_t key[TURNS_KEY_LEN], const char *name, const uint8_t *classes,
+                      const uint32_t *have, int n, uint8_t allowed, uint8_t answers, uint32_t now)
+{
+    uint8_t want = 0, denied = 0;
     uint8_t ids[TURNS_CLASSES];
     int ids_n = 0;
     for (int i = 0; i < n; i++)
     {
         int ci = turns_class_index(classes[i]);
-        if (ci >= 0 && (allowed & (1u << ci)) && !(want & (1u << ci)))
+        if (ci < 0)
+        {
+            continue;
+        }
+        if ((allowed & (1u << ci)) && !(want & (1u << ci)))
         {
             want |= (uint8_t)(1u << ci);
             ids[ids_n++] = classes[i];
+        }
+        else if (!(allowed & (1u << ci)) && (answers & (1u << ci)))
+        {
+            denied |= (uint8_t)(1u << ci);
         }
     }
     turns_watcher_t *w = find_watcher(t, key);
@@ -685,6 +706,7 @@ void turns_host_watch(turns_t *t, const uint8_t key[TURNS_KEY_LEN], const char *
             turns_arb_unwatch(t, key, now);
         }
         sync(t, now);
+        tell_denied(t, key, denied);
         return;
     }
     bool fresh = w == NULL;
@@ -722,6 +744,7 @@ void turns_host_watch(turns_t *t, const uint8_t key[TURNS_KEY_LEN], const char *
     }
     sync(t, now);
     flush(t, now);
+    tell_denied(t, key, denied);
 }
 
 void turns_host_record(turns_t *t, uint8_t cls, const uint8_t *body, size_t len, const uint8_t *from, uint32_t now)
