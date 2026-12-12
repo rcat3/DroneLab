@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'capabilities.dart';
+import 'sharing_rules.dart';
 
 /// HiveMind Control's rules, which this app owns: who may control what of
 /// ours, and how our toys are laid out. They're pushed to each host that
@@ -110,6 +111,9 @@ class HiveRules {
   /// The unit's screen controls as laid out; null for one per mapped channel.
   List<ScreenControl>? controls;
 
+  /// How senders take turns (sharing_rules.dart). Phase 1 keeps it here only: it isn't given to a unit.
+  SharingRules sharing = SharingRules();
+
   /// Whether they've ever been set or given to a unit: until then, a unit's
   /// own are taken on when it connects (a new phone, or the app put back).
   bool owned = false;
@@ -154,6 +158,7 @@ class HiveRules {
 
   Map<String, Object?> toJson() => {
         'owned': owned,
+        'sharing': sharing.toJson(),
         'classes': {for (final e in classes.entries) '${e.key}': e.value.toJson()},
         'people': [for (final p in people.values) p.toJson()],
         'toys': toys,
@@ -161,7 +166,9 @@ class HiveRules {
       };
 
   static HiveRules fromJson(Map<String, dynamic> j) {
-    final r = HiveRules()..owned = j['owned'] == true;
+    final r = HiveRules()
+      ..owned = j['owned'] == true
+      ..sharing = SharingRules.fromJson(j['sharing'] as Map<String, dynamic>?);
     for (final e in (j['classes'] as Map<String, dynamic>? ?? const {}).entries) {
       r.classes[int.parse(e.key)] = ClassRule.fromJson(e.value as Map<String, dynamic>);
     }
