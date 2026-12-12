@@ -270,6 +270,24 @@
  *                  install fails, another done ack says why. The link may
  *                  well drop while it installs (see updater.c).
  *
+ *   Taking turns (others.h, turns.h; from COMM_VERSION 29)
+ *     0x20 share:  20, a sender's public key (32), then what to tell them:
+ *                  turns.h's 0x59 state or 0x5A access, as it goes on the
+ *                  wire. To the phone, which signs it for them and sends it
+ *                  over the server (a sender's watch, 0x58, comes the other
+ *                  way as a command from the server, 0x0B).
+ *     0x21 stop:   21, 1 and flags (bit 0 locks) from the phone: the wearer
+ *                  stopped there, so this unit does too; 21, 2 from the
+ *                  phone: allowed again. To the phone, 21, 1 or 0: the
+ *                  wearer's STOP is on here (it stops what the phone runs
+ *                  too), or off.
+ *     0x22 turns:  22, flags (bit 0 the first piece, bit 1 the last), how
+ *                  many in this one (at most 4), then for each who holds a
+ *                  turn there: its key (32), its name's length and the name:
+ *                  both ways, with one rule for all: who holds turns on this
+ *                  side, said when it changes and every 30 s while there are
+ *                  any. The unit wins if they disagree.
+ *
  *   Both ways: the phone remote's requests (see remote.h), so the app can
  *   show the remote's page without joining the board's hotspot
  *     0x03 request: 03, id, flags (bit 0 the first piece, bit 1 the last),
@@ -384,8 +402,13 @@
  *      remote's keys are told apart: 0x18 to the phone has the held key's
  *      number (4 bytes) after the flags, and the phone's 0x18 can end with
  *      the number of the one that's STOP (0: any) and flag 0x10 to learn
- *      one (no key talks) */
-#define COMM_VERSION            28
+ *      one (no key talks)
+ *  29  taking turns (turns.h): who may send is decided here, for Vibe,
+ *      Display and Sounds, and told to the senders watching through the
+ *      phone (0x20); the wearer's STOP locks commands out here too (0x21);
+ *      the wearer's rules' section 0x05; and who holds turns on each side,
+ *      with one rule for all (0x22) */
+#define COMM_VERSION            29
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
 #define COMM_HEARING_MAX        4
@@ -476,6 +499,15 @@ int comm_voice_effect(void);
 void comm_set_talk(bool talk);
 
 bool comm_phone_connected(void);
+
+/* A message for the phone, queued with what others sent it (in order, and kept a little while if the link's full):
+ * for the messages others.c has for it (0x20 to 0x22). From the UI loop. */
+void comm_send_to_phone(const uint8_t *msg, size_t len);
+
+/* The messages taking turns uses (see above) */
+#define COMM_MSG_SHARE          0x20
+#define COMM_MSG_STOP           0x21
+#define COMM_MSG_TURNS          0x22
 
 /* What someone sent this board, for the app (0x0F). */
 typedef enum
