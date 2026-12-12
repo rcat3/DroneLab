@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: plan; phase 0 done (926da38), nothing else built.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phase 0 and phase 1 built on the phone (not hardware-tested, not pushed); phases 2 to 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -79,6 +79,16 @@ One branch, `shared-toy-control`, in phases that each work on their own.  The ar
 5. **Docs and release.**  `control.md`, `permissions.md`, `toys.md`, the development note; the app and firmware released together, since the comm version changes.
 
 Phases 1 and 2 are the bulk of the work; 3 and 4 can wait for real use.
+
+## Phase 1 as built (the phone as arbiter)
+
+- **Rules**: a rule per class, or **one rule for everything** (a switch, not a pick-and-mix of links: that replaced the link sets above), kept in `HiveRules.sharing` (`comm/sharing_rules.dart`); not yet given to the unit.
+- **Arbiter**: `toys/arbiter.dart`, pure, clock passed in; shared cases in `test/share_cases.json`, run by `share_cases_test.dart`, for the unit's C port to run in phase 2.
+- **Messages** (new ops 0x58 to 0x5A, signed to one person, `OthersCommand.version` unchanged): `toys/share_messages.dart`.  WATCH is the subscribe, the keepalive (every 30 s) and the leave; it carries the revision the sender has, and a different one gets a snapshot.  STATE and ACCESS go out together per class, at most about one a second per watcher with a trailing send; the sender of a change gets only an echo that advances its revision.
+- **Receiver**: `toys/share_host.dart`, run from `CommController` for E-stim and for Vibe while no unit is connected.  Every applied command, the wearer's own included, updates the state.  The wearer's STOP ends every turn.
+- **Page**: `toys/share_view.dart` and `ui/control_page.dart`: the turn note (you / free / who is in control / stopped), controls greyed while locked, incoming state applied without sending, held back while the sender is at the controls.
+- **Settings and the log**: Permissions → Features → *Taking turns*; the command log sheet's *End their turn*.
+- **Not done**: a STOP from others still stops only the class it names (the Toys page's STOP sends both); Display and Sounds rules are stored and shown but only the unit can enforce them (phase 2); direct mode (phase 3); the unit's STOP lock-out (phase 2).
 
 ## Phase 0 findings
 
