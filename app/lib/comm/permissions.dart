@@ -277,6 +277,7 @@ class Permissions extends ChangeNotifier {
           everyone: scope == _scopeEveryone || openChannel, channel: scope == _scopeChannel, what: what);
     }
     log(LogEntry(DateTime.now(), name, what,
+        key: _hex(key),
         via: direct ? 'Direct' : 'Cloud',
         scope: switch (scope) { _scopeEveryone => 'To everyone', _scopeChannel => 'To the channel', _ => 'To you only' },
         outcome: outcome));
@@ -481,13 +482,14 @@ class LogEntry {
   final String? via;        // 'Cloud' or 'Direct'
   final String? scope;      // to everyone, the channel, or you only
   final String outcome;
-  const LogEntry(this.time, this.who, this.what, {this.via, this.scope, required this.outcome});
+  final String? key;        // who sent it, their whole key in hex; none in a log from before this
+  const LogEntry(this.time, this.who, this.what, {this.key, this.via, this.scope, required this.outcome});
 
   bool get isCommand => what.isNotEmpty;
 
   Map<String, Object?> toJson() =>
-      {'t': time.millisecondsSinceEpoch, 'who': who, 'what': what, 'via': via, 'scope': scope, 'out': outcome};
+      {'t': time.millisecondsSinceEpoch, 'who': who, 'what': what, 'via': via, 'scope': scope, 'out': outcome, 'key': key};
   static LogEntry fromJson(Map<String, dynamic> j) => LogEntry(
       DateTime.fromMillisecondsSinceEpoch(j['t'] as int), j['who'] as String, j['what'] as String,
-      via: j['via'] as String?, scope: j['scope'] as String?, outcome: j['out'] as String);
+      key: j['key'] as String?, via: j['via'] as String?, scope: j['scope'] as String?, outcome: j['out'] as String);
 }
