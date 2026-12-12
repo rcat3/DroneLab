@@ -232,6 +232,7 @@ class HiveRules {
         for (final c in cs) ...[..._utf8(c.label, 11, withLength: true), c.channels & 0x3F],
       ]));
     }
+    sections.add((0x05, sharing.encode()));
     return Uint8List.fromList([
       1,
       sections.length,

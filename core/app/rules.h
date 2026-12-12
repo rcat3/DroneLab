@@ -34,6 +34,12 @@
  *                  each mapped channel), then for each, its label (its
  *                  length, then the label, in UTF-8), and the channels it
  *                  drives (a bit for each).
+ *   0x05 sharing:  how several senders take turns (turns.h), 25 bytes: flags
+ *                  (bit 0 one rule for every class, bit 1 STOP from others is
+ *                  done whatever turns are held), the rule for all, then for
+ *                  each of 4 classes its id and its rule. A rule is its mode
+ *                  (TURNS_OPEN, TURNS_LEAVE, TURNS_TIMED), its seconds (2,
+ *                  little endian) and the senders allowed.
  *
  * It comes from the app over Bluetooth, in pieces (comm.h's 0x10 rules),
  * and is kept as it came. Until one has, every class is on Ask, with
@@ -47,6 +53,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "app/turns.h"
+
 #define RULES_VERSION           1
 #define RULES_DOC_MAX           2048
 #define RULES_PEOPLE_MAX        32
@@ -58,6 +66,8 @@
 #define RULES_SECTION_PEOPLE    0x02
 #define RULES_SECTION_TOYS      0x03
 #define RULES_SECTION_CONTROLS  0x04
+#define RULES_SECTION_SHARING   0x05
+#define RULES_SHARING_LEN       25
 
 /* Classes, by the capabilities' ids */
 #define RULES_CLASS_DISPLAY     1       // the Display unit's screen: words and pictures
@@ -95,6 +105,9 @@ bool rules_receive(bool first, bool last, const uint8_t *piece, size_t len);
 /* A class's policy (RULES_OFF, ASK or ANYONE), and what it ignores. */
 uint8_t rules_policy(uint8_t class_id);
 uint8_t rules_ignoring(uint8_t class_id);
+
+/* How senders take turns, as the last rules gave it (or the defaults), for turns_set_rules(). */
+const turns_rules_t *rules_sharing(void);
 
 /* Someone in the rules, by their key; NULL if they aren't. */
 const rules_person_t *rules_person(const uint8_t key[RULES_KEY_LEN]);
