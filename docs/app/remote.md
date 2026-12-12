@@ -25,7 +25,7 @@ The Remote tab is the app's own, with four tabs along the top and a link to Setu
 
 - **Screen**: a picture of what's on the display now.  It isn't live: it updates every few seconds, a moment after you move to another page, and when you tap the refresh button.  Arrows above, below and at each side do what a swipe on the display does.  The picture and arrows stay in place, and under them a list scrolls, to jump straight to any page.  Tap a feature to open its pages (and, for the Sound Visualizer, its styles) without leaving the page that's showing; the display only changes when you tap one of them.  Pictures others have sent are listed with a trash can to delete them.
 - **Sound** has three parts.  *Voice Effects*: the effect, *Play on speaker*, its volume and *Loud room*.  A low-profile unit has no speaker, so its voice effect isn't here: pick it as *HiveMind voice* in Setup, or on the unit.  *Visualizer*: the [Sound Visualizer](../features/visualizer.md)'s style, to show it on the display, and the [voice ring](../features/voice-ring.md).  *Playback*: the sound player, with its tracks.
-- **Toys**: your own [toys](../features/toys.md): a slider for each of the screen's controls, the patterns, the reactions, the toys to connect, and a big **STOP** that's always at the bottom.
+- **Toys**: your own [toys](../features/toys.md): a slider for each of the screen's controls, the patterns, the reactions, the toys to connect, and a big **STOP** that's always at the bottom.  It stops the unit's toys and your phone's own toys and e-stim box, and then turns into **TAP TO ALLOW**, as commands from others are held off until you allow them (see [E-stim](../features/e-stim.md)).
 - **Terminal**: type a message onto your own display, add a line, clear it, and pick the letter size.
 
 Both tabs also save files to the unit's SD card: see [below](#saving-pictures-and-sounds-to-the-units-sd-card).
@@ -67,7 +67,7 @@ If the Remote tab says the unit isn't connected, it needs the app linked to the 
 
 <img src="../images/app/setup_general.png" width="300" alt="General Setup: Brightness, Rotation and what the unit shows at startup, then the WiFi hotspot's network and password">
 
-Setup's **General Setup**, under *Display Unit*, has the display's settings without opening the Remote: its **brightness**, **rotation** and what it shows **at startup**.  They're the unit's own, the same as on its display's Settings and the Remote's Setup tab, so a change in any of them shows in the others.  A link at the top jumps to the Remote tab for everything else.  It's there while the app's connected to the unit.
+Setup's **General Setup**, under *Display Unit*, has the display's settings without opening the Remote: its **brightness**, **rotation** and what it shows **at startup**.  They're the unit's own, the same as on its display's Settings and the Remote's Setup tab, so a change in any of them shows in the others.  A **Remote button** row opens the page for pairing the unit's Bluetooth remote and choosing which button talks and which stops (see [the talk button](../features/comms.md#the-talk-button)).  A link at the top jumps to the Remote tab for everything else.  It's there while the app's connected to the unit.
 
 Its *WiFi hotspot remote* section runs the unit's [WiFi Hotspot Remote](../features/phone-remote.md), as the display's own page does:
 

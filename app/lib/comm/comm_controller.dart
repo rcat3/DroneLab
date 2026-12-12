@@ -11,7 +11,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -371,6 +371,9 @@ class CommController extends ChangeNotifier {
     micSource = MicSource.values.asNameMap()[p.getString('micSource')] ??
         ((p.getBool('headsetMic') ?? false) ? MicSource.headset : MicSource.unit);
     _unitVoiceKept = p.getBool('unitVoiceKept') ?? false;
+    buttonStopsEstim = p.getBool('estimButtonStop') ?? false;
+    buttonStopKey = p.getInt('estimButtonStopKey') ?? 0;
+    buttonTalkKey = p.getInt('buttonTalkKey') ?? 0;
     phoneVoice = p.getString('phoneVoice');
     _phoneMic.voicePreset = phoneVoice == null ? -1 : VoiceFx.presets.indexOf(phoneVoice!);
     textTone = p.getBool('textTone') ?? true;
@@ -446,7 +449,12 @@ class CommController extends ChangeNotifier {
     _heardSub = board.heard.listen(_onHeard);
     _copySub = board.copies.listen(_onCopy);
     _talkedSub = board.talked.listen(_onTalked);
-    _talkHeldSub = board.talkHeld.listen((t) => _onUnitTalkHeld(t.held));
+    _talkHeldSub = board.talkHeld.listen((t) {
+      final learning = _learningButton;
+      if (learning != null && t.key != 0 && !learning.isCompleted) learning.complete(t.key);
+      _onUnitTalkHeld(t.held);
+      _onUnitButton(t.button);
+    });
     _callTimer = Timer.periodic(const Duration(seconds: 1), (_) => _callTick());
     if (Headset.supported) {
       _findHeadset();
@@ -470,6 +478,7 @@ class CommController extends ChangeNotifier {
       _sendMic();
       // The unit went while its button was held: let go
       if (_unitHeld && board.state != BoardState.connected) _onUnitTalkHeld(false);
+      if (_unitButtonDown && board.state != BoardState.connected) _onUnitButton(false);
       if (_headsetMicWanted != (Headset.active != null)) _updateHeadsetMic();
       nearby.removeWhere((_, b) => now - b.seenMs > _nearbyFor);
       // Groups on other channels are only heard while scanning: keep them a while
@@ -2755,11 +2764,140 @@ class CommController extends ChangeNotifier {
   /// The unit's talk button (or screen) is held, for the phone's mic.
   bool _unitHeld = false;
 
+  /// The unit's talk button is the phone's E-stim STOP, not a talk button (Setup → E-stim). Kept for next time.
+  bool buttonStopsEstim = false;
+
+  Future<void> setButtonStopsEstim(bool on) async {
+    buttonStopsEstim = on;
+    await _prefs?.setBool('estimButtonStop', on);
+    _sendMic();
+    notifyListeners();
+  }
+
+  /// Which key of the unit's remote is STOP and which talks, from learning them; 0 for any of them. Kept for next time.
+  int buttonStopKey = 0, buttonTalkKey = 0;
+
+  Completer<int>? _learningButton;
+
+  /// Whether the next press on the unit's remote is being waited for.
+  bool get learningButton => _learningButton != null;
+
+  /// Waits for a key on the unit's remote to be pressed (none talks or stops meanwhile) and makes it STOP, or the
+  /// talk button with [forStop] false; the other loses it if it had the same. Returns its number, or 0 if it timed
+  /// out or [cancelLearn] was called.
+  Future<int> learnButton({required bool forStop, Duration wait = const Duration(seconds: 20)}) async {
+    final done = _learningButton = Completer<int>();
+    _sendMic();
+    notifyListeners();
+    final key = await done.future.timeout(wait, onTimeout: () => 0);
+    _learningButton = null;
+    if (key != 0) {
+      if (forStop) {
+        buttonStopKey = key;
+        if (buttonTalkKey == key) buttonTalkKey = 0;
+      } else {
+        buttonTalkKey = key;
+        if (buttonStopKey == key) buttonStopKey = 0;
+      }
+      await _prefs?.setInt('estimButtonStopKey', buttonStopKey);
+      await _prefs?.setInt('buttonTalkKey', buttonTalkKey);
+    }
+    _sendMic();
+    notifyListeners();
+    return key;
+  }
+
+  void cancelLearn() {
+    final c = _learningButton;
+    if (c != null && !c.isCompleted) c.complete(0);
+  }
+
+  /// Every key does it again: STOP's, or talking's.
+  Future<void> forgetButtonKey({required bool stop}) async {
+    if (stop) {
+      buttonStopKey = 0;
+      await _prefs?.setInt('estimButtonStopKey', 0);
+    } else {
+      buttonTalkKey = 0;
+      await _prefs?.setInt('buttonTalkKey', 0);
+    }
+    _sendMic();
+    notifyListeners();
+  }
+
+  /// Pair the unit's remote button, stop trying, or forget it: the unit does it, as from its own screen.
+  void remoteButton(RemoteButtonAction a) {
+    if (board.state == BoardState.connected) board.send(buttonMessage(a));
+  }
+
+  bool _unitButtonDown = false;
+
+  /// Its talk button went down or up while it's set as STOP: down is a STOP, once per press.
+  void _onUnitButton(bool down) {
+    if (down == _unitButtonDown) return;
+    _unitButtonDown = down;
+    // Pressing it to choose it is not a STOP
+    if (down && (!buttonStopsEstim || _learningButton != null)) return;
+    stopPressed(down);
+  }
+
+  // ----- The wearer's STOP -----
+
+  /// Everything the wearer's own phone runs, toys and box: whether any was playing and has been stopped since.
+  bool get stopLocked => (phoneToys.locked) || (phoneEstim?.locked ?? false);
+
+  /// Something of ours is playing, or about to: the floating STOP shows.
+  bool get stopActive => phoneToys.active || (phoneEstim?.active ?? false);
+
+  /// Bumped at every STOP and allow: a screen with levels of its own sets them to 0 then.
+  int stopEpoch = 0;
+
+  /// The wearer's STOP, from the screen, the unit's button or a controller: every toy stops, and commands from
+  /// others don't play until [allowCommands].
+  void stopEverything() {
+    phoneToys.stopByWearer();
+    phoneEstim?.stopByWearer();
+    stopEpoch++;
+    notifyListeners();
+    // Heard as well as felt: a tablet doesn't buzz. Out of the headphones if they're on, else the speaker
+    if (!hushed) _tone(_callTones.stopped());
+  }
+
+  /// The wearer allows commands again: from 0, so nothing jumps to where it was.
+  void allowCommands() {
+    final was = stopLocked;
+    phoneToys.allow();
+    phoneEstim?.allow();
+    stopEpoch++;
+    notifyListeners();
+    if (was && !hushed) _tone(_callTones.allowed());
+  }
+
+  /// A STOP button went down or up (the unit's remote, or a controller's button): down stops everything, and held
+  /// for [estimAllowHold] allows commands again, without getting the phone out.
+  void stopPressed(bool down) {
+    _allowHold?.cancel();
+    _allowHold = null;
+    if (!down) return;
+    stopEverything();
+    _allowHold = Timer(estimAllowHold, () {
+      if (stopLocked) {
+        allowCommands();
+        HapticFeedback.heavyImpact();
+      }
+    });
+  }
+
+  Timer? _allowHold;
+
+  /// How long the STOP is held to allow commands again.
+  static const estimAllowHold = Duration(seconds: 5);
+
   /// Tell the unit which mic talks (commVersion 15), when it changes and
   /// as it connects: with the phone's, its talk button talks from it.
   /// And whether the phone's mic is sending, for the unit's screen to show
   /// it as its own (TX, the ring), and a refusal to show once.
-  (bool, bool)? _sentPhoneMic;
+  (bool, bool, bool, bool, int, int)? _sentPhoneMic;
   bool _refusedToSend = false;
 
   void _sendMic() {
@@ -2770,10 +2908,12 @@ class CommController extends ChangeNotifier {
       return;
     }
     final phone = phoneMicTalks;
-    final now = (phone, phone && phoneSending);
+    final stop = buttonStopsEstim && board.status!.version >= commVersionButtonStop;
+    final now = (phone, phone && phoneSending, stop, _learningButton != null, buttonStopKey, buttonTalkKey);
     if (_sentPhoneMic == now && !_refusedToSend) return;
     _sentPhoneMic = now;
-    board.send(micMessage(phone: phone, sending: now.$2, refused: _refusedToSend && phone));
+    board.send(micMessage(
+        phone: phone, sending: now.$2, refused: _refusedToSend && phone, buttonStop: stop, learn: now.$4, stopKey: now.$5, talkKey: now.$6));
     _refusedToSend = false;
   }
 
@@ -3808,7 +3948,9 @@ class CommController extends ChangeNotifier {
     switch (what[0]) {
       case OthersCommand.vibeStop || OthersCommand.vibeSet:
         phoneToys.apply(what);
-      case OthersCommand.estimStop || OthersCommand.estimSet:
+      case OthersCommand.estimStop:
+        stopEverything();   // the wearer's own STOP on this phone: every toy
+      case OthersCommand.estimSet:
         phoneEstim?.apply(what);
     }
   }

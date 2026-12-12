@@ -51,6 +51,7 @@ class MainActivity : FlutterActivity() {
     private var backDown = false
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        io.github.rcat3.dronelab.hivesight.Controls.stopKey(e)?.let { return it }
         val intent = io.github.rcat3.dronelab.hivesight.Controls.intentFor(e.keyCode)
         val to = when (intent) {
             null, io.github.rcat3.dronelab.hivesight.ButtonIntent.MENU, io.github.rcat3.dronelab.hivesight.ButtonIntent.RECENTER -> 0
@@ -146,6 +147,9 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT >= 30 && !io.github.rcat3.dronelab.hivesight.HiveSightActivity.inFront) {
             io.github.rcat3.dronelab.hivesight.Quiet.restore(this)
         }
+        // The wearer's STOP button for E-stim (Setup → E-stim), any key they've picked: tells Dart
+        val controls = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/controls")
+        io.github.rcat3.dronelab.hivesight.Controls.onStop = { down -> runOnUiThread { controls.invokeMethod("estimStop", down) } }
         val c = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/media_buttons")
         c.setMethodCallHandler { call, result ->
             when (call.method) {

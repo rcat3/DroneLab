@@ -200,7 +200,7 @@ void main() {
   });
 
   test('the feel starts at the box defaults and stays within 0 to 255', () {
-    expect([estim.feelFreq, estim.feelWidth], [160, 0]);
+    expect([estim.feelFreq, estim.feelWidth], [0, 0]);
     estim.setFeel(300, -5);
     expect([estim.feelFreq, estim.feelWidth], [255, 0]);
   });

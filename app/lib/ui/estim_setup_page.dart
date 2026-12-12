@@ -1,12 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
+import '../comm/comm_controller.dart';
 import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/estim_calibration.dart';
 import '../toys/phone_estim.dart';
 import 'estim_control.dart' show StepButtons;
 import 'estim_safety_page.dart';
+import 'estim_stop_overlay.dart';
+import 'remote_button_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -16,7 +21,10 @@ import 'widgets.dart';
 class EstimSetupPage extends StatefulWidget {
   /// The phone's box; null if the presets couldn't be loaded.
   final PhoneEstim? estim;
-  const EstimSetupPage({super.key, required this.estim});
+
+  /// For the unit's talk button as a STOP; null without (tests).
+  final CommController? comm;
+  const EstimSetupPage({super.key, required this.estim, this.comm});
 
   @override
   State<EstimSetupPage> createState() => _EstimSetupPageState();
@@ -87,7 +95,9 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
   void _stop() {
     setState(() => _now.fillRange(0, 2, 0));
     _e?.testStrength(0, 0);
-    _e?.stopAll();
+    // STOP is for every toy, and holds commands until they're allowed
+    final c = widget.comm;
+    c == null ? _e?.stopAll() : c.stopEverything();
   }
 
   void _done() {
@@ -208,11 +218,14 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                       subtitle: switch (e.link) {
                         EstimLink.connected => 'Connected',
                         EstimLink.connecting => 'Connecting…',
-                        EstimLink.looking => 'Looking for it…',
+                        EstimLink.looking => e.remembered == null ? 'Looking for it… it must be in pairing mode to be seen' : 'Looking for it…',
                         EstimLink.off => e.error ??
                             (e.seen.length > 1
                                 ? 'Several Coyotes found'
-                                : e.remembered == null ? 'Turn it on, close the DG-LAB app, then look for it' : 'Not connected'),
+                                : e.remembered == null
+                                    ? 'Turn it on and close the DG-LAB app. Put it in pairing mode: pull both wheels down '
+                                        'until the shoulder lights flash yellow and blue. Then look for it'
+                                    : 'Not connected'),
                       },
                       trailing: [
                         if (up)
@@ -281,6 +294,31 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                         ],
                       ),
                     ]),
+                    if (widget.comm case final comm?) ...[
+                      const SectionHeader('STOP button'),
+                      Panel(children: [
+                        PanelRow(
+                          title: "The unit's remote button",
+                          subtitle: 'Pair it and choose which button stops E-stim, and which talks',
+                          trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
+                          onTap: () => Navigator.of(context)
+                              .push(MaterialPageRoute(builder: (_) => RemoteButtonPage(comm: comm))),
+                        ),
+                          if (defaultTargetPlatform == TargetPlatform.android)
+                            PanelRow(
+                              title: "Use a controller's button as STOP",
+                              subtitle: 'A gamepad or a keyboard-mode remote paired with this phone, the one used for HiveSight. '
+                                  'Pick the button under E-stim STOP. It works on any screen, with or without a unit.',
+                              trailing: [
+                                TextButton(
+                                  key: const ValueKey('estim-controller-stop'),
+                                  onPressed: () => const MethodChannel('dronelab/hivesight').invokeMethod('controllerSetup'),
+                                  child: const Text('Choose'),
+                                ),
+                              ],
+                            ),
+                      ]),
+                    ],
                     const SectionHeader('Feel'),
                     Panel(children: [
                       const Padding(
@@ -338,7 +376,7 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                         ],
                       ),
                     ]),
-                    StopBar(onPressed: _stop, label: 'STOP'),
+                    HasStopButton(child: StopBar(onPressed: _stop, label: 'STOP')),
                     Row(children: [
                       TextButton(
                         onPressed: () {

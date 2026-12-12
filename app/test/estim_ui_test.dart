@@ -71,6 +71,27 @@ void main() {
       await finish(tester);
     });
 
+    testWidgets('the effect has step buttons: 1 and 10 at a time, within 0 and 255', (tester) async {
+      await show(tester);
+      expect(find.byType(Slider), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('estim-effectvalue'))).data, '128');
+      await tester.tap(find.byKey(const ValueKey('estim-effect+1')));
+      await tester.pump();
+      expect(sender.effect, 129);
+      expect(sent.last.$1[4], 129);
+      await tester.tap(find.byKey(const ValueKey('estim-effect-10')));
+      await tester.pump();
+      expect(sender.effect, 119);
+      sender.effect = 250;
+      sender.changed(done: true);
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('estim-effect+10')));
+      await tester.pump();
+      expect(sender.effect, 255);
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('estim-effect+1'))).onPressed, isNull);
+      await finish(tester);
+    });
+
     testWidgets('a preset chip sends the preset by its MK-312 mode number', (tester) async {
       await show(tester);
       await tester.tap(find.text('INTENSE'));

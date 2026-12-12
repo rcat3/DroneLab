@@ -105,6 +105,9 @@ class BoardLink extends ChangeNotifier {
   set servicesReady(Future<bool> Function(String id, Duration timeout)? f) => _ble.servicesReady = f;
   String? name;
   BoardStatus? status;
+
+  /// The unit's remote button, as it last said (commVersionButtonStop); null before it has.
+  RemoteButton? button;
   int get mtu => _transport.mtu;
   final Map<String, FoundBoard> found = {};
 
@@ -314,6 +317,7 @@ class BoardLink extends ChangeNotifier {
     state = _wanted ? BoardState.connecting : BoardState.off;
     error = why;
     status = null;
+    button = null;
     _stopSignal();
     firmware = model = null;
     canUpdate = false;
@@ -365,6 +369,9 @@ class BoardLink extends ChangeNotifier {
       _directGroups.add(msg);
     } else if (msg is RecordedSound) {
       _recorded.add(msg.sound);
+    } else if (msg is RemoteButton) {
+      button = msg;
+      notifyListeners();
     } else if (msg is BoardStatus) {
       final old = status;
       status = msg;
@@ -480,6 +487,7 @@ class BoardLink extends ChangeNotifier {
     await _transport.close();
     state = BoardState.off;
     status = null;
+    button = null;
     _stopSignal();
     firmware = model = null;
     canUpdate = false;

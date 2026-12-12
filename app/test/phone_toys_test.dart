@@ -374,4 +374,29 @@ void main() {
     expect(await toys.toggle(toys.toys[3]), isFalse);
     toys.dispose();
   });
+
+  test("the wearer's STOP holds commands off until they allow them, as E-stim's does", () {
+    final toys = PhoneToys(radio: FakeRadio(), clock: () => 1000);
+    final set = OthersCommand.setVibe(1, [50, 0, 0, 0, 0, 0, 0, 0]).what;
+    // Before anything has played, a STOP has nothing to lock out
+    toys.stopByWearer();
+    expect(toys.locked, isFalse);
+    expect(toys.apply(set), isTrue);
+    expect(toys.active, isTrue);
+    toys.stopByWearer();
+    expect(toys.active, isFalse);
+    expect(toys.locked, isTrue);
+    expect(toys.apply(set), isFalse, reason: 'refused while held');
+    expect(toys.apply(OthersCommand.stopAll().what), isTrue, reason: "someone's stop is always taken");
+    toys.allow();
+    expect(toys.locked, isFalse);
+    expect(toys.apply(set), isTrue);
+    // The first command after an allow comes up from 0 over a couple of seconds
+    toys.engine.tick(1000);
+    toys.engine.tick(1500);
+    expect(toys.engine.channels[0].out, lessThan(20));
+    toys.engine.tick(4000);
+    expect(toys.engine.channels[0].out, 20, reason: "all the way up after");
+    toys.dispose();
+  });
 }

@@ -105,6 +105,15 @@ Every feature runs on the [ESP32-S3-Touch-AMOLED-1.75](../hardware/waveshare_esp
 </td>
 </tr>
 <tr>
+<td width="190" align="center"></td>
+<td>
+<h3>E-stim</h3>
+<p><i>The app, with a DG-LAB Coyote 3</i></p>
+<p>Your phone runs a Coyote 3 e-stim box, with no display unit needed, and the drones you allow can play it from theirs.  You set your own limits each time, everything others send is a share of that range, and it never goes past it.  Eleven presets from the MK-312BT's modes.  Off until you allow someone, and never open to everyone.  <a href="../app/e-stim-safety.md">Read the safety notes first.</a></p>
+<p><a href="e-stim.md">E-stim →</a></p>
+</td>
+</tr>
+<tr>
 <td width="190" align="center"><a href="phone-remote.md"><img src="../images/screens/feature_remote.png" width="170" alt="Remote control"></a></td>
 <td>
 <h3>Remote control</h3>

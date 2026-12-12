@@ -71,7 +71,7 @@ Whose commands are done is up to you, in the app's [Permissions](../app/permissi
 
 Your board keeps up to 32 people from your app: those allowed something, and those you've muted.
 
-Each kind of thing others can control has its own permission and check marks: Vibe toys, and the [Terminal](terminal.md#messages-from-others) on your display, so someone can be allowed words on your display without being allowed near your toys.  More kinds are planned for HiveMind Control (e-stim, machines, and pictures and sounds on your display), each with its own permission too.  None of them is ever open to everyone to start with.
+Each kind of thing others can control has its own permission and check marks: Vibe toys, and the [Terminal](terminal.md#messages-from-others) on your display, so someone can be allowed words on your display without being allowed near your toys.  [E-stim](e-stim.md) has its own permission too, and is stricter: it starts at *Nobody*.  More kinds are planned (machines).  None of them is ever open to everyone to start with.
 
 Two more settings in Permissions ignore some commands whoever they're from: **Broadcasts**, sent to everyone who can hear the sender (with those to the channel on the open direct channel, which anyone nearby can hear), and those **To a whole channel**.  With both on, only commands sent to you alone get through.  And anyone you've muted in the app is ignored, whatever's set here.
 

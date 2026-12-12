@@ -11,6 +11,7 @@ import '../comm/board_link.dart';
 import '../comm/board_protocol.dart';
 import '../comm/comm_controller.dart';
 import 'people.dart';
+import 'remote_button_page.dart';
 import 'seal_test_page.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -234,6 +235,17 @@ class _DisplayUnitPageState extends State<DisplayUnitPage> {
         _displayPanel(d),
         const SectionHeader('WiFi hotspot remote'),
         _hotspotPanel(d),
+        const SectionHeader('Remote button'),
+        Panel(children: [
+          PanelRow(
+            leading: const Icon(Icons.radio_button_checked, color: Kc.muted),
+            title: 'Remote button',
+            subtitle: 'Pair a Bluetooth camera remote, to talk or to stop E-stim',
+            trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => RemoteButtonPage(comm: widget.comm))),
+          ),
+        ]),
         if (widget.comm.boardSettings?.hasSpeaker ?? true) ...[
           const SectionHeader('Seal Test'),
           Panel(children: [

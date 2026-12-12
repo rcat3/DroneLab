@@ -9,7 +9,8 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
 - `estim_presets.json` and `estim_generator.dart`: the shared presets and the generator that plays one.  The
   JSON is plain data (usable from Dart now and C later): a preset is a list of stages that loop, each with a
   frequency, level and gate lane per channel.  The generator makes **shape only**: per 25 ms step a pulse
-  frequency (10 to 240 on the wire) and an intensity (0 to 100), four steps per 100 ms frame.  It is
+  wire value (10 to 240: the pulse **period** in ms, so 100 Hz at the fastest) and an intensity (0 to 100: the pulse width),
+  four steps per 100 ms frame.  It is
   deterministic from the preset, the effect value and a seed.  The format is described at the top of the Dart file.
 - `estim_calibration.dart`: what a wearer feels per channel, a minimum (a sensation starts) and a maximum.
   A level from 0 to 1 maps to a strength: off at 0, a fade-in to the minimum, then minimum to maximum.  The
@@ -51,10 +52,10 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   ("I feel it", the minimum) and their limit (the maximum).  A channel with no limit stays off.  Leaving the
   page ends the test with nothing kept.  Limits last for the session: turning E-stim off, or the class Off in
   Permissions, forgets them, and the next time asks again.
-- **Control page, E-STIM tab** (`ui/control_page.dart`): two level sliders (a share of the wearer's range, 0 to
-  100), the preset chips (those with an MK-312 mode number) and the effect slider.  Sent while dragged, no more
-  often than every 300 ms, and again 1.5 s after.  STOP on the E-stim tab sends 0x50; STOP on the Vibe tab also
-  sends it when the person advertises E-stim.
+- **Control page, E-STIM tab** (`ui/control_page.dart`): step buttons for each channel's level (−5 −1 +1 +5; a share of the wearer's range, 0 to
+  100), the preset chips (those with an MK-312 mode number) and the effect's step buttons (−10 −1 +1 +10).  Sent on each press, no more
+  often than every 300 ms, and again 1.5 s after.  STOP is one button for both tabs: it sends the Vibe stop, and 0x50 when the person advertises E-stim. On the phone's
+  own toys it is `CommController.stopEverything()`.
 - **Permissions**: E-stim is a kind like the others, except that it has no ANYONE choice.
 
 ## The presets come from the MK-312BT
@@ -91,18 +92,27 @@ made them are outside the repo.
 
 Checked against DG-LAB's open protocol notes and against a box on the bench with nothing on its outputs.
 
-- It **advertises without a name**.  Find it by its address (the user picks and the app remembers it) or by its
-  manufacturer data id 14663.  It does not advertise while a phone app is connected.  The name `47L121000` shows
-  only once connected.
+- Out of **pairing mode** it advertises without a name, with a manufacturer payload that is not stable (the id
+  was 0x98dc on one day and 0xb49c on another, the trailing bytes change within a session), so nothing in it can be
+  matched.  In pairing mode (both wheels pulled down until the shoulder lights flash yellow and blue; firmware 10 and
+  later bond) it advertises the name `47L121000`, which is how a phone that has never used it finds it (tried on a
+  tablet).  A remembered address finds it without pairing mode.  It does not advertise while a phone app is connected.
 - Service 0x180C: write 0x150A, notify 0x150B; battery 0x180A / 0x1500.
 - **B0**, 20 bytes, every 100 ms: `0xB0`, `seq<<4 | modeA<<2 | modeB` (0 none, 1 up, 2 down, 3 set), strength A
   and B (0 to 200), four wire frequencies and four intensities for A, the same for B.  An invalid value in a
   channel's four (an intensity over 100) discards that channel's pulses: that is how pulses are dropped.
-  App frequencies 10 to 1000 map to the wire as: 10 to 100 as is, 101 to 600 `(f-100)/5+100`, 601 to 1000
-  `(f-600)/10+200` (`estimFreqToWire`).
+  The frequency byte is the pulse **period in ms** (scope-measured: wire 10, 20, 50, 100 gave pulses exactly 10, 20, 50,
+  100 ms apart), so the fastest the box pulses is 100 Hz.  A rate in Hz becomes a period (`1000 / Hz`), then the wire
+  value: 10 to 100 ms as is, 101 to 600 ms `(p-100)/5+100`, 601 to 1000 ms `(p-600)/10+200` (`estimFreqToWire`).
+  Before 2026-12-10 the generator passed Hz straight in, so a preset's fast end played as a slow pulse.  The presets
+  reach 333 Hz (the MK-312's): above 100 Hz they play at 100 Hz with each pulse widened by `Hz / 100` (up to the
+  widest) to keep the charge per second (`estimIntensity`).
+- **What the pulse is** (scope, into 10k): the intensity is the pulse width (about 7 + 1.5 us a step: 8 us at 1, 82 at 50,
+  157 at 100), the strength is the amplitude (about 3 + 0.46 V a step: 12.5 V at 20), 0 intensity is silence.  The
+  MK-312's main phase is 50 to 85 us.  Open circuit the same pulse shows as 500 us (the output capacitor charging).
 - **B1** (notify): `0xB1`, the sequence number, the strengths it is at.  A change with a nonzero sequence number
   is answered, and "increase by 0" with a sequence number reads the strengths back.
-- **BF**: `0xBF`, a soft limit per channel, and four balance bytes: the frequency balance for A and B, then the intensity balance (pulse width) for A and B.  They persist in the box through power cycles.  The app sends 160 and 0 unless the wearer changed them (Setup → E-stim → Feel); before 2026-12-10 it sent 160 for all four, which may be why the pulses felt like pokes.  An absolute set above
+- **BF**: `0xBF`, a soft limit per channel, and four balance bytes: the frequency balance for A and B, then the intensity balance (pulse width) for A and B.  They persist in the box through power cycles.  The app sends 0 and 0 unless the wearer changed them (Setup → E-stim → Feel); DG-LAB's own 160 turns each pulse slower than about 17 Hz into a pair 1 ms apart (255: four; scope-measured), which the MK-312 does not do.  The width balance only widens slow pulses a little (82 to 95 us at 10 Hz).  An absolute set above
   the limit puts that channel at **0**, it does not clamp; increments clamp.  The limit stays in the box until
   it is changed, so it is always a deliberate value.
 - With no load, no channel lights.  The logo flashes while pulses play.
@@ -138,3 +148,15 @@ its soft limit puts the channel at 0, and numbered changes are answered.
 
 The MK-312BT as a second `EstimBox`, and showing more than an address for each Coyote when several are in range.
 Neither the Bluetooth transport nor the screens have been tried on a real box and phone yet, only with fakes.
+
+## STOP, locking and the floating button
+
+- `PhoneEstim.stopByWearer()` is the wearer's STOP (screens, the floating button, the unit's remote, a picked controller key): it stops the box and sets `locked`. `rejects()` refuses an `estimSet` while locked, in `apply` and in `EstimInbox.take` (so the conversation says it was refused); `allow()` clears it. `_played` (something has played since the app started or the last allow) decides whether a STOP locks; the unit's STOP held for 5 s calls `allow()` (`CommController.estimAllowHold`), and a press made while choosing a button is ignored. A stop from someone else (`0x50` over the server) stops without locking.
+- `ui/estim_stop_overlay.dart`: `EstimStopOverlay` (in `MaterialApp.builder`) floats a draggable STOP while `CommController.stopActive` (any toy playing: `PhoneToys.active` or `PhoneEstim.active`) or `stopLocked` ("TAP TO ALLOW"). `HasStopButton` wraps a screen's own STOP; while that screen is in front, the floating one hides.
+- The engine cuts the strength to 0 on a preset change and ramps `fade` from 0 to 1 over `fadeInMs` (2.5 s) times the level; the calibration wave has no fade.
+- `0x20` (both ways, COMM_VERSION 28): the app asks the unit to pair (1), cancel (2) or forget (3) its remote, and the unit says its `talk_button_state_t` and name on each change and when a phone connects (`RemoteButton`, `ui/remote_button_page.dart`). The unit polls its own pairing from `comm_poll` for this. The mic message's last 4 bytes are the key that talks (0: any); `key_stops()` in comm.c decides: the named STOP key, or with none named every key but the talk key.
+- The unit tells the remote's keys apart by a hash of the HID report (`rcat_hal_ble_button_key`, FNV-1a, never 0); it sends it after the flags in `0x18` while a key is down, and the phone's `0x18` carries the key that is STOP (0: any) and a learn flag (no key talks). The phone learns it from the next press (Setup → E-stim → Choose).
+- The unit's remote: COMM_VERSION 28. The app sets `0x18` flag `0x08` in the mic message while the option is on; the unit then doesn't talk with its button and reports it down in `0x18` (to the phone) flag `0x02`. The phone needs a unit connected.
+- A controller button: Android `ButtonIntent.STOP` (Kotlin `Controls`, none by default, set in *Controller buttons*). `MainActivity` and `HiveSightActivity` take its key and call `Controls.onStop`, which sends `estimStop` on the `dronelab/controls` channel to `main.dart`.
+
+- One wearer STOP: `CommController.stopEverything()` (`PhoneToys.stopByWearer()` + `PhoneEstim.stopByWearer()`, each locking only if something played) and `allowCommands()`; both bump `stopEpoch`, which the Control page watches to put its own levels (and `EstimSender`) back to 0 without sending. `stopPressed(down)` is the unit-remote and controller path: down stops, held `estimAllowHold` allows. The Android `estimStop` call carries down/up.

@@ -21,6 +21,7 @@ enum class ButtonIntent(val label: String, val about: String) {
     CONFIRM("Select", "picks the highlighted option, or presses the highlighted control"),
     RECENTER("Face forward", "takes where you look as straight ahead"),
     MENU("Menu", "opens the player's controls; closes them again"),
+    STOP("STOP", "stops every toy at once, and holds commands until you allow them again; hold it for 5 seconds to allow them (works on any screen)"),
 }
 
 /** Which key codes mean which [ButtonIntent]; kept on the phone, with a default that suits most gamepads. */
@@ -37,6 +38,7 @@ object Controls {
             KeyEvent.KEYCODE_BUTTON_1, KeyEvent.KEYCODE_SPACE),
         ButtonIntent.RECENTER to setOf(KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_X),
         ButtonIntent.MENU to setOf(KeyEvent.KEYCODE_BUTTON_START),
+        ButtonIntent.STOP to emptySet(),   // nothing by default: a button of the wearer's choosing
     )
 
     /** The arrow key an intent stands for in a menu (dialogs know only those); MENU closes, as Back does. */
@@ -47,7 +49,7 @@ object Controls {
         ButtonIntent.RIGHT -> KeyEvent.KEYCODE_DPAD_RIGHT
         ButtonIntent.CONFIRM -> KeyEvent.KEYCODE_DPAD_CENTER
         ButtonIntent.MENU, ButtonIntent.BACK -> KeyEvent.KEYCODE_BACK
-        ButtonIntent.RECENTER -> 0
+        ButtonIntent.RECENTER, ButtonIntent.STOP -> 0
     }
 
     @Volatile private var map: Map<ButtonIntent, Set<Int>>? = null
@@ -82,6 +84,21 @@ object Controls {
     }
 
     private const val DOUBLE_MS = 120L
+
+    /** The STOP button went down (true) or up (false): set by the app, which stops every toy, and allows commands again when held. */
+    @Volatile var onStop: ((Boolean) -> Unit)? = null
+
+    /** A key press that is the STOP button: it stops every toy, and is taken. Null if the key isn't STOP's. */
+    fun stopKey(e: KeyEvent): Boolean? {
+        if (intentFor(e.keyCode) != ButtonIntent.STOP) return null
+        stopEvent(e)
+        return true
+    }
+
+    private fun stopEvent(e: KeyEvent) {
+        if (e.action == KeyEvent.ACTION_DOWN) { if (accept(ButtonIntent.STOP, e)) onStop?.invoke(true) }
+        else if (e.action == KeyEvent.ACTION_UP) onStop?.invoke(false)
+    }
 
     /** The intent a key means, or null if it isn't mapped (so the phone keeps it). */
     fun intentFor(code: Int): ButtonIntent? = if (reserved(code)) null else current().entries.firstOrNull { code in it.value }?.key
@@ -156,7 +173,10 @@ object Controls {
 
         d.setOnKeyListener { _, code, ev ->
             val intent = intentFor(code)
-            if (intent == null || intent == ButtonIntent.RECENTER) false
+            if (intent == ButtonIntent.STOP) {
+                stopEvent(ev)
+                true
+            } else if (intent == null || intent == ButtonIntent.RECENTER) false
             else {
                 val bar0 = editing
                 val down = ev.action == KeyEvent.ACTION_DOWN &&
