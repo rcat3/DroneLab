@@ -105,6 +105,24 @@ void main() {
     expect(estim.locked, false, reason: 'dragging is not a press');
   });
 
+  testWidgets("a STOP on a screen that's kept but not showing (tickers off) doesn't hide it", (tester) async {
+    var tab = 1;
+    late StateSetter set;
+    await tester.pumpWidget(app(StatefulBuilder(builder: (context, setState) {
+      set = setState;
+      return TickerMode(enabled: tab == 0, child: HasStopButton(child: StopBar(onPressed: () {})));
+    })));
+    await tester.pump();
+    play();
+    estim.notifyListeners();
+    await tester.pump();
+    expect(float, findsOneWidget, reason: 'its STOP is out of sight');
+    set(() => tab = 0);
+    await tester.pump();
+    await tester.pump();
+    expect(float, findsNothing);
+  });
+
   testWidgets('a screen with its own STOP in front hides it', (tester) async {
     await tester.pumpWidget(app(HasStopButton(child: StopBar(onPressed: () {}))));
     await tester.pump();
