@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import 'dart:io' show Platform;
@@ -9,6 +10,7 @@ import 'comm/comm_controller.dart';
 import 'comm/linux_pairing.dart';
 import 'comm/notifier.dart';
 import 'comm/release_check.dart';
+import 'ui/estim_stop_overlay.dart';
 import 'ui/focus_outline.dart';
 import 'ui/firmware_ui.dart';
 import 'ui/incoming_recording.dart';
@@ -69,6 +71,13 @@ void main(List<String> args) {
       comm.clearMissed(personId);     // a missed call's notification: seen
     }
   });
+  // A button the wearer picked as E-stim's STOP (Setup → E-stim): a gamepad, a keyboard-mode remote, any key
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    const MethodChannel('dronelab/controls').setMethodCallHandler((call) async {
+      // A controller's STOP button, down or up (held for 5 seconds, it allows commands again)
+      if (call.method == 'estimStop') comm.stopPressed(call.arguments != false);
+    });
+  }
   final started = DateTime.now();
   // Not held up by a board that's slow to connect, either
   Future.delayed(splashAtMost, () => appStarted.value = true);
@@ -114,7 +123,15 @@ class DroneLabApp extends StatelessWidget {
       theme: Kc.theme(),
       darkTheme: Kc.theme(),
       themeMode: ThemeMode.dark,
-      builder: (context, child) => FocusOutline(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => FocusOutline(
+          child: EstimStopOverlay(
+              changes: comm,
+              listen: () => Listenable.merge([comm.phoneToys, if (comm.phoneEstim != null) comm.phoneEstim!]),
+              active: () => comm.stopActive,
+              locked: () => comm.stopLocked,
+              stop: comm.stopEverything,
+              allow: comm.allowCommands,
+              child: child ?? const SizedBox.shrink())),
       home: WithForegroundTask(child: Splash(child: HomePage(comm: comm))),
     );
   }

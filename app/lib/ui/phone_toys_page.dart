@@ -67,8 +67,8 @@ class _PhoneToysPageState extends State<PhoneToysPage> {
 
   void _stop() {
     setState(() => _levels.fillRange(0, _levels.length, 0));
-    _toys.apply(OthersCommand.stopAll().what);
-    _toys.stopAll();
+    // STOP is for every toy, the box too, and holds commands until they're allowed
+    widget.comm.stopEverything();
   }
 
   Widget _toyPanel(Toy t) {

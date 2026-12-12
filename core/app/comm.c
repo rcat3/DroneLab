@@ -169,7 +169,16 @@
 #define MIC_PHONE           0x01
 #define MIC_SENDING         0x02    // the phone's mic is sending, for the screen
 #define MIC_REFUSED         0x04    // the phone's talking was refused just now, for the screen
+#define MIC_BUTTON_STOP     0x08    // the talk button is E-stim's STOP: it doesn't talk, and tells the phone it's pressed
+#define MIC_BUTTON_LEARN    0x10    // the phone is learning which key is STOP: no key talks
+//                                     with 4 more bytes (little-endian): the key that is STOP, 0 for any of them,
+//                                     and 4 more: the key that talks, 0 for any of them
+#define MSG_BUTTON          0x20    // both ways: the remote button. From the phone: 1 pair, 2 cancel, 3 forget.
+//                                     To the phone: its state (talk_button_state_t), then its name
 #define MSG_TALK_HELD       0x18    // to the phone: the wearer's talk button, or the screen, held or let go
+#define TALK_HELD_MIC       0x01    //   held, for the phone's mic to talk
+#define TALK_HELD_BUTTON    0x02    //   the talk button is down, as a STOP (MIC_BUTTON_STOP)
+//                                     with 4 more bytes while a key is down: which key it is
 #define PHONE_VOICE_QUEUE   32      // of them, waiting for the encoder task: big enough to go in PSRAM
 #define PHONE_VOICE_MAX     160     // the longest Opus packet direct comms sends
 #define PAIR_ENTRY          (OTHERS_KEY_LEN + DIRECT_KEY_LEN)
@@ -291,6 +300,12 @@ static volatile bool phone_talk;
 // and there's no voice mode. Back to the board's own once the phone's gone.
 static volatile bool phone_mic;
 static volatile bool phone_mic_sending;
+// The talk button is the phone's E-stim STOP, as the phone's said: it doesn't talk
+static volatile bool button_stop;
+static bool button_sent;                // the phone's been told the button's state
+static volatile bool button_learn;      // the phone is learning which key is STOP
+static volatile uint32_t button_stop_key;   // which key it is; 0: any of them
+static volatile uint32_t button_talk_key;   // which key talks; 0: any of them
 static volatile bool sending;
 
 /* The voice effect runs the comm channel's own effect, if it has one, only
@@ -538,6 +553,35 @@ static void send_talked(uint8_t what, uint8_t flags)
     send_retrying(msg, sizeof(msg));
 }
 
+// Whether a key is E-stim's STOP, as the phone's chosen: the one it named, or with none named every key but the one
+// that talks
+static bool key_stops(uint32_t key)
+{
+    if (!button_stop)
+    {
+        return false;
+    }
+    if (button_stop_key != 0)
+    {
+        return key == button_stop_key;
+    }
+    return button_talk_key == 0 || key != button_talk_key;
+}
+
+static bool button_is_stop(void)
+{
+    return talk_button_held() && key_stops(talk_button_key());
+}
+
+static bool button_talks(void)
+{
+    if (!talk_button_held() || button_learn || button_is_stop())
+    {
+        return false;
+    }
+    return button_talk_key == 0 || talk_button_key() == button_talk_key;
+}
+
 static bool talking(void)
 {
     // Held for a HiveSight session: the button, voice mode, the screen and the
@@ -548,7 +592,7 @@ static bool talking(void)
         return recording;
     }
     return recording || phone_talk ||
-           (!phone_mic && (screen_talk || talk_button_held() || (mode == COMM_VOICE && voice_heard)));
+           (!phone_mic && (screen_talk || button_talks() || (mode == COMM_VOICE && voice_heard)));
 }
 
 static void encoder_task(void *arg)
@@ -622,7 +666,7 @@ static void encoder_task(void *arg)
             target_t t;
             copy_target(&t);
             route = choose_route(&t);
-            bool by_voice = mode == COMM_VOICE && !screen_talk && !phone_talk && !talk_button_held();
+            bool by_voice = mode == COMM_VOICE && !screen_talk && !phone_talk && !button_talks();
             tx_flags = (uint8_t)((by_voice ? TALKED_BY_VOICE : 0) |
                                  (route == ROUTE_DIRECT || route == ROUTE_DIRECT_ALONE ? TALKED_DIRECT : 0) |
                                  (t.to == COMM_TO_PERSON ? TALKED_ALONE : 0));
@@ -1595,6 +1639,11 @@ static void forget_phone(void)
     held = false;           // nor held quiet
     phone_mic = false;      // and the board's own mic talks again
     phone_mic_sending = false;
+    button_stop = false;    // and its talk button talks
+    button_learn = false;
+    button_stop_key = 0;
+    button_talk_key = 0;
+    button_sent = false;    // the next phone is told about the button again
     if (recording)
     {
         set_recording(false, false, false, -1, false);  // nor recording
@@ -2246,6 +2295,12 @@ void comm_poll(uint32_t now_ms)
         {
             phone_mic = (msg[1] & MIC_PHONE) != 0;
             phone_mic_sending = phone_mic && (msg[1] & MIC_SENDING) != 0;
+            button_stop = (msg[1] & MIC_BUTTON_STOP) != 0;
+            button_learn = (msg[1] & MIC_BUTTON_LEARN) != 0;
+            button_stop_key = len >= 6 ? (uint32_t)msg[2] | ((uint32_t)msg[3] << 8) | ((uint32_t)msg[4] << 16) |
+                                         ((uint32_t)msg[5] << 24) : 0;
+            button_talk_key = len >= 10 ? (uint32_t)msg[6] | ((uint32_t)msg[7] << 8) | ((uint32_t)msg[8] << 16) |
+                                          ((uint32_t)msg[9] << 24) : 0;
             if (phone_mic && (msg[1] & MIC_REFUSED))
             {
                 __atomic_store_n(&refused_ms, rcat_hal_millis() | 1, __ATOMIC_RELEASE);
@@ -2255,6 +2310,23 @@ void comm_poll(uint32_t now_ms)
         {
             // The phone's mic records: the speaker's effect to match, alone
             hold_preset(msg[1] != 0 && len >= 4 ? msg[3] : -1);
+        }
+        else if (msg[0] == MSG_BUTTON && len >= 2)
+        {
+            // Pairing the remote from the phone: the unit's own page does the same
+            if (msg[1] == 1)
+            {
+                talk_button_pair();
+            }
+            else if (msg[1] == 2)
+            {
+                talk_button_cancel();
+            }
+            else if (msg[1] == 3)
+            {
+                talk_button_forget();
+            }
+            button_sent = false;
         }
         else if (msg[0] == MSG_HOLD && len >= 2)
         {
@@ -2277,16 +2349,42 @@ void comm_poll(uint32_t now_ms)
     }
     merge_hearing();
     // The talk button or the screen, held or let go, for the phone's mic to
-    // talk: each change, and again every second while held, in case one's lost
-    static bool held_sent;
+    // talk, and the button down while it's the phone's STOP: each change, and
+    // again every second while held, in case one's lost
+    static uint8_t held_sent;
+    static uint32_t key_sent;
     static uint32_t held_sent_ms;
-    bool held = phone_mic && (screen_talk || talk_button_held());
-    if (held != held_sent || (held && now_ms - held_sent_ms >= 1000))
+    uint8_t held = (uint8_t)((phone_mic && (screen_talk || button_talks()) ? TALK_HELD_MIC : 0) |
+                             (button_is_stop() ? TALK_HELD_BUTTON : 0));
+    uint32_t key = talk_button_held() ? talk_button_key() : 0;
+    if (held != held_sent || key != key_sent || ((held || key) && now_ms - held_sent_ms >= 1000))
     {
-        uint8_t out[2] = { MSG_TALK_HELD, held ? 1 : 0 };
-        send_retrying(out, sizeof(out));
+        uint8_t out[6] = { MSG_TALK_HELD, held, (uint8_t)key, (uint8_t)(key >> 8), (uint8_t)(key >> 16),
+                           (uint8_t)(key >> 24) };
+        send_retrying(out, key ? sizeof(out) : 2);
         held_sent = held;
+        key_sent = key;
         held_sent_ms = now_ms;
+    }
+    // The remote button's state, for the phone's page: pairing goes on here, and the phone hears each change
+    talk_button_poll(now_ms);
+    {
+        static uint8_t state_sent;
+        static char name_sent[SETTINGS_BUTTON_NAME_LEN];
+        uint8_t state = (uint8_t)talk_button_state();
+        const char *name = talk_button_name();
+        if (!button_sent || state != state_sent || strcmp(name, name_sent) != 0)
+        {
+            uint8_t out[2 + SETTINGS_BUTTON_NAME_LEN] = { MSG_BUTTON, state };
+            size_t n = strnlen(name, SETTINGS_BUTTON_NAME_LEN - 1);
+            memcpy(out + 2, name, n);
+            if (send_retrying(out, 2 + n))
+            {
+                button_sent = true;
+                state_sent = state;
+                snprintf(name_sent, sizeof(name_sent), "%s", name);
+            }
+        }
     }
     update_result_t installed;
     if (updater_app_outcome(&installed))

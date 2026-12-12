@@ -346,6 +346,10 @@ rcat_hal_ble_button_state_t rcat_hal_ble_button_state(void);
  * held. Safe to call from any task. */
 uint32_t rcat_hal_ble_button_held(void);
 
+/* Which key is down, as a number that is the same each time that key is
+ * pressed (never 0), or 0 when nothing's held. Safe to call from any task. */
+uint32_t rcat_hal_ble_button_key(void);
+
 /*
  * Bluetooth LE, as a peripheral that one phone connects to, alongside the
  * central links above. The board offers one service with two

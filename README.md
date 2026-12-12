@@ -105,6 +105,15 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 </td>
 </tr>
 <tr>
+<td width="190" align="center"><a href="docs/features/e-stim.md"><img src="docs/images/app/estim_find_limits.png" width="170" alt="Finding your limits: a step button, I FEEL IT and THIS IS MY LIMIT for each channel"></a></td>
+<td>
+<h3>HiveMind Control for E-stim</h3>
+<p><i>Experimental.</i>  Your phone can run a DG-LAB Coyote 3 e-stim box, with or without a display unit, and the drones you allow can play it from theirs, wherever they are.  You set your own limits each time: the lowest you feel and the most you'd ever want.  Everything others send is only a share of that range, so nothing can go past your limit, and it climbs at the rate you chose, never in a jump.  It's off until you allow someone, and never open to everyone.  Eleven presets, modeled on the MK-312BT's modes, and a STOP that is always in reach.</p>
+<p>The Coyote 3 is tested.  Other boxes aren't supported yet.  E-stim can hurt you if it's used carelessly, and some people must not use it at all: the app makes you read the <a href="docs/app/e-stim-safety.md">safety notes</a> before you set it up, and so should you.</p>
+<p><a href="docs/features/e-stim.md">HiveMind Control for E-stim →</a></p>
+</td>
+</tr>
+<tr>
 <td width="190" align="center"><a href="docs/features/images.md"><img src="docs/images/screens/images_katcorp.png" width="170" alt="The KatCorp logo on the display"></a></td>
 <td>
 <h3>Images</h3>
@@ -229,4 +238,4 @@ KatCorp is fictional and is not a real company.  DroneLab is a hobby project by 
 
 ¹ MSA and Millennium are trademarks of MSA Safety Incorporated.  DroneLab is an independent project.  It isn't made, licensed, approved, sponsored or endorsed by MSA, and its housings aren't MSA products, parts or accessories.  The name is used only to say which mask's voice port the housings are made to fit: "compatible" means that, and nothing more.
 
-**Not protective equipment.**  Fitting DroneLab puts a 3D printed part in the mask's voice port, so a mask with it fitted is a costume, not a respirator: don't rely on it for protection from anything.  Likewise, Waveshare, Lovense, WeVibe, Magic Motion, Kiiroo, Mumble and the other product and company names here are trademarks of their owners.  They're used only to say what the project is built on or works with, and none of those companies makes, sponsors or endorses DroneLab.
+**Not protective equipment.**  Fitting DroneLab puts a 3D printed part in the mask's voice port, so a mask with it fitted is a costume, not a respirator: don't rely on it for protection from anything.  Likewise, Waveshare, DG-LAB, Lovense, WeVibe, Magic Motion, Kiiroo, Mumble and the other product and company names here are trademarks of their owners.  They're used only to say what the project is built on or works with, and none of those companies makes, sponsors or endorses DroneLab.

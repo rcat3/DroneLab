@@ -33,7 +33,9 @@ class EstimInbox {
             everyone: scope == OthersCommand.scopeEveryone,
             channel: scope == OthersCommand.scopeChannel) ==
         Decision.taken;
-    if (done) estim()?.apply(what);
+    final e = estim();
+    if (done && e != null && e.rejects(what)) return false;   // the wearer stopped: not until they allow it
+    if (done) e?.apply(what);
     return done;
   }
 }

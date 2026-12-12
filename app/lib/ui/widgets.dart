@@ -297,7 +297,9 @@ class SignalBars extends StatelessWidget {
 class StopBar extends StatelessWidget {
   final VoidCallback? onPressed;
   final String label;
-  const StopBar({super.key, required this.onPressed, this.label = 'STOP'});
+  final IconData icon;
+  final Color color;   // while enabled
+  const StopBar({super.key, required this.onPressed, this.label = 'STOP', this.icon = Icons.stop_rounded, this.color = Kc.red});
 
   @override
   Widget build(BuildContext context) {
@@ -307,15 +309,15 @@ class StopBar extends StatelessWidget {
         height: 64,
         child: FilledButton.icon(
           style: ButtonStyle(
-            backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.line : Kc.red),
-            foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.dim : Colors.white),
+            backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.line : color),
+            foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.dim : (color == Kc.red ? Colors.white : Colors.black)),
             shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14)))),
             elevation: const WidgetStatePropertyAll(0),
             shadowColor: const WidgetStatePropertyAll(Colors.transparent),
           ),
           onPressed: onPressed,
-          icon: const Icon(Icons.stop_rounded, size: 32),
-          label: Text(label, style: Kc.term(32, color: onPressed == null ? Kc.dim : Colors.white)),
+          icon: Icon(icon, size: 32),
+          label: Text(label, style: Kc.term(label.length > 12 ? 24 : 32, color: onPressed == null ? Kc.dim : (color == Kc.red ? Colors.white : Colors.black))),
         ),
       ),
     );

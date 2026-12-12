@@ -128,6 +128,45 @@ void main() {
     expect(radio.box.a, 60);
   });
 
+  test("after the wearer's STOP, others' commands are refused until they allow them again", () {
+    rules.rule(RuleClass.estim).policy = Policy.ask;
+    allow('aa');
+    expect(inbox.take('aa', 1, OthersCommand.scopeOne, set(100, 100)), true);
+    run(30000);
+    expect(radio.box.a, 60);
+    estim.stopByWearer();
+    run(500);
+    expect(radio.box.a, 0);
+    expect(estim.locked, true);
+    expect(inbox.take('aa', 2, OthersCommand.scopeOne, set(100, 100)), false, reason: 'refused, and said so');
+    run(30000);
+    expect(radio.box.a, 0, reason: 'a few seconds later or a long while: still off');
+    expect(inbox.take('aa', 3, OthersCommand.scopeOne, stop), true, reason: 'a stop still goes through');
+    estim.allow();
+    expect(estim.locked, false);
+    expect(inbox.take('aa', 4, OthersCommand.scopeOne, set(100, 100)), true);
+    run(1500);
+    expect(radio.box.a, lessThan(45), reason: "the sender's screen may show full: it comes up from 0, not at the ramp limit");
+    run(30000);
+    expect(radio.box.a, 60);
+  });
+
+  test('a STOP before anything has played locks nothing', () {
+    estim.stopByWearer();
+    expect(estim.locked, false);
+    rules.rule(RuleClass.estim).policy = Policy.ask;
+    allow('aa');
+    expect(inbox.take('aa', 1, OthersCommand.scopeOne, set(100, 100)), true);
+  });
+
+  test("someone else's stop does not lock the wearer out", () {
+    rules.rule(RuleClass.estim).policy = Policy.ask;
+    allow('aa');
+    expect(inbox.take('aa', 1, OthersCommand.scopeOne, stop), true);
+    expect(estim.locked, false);
+    expect(inbox.take('aa', 2, OthersCommand.scopeOne, set(50, 50)), true);
+  });
+
   group('what others are told', () {
     test('E-stim is offered, by asking, only while ready and on', () {
       expect(Capabilities.withEstim(null, ready: false, on: true), isNull);

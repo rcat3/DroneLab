@@ -27,4 +27,11 @@ class ControlsTest {
         assertEquals(setOf(30), m.getValue(ButtonIntent.CONFIRM))
         assertTrue(Controls.reserved(KeyEvent.KEYCODE_HOME))
     }
+
+    @Test fun stopHasNoButtonUntilOneIsPicked() {
+        assertEquals(emptySet<Int>(), Controls.parse(null).getValue(ButtonIntent.STOP))
+        val m = Controls.parse(Controls.toJson(Controls.defaults + (ButtonIntent.STOP to setOf(KeyEvent.KEYCODE_BUTTON_SELECT))))
+        assertEquals(setOf(KeyEvent.KEYCODE_BUTTON_SELECT), m.getValue(ButtonIntent.STOP))
+        assertEquals(0, Controls.menuKey(ButtonIntent.STOP))
+    }
 }
