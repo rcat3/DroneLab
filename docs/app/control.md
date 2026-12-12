@@ -20,7 +20,7 @@ The **Control** button on someone's card, from the [Voice](voice.md#whos-there) 
 
 ## Toys
 
-Picking **Vibe** opens *Toys*.  Along the top are the classes of toy: **VIBE** and **E-STIM** (grayed out unless they've set it up), with *MACHINE* grayed out until it comes.  Below them is **STOP**, always in reach: it stops everything on their toys at once, levels, patterns and reactions, and says *STOPPED* once it's gone.
+Picking **Vibe** opens *Toys*.  Along the top are the classes of toy: **VIBE** and **E-STIM** (grayed out unless they've set it up), with *MACHINE* grayed out until it comes.  Below them is **STOP**, always in reach: it stops everything on their toys at once, vibes and E-stim, levels, patterns and reactions, and says *STOPPED* once it's gone.  On your own toys it's your STOP: it also holds commands off until you allow them, and turns into **TAP TO ALLOW** (see [Who can control your toys](#who-can-control-your-toys)).
 
 Vibe toys are run by **channel**, **V1** to **V6**, not by toy.  Each person chooses which of their own toys' outputs follow which channel (in their [Setup: Pairing and Mapping](#setup-pairing-and-mapping)), so V1 may be a vibrator for one person and a rotator for another, and everyone in a channel takes the same commands whatever toys they have.  V1 to V4 show to start with; **More channels** shows V5 and V6.  For one person, the app knows which channels their toys follow: those with nothing on them are grayed out, and V5 and V6 show by themselves if they use them.
 
@@ -45,7 +45,7 @@ Picking **E-stim** opens the same *Toys* page on its **E-STIM** tab, for someone
 - **A** and **B**: buttons for each channel, **−5 −1 +1 +5**, from 0 to 100 %.  There's no slider to slip on: one press is one step.  The level climbs at the rate they chose, so a high level takes a moment to arrive.
 - **PRESET**: the shape that plays: *Waves*, *Stroke*, *Climb*, *Combo*, *Intense*, *Rhythm*, *Toggle*, *Orgasm*, *Random 1*, *Random 2* and *Torment*, the same set the MK-312 box has, though they won't feel identical on a Coyote.  The presets run on their phone, so they play the same whatever you send them with.
 - **EFFECT**: the preset's speed, like turning the MK-312's multi-adjust dial clockwise: more is faster, and it rests at 128 (0 to 255).  Buttons again, **−10 −1 +1 +10**, as a slider is hard to set exactly.
-- **STOP** sets both channels to 0 and stops the pulses at once.  On the Vibe tab, STOP also stops their e-stim if they have it, and it is sent again a moment later in case the first was lost.
+- **STOP** is the same one on both tabs: it sets both channels to 0, stops the pulses and stops their vibes too, and is sent again a moment later in case the first was lost.  On your own toys, if the E-stim box isn't connected or your limits aren't set, a notice at the top says so, with **CONNECT** or **SET LIMITS** to take you to Setup → E-stim.
 
 Changing the preset cuts the old one at once, and the new one fades in over a couple of seconds.  Changes go out as you press, at most every third of a second, and again a moment after the last.  What you set stays on their box until it's changed or stopped.  They're noted in your conversation like the other commands: *set your e-stim to 40 % and 40 %*.  E-stim goes **over the server only**: their unit knows nothing of it, so it works with or without a unit, but not over direct mode.
 
