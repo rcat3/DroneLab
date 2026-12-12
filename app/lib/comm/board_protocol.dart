@@ -812,6 +812,12 @@ class OthersCommand {
   static const estimStop = 0x50;
   static const estimSet = 0x51;
 
+  /// Sharing the toys (0x58 to 0x5F), between apps only, never a unit's: a sender's watch of the wearer's toys
+  /// (and its keepalive, and leaving), and what the wearer's app tells its watchers (toys/share_messages.dart).
+  static const shareWatch = 0x58;
+  static const shareState = 0x59;
+  static const shareAccess = 0x5A;
+
   /// A picture's from: one sent, by its SHA-256, or one built into the
   /// firmware, by its name.
   static const pictureSent = 0, pictureBuiltIn = 1;
@@ -887,6 +893,9 @@ class OthersCommand {
   /// signature.
   static List<int> signedPart(List<int> context, List<int> body) =>
       [...utf8.encode(_signedPrefix), ...context, ...body];
+
+  /// A sharing message's bytes (toys/share_messages.dart), as they go.
+  static OthersCommand sharing(List<int> what) => _make(what);
 
   /// Stop every channel, and any reaction.
   static OthersCommand stopAll() => _make([vibeStop]);
