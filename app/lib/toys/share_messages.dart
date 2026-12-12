@@ -1,0 +1,114 @@
+/// The messages that share the wearer's toys' state with the senders watching them (0x58, 0x59, 0x5A: see
+/// docs/development/shared-toy-control.md). All are signed commands to one person, so a receiver knows whose they
+/// are. Each class (Capabilities.vibe, estim) has its own revision, which goes up at every change.
+library;
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import '../comm/board_protocol.dart';
+import 'arbiter.dart';
+
+/// A sender's watch: for each class, the revision it has. No classes means it has left. Sent when a page opens and
+/// every [watchEvery] after: a receiver forgets a watcher after [Arbiter.graceMs] without one.
+class ShareWatch {
+  final Map<int, int> have;
+  const ShareWatch(this.have);
+
+  static const watchEvery = Duration(seconds: 30);
+
+  Uint8List encode() => Uint8List.fromList([
+        OthersCommand.shareWatch,
+        have.length,
+        for (final e in have.entries) ...[e.key, ..._u32(e.value)],
+      ]);
+
+  static ShareWatch? parse(Uint8List what) {
+    if (what.length < 2 || what[0] != OthersCommand.shareWatch) return null;
+    final n = what[1];
+    if (what.length < 2 + n * 5) return null;
+    return ShareWatch({for (var i = 0; i < n; i++) what[2 + i * 5]: _read32(what, 3 + i * 5)});
+  }
+}
+
+/// What the toys of a class are doing: [body] is the class's own (an E-stim set's levels, preset and effect; the Vibe sets
+/// last applied), as [ShareHost] keeps it. [echo]: the receiver is only passing the revision on to the sender
+/// of the change, who knows what it set; the body is empty.
+class ShareState {
+  final int cls, rev;
+  final bool snapshot, echo;
+  final Uint8List body;
+  const ShareState(this.cls, this.rev, this.body, {this.snapshot = false, this.echo = false});
+
+  Uint8List encode() => Uint8List.fromList([
+        OthersCommand.shareState,
+        cls,
+        ..._u32(rev),
+        (snapshot ? 1 : 0) | (echo ? 2 : 0),
+        if (!echo) ...body,
+      ]);
+
+  static ShareState? parse(Uint8List what) {
+    if (what.length < 7 || what[0] != OthersCommand.shareState) return null;
+    final flags = what[6];
+    return ShareState(what[1], _read32(what, 2), Uint8List.fromList(what.sublist(7)),
+        snapshot: flags & 1 != 0, echo: flags & 2 != 0);
+  }
+}
+
+/// Who may send, and who does: a watcher's own [standing], and the names of those holding turns.
+class ShareAccess {
+  final int cls, rev;
+  final Standing standing;
+  final List<String> holders;
+  const ShareAccess(this.cls, this.rev, this.standing, this.holders);
+
+  static const nameMax = 15;
+
+  Uint8List encode() {
+    final names = [for (final h in holders.take(8)) _cutName(h)];
+    return Uint8List.fromList([
+      OthersCommand.shareAccess,
+      cls,
+      ..._u32(rev),
+      standing.index,
+      names.length,
+      for (final n in names) ...[n.length, ...n],
+    ]);
+  }
+
+  static ShareAccess? parse(Uint8List what) {
+    if (what.length < 8 || what[0] != OthersCommand.shareAccess) return null;
+    if (what[6] >= Standing.values.length) return null;
+    final n = what[7];
+    var at = 8;
+    final names = <String>[];
+    for (var i = 0; i < n; i++) {
+      if (at >= what.length || at + 1 + what[at] > what.length) return null;
+      names.add(utf8.decode(what.sublist(at + 1, at + 1 + what[at]), allowMalformed: true));
+      at += 1 + what[at];
+    }
+    return ShareAccess(what[1], _read32(what, 2), Standing.values[what[6]], names);
+  }
+
+  static List<int> _cutName(String s) {
+    var b = utf8.encode(s);
+    if (b.length > nameMax) {
+      var n = nameMax;
+      while (n > 0 && (b[n] & 0xC0) == 0x80) {
+        n--;
+      }
+      b = b.sublist(0, n);
+    }
+    return b;
+  }
+}
+
+/// Whether revision [a] is newer than [b], counted round the 32 bits.
+bool revNewer(int a, int b) {
+  final d = (a - b) & 0xFFFFFFFF;
+  return d != 0 && d < 0x80000000;
+}
+
+List<int> _u32(int v) => [v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF];
+int _read32(Uint8List b, int at) => b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24);
