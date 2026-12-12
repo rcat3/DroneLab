@@ -687,8 +687,8 @@ class CommandLogPage extends StatelessWidget {
 }
 
 
-/// How senders take turns with one class of toy, or with all of them (HiveRules.sharing): who can send at once, for
-/// how long, and what a STOP from others does.
+/// How senders take turns with one class of toy, or with all of them (HiveRules.sharing): who has control when
+/// several people send, for how long, and what a STOP from others does.
 class _TakingTurns extends StatelessWidget {
   final CommController comm;
   final int cls;
@@ -696,9 +696,16 @@ class _TakingTurns extends StatelessWidget {
   const _TakingTurns({required this.comm, required this.cls, required this.name});
 
   static const _modes = {
-    TurnMode.open: 'Anyone at once',
-    TurnMode.leave: 'Until they leave the page',
-    TurnMode.timed: 'For a time after their last command',
+    TurnMode.open: 'Everyone at once',
+    TurnMode.leave: 'One at a time, until they leave',
+    TurnMode.timed: 'One at a time, for a set time',
+  };
+
+  static const _modeHelp = {
+    TurnMode.open: 'Everyone you allow can send whenever they like. The last command wins.',
+    TurnMode.leave: 'The first person to send has control until they close the controls. Others wait.',
+    TurnMode.timed: 'The first person to send has control until they have sent nothing for the time below. '
+        'Others wait.',
   };
 
   @override
@@ -714,14 +721,20 @@ class _TakingTurns extends StatelessWidget {
           perms.rulesChanged();
         }
 
+        Widget label(String text) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+            );
+
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SectionHeader(sharing.oneRule ? 'Taking turns, for everything' : 'Taking turns, $name'),
+          SectionHeader(sharing.oneRule ? 'Taking turns, all toys' : 'Taking turns, $name'),
           Panel(children: [
             PanelRow(
               key: const ValueKey('turns-one-rule'),
-              title: 'Same rule for everything',
-              subtitle: 'On: one rule and one set of turns for every kind. Whoever has a turn controls all of them, '
-                  'and everyone else is locked out of all of them.',
+              title: 'One rule for all toys',
+              subtitle: sharing.oneRule
+                  ? 'This rule covers every kind of toy. Whoever has control has it of all of them.'
+                  : 'Off: each kind of toy has its own rule. Turn on to use one rule for all of them.',
               trailing: [
                 Switch(
                   value: sharing.oneRule,
@@ -732,60 +745,62 @@ class _TakingTurns extends StatelessWidget {
                 ),
               ],
             ),
-            PanelRow(
-              title: 'Who can send',
-              trailing: [
-                DropdownButton<TurnMode>(
-                  key: const ValueKey('turns-mode'),
-                  value: rule.mode,
-                  underline: const SizedBox.shrink(),
-                  items: [for (final e in _modes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                  onChanged: (m) => changed(() => rule.mode = m ?? rule.mode),
-                ),
-              ],
+            label('When several people send'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: DropdownButton<TurnMode>(
+                key: const ValueKey('turns-mode'),
+                isExpanded: true,
+                value: rule.mode,
+                items: [for (final e in _modes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                onChanged: (m) => changed(() => rule.mode = m ?? rule.mode),
+              ),
             ),
-            if (rule.mode == TurnMode.timed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(_modeHelp[rule.mode]!, style: _small),
+            ),
+            if (rule.mode == TurnMode.timed) ...[
+              label('Control ends after they send nothing for'),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const Text('Seconds after their last command', style: _small),
-                  const SizedBox(height: 6),
-                  StepButtons(
-                    keyPrefix: 'turns-seconds',
-                    value: rule.seconds,
-                    max: TurnRule.secondsMax,
-                    unit: ' s',
-                    big: 10,
-                    onChanged: (v) => changed(() => rule.seconds = v.clamp(TurnRule.secondsMin, TurnRule.secondsMax)),
-                  ),
-                ]),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: StepButtons(
+                  keyPrefix: 'turns-seconds',
+                  value: rule.seconds,
+                  max: TurnRule.secondsMax,
+                  unit: ' s',
+                  big: 10,
+                  onChanged: (v) => changed(() => rule.seconds = v.clamp(TurnRule.secondsMin, TurnRule.secondsMax)),
+                ),
               ),
-            if (rule.mode != TurnMode.open)
+            ],
+            if (rule.mode != TurnMode.open) ...[
+              label('How many people can have control at once'),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const Text('How many at once', style: _small),
-                  const SizedBox(height: 6),
-                  StepButtons(
-                    keyPrefix: 'turns-senders',
-                    value: rule.senders,
-                    max: TurnRule.sendersMax,
-                    fives: false,
-                    onChanged: (v) => changed(() => rule.senders = v.clamp(1, TurnRule.sendersMax)),
-                  ),
-                ]),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: StepButtons(
+                  keyPrefix: 'turns-senders',
+                  value: rule.senders,
+                  max: TurnRule.sendersMax,
+                  fives: false,
+                  onChanged: (v) => changed(() => rule.senders = v.clamp(1, TurnRule.sendersMax)),
+                ),
               ),
+            ],
             PanelRow(
               key: const ValueKey('turns-stop-others'),
-              title: 'A STOP from anyone allowed stops everything',
-              subtitle: "It doesn't take their turn or lock them out. Off: a STOP from someone without a turn is ignored.",
+              title: 'Anyone you allow can STOP',
+              subtitle: sharing.stopFromOthers
+                  ? 'Their STOP stops every kind of toy, even if someone else has control. It does not end '
+                      "anyone's turn."
+                  : 'Only someone who has control can STOP. A STOP from anyone else is ignored.',
               trailing: [
                 Switch(value: sharing.stopFromOthers, onChanged: (on) => changed(() => sharing.stopFromOthers = on)),
               ],
             ),
           ]),
-          _note('Someone holding a turn keeps it until it ends; the others are locked out and see who is in control. '
-              'Your own STOP ends every turn.'),
+          _note('People who are waiting see who has control. Your own STOP ends every turn, and nothing plays '
+              'until you tap Allow.'),
         ]);
       },
     );
