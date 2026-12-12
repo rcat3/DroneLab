@@ -3419,6 +3419,24 @@ class CommController extends ChangeNotifier {
     _toServer(m, newCommand(OthersCommand.sharing(what)).withScope(OthersCommand.scopeOne), [u.session], theirKey: key);
   }
 
+  /// End [keyHex]'s turns now, and stop what they set in the classes they held. Returns whether they held any.
+  bool endTurn(String keyHex) {
+    final held = arbiter.remove(keyHex);
+    if (held.isEmpty) return false;
+    if (held.contains(Capabilities.estim)) {
+      phoneEstim?.stopAll();
+      shareHost.record(Capabilities.estim,
+          ShareHost.estimBody(shareHost.body(Capabilities.estim), Uint8List.fromList([OthersCommand.estimStop])));
+    }
+    if (held.contains(Capabilities.vibe) && board.state != BoardState.connected) {
+      phoneToys.apply(Uint8List.fromList([OthersCommand.vibeStop]));
+      shareHost.record(Capabilities.vibe, Uint8List(0));
+    }
+    shareHost.tick();
+    notifyListeners();
+    return true;
+  }
+
   final Map<String, int> _shareCounters = {};
 
   /// A sharing message from [who], on the server: a watch is ours to answer; state and access are the wearer's, for a
