@@ -54,8 +54,8 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   Permissions, forgets them, and the next time asks again.
 - **Control page, E-STIM tab** (`ui/control_page.dart`): step buttons for each channel's level (−5 −1 +1 +5; a share of the wearer's range, 0 to
   100), the preset chips (those with an MK-312 mode number) and the effect's step buttons (−10 −1 +1 +10).  Sent on each press, no more
-  often than every 300 ms, and again 1.5 s after.  STOP on the E-stim tab sends 0x50; STOP on the Vibe tab also
-  sends it when the person advertises E-stim.
+  often than every 300 ms, and again 1.5 s after.  STOP is one button for both tabs: it sends the Vibe stop, and 0x50 when the person advertises E-stim. On the phone's
+  own toys it is `CommController.stopEverything()`.
 - **Permissions**: E-stim is a kind like the others, except that it has no ANYONE choice.
 
 ## The presets come from the MK-312BT

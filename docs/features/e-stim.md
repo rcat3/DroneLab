@@ -16,7 +16,7 @@ E-stim sends small electrical pulses through pads on your skin.  With DroneLab, 
 - **Eleven presets**, the shapes that play: *Waves*, *Stroke*, *Climb*, *Combo*, *Intense*, *Rhythm*, *Toggle*, *Orgasm*, *Random 1*, *Random 2* and *Torment*.  They're the names and shapes of the MK-312BT box's modes, copied from measurements of one, so a group sees the same list whichever box someone has.  A Coyote won't feel identical to an MK-312BT: it pulses at 100 Hz at the most (the MK-312 goes to 333), so faster parts of a preset are played at 100 Hz with wider pulses to keep the same strength, and *Toggle* in particular is still being compared.  The presets play on the wearer's phone, so they play the same whoever is sending them.
 - **Effect**, the preset's speed, like the MK-312's multi-adjust dial, set with step buttons (**−10 −1 +1 +10**): more is faster, and it rests at 128.
 - **Feel**, two numbers the Coyote keeps (*Low-rate throb* and *Pulse width*), for smoother or thumpier slow settings.
-- **STOP**, always in reach, which sets both channels to 0 and stops the pulses at once.  While e-stim is playing, a red **STOP** floats over every screen of the app (drag it out of the way), unless the screen already has one.  Changing the preset cuts the old one at once and brings the new one in over a couple of seconds, as the MK-312 does.
+- **STOP**, always in reach, which sets both channels to 0 and stops the pulses at once.  While any of your toys is playing, a red **STOP** floats over every screen of the app (drag it out of the way), unless the screen already has one.  Changing the preset cuts the old one at once and brings the new one in over a couple of seconds, as the MK-312 does.
 - **A STOP of your own**: a button you can press without the screen.  Either the Bluetooth remote paired with your unit as its [talk button](comms.md#the-talk-button), or a gamepad or keyboard-mode remote paired with your phone (Android), the one used for [HiveSight](../hivesight/stories.md#asking-the-viewer).  The remote is paired and its buttons chosen under Setup → Display Unit → General Setup → *Remote button*; the controller's under Setup → E-stim.
 - **STOP stops every toy**, vibes included, wherever it is (the Control page's STOP, the floating one, the unit's remote, a controller) and holds commands off for all of them.
 - **After a STOP, nothing gets in**: commands from other people are refused until you tap to allow them again, on the floating button (it turns into *TAP TO ALLOW*) or on the STOP bar.  Someone sending a STOP doesn't lock you out, and a STOP before anything has played locks nothing.  Holding STOP down for 5 seconds allows commands again, with no need to get the phone out (it buzzes once): on the unit's remote, and on a controller button chosen as STOP.  Allowing starts again from 0: the levels on the Control page are put back to 0, so the next change doesn't jump to where it was.  Someone controlling you from their own phone may still show the old levels, so the first command after you allow comes up gradually from 0 over a couple of seconds, for vibes and E-stim alike.
@@ -43,6 +43,8 @@ E-stim is the strictest kind of control:
 
 ## Playing someone else's
 
+If the box isn't connected, or it's connected but your limits aren't set, the E-stim page on the Control page says so at the top, with a button that goes straight to Setup → E-stim (**CONNECT** or **SET LIMITS**).
+
 From a conversation with them, tap the HiveMind Control button, then **E-stim**: buttons for each channel (**−5 −1 +1 +5**), the preset, the effect, and **STOP**.  See [HiveMind Control](../app/control.md#e-stim).  It goes over the server only, so it doesn't work over direct mode, and it needs them to have the app running with their box connected.
 
 ## What's tested
@@ -54,5 +56,3 @@ From a conversation with them, tap the HiveMind Control button, then **E-stim**:
 None of this is made, supported or endorsed by DG-LAB.  Firmware updates on a box could change how it responds.
 
 For how it's put together, see [E-stim: presets, engine and the Coyote 3](../development/e-stim.md).
-
-If the box isn't connected, or it's connected but your limits aren't set, the E-stim page on the Control page says so at the top, with a button that goes straight to Setup → E-stim (**CONNECT** or **SET LIMITS**).
