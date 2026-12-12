@@ -118,7 +118,15 @@ class _ToysPageState extends State<ToysPage> {
   final Map<int, Timer> _dragLater = {};  // a level held back while dragged, by the channels
 
   @override
+  void initState() {
+    super.initState();
+    _stopEpoch = comm.stopEpoch;
+    comm.addListener(_onComm);
+  }
+
+  @override
   void dispose() {
+    comm.removeListener(_onComm);
     for (final t in [..._again.values, ..._dragLater.values]) {
       t.cancel();
     }
@@ -214,7 +222,8 @@ class _ToysPageState extends State<ToysPage> {
     }
   }
 
-  void _stop() {
+  /// The levels on this screen back to 0, with nothing playing: nothing is sent.
+  void _clearLevels() {
     setState(() {
       _levels.fillRange(0, _levels.length, 0);
       for (final g in _groups) {
@@ -228,13 +237,30 @@ class _ToysPageState extends State<ToysPage> {
       t.cancel();
     }
     _again.clear();
-    _send(OthersCommand.stopAll());
-    if (_own) comm.phoneToys.stopAll();
-    if (!_own) comm.setPlayingPatterns(widget.target!, const []);
-    // STOP is for every toy they have
-    if (_own ? _boxReady : (_caps?.has(Capabilities.estim) ?? false)) _estim.stop();
+    _estim.reset();
   }
 
+  /// STOP stops every toy they have, vibes and E-stim alike.
+  void _stop() {
+    _clearLevels();
+    if (_own) {
+      // Ours: the same STOP as the floating one and the buttons, which also holds commands until allowed
+      comm.stopEverything();
+      return;
+    }
+    _send(OthersCommand.stopAll());
+    comm.setPlayingPatterns(widget.target!, const []);
+    if (_caps?.has(Capabilities.estim) ?? false) _estim.stop();
+  }
+
+  /// Our own STOP or allow was pressed somewhere else (the floating button, a remote): the levels here go to 0 too,
+  /// so the next change starts from nothing.
+  int _stopEpoch = 0;
+  void _onComm() {
+    if (comm.stopEpoch == _stopEpoch) return;
+    _stopEpoch = comm.stopEpoch;
+    if (_own && mounted) _clearLevels();
+  }
 
   /// A level for [mask]'s channels, together.
   void _level(int mask, double v, {required bool done}) {
@@ -695,14 +721,14 @@ class _ToysPageState extends State<ToysPage> {
               // After the wearer's STOP, commands are refused until they tap it again: here, when it's their own box
               HasStopButton(
                 active: _own,
-                child: _own && (comm.phoneEstim?.locked ?? false)
+                child: _own && comm.stopLocked
                     ? StopBar(
-                        onPressed: comm.phoneEstim!.allow,
+                        onPressed: comm.allowCommands,
                         label: 'TAP TO ALLOW',
                         icon: Icons.lock_open_rounded,
                         color: Kc.warn)
                     : StopBar(
-                        onPressed: canSend ? (_class == _ToyClass.estim ? _estim.stop : _stop) : null,
+                        onPressed: canSend ? _stop : null,
                         label: (_class == _ToyClass.estim ? _estim.stopped : _stopped) ? 'STOPPED' : 'STOP'),
               ),
               if (_class == _ToyClass.vibe)

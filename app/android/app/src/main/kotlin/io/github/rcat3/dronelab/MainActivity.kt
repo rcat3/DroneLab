@@ -149,7 +149,7 @@ class MainActivity : FlutterActivity() {
         }
         // The wearer's STOP button for E-stim (Setup → E-stim), any key they've picked: tells Dart
         val controls = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/controls")
-        io.github.rcat3.dronelab.hivesight.Controls.onStop = { runOnUiThread { controls.invokeMethod("estimStop", null) } }
+        io.github.rcat3.dronelab.hivesight.Controls.onStop = { down -> runOnUiThread { controls.invokeMethod("estimStop", down) } }
         val c = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dronelab/media_buttons")
         c.setMethodCallHandler { call, result ->
             when (call.method) {

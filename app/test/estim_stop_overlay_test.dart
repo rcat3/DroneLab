@@ -13,10 +13,15 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'estim_fakes.dart';
 
+class _App extends ChangeNotifier {
+  void ping() => notifyListeners();
+}
+
 void main() {
   final lib = EstimLibrary.parse(File('lib/toys/estim_presets.json').readAsStringSync());
   var now = 1000;
   late PhoneEstim estim;
+  final appChanges = _App();   // stands for the app's controller
   final float = find.byKey(const ValueKey('estim-float'));
 
   setUp(() async {
@@ -32,8 +37,18 @@ void main() {
   });
   tearDown(() => estim.dispose());
 
+  Widget overlay(PhoneEstim? Function() box, Widget child) => EstimStopOverlay(
+        changes: appChanges,
+        listen: () => Listenable.merge([if (box() != null) box()!]),
+        active: () => box()?.active ?? false,
+        locked: () => box()?.locked ?? false,
+        stop: () => box()?.stopByWearer(),
+        allow: () => box()?.allow(),
+        child: child,
+      );
+
   Widget app(Widget body) => MaterialApp(
-        builder: (context, child) => EstimStopOverlay(estim: () => estim, child: child!),
+        builder: (context, child) => overlay(() => estim, child!),
         home: Scaffold(body: body),
       );
 
@@ -60,6 +75,20 @@ void main() {
     await tester.pump();
     expect(estim.locked, false);
     expect(float, findsNothing);
+  });
+
+  testWidgets("it shows even though the box was made after the app's first screen", (tester) async {
+    PhoneEstim? made;
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => overlay(() => made, child!),
+      home: const Scaffold(body: SizedBox()),
+    ));
+    made = estim;
+    appChanges.ping();
+    play();
+    estim.notifyListeners();
+    await tester.pump();
+    expect(float, findsOneWidget);
   });
 
   testWidgets('it can be dragged out of the way', (tester) async {

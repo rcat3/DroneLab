@@ -145,8 +145,18 @@ void main() {
     estim.allow();
     expect(estim.locked, false);
     expect(inbox.take('aa', 4, OthersCommand.scopeOne, set(100, 100)), true);
+    run(1500);
+    expect(radio.box.a, lessThan(45), reason: "the sender's screen may show full: it comes up from 0, not at the ramp limit");
     run(30000);
     expect(radio.box.a, 60);
+  });
+
+  test('a STOP before anything has played locks nothing', () {
+    estim.stopByWearer();
+    expect(estim.locked, false);
+    rules.rule(RuleClass.estim).policy = Policy.ask;
+    allow('aa');
+    expect(inbox.take('aa', 1, OthersCommand.scopeOne, set(100, 100)), true);
   });
 
   test("someone else's stop does not lock the wearer out", () {

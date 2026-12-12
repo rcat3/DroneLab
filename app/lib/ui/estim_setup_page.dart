@@ -95,7 +95,9 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
   void _stop() {
     setState(() => _now.fillRange(0, 2, 0));
     _e?.testStrength(0, 0);
-    _e?.stopAll();
+    // STOP is for every toy, and holds commands until they're allowed
+    final c = widget.comm;
+    c == null ? _e?.stopAll() : c.stopEverything();
   }
 
   void _done() {

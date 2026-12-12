@@ -65,7 +65,7 @@ Picking **Sounds** plays a sound from their unit's speaker: one of your [recordi
 
 ## Who can control your toys
 
-The same works the other way: you choose whose commands your toys take, in [Permissions](permissions.md).  E-stim is stricter: see [Setup: E-stim](#setup-e-stim).  It's **Allowed** to start with, so someone new asks you first, and you accept or decline.  **STOP** on your own unit, or in your Remote tab, stops whatever anyone's set.  A STOP pressed by *you* (on screen, the floating one, or your own button) also locks commands out: the next command from anyone is refused until you tap **TAP TO ALLOW**.
+The same works the other way: you choose whose commands your toys take, in [Permissions](permissions.md).  E-stim is stricter: see [Setup: E-stim](#setup-e-stim).  It's **Allowed** to start with, so someone new asks you first, and you accept or decline.  **STOP** on your own unit, or in your Remote tab, stops whatever anyone's set.  A STOP pressed by *you* (on screen, the floating one, or your own button) stops every toy you have, vibes and E-stim, and also locks commands out: the next command from anyone is refused until you tap **TAP TO ALLOW**, or hold your STOP button for 5 seconds.  Allowing sets every level back to 0.
 
 Which of your toys follow which channel, and what your unit's screen shows, is up to you: see [Setup: Pairing and Mapping](#setup-pairing-and-mapping).
 

@@ -74,7 +74,8 @@ void main(List<String> args) {
   // A button the wearer picked as E-stim's STOP (Setup → E-stim): a gamepad, a keyboard-mode remote, any key
   if (defaultTargetPlatform == TargetPlatform.android) {
     const MethodChannel('dronelab/controls').setMethodCallHandler((call) async {
-      if (call.method == 'estimStop') comm.phoneEstim?.stopByWearer();
+      // A controller's STOP button, down or up (held for 5 seconds, it allows commands again)
+      if (call.method == 'estimStop') comm.stopPressed(call.arguments != false);
     });
   }
   final started = DateTime.now();
@@ -123,7 +124,14 @@ class DroneLabApp extends StatelessWidget {
       darkTheme: Kc.theme(),
       themeMode: ThemeMode.dark,
       builder: (context, child) => FocusOutline(
-          child: EstimStopOverlay(estim: () => comm.phoneEstim, child: child ?? const SizedBox.shrink())),
+          child: EstimStopOverlay(
+              changes: comm,
+              listen: () => Listenable.merge([comm.phoneToys, if (comm.phoneEstim != null) comm.phoneEstim!]),
+              active: () => comm.stopActive,
+              locked: () => comm.stopLocked,
+              stop: comm.stopEverything,
+              allow: comm.allowCommands,
+              child: child ?? const SizedBox.shrink())),
       home: WithForegroundTask(child: Splash(child: HomePage(comm: comm))),
     );
   }

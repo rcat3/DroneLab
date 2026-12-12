@@ -89,6 +89,7 @@ class ToyEngine {
         ..patternKey = null
         ..waitingFor = null;
     }
+    _softMs = -1;
   }
 
   /// A command's bytes: a stop, or a set (a part of a pattern is for the
@@ -143,6 +144,12 @@ class ToyEngine {
 
   /// Advance to [nowMs]: patterns play, and the waiting ones start when
   /// theirs has come, all together.
+  /// How long a soft start takes to come up to the levels set, and how far into it (-1: not soft). After the
+  /// wearer allows commands again, the first one comes up gradually from 0, whatever the sender's screen says.
+  static const softStartMs = 2500;
+  int _softMs = -1;
+  void softStart() => _softMs = 0;
+
   void tick(int nowMs) {
     final dt = _last < 0 ? 0 : nowMs - _last;
     _last = nowMs;
@@ -173,6 +180,17 @@ class ToyEngine {
       ch.patternMs += dt * ch.speed ~/ 100;
       final v = ch.pattern!(ch.row, ch.patternMs);
       ch.out = v <= 0 ? 0 : (v * ch.level + 0.5).floor();
+    }
+    if (_softMs >= 0) {
+      _softMs += dt;
+      final f = (_softMs / softStartMs).clamp(0.0, 1.0);
+      if (f >= 1.0) {
+        _softMs = -1;
+      } else {
+        for (final ch in channels) {
+          ch.out = (ch.out * f).floor();
+        }
+      }
     }
   }
 
