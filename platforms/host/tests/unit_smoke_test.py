@@ -152,6 +152,112 @@ def screen_pixels(link: Link) -> tuple[int, int, bytes]:
     return first["w"], first["h"], b"".join(base64.b64decode(d) for d in pieces)
 
 
+MSG_HEARD, MSG_COMMAND, MSG_RULES = 0x0F, 0x0B, 0x10
+MSG_SHARE, MSG_STOP, MSG_TURNS = 0x20, 0x21, 0x22
+ALICE, BOB = b"A" * 32, b"B" * 32
+_counter = [1000]
+
+
+def command(who: str, key: bytes, what: bytes) -> bytes:
+    """A command from the server, as the phone passes it on (0x0B): to this unit alone, numbered."""
+    _counter[0] += 1
+    header = bytes([3]) + key + _counter[0].to_bytes(6, "little") + bytes([2])
+    return bytes([MSG_COMMAND, 0x01, len(who)]) + who.encode() + header + what
+
+
+def rules_doc() -> bytes:
+    """Every class open to anyone; Vibe is one turn of 60 s, the rest open; STOP from others on."""
+    classes = b"".join(bytes([c, 2, 0, 0]) for c in (1, 2, 3, 6))
+    rule = lambda mode, secs, n: bytes([mode, secs & 255, secs >> 8, n])      # noqa: E731
+    sharing = bytes([2]) + rule(0, 60, 1) + b"".join(
+        bytes([c]) + (rule(2, 60, 1) if c == 2 else rule(0, 60, 1)) for c in (2, 3, 1, 6))
+    sections = [(1, classes), (5, sharing)]
+    return bytes([1, len(sections)]) + b"".join(bytes([i]) + len(b).to_bytes(2, "little") + b for i, b in sections)
+
+
+def drain(link: Link, seconds: float = 0.4) -> list[bytes]:
+    """Everything the unit says for a little while."""
+    got, end = [], time.time() + seconds
+    link.sock.settimeout(0.1)
+    try:
+        while time.time() < end:
+            try:
+                got.append(link.message())
+            except socket.timeout:
+                pass
+    finally:
+        link.sock.settimeout(15.0)
+    return got
+
+
+def turns_scenario(link: Link) -> None:
+    """Taking turns, as the app drives them: the wearer's rules, a sender's watch relayed by the phone, commands
+    from two senders, and the wearer's STOP."""
+    doc = rules_doc()
+    link.send(bytes([MSG_RULES, 3]) + doc)
+    drain(link, 0.3)
+
+    # alice watches Vibe: she is told what it's doing, and that nobody holds a turn
+    link.send(command("alice", ALICE, bytes([0x58, 1, 2, 0, 0, 0, 0])))
+    told = drain(link)
+    shares = [m for m in told if m[0] == MSG_SHARE and m[1:33] == ALICE]
+    state = [m[33:] for m in shares if m[33] == 0x59]
+    access = [m[33:] for m in shares if m[33] == 0x5A]
+    check("a sender's watch is answered with the state, a snapshot",
+          len(state) == 1 and state[0][1] == 2 and state[0][6] & 1, f"{[m.hex() for m in state]}")
+    check("and with who may send: free, nobody holds",
+          len(access) == 1 and access[0][6] == 2 and access[0][7] == 0, f"{[m.hex() for m in access]}")
+
+    def heard_done(msgs: list[bytes]) -> list[bool]:
+        return [bool(m[1] & 0x02) for m in msgs if m[0] == MSG_HEARD]
+
+    vibe_set = bytes([0x41, 1, 5, 100, 0, 0, 0])
+    link.send(command("alice", ALICE, vibe_set))
+    check("a Vibe command from the first sender is done", heard_done(drain(link)) == [True], "")
+    link.send(command("bob", BOB, vibe_set))
+    check("one from a second sender, while the first holds a turn, is not", heard_done(drain(link)) == [False], "")
+    link.send(command("bob", BOB, bytes([0x40])))
+    check("a STOP from the second sender is done: it takes nothing", heard_done(drain(link)) == [True], "")
+    link.send(command("bob", BOB, bytes([0x58, 1, 2, 0, 0, 0, 0])))
+    told = drain(link)
+    access = [m[33:] for m in told if m[0] == MSG_SHARE and m[1:33] == BOB and m[33] == 0x5A]
+    check("the second sender's watch says they're locked out, and by whom",
+          len(access) == 1 and access[0][6] == 3 and b"alice" in access[0], f"{[m.hex() for m in access]}")
+
+    # the wearer's STOP on the phone: every turn ends, and commands stay out until allowed
+    link.send(bytes([MSG_STOP, 1, 1]))
+    told = drain(link)
+    check("the wearer's STOP is told back as on", bytes([MSG_STOP, 1]) in told, f"{[m.hex() for m in told][:6]}")
+    link.send(command("alice", ALICE, vibe_set))
+    check("a command is ignored while it's on", heard_done(drain(link)) == [False], "")
+    link.send(command("bob", BOB, bytes([0x40])))
+    check("a STOP is still done", heard_done(drain(link)) == [True], "")
+    link.send(bytes([MSG_STOP, 2]))
+    told = drain(link)
+    check("allowing is told back as off", bytes([MSG_STOP, 0]) in told, "")
+    link.send(command("bob", BOB, vibe_set))
+    check("and the turns start over: the second sender may take it", heard_done(drain(link)) == [True], "")
+
+    # one rule for all: who holds turns is told to the phone, and the phone's holders count here
+    link.send(bytes([MSG_TURNS, 3, 0]))
+    drain(link, 0.2)
+    sharing = bytes([3]) + bytes([2, 60, 0, 1]) + b"".join(bytes([c, 0, 60, 0, 1]) for c in (2, 3, 1, 6))
+    one_rule = bytes([1, 2]) + b"".join(bytes([i]) + len(b).to_bytes(2, "little") + b for i, b in
+                                       [(1, b"".join(bytes([c, 2, 0, 0]) for c in (1, 2, 3, 6))), (5, sharing)])
+    link.send(bytes([MSG_RULES, 3]) + one_rule)
+    drain(link, 0.2)
+    link.send(bytes([MSG_TURNS, 3, 1]) + ALICE + bytes([5]) + b"alice")      # alice holds E-stim on the phone
+    drain(link, 0.2)
+    link.send(command("bob", BOB, vibe_set))
+    check("with one rule for all, a turn held on the phone locks the others out here",
+          heard_done(drain(link)) == [False], "")
+    link.send(command("alice", ALICE, vibe_set))
+    told = drain(link, 1.2)
+    check("and the one who holds it may send here too", heard_done(told) == [True], "")
+    holders = [m for m in told if m[0] == MSG_TURNS]
+    check("who holds a turn here is told to the phone", any(ALICE in m for m in holders), f"{len(holders)} messages")
+
+
 def scenario(link: Link, sock_path: str, proc: subprocess.Popen) -> None:
     status, body = link.request("GET", "/version")
     version = json.loads(body) if status == 200 else {}
@@ -186,6 +292,8 @@ def scenario(link: Link, sock_path: str, proc: subprocess.Popen) -> None:
 
     check("the unit sent status messages to the app",
           any(m and m[0] == MSG_STATUS for m in link.others), f"{len(link.others)} other messages")
+
+    turns_scenario(link)
 
     check("it's still running after all that", proc.poll() is None, "")
 

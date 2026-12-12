@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app/others.h"
 #include "app/patterns.h"
 #include "app/reactive.h"
 #include "app/settings.h"
@@ -94,6 +95,7 @@ static int control_count;
 // What the control page last showed, to redraw only on a change
 static bool shown_valid;
 static uint32_t shown_layout;
+static bool shown_locked;       // the STOP button reads ALLOW
 static int shown_count = -1;
 static int shown_battery = -2;
 static size_t shown_connected = (size_t)-1;
@@ -260,8 +262,10 @@ static void show_control(void)
     {
         reactive_status((reactive_mode_t)toys_reaction(), status, sizeof(status));
     }
+    bool locked = others_locked();
     bool changed = !shown_valid || layout != shown_layout || control_count != shown_count || battery != shown_battery
-                   || connected != shown_connected || pattern != shown_pattern || strcmp(status, shown_status) != 0;
+                   || connected != shown_connected || pattern != shown_pattern || strcmp(status, shown_status) != 0
+                   || locked != shown_locked;
     for (int i = 0; !changed && i < control_count; i++)
     {
         const toy_channel_t *ch = toys_channel(first_channel(controls[i].channels));
@@ -280,6 +284,9 @@ static void show_control(void)
     shown_battery = battery;
     shown_connected = connected;
     shown_pattern = pattern;
+    shown_locked = locked;
+    lv_label_set_text(lv_obj_get_child(stop_button, 0), locked ? "ALLOW" : "STOP");
+    lv_obj_set_style_bg_color(stop_button, lv_palette_darken(locked ? LV_PALETTE_BLUE : LV_PALETTE_RED, 1), 0);
     strcpy(shown_status, status);
 
     bool any = control_count > 0;
@@ -401,9 +408,17 @@ static void grip_event_cb(lv_event_t *e)
     show_control();
 }
 
+/* The wearer's STOP: everything stops, and others' commands stay out until the button, now ALLOW, is tapped. */
 static void stop_event_cb(lv_event_t *e)
 {
-    toys_stop_all();
+    if (others_locked())
+    {
+        others_allow();
+    }
+    else
+    {
+        others_stop_by_wearer(true);
+    }
     show_control();
 }
 

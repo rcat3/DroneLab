@@ -184,6 +184,21 @@ void others_receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
  * commands only. From the UI loop. */
 void others_run_own(const uint8_t *what, size_t len);
 
+/* The wearer's own STOP (this unit's button, the app's, a remote): every toy stops and every turn ends. With [locks],
+ * nothing from others is done but a STOP, until others_allow(): the wearer's tap on ALLOW. The phone's told, and does
+ * the same for what it runs, as the phone's own STOP tells the unit (comm.h). From the UI loop. */
+void others_stop_by_wearer(bool locks);
+void others_allow(void);
+bool others_locked(void);
+
+/* Who may send, and who does, is shared with the senders watching (turns.h, and others' 0x58 to 0x5A); with one rule
+ * for all, this unit and the phone tell each other who holds turns. From the phone (comm.h 0x21 and 0x22), the body
+ * after the message's first byte. */
+#define OTHERS_PHONE_STOP       1       // the wearer's STOP on the phone: then locks (1 byte, 0 or 1)
+#define OTHERS_PHONE_ALLOW      2       // the wearer allows commands again, on the phone
+void others_from_phone_stop(const uint8_t *msg, size_t len);
+void others_from_phone_turns(const uint8_t *msg, size_t len);
+
 /* A lease on the toys, from the wearer's app, for as long as it's kept up:
  * every Vibe toy stops if [seconds] go by without it being given again, as
  * they do if the phone or the link to it is lost. 0 ends it, with the toys

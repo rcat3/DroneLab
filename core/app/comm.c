@@ -1099,6 +1099,16 @@ bool comm_phone_connected(void)
     return running && rcat_hal_ble_peer_connected();
 }
 
+static void queue_heard(const uint8_t *msg, size_t len);
+
+void comm_send_to_phone(const uint8_t *msg, size_t len)
+{
+    if (comm_phone_connected() && len <= RCAT_HAL_BLE_PEER_MSG_MAX)
+    {
+        queue_heard(msg, len);
+    }
+}
+
 /* What others sent, waiting for the link to the phone (UI loop only). */
 typedef struct
 {
@@ -2251,6 +2261,14 @@ void comm_poll(uint32_t now_ms)
         {
             receive_command(msg, len);
         }
+        else if (msg[0] == COMM_MSG_STOP && len >= 2)
+        {
+            others_from_phone_stop(msg + 1, len - 1);
+        }
+        else if (msg[0] == COMM_MSG_TURNS && len >= 3)
+        {
+            others_from_phone_turns(msg + 1, len - 1);
+        }
         else if (msg[0] == MSG_RULES && len >= 2)
         {
             rules_receive((msg[1] & RULES_FIRST) != 0, (msg[1] & RULES_LAST) != 0, msg + 2, len - 2);
@@ -2500,6 +2518,10 @@ int comm_voice_effect(void)
 bool comm_phone_connected(void)
 {
     return false;
+}
+
+void comm_send_to_phone(const uint8_t *msg, size_t len)
+{
 }
 
 void comm_heard_to_phone(comm_transport_t via, const char *from, const uint8_t *key, uint64_t counter,
