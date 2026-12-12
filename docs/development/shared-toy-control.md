@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phase 0 and phase 1 built on the phone (not hardware-tested, not pushed); phases 2 to 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0 and 1 built on the phone (unit-tested only, nothing pushed); phase 2 (the unit) is next; 3 to 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -89,6 +89,28 @@ Phases 1 and 2 are the bulk of the work; 3 and 4 can wait for real use.
 - **Page**: `toys/share_view.dart` and `ui/control_page.dart`: the turn note (you / free / who is in control / stopped), controls greyed while locked, incoming state applied without sending, held back while the sender is at the controls.
 - **Settings and the log**: Permissions → Features → *Taking turns*; the command log sheet's *End their turn*.
 - **Not done**: a STOP from others still stops only the class it names (the Toys page's STOP sends both); Display and Sounds rules are stored and shown but only the unit can enforce them (phase 2); direct mode (phase 3); the unit's STOP lock-out (phase 2).
+
+## Test plan (for the user, once everything is built)
+
+Kept up to date as phases land.  Desktop app: one profile as the wearer, `--profile 2` and `--profile 3` as senders, over the test Mumble server; a real phone and a flashed unit for the hardware items.
+
+**Phase 1, phone as arbiter (E-stim, and Vibe with no unit)**
+- Both senders allowed E-stim.  Sender A sends: B's page shows A's levels, preset and effect, says *A is in control*, and its controls are greyed out.  A's own page says *You're in control* and never jumps while A is dragging or tapping.
+- B sends anyway (if a command can get through): nothing plays, and the log says it wasn't applied.
+- Timed (60 s): after A's last command plus 60 s, B's page changes to *Free* and B can take it.  A command from A refreshes the time.
+- Until they leave: A closes the page, B is free at once.  Kill A's app: B is free after about 90 s.
+- How many at once = 2: A and B both send, a third sender is locked out.
+- Same rule for everything: switch it on; A holding a turn on E-stim locks B out of Vibe too.  Switch it off: each class goes back to its own rule, and turns start over.
+- STOP from anyone allowed: B (no turn) taps STOP, E-stim stops, A keeps the turn.  Switch it off: B's STOP is ignored.
+- The wearer's own STOP: every turn ends, both pages say *Stopped by …*, nothing plays until the wearer taps TAP TO ALLOW or holds STOP; then both are *Free*.
+- Command log: tap A's entry while A holds a turn: *End their turn* frees the slot and stops what A set.  Mute and the allowed-to-control switches still work.
+- Open pages: opening a second page for the same wearer, backgrounding the app, a lost server connection and coming back: the page catches up within about 30 s (next keepalive) or at once on reopening.
+- Traffic: with two watchers and a sender dragging a level, pushes should be no more than about one a second each (watch the Mumble server's log or the command log).
+- Vibe on the phone (no unit): the same turn behaviour with the phone's own toys, and with a unit connected the phone does not arbitrate Vibe (phase 2).
+
+**Phase 2, the unit (to add when built)**: the same list against a flashed unit; the unit's STOP lock-out; Display and Sounds turns; the rules reaching the unit after a reconnect.
+
+**Phase 3, direct mode; phase 4, channels (to add when built)**: a sender reaching the unit with no server; a channel page showing what was last commanded, *not known yet* before anything is heard, and E-stim ignoring channel commands by default.
 
 ## Phase 0 findings
 
