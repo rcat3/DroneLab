@@ -192,10 +192,11 @@ void others_allow(void);
 bool others_locked(void);
 
 /* Who may send, and who does, is shared with the senders watching (turns.h, and others' 0x58 to 0x5A); with one rule
- * for all, this unit and the phone tell each other who holds turns. From the phone (comm.h 0x21 and 0x22), the body
+ * for all, this unit and the phone tell each other who holds turns. From the phone (comm.h 0x22 and 0x23), the body
  * after the message's first byte. */
 #define OTHERS_PHONE_STOP       1       // the wearer's STOP on the phone: then locks (1 byte, 0 or 1)
 #define OTHERS_PHONE_ALLOW      2       // the wearer allows commands again, on the phone
+#define OTHERS_PHONE_END        3       // end a sender's turns (their key follows), and stop what they set
 void others_from_phone_stop(const uint8_t *msg, size_t len);
 void others_from_phone_turns(const uint8_t *msg, size_t len);
 

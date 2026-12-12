@@ -271,17 +271,18 @@
  *                  well drop while it installs (see updater.c).
  *
  *   Taking turns (others.h, turns.h; from COMM_VERSION 29)
- *     0x20 share:  20, a sender's public key (32), then what to tell them:
+ *     0x21 share:  21, a sender's public key (32), then what to tell them:
  *                  turns.h's 0x59 state or 0x5A access, as it goes on the
  *                  wire. To the phone, which signs it for them and sends it
  *                  over the server (a sender's watch, 0x58, comes the other
  *                  way as a command from the server, 0x0B).
- *     0x21 stop:   21, 1 and flags (bit 0 locks) from the phone: the wearer
- *                  stopped there, so this unit does too; 21, 2 from the
- *                  phone: allowed again. To the phone, 21, 1 or 0: the
- *                  wearer's STOP is on here (it stops what the phone runs
- *                  too), or off.
- *     0x22 turns:  22, flags (bit 0 the first piece, bit 1 the last), how
+ *     0x22 stop:   22, 1 and flags (bit 0 locks) from the phone: the wearer
+ *                  stopped there, so this unit does too; 22, 2 from the
+ *                  phone: allowed again; 22, 3 and a sender's key (32): end
+ *                  their turns, and stop what they set. To the phone, 22, 1
+ *                  or 0: the wearer's STOP is on here (it stops what the
+ *                  phone runs too), or off.
+ *     0x23 turns:  23, flags (bit 0 the first piece, bit 1 the last), how
  *                  many in this one (at most 4), then for each who holds a
  *                  turn there: its key (32), its name's length and the name:
  *                  both ways, with one rule for all: who holds turns on this
@@ -405,9 +406,9 @@
  *      one (no key talks)
  *  29  taking turns (turns.h): who may send is decided here, for Vibe,
  *      Display and Sounds, and told to the senders watching through the
- *      phone (0x20); the wearer's STOP locks commands out here too (0x21);
+ *      phone (0x21); the wearer's STOP locks commands out here too (0x22);
  *      the wearer's rules' section 0x05; and who holds turns on each side,
- *      with one rule for all (0x22) */
+ *      with one rule for all (0x23) */
 #define COMM_VERSION            29
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
@@ -501,13 +502,13 @@ void comm_set_talk(bool talk);
 bool comm_phone_connected(void);
 
 /* A message for the phone, queued with what others sent it (in order, and kept a little while if the link's full):
- * for the messages others.c has for it (0x20 to 0x22). From the UI loop. */
+ * for the messages others.c has for it (0x21 to 0x23). From the UI loop. */
 void comm_send_to_phone(const uint8_t *msg, size_t len);
 
 /* The messages taking turns uses (see above) */
-#define COMM_MSG_SHARE          0x20
-#define COMM_MSG_STOP           0x21
-#define COMM_MSG_TURNS          0x22
+#define COMM_MSG_SHARE          0x21
+#define COMM_MSG_STOP           0x22
+#define COMM_MSG_TURNS          0x23
 
 /* What someone sent this board, for the app (0x0F). */
 typedef enum

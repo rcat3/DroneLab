@@ -833,6 +833,17 @@ void others_from_phone_stop(const uint8_t *msg, size_t len)
     {
         others_allow();
     }
+    else if (len >= 1 + OTHERS_KEY_LEN && msg[0] == OTHERS_PHONE_END && turns != NULL)
+    {
+        uint32_t now = rcat_hal_millis();
+        if (turns_remove(turns, msg + 1) & (1u << turns_class_index(TURNS_CLASS_VIBE)))
+        {
+            toys_stop_all();
+            turns_host_record(turns, TURNS_CLASS_VIBE, NULL, 0, NULL, now);
+        }
+        turns_host_tick(turns, now);
+        changes++;
+    }
 }
 
 void others_from_phone_turns(const uint8_t *msg, size_t len)
