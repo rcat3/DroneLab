@@ -64,6 +64,7 @@ const fromPhoneUuid = 'efe06e1d-a7ff-4823-bfbb-b3a82ea05849';
 const commVersion = 3;
 const commVersionCommands = 4;
 const commVersionRemote = 2;
+const commVersionTurns = 29;      // taking turns decided on the unit (0x21 to 0x23): the rules' section 0x05, the wearer's STOP locks it, who holds turns
 const commVersionButtonStop = 28; // the talk button as E-stim's STOP: it doesn't talk (0x18 flag 8), and says it's down (0x18 flag 2)
 const commVersionShots = 27;     // the SD card's screenshots: GET /api/shots, GET /api/shot, POST /api/shots?del=
 const commVersionDryRecord = 26; // recording the microphone dry (0x0A flag 8), for the HiveSight Guide's own effects
@@ -123,6 +124,9 @@ const _msgPairs = 0x14;
 const _msgCopy = 0x15;        // from the board: a copy of a command heard over direct comms
 const _msgDirectVoice = 0x16; // to it: voice for it to send over direct comms
 const _msgDirectCaps = 0x17;  // from it: what a board's wearer lets others control
+const _msgShare = 0x21;       // from the unit: what to tell a sender watching the toys (the phone signs and sends it)
+const _msgStop = 0x22;        // both ways: the wearer's STOP and allowing; from the unit, whether it's on
+const _msgTurns = 0x23;       // both ways: who holds turns on that side, with one rule for all
 const _msgButton = 0x20;      // both ways: the unit's remote button: pair, cancel or forget it; and its state
 const _msgMic = 0x18;         // to it: which mic talks, its or the phone's
 const _msgTalkHeld = 0x18;    // from it: its talk button or screen held, for the phone's mic
@@ -291,6 +295,21 @@ Object? parseBoardMessage(Uint8List data) {
   if (data.length >= 3 && data[0] == _msgTalked) {
     return Talked(data[1], data[2] & 1 != 0, data[2] & 2 != 0, data[2] & 4 != 0);
   }
+  if (data.length >= 2 && data[0] == _msgStop) return UnitStop(data[1] != 0);
+  if (data.length >= 1 + 32 + 1 && data[0] == _msgShare) {
+    return UnitShare(Uint8List.fromList(data.sublist(1, 33)), Uint8List.fromList(data.sublist(33)));
+  }
+  if (data.length >= 3 && data[0] == _msgTurns) {
+    final list = <TurnHolder>[];
+    var at = 3;
+    for (var i = 0; i < data[2]; i++) {
+      if (at + 33 > data.length || at + 33 + data[at + 32] > data.length) return null;
+      list.add(TurnHolder(Uint8List.fromList(data.sublist(at, at + 32)),
+          utf8.decode(data.sublist(at + 33, at + 33 + data[at + 32]), allowMalformed: true)));
+      at += 33 + data[at + 32];
+    }
+    return UnitTurns(data[1] & 1 != 0, data[1] & 2 != 0, list);
+  }
   if (data.length >= 2 && data[0] == _msgButton) {
     final state = data[1] < RemoteButtonState.values.length ? RemoteButtonState.values[data[1]] : RemoteButtonState.none;
     return RemoteButton(state, utf8.decode(data.sublist(2).takeWhile((b) => b != 0).toList(), allowMalformed: true));
@@ -445,6 +464,59 @@ class RemoteButton {
         RemoteButtonState.connecting,
         RemoteButtonState.connected
       ].contains(state);
+}
+
+/// What the unit tells a sender watching its toys (turns.h 0x59 or 0x5A), for [key] (32 bytes) to be sent it.
+class UnitShare {
+  final Uint8List key, what;
+  const UnitShare(this.key, this.what);
+}
+
+/// The wearer's STOP is on (or off) on the unit.
+class UnitStop {
+  final bool locked;
+  const UnitStop(this.locked);
+}
+
+/// Someone holding a turn: their key and their name.
+class TurnHolder {
+  final Uint8List key;
+  final String name;
+  const TurnHolder(this.key, this.name);
+}
+
+/// A piece of the list of who holds turns on the unit, with one rule for all.
+class UnitTurns {
+  final bool first, last;
+  final List<TurnHolder> holders;
+  const UnitTurns(this.first, this.last, this.holders);
+}
+
+/// The wearer stopped here (the unit does too, and with [locks] keeps others' commands out), allowed commands again,
+/// or has a sender's turns ended (and what they set stopped).
+Uint8List unitStopMessage({bool locks = true}) => Uint8List.fromList([_msgStop, 1, locks ? 1 : 0]);
+Uint8List unitAllowMessage() => Uint8List.fromList([_msgStop, 2]);
+Uint8List unitEndTurnMessage(List<int> key) => Uint8List.fromList([_msgStop, 3, ...key]);
+
+/// Who holds turns here, with one rule for all, in pieces of four, for the unit to count (names cut to what it keeps).
+List<Uint8List> unitTurnsMessages(List<TurnHolder> holders) {
+  final out = <Uint8List>[];
+  final list = holders.take(8).toList();
+  for (var at = 0; at == 0 || at < list.length; at += 4) {
+    final part = list.skip(at).take(4).toList();
+    out.add(Uint8List.fromList([
+      _msgTurns,
+      (at == 0 ? 1 : 0) | (at + 4 >= list.length ? 2 : 0),
+      part.length,
+      for (final h in part) ..._holderBytes(h),
+    ]));
+  }
+  return out;
+}
+
+List<int> _holderBytes(TurnHolder h) {
+  final name = _cut(utf8.encode(h.name), 15);
+  return [...h.key, name.length, ...name];
 }
 
 /// Ask the unit to pair its remote button (1), stop trying (2) or forget it (3).

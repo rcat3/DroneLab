@@ -420,6 +420,7 @@ class CommController extends ChangeNotifier {
     _turnsJson = jsonEncode(permissions.rules.sharing.toJson());
     _shareTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (shareHost.hasWatchers) shareHost.tick();
+      _tellUnitTurns();
     });
     phoneToys.addListener(_syncPhoneCaps);
     await _loadEstim(p);
@@ -462,6 +463,9 @@ class CommController extends ChangeNotifier {
     });
     _directAvatarSub = board.directAvatars.listen(_onDirectAvatar);
     _heardSub = board.heard.listen(_onHeard);
+    _unitShareSub = board.unitShares.listen(_onUnitShare);
+    _unitStopSub = board.unitStops.listen(_onUnitStop);
+    _unitTurnsSub = board.unitTurns.listen(_onUnitTurns);
     _copySub = board.copies.listen(_onCopy);
     _talkedSub = board.talked.listen(_onTalked);
     _talkHeldSub = board.talkHeld.listen((t) {
@@ -741,6 +745,9 @@ class CommController extends ChangeNotifier {
   StreamSubscription<DirectCaps>? _directCapsSub;
   StreamSubscription<String>? _statesSub;
   StreamSubscription<Heard>? _heardSub;
+  StreamSubscription<UnitShare>? _unitShareSub;
+  StreamSubscription<UnitStop>? _unitStopSub;
+  StreamSubscription<UnitTurns>? _unitTurnsSub;
   StreamSubscription<Talked>? _talkedSub;
   StreamSubscription<HeardCopy>? _copySub;
   StreamSubscription<DirectAvatarPiece>? _directAvatarSub;
@@ -2859,7 +2866,7 @@ class CommController extends ChangeNotifier {
   // ----- The wearer's STOP -----
 
   /// Everything the wearer's own phone runs, toys and box: whether any was playing and has been stopped since.
-  bool get stopLocked => (phoneToys.locked) || (phoneEstim?.locked ?? false);
+  bool get stopLocked => phoneToys.locked || (phoneEstim?.locked ?? false) || _unitLocked;
 
   /// Something of ours is playing, or about to: the floating STOP shows.
   bool get stopActive => phoneToys.active || (phoneEstim?.active ?? false);
@@ -2869,9 +2876,16 @@ class CommController extends ChangeNotifier {
 
   /// The wearer's STOP, from the screen, the unit's button or a controller: every toy stops, and commands from
   /// others don't play until [allowCommands].
-  void stopEverything() {
+  void stopEverything() => _stopEverything(true);
+
+  void _stopEverything(bool tellUnit) {
     phoneToys.stopByWearer();
     phoneEstim?.stopByWearer();
+    // A unit stops too and keeps commands out until allowed (it asked the phone to, if it was the unit's STOP)
+    if (unitArbitrates) {
+      _unitLocked = true;
+      if (tellUnit) board.send(unitStopMessage());
+    }
     // Every turn ends, and the state says everything is off
     arbiter.stopByWearer(locks: stopLocked);
     shareHost.record(Capabilities.estim,
@@ -2884,8 +2898,14 @@ class CommController extends ChangeNotifier {
   }
 
   /// The wearer allows commands again: from 0, so nothing jumps to where it was.
-  void allowCommands() {
+  void allowCommands() => _allowCommands(true);
+
+  void _allowCommands(bool tellUnit) {
     final was = stopLocked;
+    if (_unitLocked) {
+      _unitLocked = false;
+      if (tellUnit && unitArbitrates) board.send(unitAllowMessage());
+    }
     phoneToys.allow();
     phoneEstim?.allow();
     arbiter.allow();
@@ -3357,9 +3377,29 @@ class CommController extends ChangeNotifier {
   late final EstimInbox _estimInbox = EstimInbox(() => permissions.rules, () => phoneEstim,
       arbiter: arbiter,
       now: _nowMs,
-      onApplied: (key, what) => shareHost.record(
-          Capabilities.estim, ShareHost.estimBody(shareHost.body(Capabilities.estim), what),
-          fromKey: key));
+      onApplied: (key, what) {
+        shareHost.record(Capabilities.estim, ShareHost.estimBody(shareHost.body(Capabilities.estim), what),
+            fromKey: key);
+        // A STOP from someone allowed stops every class of toy
+        if (what.isNotEmpty && what[0] == OthersCommand.estimStop) _stopVibes();
+      });
+
+  /// The box stops (not locking, and costing nobody a turn), as when a Vibe STOP from someone allowed comes.
+  void _stopEstim() {
+    final e = phoneEstim;
+    if (e == null) return;
+    e.stopAll();
+    shareHost.record(Capabilities.estim,
+        ShareHost.estimBody(shareHost.body(Capabilities.estim), Uint8List.fromList([OthersCommand.estimStop])));
+  }
+
+  /// Every Vibe toy stops, on the unit or the phone, as when an E-stim STOP from someone allowed comes.
+  void _stopVibes() {
+    final stop = Uint8List.fromList([OthersCommand.vibeStop]);
+    if (board.state == BoardState.connected) board.send(commandOwn(stop));
+    phoneToys.apply(stop);
+    shareHost.record(Capabilities.vibe, Uint8List(0));
+  }
 
   static int _nowMs() => DateTime.now().millisecondsSinceEpoch;
 
@@ -3399,6 +3439,8 @@ class CommController extends ChangeNotifier {
       phoneToys.apply(what);
       shareHost.record(Capabilities.vibe, ShareHost.vibeBody(shareHost.body(Capabilities.vibe), what), fromKey: hex);
     }
+    // A STOP from someone allowed stops every class of toy, and takes or costs no turn
+    if (taken && op == OthersCommand.vibeStop) _stopEstim();
     _onHeard(Heard(false, taken, Heard.vibe, cmd.scope, from, cmd.key, what, cmd.counter));
   }
 
@@ -3421,6 +3463,7 @@ class CommController extends ChangeNotifier {
 
   /// End [keyHex]'s turns now, and stop what they set in the classes they held. Returns whether they held any.
   bool endTurn(String keyHex) {
+    if (unitArbitrates) board.send(unitEndTurnMessage(_unhexKey(keyHex)));
     final held = arbiter.remove(keyHex);
     if (held.isEmpty) return false;
     if (held.contains(Capabilities.estim)) {
@@ -3436,6 +3479,81 @@ class CommController extends ChangeNotifier {
     notifyListeners();
     return true;
   }
+
+  /// Whether a unit decides who may send to Vibe, Display and Sounds (commVersionTurns): the phone keeps E-stim.
+  bool get unitArbitrates => board.state == BoardState.connected && (board.status?.version ?? 0) >= commVersionTurns;
+
+  /// The wearer's STOP is on at the unit: as it last said, or as we told it.
+  bool _unitLocked = false;
+
+  /// Who is watching, by key: how to reach them when the unit has something to tell them.
+  final Map<String, String> _shareHandles = {};
+
+  /// The unit has something for a sender watching its toys: it can't sign it, so we do, and send it.
+  void _onUnitShare(UnitShare s) {
+    final handle = _shareHandles[_hexOf(s.key)];
+    if (handle != null) _shareToPerson(handle, s.what);
+  }
+
+  /// The unit's STOP, or allowing: ours too, for what we run (and the unit isn't told what it said).
+  void _onUnitStop(UnitStop s) {
+    if (s.locked == _unitLocked) return;
+    if (s.locked) {
+      _unitLocked = true;
+      _stopEverything(false);
+    } else {
+      _allowCommands(false);
+    }
+  }
+
+  List<TurnHolder> _unitHolders = [];
+
+  /// Who holds turns on the unit, with one rule for all, in pieces: when all have come, they count against ours, and
+  /// the unit wins if we've given the last slot away too.
+  void _onUnitTurns(UnitTurns t) {
+    if (t.first) _unitHolders = [];
+    _unitHolders.addAll(t.holders);
+    if (!t.last) return;
+    arbiter.yields = true;
+    final ended = arbiter.setMirror([for (final h in _unitHolders) (key: _hexOf(h.key), name: h.name)], _nowMs());
+    if (ended.isNotEmpty) {
+      // Their turns are gone: what they set stops
+      _stopEstim();
+      shareHost.tick();
+    }
+    notifyListeners();
+  }
+
+  String _lastHolders = '';
+  int _holdersAt = 0;
+
+  /// With a unit, and one rule for all: tell it who holds turns here, when that changes and every 30 s while any.
+  void _tellUnitTurns() {
+    final now = _nowMs();
+    if (!unitArbitrates) {
+      if (_lastHolders.isNotEmpty || _unitHolders.isNotEmpty) {
+        _unitHolders = [];
+        arbiter.setMirror(const [], now);
+      }
+      _lastHolders = '';
+      _holdersAt = 0;
+      _unitLocked = false;
+      return;
+    }
+    final mine = arbiter.localHolders();
+    final sig = mine.map((h) => h.key).join(',');
+    if (sig == _lastHolders && _holdersAt != 0 && (mine.isEmpty || now - _holdersAt < 30000)) return;
+    // The unit forgets a list after 90 s, and we first have to have said one
+    if (sig.isEmpty && _lastHolders.isEmpty && _holdersAt != 0) return;
+    _lastHolders = sig;
+    _holdersAt = now;
+    for (final m in unitTurnsMessages([for (final h in mine) TurnHolder(Uint8List.fromList(_unhexKey(h.key)), h.name)])) {
+      board.send(m);
+    }
+  }
+
+  static String _hexOf(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  static List<int> _unhexKey(String hex) => [for (var i = 0; i + 1 < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)];
 
   final Map<String, int> _shareCounters = {};
 
@@ -3461,6 +3579,13 @@ class CommController extends ChangeNotifier {
           if (may(Capabilities.vibe) && board.state != BoardState.connected) Capabilities.vibe,
         };
         shareHost.onWatch(hex, who.id, name, w, allowed);
+        // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's)
+        if (w.have.isEmpty || w.have.keys.any((c) => c != Capabilities.estim)) {
+          if (unitArbitrates) {
+            _shareHandles[hex] = who.id;
+            board.send(commandFromServer(name, cmd.body));
+          }
+        }
       case OthersCommand.shareState:
         final s = ShareState.parse(what);
         if (s != null) _shareViews[hex]?.view.onState(s);
@@ -4478,6 +4603,8 @@ class CommController extends ChangeNotifier {
   }
 
   void _onHeard(Heard h) {
+    // A Vibe STOP the unit did, from someone allowed: the box stops too
+    if (h.what == Heard.vibe && h.done && h.data.isNotEmpty && h.data[0] == OthersCommand.vibeStop) _stopEstim();
     // A part of a pattern played on our toys: kept, once it's all here, not
     // said in the conversation (the set that plays it is)
     if (h.what == Heard.vibe && h.data.isNotEmpty && h.data[0] == OthersCommand.vibePart) {
@@ -4764,6 +4891,9 @@ class CommController extends ChangeNotifier {
     _levelAsk?.cancel();
     _levelSub?.cancel();
     _heardSub?.cancel();
+    _unitShareSub?.cancel();
+    _unitStopSub?.cancel();
+    _unitTurnsSub?.cancel();
     _copySub?.cancel();
     _talkedSub?.cancel();
     _talkHeldSub?.cancel();
