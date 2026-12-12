@@ -761,7 +761,7 @@ class _TakingTurns extends StatelessWidget {
               child: Text(_modeHelp[rule.mode]!, style: _small),
             ),
             if (rule.mode == TurnMode.timed) ...[
-              label('Control ends after they send nothing for'),
+              label('Seconds until turn expires (after last command)'),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: StepButtons(
@@ -775,7 +775,7 @@ class _TakingTurns extends StatelessWidget {
               ),
             ],
             if (rule.mode != TurnMode.open) ...[
-              label('How many people can have control at once'),
+              label('How many senders at once?'),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: StepButtons(
