@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../comm/comm_controller.dart';
+import '../comm/known_people.dart' show KnownPerson;
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'capabilities_ui.dart';
@@ -547,6 +548,59 @@ class CommandLogPage extends StatelessWidget {
     return Kc.softRed;
   }
 
+  /// What to do about whoever sent a command: mute them, or change what
+  /// they may control. Only for an entry that has their key.
+  void _act(BuildContext context, LogEntry e) {
+    final key = e.key!;
+    final perms = comm.permissions;
+    final personId = KnownPerson.keyId([
+      for (var i = 0; i + 1 < key.length; i += 2) int.parse(key.substring(i, i + 2), radix: 16),
+    ]);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: ListenableBuilder(
+          listenable: Listenable.merge([comm, perms]),
+          builder: (sheet, _) {
+            final person = perms.rules.people[key];
+            final muted = comm.isMuted(personId);
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SectionHeader(e.who),
+                Panel(color: Kc.bg, children: [
+                  PanelRow(
+                    title: 'Mute',
+                    subtitle: muted ? 'Muted: their commands are ignored' : 'Ignore their commands, texts and voice',
+                    trailing: [Switch(value: muted, onChanged: (on) => comm.setMuted(personId, on))],
+                  ),
+                ]),
+                const SectionHeader('Allowed to control'),
+                Panel(color: Kc.bg, children: [
+                  for (final k in controlKinds)
+                    PanelRow(
+                      title: k.name,
+                      trailing: [
+                        Switch(
+                          value: person?.allowed.contains(k.id) ?? false,
+                          onChanged: (on) async {
+                            perms.rules.note(key, e.who);
+                            final failed = await perms.setAllowed(key.substring(0, 16), {k.id: on});
+                            if (sheet.mounted) _reportFailed(sheet, e.who, failed);
+                          },
+                        ),
+                      ],
+                    ),
+                ]),
+              ]),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _clear(BuildContext context) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -585,7 +639,10 @@ class CommandLogPage extends StatelessWidget {
                     separatorBuilder: (_, _) => const Divider(height: 1, color: Kc.line),
                     itemBuilder: (context, i) {
                       final e = log[i];
-                      return Padding(
+                      final actionable = e.isCommand && e.key != null;
+                      return InkWell(
+                        onTap: actionable ? () => _act(context, e) : null,
+                        child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           SizedBox(width: 92, child: Text(_time(e.time), style: Kc.term(13, color: Kc.muted))),
@@ -597,7 +654,9 @@ class CommandLogPage extends StatelessWidget {
                               if (e.via != null) Text('${e.via} · ${e.scope}', style: _small),
                             ]),
                           ),
+                          if (actionable) const Icon(Icons.more_vert, size: 20, color: Kc.muted, semanticLabel: 'Actions'),
                         ]),
+                        ),
                       );
                     },
                   ),
