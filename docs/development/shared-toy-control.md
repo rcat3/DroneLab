@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phases 0 and 1 built on the phone (unit-tested only, nothing pushed); phase 2 (the unit) is next; 3 to 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0, 1 and 2 built (phase 2, the unit, tested on the host build and in the app's unit tests only: nothing flashed, nothing pushed); 3 to 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -90,6 +90,19 @@ Phases 1 and 2 are the bulk of the work; 3 and 4 can wait for real use.
 - **Settings and the log**: Permissions → Features → *Taking turns*; the command log sheet's *End their turn*.
 - **Not done**: a STOP from others still stops only the class it names (the Toys page's STOP sends both); Display and Sounds rules are stored and shown but only the unit can enforce them (phase 2); direct mode (phase 3); the unit's STOP lock-out (phase 2).
 
+## Phase 2 as built (the unit as arbiter)
+
+- **The same logic in C**: `core/app/turns.c` (pure: arbiter, host and wire; no HAL, the clock passed in), a port of `arbiter.dart` and `share_host.dart`.  `app/test/share_cases.json` (arbiter) and `share_host_cases.json` (the watchers, revisions, pushes, bytes and bodies) are run by both: Dart by `share_cases_test.dart` and `share_host_cases_test.dart`, C by `platforms/host/tests/turns_test.py` (builds `turns.c` with the system `cc` and drives it through ctypes; it's in the Tests workflow's unit job).  Change a rule in one place and the other fails.
+- **Where**: `others.c` admits every command the rules already allow (`turns_admit`) before `run()`, records what was done (`turns_host_apply`), and answers a sender's WATCH (0x58, relayed by the phone as a command from the server, over the server only, a replay table in RAM so a keepalive never writes flash).  Display and Sounds are admitted too, so the unit enforces their turns; they have no state, so the senders watching only get who holds turns.
+- **Messages** (comm version 29, `comm.h`): 0x21 *share* (unit to phone: a sender's key and the 0x59 or 0x5A to send them; the phone signs and sends it over the server), 0x22 *stop* (phone to unit: 1 the wearer's STOP and whether it locks, 2 allow, 3 end this sender's turns; unit to phone: 1 or 0, the wearer's STOP is on or off), 0x23 *turns* (both ways, with one rule for all: who holds turns on that side, in pieces of four, said when it changes and every 30 s while there are any).  (0x20 is the remote button.)
+- **Rules**: section 0x05 *sharing* of the rules document, 25 bytes: flags (bit 0 one rule for all, bit 1 STOP from others), the rule for all, then the four classes' own (id and rule).  A rule is a mode (0 open, 1 until they leave, 2 timed), the seconds (2 bytes) and the senders allowed.  `RULES_VERSION` stays 1, since an older firmware skips a section it doesn't know; a change to these rules ends every turn on the unit, as on the phone.
+- **The wearer's STOP on the unit**: `others_stop_by_wearer()` (the Toys screen's STOP, the Sound Visualizer's, the app's `/api/stop`, and the phone's 0x22) stops every toy, ends every turn and locks commands out; only a STOP from others still passes.  `others_allow()` clears it.  The unit's STOP button reads **ALLOW** while it's locked, and tapping it allows.  Wherever the STOP came from, the other side follows: the unit's STOP stops what the phone runs (E-stim too) and shows TAP TO ALLOW there, the phone's STOP locks the unit.  A STOP with a unit connected always locks the unit (it is the emergency stop; the phone-only rule, locking only if something was playing, stays for the phone).
+- **Who decides with a unit connected**: the unit for Vibe, Display and Sounds; the phone for E-stim only.  The phone relays a sender's WATCH to the unit (a leave goes to both) and passes the unit's STATE and ACCESS on.  Without a unit, or with an older firmware, the phone arbitrates Vibe as in phase 1.  *End their turn* in the command log goes to the unit too (the phone can't see who holds a turn there, so the button shows whenever a unit is connected).
+- **One rule for all, across the two**: each side keeps the classes it runs, so each tells the other who holds turns (0x23) and counts them against the senders allowed, once each.  If both give away the last slot within about a second, **the unit wins**: the phone ends its own newest turns past the limit (`Arbiter.yields`) and stops what they set.  A list that isn't kept up expires after 90 s.  With per-class rules, or one rule and no unit, there is nothing to settle.
+- **A STOP from others stops every toy class** (decided 2026-12-12): a Vibe STOP the unit did (told to the phone as heard) stops the box; an E-stim STOP from a sender stops the Vibe toys, the unit's and the phone's.  It takes no turn, costs none and locks nothing.
+
+Not done in phase 2: the one-line turn note on the pages that send Display and Sounds (decided, later), direct mode (phase 3), channels (phase 4), the phone's glue (`CommController`) has no automated test beyond the message tests: the unit's side is exercised end to end by `unit_smoke_test.py` over the virtual unit's socket.
+
 ## Test plan (for the user, once everything is built)
 
 Kept up to date as phases land.  Desktop app: one profile as the wearer, `--profile 2` and `--profile 3` as senders, over the test Mumble server; a real phone and a flashed unit for the hardware items.
@@ -108,7 +121,17 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - Traffic: with two watchers and a sender dragging a level, pushes should be no more than about one a second each (watch the Mumble server's log or the command log).
 - Vibe on the phone (no unit): the same turn behaviour with the phone's own toys, and with a unit connected the phone does not arbitrate Vibe (phase 2).
 
-**Phase 2, the unit (to add when built)**: the same list against a flashed unit; the unit's STOP lock-out; Display and Sounds turns; the rules reaching the unit after a reconnect.
+**Phase 2, the unit** (flash the unit and install the app; the host checks already pass: `python3 platforms/host/tests/turns_test.py`, `python3 platforms/host/tests/unit_smoke_test.py`)
+- Rules reach the unit: change a rule in Permissions → Features → Taking turns, and the Permissions screen's sync says up to date; reboot the unit, reconnect, and the rule is still in force.
+- Vibe on the unit, two senders: A sends, B's page shows A's levels, says *A is in control* and greys out; B's commands do nothing and the log says not applied.  Timed (Vibe set to 60 s): after A stops, B is free after the time.  Until they leave: A closes the page and B is free at once.  Senders allowed = 2: a third is locked out.
+- Display and Sounds turns (set one of them to Timed, one sender): A shows words (or plays a sound), B's words or sound don't show or play, and the log says not applied; once the time is up B can.  (There's no turn note on those pages yet.)
+- The unit's STOP: with A holding a turn and something playing, tap STOP on the unit's Toys screen: the toys stop, the button reads **ALLOW**, the phone shows TAP TO ALLOW and E-stim stops too; A and B's commands do nothing (their pages say *Stopped by …*) except a STOP; tap ALLOW on the unit: both are free, and the phone's lock clears.  The Sound Visualizer's STOP does the same.
+- The phone's STOP with a unit connected: the unit's button turns to ALLOW; tap TAP TO ALLOW on the phone and the unit clears too.
+- Others' STOP: B (no turn) taps STOP on their Toys page: Vibe and E-stim both stop, A keeps the turn.  An E-stim STOP from a sender stops the unit's toys too.  Switch *STOP from others* off: B's STOP does nothing.
+- Same rule for everything, with the unit connected: A takes a turn on Vibe: B is locked out of E-stim too (and the other way round: A takes E-stim, B is locked out of Vibe).  Race: A and B both start something, one on Vibe and one on E-stim, at the same moment (one sender allowed): afterwards only one holds the turn, and it is the one whose command reached the unit (the phone's E-stim turn ends and stops if it lost).  Both pages end up agreeing.
+- End their turn: in the command log, a sender holding a Vibe turn on the unit: *End their turn* frees it and stops their toys.
+- Unit away: switch the unit off in the middle of a turn: the phone takes over Vibe (turns start over, pages recover within about 30 s); switch it on again and it takes it back.
+- Watching traffic: two watchers and a sender dragging a level, pushes about one a second each (the unit's log and the Mumble server).
 
 **Phase 3, direct mode; phase 4, channels (to add when built)**: a sender reaching the unit with no server; a channel page showing what was last commanded, *not known yet* before anything is heard, and E-stim ignoring channel commands by default.
 
