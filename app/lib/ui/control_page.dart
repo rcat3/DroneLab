@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -7,7 +9,11 @@ import '../comm/board_link.dart';
 import '../comm/capabilities.dart';
 import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
+import '../comm/hivesight_toy_cue.dart';
 import '../comm/patterns.dart';
+import '../toys/arbiter.dart';
+import '../toys/share_host.dart';
+import '../toys/share_view.dart';
 import '../toys/estim_generator.dart';
 import 'capabilities_ui.dart';
 import 'estim_control.dart';
@@ -96,6 +102,7 @@ class _ToysPageState extends State<ToysPage> {
 
   /// A command to whoever it's for: sent to them, or played here.
   void _sendTo(OthersCommand cmd, {bool log = true}) {
+    if (log) _lastSent = DateTime.now();
     final t = widget.target;
     t == null ? comm.runOnPhone(cmd) : comm.sendCommandTo(t, cmd, log: log);
   }
@@ -119,15 +126,39 @@ class _ToysPageState extends State<ToysPage> {
   final Map<int, Timer> _again = {};      // by group
   final Map<int, Timer> _dragLater = {};  // a level held back while dragged, by the channels
 
+  /// What the wearer tells us of their toys and who may send, while this page is open (one person's, not a group's).
+  ShareView? _share;
+  DateTime _lastSent = DateTime.fromMillisecondsSinceEpoch(0);
+  final Map<int, Uint8List> _held = {};     // what came while we were at the controls, to show after
+  Timer? _heldTimer;
+
   @override
   void initState() {
     super.initState();
     _stopEpoch = comm.stopEpoch;
     comm.addListener(_onComm);
+    final t = widget.target;
+    if (t != null && t.kind == ConversationKind.person) {
+      _share = comm.watchShared(CommController.personOf(t))
+        ?..onBody = _onBody;
+      // What's already known of them, if another page for them was open
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final cls in [Capabilities.vibe, Capabilities.estim]) {
+          final v = _share?.of(cls);
+          if (v != null && v.known && v.body.isNotEmpty) _onBody(cls, v.body);
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    final share = _share;
+    if (share != null) {
+      share.onBody = null;
+      comm.unwatchShared(share);
+    }
+    _heldTimer?.cancel();
     comm.removeListener(_onComm);
     for (final t in [..._again.values, ..._dragLater.values]) {
       t.cancel();
@@ -255,6 +286,110 @@ class _ToysPageState extends State<ToysPage> {
       if (mask & (1 << c) != 0 && _levels[c] == 0) _levels[c] = (OthersCommand.levelTop * 3 / 4).roundToDouble();
     }
   }
+
+  // ----- What someone else did, as the wearer tells it -----
+
+  /// Whether we're at the controls: a slider held back to be sent, or a command sent a moment ago.
+  bool get _atControls => _dragLater.isNotEmpty || DateTime.now().difference(_lastSent) < _againAfter;
+
+  /// A change someone else made to a class's toys: shown, and never sent. While we're at the controls it waits, so
+  /// a slider being dragged isn't pulled from under the finger.
+  void _onBody(int cls, Uint8List body) {
+    if (!mounted) return;
+    if (_atControls) {
+      _held[cls] = body;
+      _heldTimer ??= Timer(_againAfter + const Duration(milliseconds: 100), () {
+        _heldTimer = null;
+        final held = Map.of(_held);
+        _held.clear();
+        for (final e in held.entries) {
+          _onBody(e.key, e.value);
+        }
+      });
+      return;
+    }
+    _held.remove(cls);
+    if (cls == Capabilities.estim) {
+      _estim.applyRemote(body);
+    } else if (cls == Capabilities.vibe) {
+      _applyVibe(body);
+    }
+  }
+
+  /// The sets the wearer's Vibe toys last had, as this page shows them: one group, or two when there were two.
+  void _applyVibe(Uint8List body) {
+    final cues = [for (final s in ShareHost.vibeSets(body)) ToyCue.parse(base64Encode(s))]
+        .where((c) => c.kind == ToyKind.set)
+        .toList();
+    if (cues.length > 2) cues.removeRange(0, cues.length - 2);
+    setState(() {
+      _levels.fillRange(0, _levels.length, 0);
+      for (final g in _groups) {
+        g
+          ..playing = null
+          ..reacting = 0
+          ..mask = 0;
+      }
+      if (cues.isEmpty) {
+        _groups[0].mask = null;
+        _split = false;
+        _stopped = true;
+        return;
+      }
+      _split = cues.length > 1 || cues.first.mask & _shownMask != _shownMask;
+      for (var i = 0; i < cues.length; i++) {
+        final c = cues[i], g = _groups[i];
+        for (var ch = 0; ch < OthersCommand.vibeChannels; ch++) {
+          if (c.mask & (1 << ch) != 0) _levels[ch] = c.levels[ch].toDouble();
+        }
+        g
+          ..mask = _split ? c.mask : null
+          ..speed = c.speed
+          ..reacting = c.react;
+        if (c.custom) {
+          final e = c.hash == null ? null : comm.patterns.byHash(VibePattern.hex(c.hash!));
+          g.playing = e == null ? null : _Playing.custom(e.pattern);
+        } else if (c.builtIn != null) {
+          g.playing = _Playing.builtIn(c.builtIn!);
+        }
+      }
+      _group = 0;
+      _stopped = false;
+    });
+  }
+
+  /// Who's in control, or that it's free or stopped, for the class shown. Not for the open ones.
+  Widget _turnNote() {
+    final v = _share;
+    if (v == null) return const SizedBox.shrink();
+    final cls = _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe;
+    final names = v.holders(cls);
+    final who = switch (names.length) {
+      0 => 'Someone else',
+      1 => names.first,
+      _ => '${names.take(names.length - 1).join(', ')} and ${names.last}',
+    };
+    final (icon, text) = switch (v.standing(cls)) {
+      Standing.open => (null, ''),
+      Standing.yours => (Icons.check_circle_outline, "You're in control"),
+      Standing.free => (Icons.lock_open_rounded, 'Free: the first command takes it'),
+      Standing.locked => (Icons.lock_outline_rounded, names.length > 1 ? '$who are in control' : '$who is in control'),
+      Standing.stopped => (Icons.front_hand_outlined, 'Stopped by ${widget.target!.audience}. Waiting for them to allow commands'),
+    };
+    if (icon == null) return const SizedBox.shrink();
+    return Padding(
+      key: const ValueKey('turn-note'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(children: [
+        Icon(icon, size: 18, color: v.locked(cls) ? Kc.warn : Kc.muted),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(fontWeight: FontWeight.w600, color: v.locked(cls) ? Kc.warn : Kc.text))),
+      ]),
+    );
+  }
+
+  /// Whether the wearer's app says we can't send in [cls] just now.
+  bool _lockedOut(int cls) => _share?.locked(cls) ?? false;
 
   /// The levels on this screen back to 0, with nothing playing: nothing is sent.
   void _clearLevels() {
@@ -686,7 +821,7 @@ class _ToysPageState extends State<ToysPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([comm, comm.patterns, _estim, if (_own) ...[comm.phoneToys, ?comm.phoneEstim]]),
+      listenable: Listenable.merge([comm, comm.patterns, _estim, ?_share, if (_own) ...[comm.phoneToys, ?comm.phoneEstim]]),
       builder: (context, _) {
         final canSend = _own || comm.isOnline(widget.target!);
         final caps = _caps;
@@ -744,6 +879,7 @@ class _ToysPageState extends State<ToysPage> {
                       selected: {_class},
                       onSelectionChanged: (sel) => setState(() => _class = sel.first),
                     ),
+                    _turnNote(),
                     if (_class == _ToyClass.vibe && !_own && comm.canFollowAlong) _followRow(),
                   ],
                 ),
@@ -791,8 +927,11 @@ class _ToysPageState extends State<ToysPage> {
                             for (final p in comm.estimLibrary?.presets ?? const <EstimPreset>[])
                               if (p.mk312Mode != null) p
                           ],
-                          canSend: canSend && (_own ? _boxReady : canControl(caps, Capabilities.estim)))
-                      : ListView(padding: const EdgeInsets.all(16), children: _vibe(canSend)),
+                          canSend: canSend &&
+                              !_lockedOut(Capabilities.estim) &&
+                              (_own ? _boxReady : canControl(caps, Capabilities.estim)))
+                      : ListView(
+                          padding: const EdgeInsets.all(16), children: _vibe(canSend && !_lockedOut(Capabilities.vibe))),
                 ),
               ),
             ],

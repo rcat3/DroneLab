@@ -69,6 +69,21 @@ class EstimSender extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What someone else did to the toys, as the wearer says it (`[levelA, levelB, preset, effect]`): shown here,
+  /// never sent. Not while this sender is at its own controls (a command sent a moment ago, or one waiting).
+  bool applyRemote(List<int> body) {
+    if (body.length < 4 || _later?.isActive == true) return false;
+    levels[0] = body[0].clamp(0, 100).toDouble();
+    levels[1] = body[1].clamp(0, 100).toDouble();
+    if (body[2] != 0) preset = body[2];
+    effect = body[3].toDouble();
+    stopped = body[0] == 0 && body[1] == 0;
+    _later?.cancel();
+    _again?.cancel();
+    notifyListeners();
+    return true;
+  }
+
   /// The levels to 0 and nothing sent: the box was stopped some other way.
   void reset() {
     levels.fillRange(0, 2, 0);
