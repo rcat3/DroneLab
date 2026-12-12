@@ -407,11 +407,16 @@ class PhoneEstim extends ChangeNotifier {
     final now = e.active;
     if (now != _wasActive) {
       _wasActive = now;
+      if (now) _played = true;
       notifyListeners();
     }
   }
 
   bool _wasActive = false;
+
+  /// Something's played since the app started or commands were last allowed: only then does a STOP lock.
+  bool _played = false;
+  bool _soft = false;
 
   /// Playing, or about to: a level above 0. The screens show a STOP of their own while this is so.
   bool get active => _engine?.active ?? false;
@@ -439,6 +444,14 @@ class PhoneEstim extends ChangeNotifier {
     }
     e.effect = c.effect;
     e.setLevels(c.levelA, c.levelB);
+    if (e.active) {
+      _played = true;
+      // The first command after an allow comes up from 0: the sender's screen may still show the old levels
+      if (_soft) {
+        _soft = false;
+        e.softStart();
+      }
+    }
     return true;
   }
 
@@ -453,7 +466,8 @@ class PhoneEstim extends ChangeNotifier {
   /// The wearer's STOP (on screen, on the unit's button): everything off, and no new command plays until [allow].
   /// Someone else's stop doesn't lock.
   void stopByWearer() {
-    locked = true;
+    // Nothing has played yet: nothing to lock out, and no reason to ask before the first
+    if (_played || active) locked = true;
     stopAll();
     notifyListeners();
   }
@@ -462,6 +476,8 @@ class PhoneEstim extends ChangeNotifier {
   void allow() {
     if (!locked) return;
     locked = false;
+    _played = false;
+    _soft = true;
     notifyListeners();
   }
 

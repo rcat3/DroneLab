@@ -69,6 +69,15 @@ class EstimSender extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The levels to 0 and nothing sent: the box was stopped some other way.
+  void reset() {
+    levels.fillRange(0, 2, 0);
+    stopped = true;
+    _later?.cancel();
+    _again?.cancel();
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _disposed = true;

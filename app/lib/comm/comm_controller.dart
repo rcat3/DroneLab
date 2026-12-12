@@ -11,7 +11,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -478,6 +478,7 @@ class CommController extends ChangeNotifier {
       _sendMic();
       // The unit went while its button was held: let go
       if (_unitHeld && board.state != BoardState.connected) _onUnitTalkHeld(false);
+      if (_unitButtonDown && board.state != BoardState.connected) _onUnitButton(false);
       if (_headsetMicWanted != (Headset.active != null)) _updateHeadsetMic();
       nearby.removeWhere((_, b) => now - b.seenMs > _nearbyFor);
       // Groups on other channels are only heard while scanning: keep them a while
@@ -2835,8 +2836,58 @@ class CommController extends ChangeNotifier {
   void _onUnitButton(bool down) {
     if (down == _unitButtonDown) return;
     _unitButtonDown = down;
-    if (down && buttonStopsEstim) phoneEstim?.stopByWearer();
+    // Pressing it to choose it is not a STOP
+    if (down && (!buttonStopsEstim || _learningButton != null)) return;
+    stopPressed(down);
   }
+
+  // ----- The wearer's STOP -----
+
+  /// Everything the wearer's own phone runs, toys and box: whether any was playing and has been stopped since.
+  bool get stopLocked => (phoneToys.locked) || (phoneEstim?.locked ?? false);
+
+  /// Something of ours is playing, or about to: the floating STOP shows.
+  bool get stopActive => phoneToys.active || (phoneEstim?.active ?? false);
+
+  /// Bumped at every STOP and allow: a screen with levels of its own sets them to 0 then.
+  int stopEpoch = 0;
+
+  /// The wearer's STOP, from the screen, the unit's button or a controller: every toy stops, and commands from
+  /// others don't play until [allowCommands].
+  void stopEverything() {
+    phoneToys.stopByWearer();
+    phoneEstim?.stopByWearer();
+    stopEpoch++;
+    notifyListeners();
+  }
+
+  /// The wearer allows commands again: from 0, so nothing jumps to where it was.
+  void allowCommands() {
+    phoneToys.allow();
+    phoneEstim?.allow();
+    stopEpoch++;
+    notifyListeners();
+  }
+
+  /// A STOP button went down or up (the unit's remote, or a controller's button): down stops everything, and held
+  /// for [estimAllowHold] allows commands again, without getting the phone out.
+  void stopPressed(bool down) {
+    _allowHold?.cancel();
+    _allowHold = null;
+    if (!down) return;
+    stopEverything();
+    _allowHold = Timer(estimAllowHold, () {
+      if (stopLocked) {
+        allowCommands();
+        HapticFeedback.heavyImpact();
+      }
+    });
+  }
+
+  Timer? _allowHold;
+
+  /// How long the STOP is held to allow commands again.
+  static const estimAllowHold = Duration(seconds: 5);
 
   /// Tell the unit which mic talks (commVersion 15), when it changes and
   /// as it connects: with the phone's, its talk button talks from it.
@@ -3894,7 +3945,7 @@ class CommController extends ChangeNotifier {
       case OthersCommand.vibeStop || OthersCommand.vibeSet:
         phoneToys.apply(what);
       case OthersCommand.estimStop:
-        phoneEstim?.stopByWearer();   // the wearer's own STOP on this phone
+        stopEverything();   // the wearer's own STOP on this phone: every toy
       case OthersCommand.estimSet:
         phoneEstim?.apply(what);
     }

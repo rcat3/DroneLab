@@ -96,6 +96,12 @@ class EstimEngine {
     _gen = id == null ? null : library.generator(id, effect: _effect, seed: _seed);
   }
 
+  /// The levels now set come up gradually from 0, as a new preset does.
+  void softStart() {
+    _fading = true;
+    _fadeFrom = null;
+  }
+
   /// The preset just set plays at once, with no fade-in (the calibration wave).
   void noFade() => _fading = false;
 

@@ -511,9 +511,50 @@ class PhoneToys extends ChangeNotifier {
 
   /// A Vibe command's bytes (0x40 stop, 0x41 set). Whether it was one.
   bool apply(Uint8List what) {
+    if (rejects(what)) return false;
     final ok = engine.apply(what);
-    if (ok) _ensureTimer();
+    if (ok) {
+      _ensureTimer();
+      if (what[0] == OthersCommand.vibeSet && engine.active) {
+        _played = true;
+        // The first command after an allow comes up from 0: the sender's screen may still show the old levels
+        if (_soft) {
+          _soft = false;
+          engine.softStart();
+        }
+      }
+    }
     return ok;
+  }
+
+  /// The wearer pressed a STOP: commands from others don't play until they say so ([allow]).
+  bool locked = false;
+  bool _wasActive = false;
+
+  /// Something's played since the app started or commands were last allowed: only then does a STOP lock.
+  bool _played = false;
+  bool _soft = false;
+
+  /// Whether [what] is a set that's refused: the wearer stopped and hasn't allowed commands again.
+  bool rejects(Uint8List what) => locked && what.isNotEmpty && what[0] == OthersCommand.vibeSet;
+
+  /// Playing, or about to be.
+  bool get active => engine.active;
+
+  /// The wearer's STOP: everything off, and no new command plays until [allow]. Someone else's stop doesn't lock.
+  void stopByWearer() {
+    if (_played || active) locked = true;
+    stopAll();
+    if (!_disposed) notifyListeners();
+  }
+
+  /// The wearer allows commands again.
+  void allow() {
+    if (!locked) return;
+    locked = false;
+    _played = false;
+    _soft = true;
+    if (!_disposed) notifyListeners();
   }
 
   /// Everything stops, at once: the channels, and the toys themselves.
@@ -540,6 +581,13 @@ class PhoneToys extends ChangeNotifier {
     final t = now ?? _clock();
     engine.tick(t);
     var changed = false;
+    // Starting or stopping tells the floating STOP
+    final on = active;
+    if (on != _wasActive) {
+      _wasActive = on;
+      if (on) _played = true;
+      changed = true;
+    }
     for (final s in _slots) {
       changed |= _pollToy(s, t);
     }
