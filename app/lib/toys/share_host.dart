@@ -35,8 +35,8 @@ class ShareHost {
   final void Function(String handle, Uint8List what) send;
   final int Function() clock;
 
-  /// The classes whose state is shared.
-  static const classes = [Capabilities.vibe, Capabilities.estim];
+  /// The classes whose state is shared. Display and Sounds have no state to mirror (an empty body), only turns.
+  static const classes = [Capabilities.vibe, Capabilities.estim, Capabilities.display, Capabilities.sounds];
 
   static const pushEvery = 1000;
 

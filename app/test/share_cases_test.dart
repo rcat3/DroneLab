@@ -1,4 +1,4 @@
-// Runs test/share_cases.json, the cases the unit's arbiter runs too (phase 2).
+// Runs test/share_cases.json, the cases the unit's arbiter (core/app/turns.c) runs too.
 import 'dart:convert';
 import 'dart:io';
 
@@ -22,6 +22,7 @@ void main() {
       final arb = Arbiter(() => rules);
       var now = 0;
       Verdict? last;
+      var ended = <String>[];
       for (final line in (c['script'] as List).cast<String>()) {
         final w = line.split(' ');
         int cls(String n) => _classes[n]!;
@@ -57,6 +58,16 @@ void main() {
             arb.allow();
           case 'remove':
             arb.remove(w[1]);
+          case 'yields':
+            arb.yields = w[1] == 'on';
+          case 'mirror':
+            final who = w[1] == '-' ? <String>[] : w[1].split(',');
+            ended = arb.setMirror([for (final n in who) (key: n, name: n)], now);
+          case 'local':
+            final l = arb.localHolders().map((h) => h.name).join(',');
+            expect(l.isEmpty ? '-' : l, w[1], reason: line);
+          case 'evicted':
+            expect(ended.isEmpty ? '-' : ended.join(','), w[1], reason: line);
           case 'expect':
             expect(last?.name, w[1], reason: line);
           case 'holders':

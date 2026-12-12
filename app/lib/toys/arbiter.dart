@@ -34,8 +34,17 @@ class Arbiter {
   /// keepalive.
   static const graceMs = 90000;
 
+  /// The phone yields to the unit when the two disagree about the turns held with one rule for all: it ends its own
+  /// newest ([setMirror]). The unit doesn't.
+  bool yields = false;
+
   final Map<int, List<Turn>> _turns = {};            // by pool
   final Map<String, Map<int, int>> _watching = {};   // key -> class -> expires (ms)
+
+  /// Who holds turns on the other side (the unit, or the phone), with one rule for all: they count against the
+  /// senders allowed, once each, until [_mirrorUntil].
+  List<({String key, String name})> _mirror = [];
+  int _mirrorUntil = 0;
 
   /// Goes up whenever a turn is taken, ended or changed, or the wearer's STOP changes: for the host to tell
   /// watchers.
@@ -80,7 +89,16 @@ class Arbiter {
       });
       if (e.value.length != before) version++;
     }
+    if (_mirror.isNotEmpty && _mirrorUntil <= now) {
+      _mirror = [];
+      version++;
+    }
   }
+
+  bool _inMirror(String key) => _mirror.any((m) => m.key == key);
+
+  /// How many hold a turn on the other side and not here (one rule only).
+  int _mirrorOnly() => _mirror.where((m) => !(_turns[0] ?? const <Turn>[]).any((t) => t.key == m.key)).length;
 
   /// A command for [cls] from [key] (already allowed by the rules). [stop] is a STOP.
   Verdict admit(int cls, String key, String name, int now, {bool stop = false}) {
@@ -98,7 +116,14 @@ class Arbiter {
       mine.name = name;
       return Verdict.ok;
     }
-    if (pool.length >= r.senders) return Verdict.locked;
+    var held = pool.length;
+    var there = false;
+    if (rules().oneRule) {
+      // Those holding turns on the other side count, once each
+      held += _mirrorOnly();
+      there = _inMirror(key);
+    }
+    if (there ? held > r.senders : held >= r.senders) return Verdict.locked;
     pool.add(Turn(key, name, now, _isWatching(key, rules().poolOf(cls), now)));
     version++;
     return Verdict.ok;
@@ -144,9 +169,36 @@ class Arbiter {
 
   /// The rules changed: every turn ends.
   void reset() {
-    if (_turns.values.every((p) => p.isEmpty)) return;
+    if (_turns.values.every((p) => p.isEmpty) && _mirror.isEmpty) return;
     _turns.updateAll((_, p) => []);
+    _mirror = [];
     version++;
+  }
+
+  /// With one rule for all: who holds turns here, to tell the other side.
+  List<({String key, String name})> localHolders() =>
+      rules().oneRule ? [for (final t in _turns[0] ?? const <Turn>[]) (key: t.key, name: t.name)] : const [];
+
+  /// Who holds turns on the other side now (replacing the last list, which lasts [graceMs]). A side that [yields] ends
+  /// its own newest turns that don't fit the senders allowed with those; returns their keys.
+  List<String> setMirror(List<({String key, String name})> list, int now) {
+    final list8 = list.take(8).toList();
+    final changed = list8.length != _mirror.length || list8.any((m) => !_inMirror(m.key));
+    _mirror = list8;
+    _mirrorUntil = now + graceMs;
+    if (changed) version++;
+    final ended = <String>[];
+    final r = rules().all;
+    if (yields && rules().oneRule && r.mode != TurnMode.open) {
+      final pool = _turns[0] ?? [];
+      while (pool.length + _mirrorOnly() > r.senders) {
+        final i = pool.lastIndexWhere((t) => !_inMirror(t.key));
+        if (i < 0) break;
+        ended.add(pool.removeAt(i).key);
+        version++;
+      }
+    }
+    return ended;
   }
 
   /// Whether [key] holds a turn in any class.
@@ -156,6 +208,7 @@ class Arbiter {
   /// [allow].
   void stopByWearer({bool locks = true}) {
     _turns.updateAll((_, p) => []);
+    _mirror = [];
     wearerStopped = locks;
     version++;
   }
@@ -166,8 +219,13 @@ class Arbiter {
     version++;
   }
 
-  /// The names holding turns in [cls], in the order they took them.
-  List<String> holders(int cls) => [for (final t in _pool(cls)) t.name];
+  /// The names holding turns in [cls], in the order they took them (those on the other side last).
+  List<String> holders(int cls) => [
+        for (final t in _pool(cls)) t.name,
+        if (rules().oneRule)
+          for (final m in _mirror)
+            if (!_pool(cls).any((t) => t.key == m.key)) m.name,
+      ];
 
   /// Who holds turns in [cls], by key.
   List<String> holderKeys(int cls) => [for (final t in _pool(cls)) t.key];
@@ -180,6 +238,11 @@ class Arbiter {
     if (r.mode == TurnMode.open) return Standing.open;
     final pool = _pool(cls);
     if (pool.any((t) => t.key == key)) return Standing.yours;
-    return pool.length < r.senders ? Standing.free : Standing.locked;
+    var held = pool.length;
+    if (rules().oneRule) {
+      if (_inMirror(key)) return Standing.yours;
+      held += _mirrorOnly();
+    }
+    return held < r.senders ? Standing.free : Standing.locked;
   }
 }

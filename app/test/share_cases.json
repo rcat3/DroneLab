@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the arbiter (app/lib/toys/arbiter.dart; core/app/others.c runs this file too in phase 2). A case is a `script`: `rule <class> <open|leave|timed> <seconds> <senders>`, `onerule <on|off>`, `all <mode> <seconds> <senders>` (the one rule), `stopfrom <on|off>`, `at <ms>` (the clock), `cmd <who> <class>`, `stop <who> <class>`, `watch <who> <class...>`, `unwatch <who>`, `wearerstop`, `allow`, `remove <who>`; checks: `expect <ok|locked>` (the last cmd or stop), `holders <class> <who,who|->`, `standing <who> <class> <open|yours|free|locked|stopped>`. Classes: vibe estim display sounds.",
+  "about": "Shared cases for the arbiter (app/lib/toys/arbiter.dart; core/app/turns.c runs this file too: platforms/host/tests/turns_test.py). A case is a `script`: `rule <class> <open|leave|timed> <seconds> <senders>`, `onerule <on|off>`, `all <mode> <seconds> <senders>` (the one rule), `stopfrom <on|off>`, `at <ms>` (the clock), `cmd <who> <class>`, `stop <who> <class>`, `watch <who> <class...>`, `unwatch <who>`, `wearerstop`, `allow`, `remove <who>`, `yields <on|off>` (this side gives way to the other's turns), `mirror <who,who|->` (who holds turns on the other side, with one rule); checks: `expect <ok|locked>` (the last cmd or stop), `holders <class> <who,who|->`, `standing <who> <class> <open|yours|free|locked|stopped>`, `local <who,who|->` (who holds turns here, to tell the other side), `evicted <who,who|->` (whose turns the last mirror ended). `holders` includes those on the other side. Classes: vibe estim display sounds.",
   "cases": [
     {"name": "open lets everyone send",
      "script": ["rule estim open 60 1", "cmd alice estim", "expect ok", "cmd bob estim", "expect ok", "holders estim -", "standing bob estim open"]},
@@ -40,6 +40,24 @@
     {"name": "remove ends a sender's turns",
      "script": ["rule estim timed 60 1", "at 0", "cmd alice estim", "cmd bob estim", "expect locked", "remove alice", "holders estim -", "cmd bob estim", "expect ok"]},
     {"name": "remove under one rule ends the turn in every class",
-     "script": ["onerule on", "all timed 60 1", "at 0", "cmd alice vibe", "remove alice", "holders estim -", "cmd bob estim", "expect ok"]}
+     "script": ["onerule on", "all timed 60 1", "at 0", "cmd alice vibe", "remove alice", "holders estim -", "cmd bob estim", "expect ok"]},
+    {"name": "mirror: those holding turns on the other side count against the senders, once each",
+     "script": ["onerule on", "all timed 60 1", "at 0", "mirror alice", "holders vibe alice", "cmd bob vibe", "expect locked", "standing bob vibe locked", "standing alice vibe yours", "cmd alice vibe", "expect ok", "local alice", "holders vibe alice"]},
+    {"name": "mirror: with two senders allowed, one is free here",
+     "script": ["onerule on", "all timed 60 2", "at 0", "mirror alice", "cmd bob vibe", "expect ok", "cmd carol vibe", "expect locked", "holders vibe bob,alice", "local bob"]},
+    {"name": "mirror: runs out without a keepalive",
+     "script": ["onerule on", "all timed 60 1", "at 0", "mirror alice", "at 89999", "cmd bob vibe", "expect locked", "at 90000", "cmd bob vibe", "expect ok"]},
+    {"name": "mirror: counts only with one rule for all",
+     "script": ["rule estim timed 60 1", "at 0", "mirror alice", "cmd bob estim", "expect ok", "local -"]},
+    {"name": "mirror: a side that yields ends its own turn when the other fills the slot",
+     "script": ["yields on", "onerule on", "all timed 60 1", "at 0", "cmd bob estim", "expect ok", "mirror alice", "evicted bob", "holders estim alice", "local -", "standing bob estim locked"]},
+    {"name": "mirror: a side that doesn't yield keeps its turns",
+     "script": ["onerule on", "all timed 60 1", "at 0", "cmd bob vibe", "mirror alice", "evicted -", "local bob", "standing bob vibe yours", "standing alice vibe yours", "standing carol vibe locked"]},
+    {"name": "mirror: a side that yields keeps the turns of those who hold them on both",
+     "script": ["yields on", "onerule on", "all timed 60 2", "at 0", "cmd alice vibe", "cmd bob vibe", "mirror alice,carol", "evicted bob", "holders vibe alice,carol"]},
+    {"name": "mirror: the newest turns end first",
+     "script": ["yields on", "onerule on", "all timed 60 3", "at 0", "cmd a vibe", "cmd b vibe", "cmd c vibe", "mirror x,y", "evicted c,b", "holders vibe a,x,y"]},
+    {"name": "mirror: the wearer's STOP clears it",
+     "script": ["onerule on", "all timed 60 1", "at 0", "mirror alice", "wearerstop", "allow", "cmd bob vibe", "expect ok"]}
   ]
 }
