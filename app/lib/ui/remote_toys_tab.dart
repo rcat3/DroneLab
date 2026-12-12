@@ -6,6 +6,7 @@ import '../comm/remote_model.dart';
 import 'control_page.dart';
 import 'remote_widgets.dart';
 import 'estim_stop_overlay.dart';
+import 'people.dart' show appTab, tabRemote;
 import 'theme.dart';
 import 'toys_setup_page.dart';
 import 'widgets.dart';
@@ -15,7 +16,10 @@ import 'widgets.dart';
 class RemoteToysTab extends StatefulWidget {
   final RemoteModel model;
   final CommController comm;
-  const RemoteToysTab({super.key, required this.model, required this.comm});
+  /// The tabs it's one of, and its place: its STOP only counts while it's the tab showing.
+  final TabController? tabs;
+  final int index;
+  const RemoteToysTab({super.key, required this.model, required this.comm, this.tabs, this.index = 0});
 
   @override
   State<RemoteToysTab> createState() => _RemoteToysTabState();
@@ -166,37 +170,43 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
       // Docked, so it's always there, and reacts the moment it's touched. It stops the unit's toys and this phone's
       // (the box too); after that it's "tap to allow", as commands are held off until then. It's the screen's STOP,
       // so the floating one stays away.
-      HasStopButton(
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: ListenableBuilder(
-              listenable: widget.comm,
-              builder: (context, _) {
-                final locked = widget.comm.stopLocked;
-                return SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: Listener(
-                    onPointerDown: (_) {
-                      if (locked) return;
-                      m.stop();
-                      widget.comm.stopEverything();
-                    },
-                    child: GestureDetector(
-                      onTap: locked ? widget.comm.allowCommands : null,
-                      child: Container(
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(color: locked ? Kc.warn : Kc.red, borderRadius: BorderRadius.circular(28)),
-                        child: Text(locked ? 'TAP TO ALLOW' : 'STOP',
-                            style: TextStyle(
-                                fontSize: 22, fontWeight: FontWeight.w800, color: locked ? Colors.black : Colors.white)),
+      AnimatedBuilder(
+        animation: Listenable.merge([appTab, if (widget.tabs != null) widget.tabs!]),
+        builder: (context, _) =>
+        HasStopButton(
+          // Built all the time, but only the screen's STOP while the Remote tab, and this tab of it, is showing
+        active: appTab.value == tabRemote && (widget.tabs == null || widget.tabs!.index == widget.index),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: ListenableBuilder(
+                listenable: widget.comm,
+                builder: (context, _) {
+                  final locked = widget.comm.stopLocked;
+                  return SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: Listener(
+                      onPointerDown: (_) {
+                        if (locked) return;
+                        m.stop();
+                        widget.comm.stopEverything();
+                      },
+                      child: GestureDetector(
+                        onTap: locked ? widget.comm.allowCommands : null,
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: locked ? Kc.warn : Kc.red, borderRadius: BorderRadius.circular(28)),
+                          child: Text(locked ? 'TAP TO ALLOW' : 'STOP',
+                              style: TextStyle(
+                                  fontSize: 22, fontWeight: FontWeight.w800, color: locked ? Colors.black : Colors.white)),
+                        ),
                       ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
           ),
         ),

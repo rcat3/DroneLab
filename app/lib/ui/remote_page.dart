@@ -110,7 +110,7 @@ class _RemotePageState extends State<RemotePage> with SingleTickerProviderStateM
                           children: [
                             RemoteScreenTab(model: _model),
                             RemoteSoundTab(model: _model),
-                            RemoteToysTab(model: _model, comm: widget.comm),
+                            RemoteToysTab(model: _model, comm: widget.comm, tabs: _tabs, index: 2),
                             RemoteTerminalTab(model: _model),
                           ],
                         ),

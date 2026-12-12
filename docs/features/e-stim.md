@@ -54,3 +54,5 @@ From a conversation with them, tap the HiveMind Control button, then **E-stim**:
 None of this is made, supported or endorsed by DG-LAB.  Firmware updates on a box could change how it responds.
 
 For how it's put together, see [E-stim: presets, engine and the Coyote 3](../development/e-stim.md).
+
+If the box isn't connected, or it's connected but your limits aren't set, the E-stim page on the Control page says so at the top, with a button that goes straight to Setup → E-stim (**CONNECT** or **SET LIMITS**).

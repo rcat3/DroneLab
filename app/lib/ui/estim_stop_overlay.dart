@@ -22,7 +22,8 @@ class _HasStopButtonState extends State<HasStopButton> {
   bool _counted = false;
 
   void _sync() {
-    final want = widget.active && (ModalRoute.of(context)?.isCurrent ?? true);
+    // Kept alive but out of sight (a tab that isn't showing) doesn't count: its tickers are off
+    final want = widget.active && (ModalRoute.of(context)?.isCurrent ?? true) && TickerMode.of(context);
     if (want == _counted) return;
     _counted = want;
     final d = want ? 1 : -1;
