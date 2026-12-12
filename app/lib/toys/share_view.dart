@@ -1,0 +1,95 @@
+/// A sender's view of one wearer's toys: what the wearer's app has told it (state and who holds turns), kept while
+/// a Toys page for them is open. It watches (and says so again every [ShareWatch.watchEvery]), and leaves on [dispose].
+/// A page applies what comes through [onBody]; applying it never sends a command.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../comm/capabilities.dart';
+import 'arbiter.dart';
+import 'share_messages.dart';
+
+class ShareClassView {
+  /// The revisions of the last state and access taken; the class is known once one has come.
+  int stateRev = 0, accessRev = 0;
+  bool known = false;
+  Uint8List body = Uint8List(0);
+  Standing standing = Standing.open;
+  List<String> holders = const [];
+
+  /// The revision to say it has: the older of the two, so a missing one is asked for again.
+  int get have => !known ? 0 : revNewer(stateRev, accessRev) ? accessRev : stateRev;
+}
+
+class ShareView extends ChangeNotifier {
+  ShareView({required this.wearerKey, required this.send, this.classes = const [Capabilities.vibe, Capabilities.estim]});
+
+  /// The wearer's key in hex: only what they sign is taken.
+  final String wearerKey;
+  final List<int> classes;
+
+  /// Puts a watch on its way to the wearer.
+  final void Function(ShareWatch w) send;
+
+  final Map<int, ShareClassView> _views = {};
+  Timer? _timer;
+  bool _disposed = false;
+
+  /// Called with a class and the state's body each time the wearer tells of a change someone else made.
+  void Function(int cls, Uint8List body)? onBody;
+
+  ShareClassView of(int cls) => _views.putIfAbsent(cls, ShareClassView.new);
+
+  /// Where the wearer says this sender stands in [cls].
+  Standing standing(int cls) => of(cls).standing;
+
+  /// Who holds turns in [cls].
+  List<String> holders(int cls) => of(cls).holders;
+
+  /// Whether this sender can't send in [cls] now: someone else holds the turns, or the wearer has stopped.
+  bool locked(int cls) => standing(cls) == Standing.locked || standing(cls) == Standing.stopped;
+
+  /// Begin watching: now, and every [ShareWatch.watchEvery].
+  void start({bool keepalive = true}) {
+    _sendWatch();
+    if (keepalive) _timer = Timer.periodic(ShareWatch.watchEvery, (_) => _sendWatch());
+  }
+
+  void _sendWatch() => send(ShareWatch({for (final c in classes) c: of(c).have}));
+
+  /// The page is closed: leave.
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _timer?.cancel();
+    send(const ShareWatch({}));
+    super.dispose();
+  }
+
+  void onState(ShareState s) {
+    if (_disposed) return;
+    final v = of(s.cls);
+    if (!s.snapshot && v.known && !revNewer(s.rev, v.stateRev)) return;
+    v.stateRev = s.rev;
+    v.known = true;
+    if (!s.echo) {
+      v.body = s.body;
+      onBody?.call(s.cls, s.body);
+    }
+    notifyListeners();
+  }
+
+  void onAccess(ShareAccess a) {
+    if (_disposed) return;
+    final v = of(a.cls);
+    if (v.known && !revNewer(a.rev, v.accessRev) && a.rev != v.accessRev) return;
+    v.accessRev = a.rev;
+    v.known = true;
+    v.standing = a.standing;
+    v.holders = a.holders;
+    notifyListeners();
+  }
+}

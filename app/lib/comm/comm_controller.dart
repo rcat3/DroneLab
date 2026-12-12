@@ -17,9 +17,13 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
+import '../toys/arbiter.dart';
 import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
+import '../toys/share_host.dart';
+import '../toys/share_messages.dart';
+import '../toys/share_view.dart';
 import '../toys/phone_toys.dart';
 import 'audio_out.dart';
 import 'auto_responder.dart';
@@ -401,11 +405,22 @@ class CommController extends ChangeNotifier {
     phoneToys.onRememberedChanged = (ids) => p.setStringList('phoneToysRemembered', ids.toList());
     phoneToys.loadRemembered(p.getStringList('phoneToysRemembered') ?? const []);
     permissions.onRulesChanged = () {
+      // New rules for taking turns: everyone starts over
+      final turns = jsonEncode(permissions.rules.sharing.toJson());
+      if (turns != _turnsJson) {
+        _turnsJson = turns;
+        arbiter.reset();
+        shareHost.tick();
+      }
       permissions.syncUnit();
       phoneToys.remap();
       if (permissions.rules.policy(RuleClass.estim) == Policy.off) phoneEstim?.disable();
       _syncPhoneCaps();
     };
+    _turnsJson = jsonEncode(permissions.rules.sharing.toJson());
+    _shareTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (shareHost.hasWatchers) shareHost.tick();
+    });
     phoneToys.addListener(_syncPhoneCaps);
     await _loadEstim(p);
     try {
@@ -2857,6 +2872,11 @@ class CommController extends ChangeNotifier {
   void stopEverything() {
     phoneToys.stopByWearer();
     phoneEstim?.stopByWearer();
+    // Every turn ends, and the state says everything is off
+    arbiter.stopByWearer(locks: stopLocked);
+    shareHost.record(Capabilities.estim,
+        ShareHost.estimBody(shareHost.body(Capabilities.estim), Uint8List.fromList([OthersCommand.estimStop])));
+    shareHost.record(Capabilities.vibe, Uint8List(0));
     stopEpoch++;
     notifyListeners();
     // Heard as well as felt: a tablet doesn't buzz. Out of the headphones if they're on, else the speaker
@@ -2868,6 +2888,8 @@ class CommController extends ChangeNotifier {
     final was = stopLocked;
     phoneToys.allow();
     phoneEstim?.allow();
+    arbiter.allow();
+    shareHost.tick();
     stopEpoch++;
     notifyListeners();
     if (was && !hushed) _tone(_callTones.allowed());
@@ -3286,6 +3308,10 @@ class CommController extends ChangeNotifier {
         _estimCommand(u.name, cmd);
         return;
       }
+      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareAccess) {
+        if (cmd.scope == OthersCommand.scopeOne) _onShare(who, u.name, cmd);
+        return;
+      }
       if (boardTakesCommands) {
         board.send(commandFromServer(u.name, cmd.body));
       } else if (board.state != BoardState.connected) {
@@ -3323,12 +3349,19 @@ class CommController extends ChangeNotifier {
     if (cmd.body.length <= at) return;
     final what = Uint8List.sublistView(cmd.body, at);
     final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    final done = _estimInbox.take(hex, cmd.counter, cmd.scope, what);
+    final done = _estimInbox.take(hex, cmd.counter, cmd.scope, what, name: from);
     if (done == null) return;
     _onHeard(Heard(false, done, Heard.estim, cmd.scope, from, cmd.key, what, cmd.counter));
   }
 
-  late final EstimInbox _estimInbox = EstimInbox(() => permissions.rules, () => phoneEstim);
+  late final EstimInbox _estimInbox = EstimInbox(() => permissions.rules, () => phoneEstim,
+      arbiter: arbiter,
+      now: _nowMs,
+      onApplied: (key, what) => shareHost.record(
+          Capabilities.estim, ShareHost.estimBody(shareHost.body(Capabilities.estim), what),
+          fromKey: key));
+
+  static int _nowMs() => DateTime.now().millisecondsSinceEpoch;
 
   /// Commands already taken or refused here (by whose and which), so one that comes again isn't done twice.
   final Set<String> _phoneSeen = {};
@@ -3356,8 +3389,97 @@ class CommController extends ChangeNotifier {
             everyone: cmd.scope == OthersCommand.scopeEveryone,
             channel: cmd.scope == OthersCommand.scopeChannel) ==
         Decision.taken;
-    if (done && op != OthersCommand.vibePart) phoneToys.apply(what);
-    _onHeard(Heard(false, done, Heard.vibe, cmd.scope, from, cmd.key, what, cmd.counter));
+    var taken = done;
+    // Someone else's turn: not taken (a part is only the definition of a pattern, and goes with its set)
+    if (taken && op != OthersCommand.vibePart &&
+        arbiter.admit(Capabilities.vibe, hex, from, _nowMs(), stop: op == OthersCommand.vibeStop) == Verdict.locked) {
+      taken = false;
+    }
+    if (taken && op != OthersCommand.vibePart && !phoneToys.rejects(what)) {
+      phoneToys.apply(what);
+      shareHost.record(Capabilities.vibe, ShareHost.vibeBody(shareHost.body(Capabilities.vibe), what), fromKey: hex);
+    }
+    _onHeard(Heard(false, taken, Heard.vibe, cmd.scope, from, cmd.key, what, cmd.counter));
+  }
+
+  // ----- Sharing the toys' state with senders (toys/share_*.dart) -----
+
+  /// Who may send to our toys now, and what they're doing as the senders watching are told it.
+  late final Arbiter arbiter = Arbiter(() => permissions.rules.sharing);
+  late final ShareHost shareHost = ShareHost(arbiter, send: _shareToPerson, clock: _nowMs);
+  Timer? _shareTimer;
+  String _turnsJson = '';
+
+  /// A sharing message to someone, over the server (direct comes later).
+  void _shareToPerson(String personId, Uint8List what) {
+    final key = _keyOf(personId);
+    final u = serverUser(personId);
+    final m = mumble;
+    if (key == null || u == null || m == null) return;
+    _toServer(m, newCommand(OthersCommand.sharing(what)).withScope(OthersCommand.scopeOne), [u.session], theirKey: key);
+  }
+
+  final Map<String, int> _shareCounters = {};
+
+  /// A sharing message from [who], on the server: a watch is ours to answer; state and access are the wearer's, for a
+  /// page we have open for them.
+  void _onShare(KnownPerson who, String name, ReadCommand cmd) {
+    const at = OthersCommand.headerLength;
+    final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    // Newer than the last, or it's an old one played back
+    if (cmd.counter <= (_shareCounters[hex] ?? 0)) return;
+    _shareCounters[hex] = cmd.counter;
+    final what = Uint8List.sublistView(cmd.body, at);
+    switch (what[0]) {
+      case OthersCommand.shareWatch:
+        final w = ShareWatch.parse(what);
+        if (w == null) return;
+        final rules = permissions.rules;
+        bool may(int cls) =>
+            rules.decide(cls, hex, muted: false, everyone: false, channel: false) == Decision.taken;
+        // Vibe is the phone's to arbitrate only while no unit runs the toys
+        final allowed = {
+          if (may(Capabilities.estim)) Capabilities.estim,
+          if (may(Capabilities.vibe) && board.state != BoardState.connected) Capabilities.vibe,
+        };
+        shareHost.onWatch(hex, who.id, name, w, allowed);
+      case OthersCommand.shareState:
+        final s = ShareState.parse(what);
+        if (s != null) _shareViews[hex]?.view.onState(s);
+      case OthersCommand.shareAccess:
+        final a = ShareAccess.parse(what);
+        if (a != null) _shareViews[hex]?.view.onAccess(a);
+    }
+  }
+
+  final Map<String, ({ShareView view, int pages})> _shareViews = {};
+
+  /// A Toys page for [personId] is open: watch their toys, and be told what they do and who may send. Null if we can't
+  /// (no key of theirs, or the server isn't there). Give it back with [unwatchShared].
+  ShareView? watchShared(String personId) {
+    final key = _keyOf(personId);
+    if (key == null || identity == null) return null;
+    final hex = key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final have = _shareViews[hex];
+    if (have != null) {
+      _shareViews[hex] = (view: have.view, pages: have.pages + 1);
+      return have.view;
+    }
+    final view = ShareView(wearerKey: hex, send: (w) => _shareToPerson(personId, w.encode()));
+    _shareViews[hex] = (view: view, pages: 1);
+    view.start();
+    return view;
+  }
+
+  void unwatchShared(ShareView view) {
+    final have = _shareViews[view.wearerKey];
+    if (have == null || have.view != view) return;
+    if (have.pages > 1) {
+      _shareViews[view.wearerKey] = (view: view, pages: have.pages - 1);
+      return;
+    }
+    _shareViews.remove(view.wearerKey);
+    view.dispose();
   }
 
   // ----- Conversations -----
@@ -3948,10 +4070,13 @@ class CommController extends ChangeNotifier {
     switch (what[0]) {
       case OthersCommand.vibeStop || OthersCommand.vibeSet:
         phoneToys.apply(what);
+        shareHost.record(Capabilities.vibe, ShareHost.vibeBody(shareHost.body(Capabilities.vibe), what));
       case OthersCommand.estimStop:
         stopEverything();   // the wearer's own STOP on this phone: every toy
       case OthersCommand.estimSet:
-        phoneEstim?.apply(what);
+        if (phoneEstim?.apply(what) ?? false) {
+          shareHost.record(Capabilities.estim, ShareHost.estimBody(shareHost.body(Capabilities.estim), what));
+        }
     }
   }
 
@@ -4605,6 +4730,10 @@ class CommController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _shareTimer?.cancel();
+    for (final v in _shareViews.values) {
+      v.view.dispose();
+    }
     phoneToys.dispose();
     phoneEstim?.dispose();
     _callTimer?.cancel();
