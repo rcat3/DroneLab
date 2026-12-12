@@ -2859,14 +2859,18 @@ class CommController extends ChangeNotifier {
     phoneEstim?.stopByWearer();
     stopEpoch++;
     notifyListeners();
+    // Heard as well as felt: a tablet doesn't buzz. Out of the headphones if they're on, else the speaker
+    if (!hushed) _tone(_callTones.stopped());
   }
 
   /// The wearer allows commands again: from 0, so nothing jumps to where it was.
   void allowCommands() {
+    final was = stopLocked;
     phoneToys.allow();
     phoneEstim?.allow();
     stopEpoch++;
     notifyListeners();
+    if (was && !hushed) _tone(_callTones.allowed());
   }
 
   /// A STOP button went down or up (the unit's remote, or a controller's button): down stops everything, and held
