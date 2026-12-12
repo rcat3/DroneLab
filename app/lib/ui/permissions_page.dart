@@ -579,7 +579,8 @@ class CommandLogPage extends StatelessWidget {
                     trailing: [Switch(value: muted, onChanged: (on) => comm.setMuted(personId, on))],
                   ),
                 ]),
-                if (comm.arbiter.holds(key)) ...[
+                // A unit keeps its own turns, which the phone doesn't see
+                if (comm.arbiter.holds(key) || comm.unitArbitrates) ...[
                   const SectionHeader('Their turn'),
                   Panel(color: Kc.bg, children: [
                     PanelRow(
