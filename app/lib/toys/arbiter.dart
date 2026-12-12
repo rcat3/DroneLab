@@ -11,7 +11,8 @@ import '../comm/sharing_rules.dart';
 enum Verdict { ok, locked }
 
 /// What a watcher is told about their own standing in a class.
-enum Standing { open, yours, free, locked, stopped }
+/// ([denied]: the wearer hasn't allowed them to control this class at all.)
+enum Standing { open, yours, free, locked, stopped, denied }
 
 class Turn {
   final String key;

@@ -79,6 +79,7 @@ typedef enum
     TURNS_STANDING_FREE,
     TURNS_STANDING_LOCKED,
     TURNS_STANDING_STOPPED,
+    TURNS_STANDING_DENIED,      // the wearer hasn't allowed them this class at all
 } turns_standing_t;
 
 typedef enum
@@ -208,9 +209,10 @@ int turns_set_mirror(turns_t *t, const turns_holder_t *list, int n, uint32_t now
 /* ----- Sharing state with the senders watching ----- */
 
 /* A sender's watch ([have]: the revision it has of each of [classes], [n] of them; none, it has left).
- * [allowed] is a bit for each class it may have. */
+ * [allowed] is a bit for each class it may have. A class it asked for and may not have is told to it as
+ * denied, if it's one this side [answers] for (a bit for each; the phone answers for E-stim). */
 void turns_host_watch(turns_t *t, const uint8_t key[TURNS_KEY_LEN], const char *name, const uint8_t *classes,
-                      const uint32_t *have, int n, uint8_t allowed, uint32_t now);
+                      const uint32_t *have, int n, uint8_t allowed, uint8_t answers, uint32_t now);
 
 /* [cls]'s toys are now as [body] says; [from] is the sender of the command, who's told only that it
  * happened (NULL for the wearer's own). */

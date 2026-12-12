@@ -375,6 +375,7 @@ class _ToysPageState extends State<ToysPage> {
       Standing.free => (Icons.lock_open_rounded, 'Free: the first command takes it'),
       Standing.locked => (Icons.lock_outline_rounded, names.length > 1 ? '$who are in control' : '$who is in control'),
       Standing.stopped => (Icons.front_hand_outlined, 'Stopped by ${widget.target!.audience}. Waiting for them to allow commands'),
+      Standing.denied => (Icons.block_rounded, "You don't have permission to control this yet"),
     };
     if (icon == null) return const SizedBox.shrink();
     return Padding(

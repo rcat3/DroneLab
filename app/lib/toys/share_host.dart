@@ -50,13 +50,26 @@ class ShareHost {
   bool get hasWatchers => _watchers.isNotEmpty;
   bool isWatching(String key) => _watchers.containsKey(key);
 
-  /// A sender's watch ([allowed]: the classes they may have). Leaving, or watching nothing, ends it.
-  void onWatch(String key, String handle, String name, ShareWatch w, Set<int> allowed) {
+  /// A sender's watch ([allowed]: the classes they may have). Leaving ends it. A class they asked for and may not
+  /// have is told to them as denied (so their page can say so, and grey out), if it's ours to answer for
+  /// ([mine]: all of them unless the unit answers for some); nothing else is said about it.
+  void onWatch(String key, String handle, String name, ShareWatch w, Set<int> allowed, {Set<int>? mine}) {
     final now = clock();
     final want = {for (final c in w.have.keys) if (classes.contains(c) && allowed.contains(c)) c};
+    final denied = [
+      for (final c in w.have.keys)
+        if (classes.contains(c) && !allowed.contains(c) && (mine ?? classes.toSet()).contains(c)) c
+    ];
+    void tellDenied() {
+      for (final c in denied) {
+        send(handle, ShareAccess(c, 0, Standing.denied, const []).encode());
+      }
+    }
+
     if (want.isEmpty) {
       if (_watchers.remove(key) != null) arbiter.unwatch(key, now);
       _sync(now);
+      tellDenied();
       return;
     }
     final fresh = !_watchers.containsKey(key);
@@ -72,6 +85,7 @@ class ShareHost {
     }
     _sync(now);
     _flush(now);
+    tellDenied();
   }
 
   /// [cls]'s toys are now as [newBody] says; [fromKey] is the sender of the command, who is told only that it

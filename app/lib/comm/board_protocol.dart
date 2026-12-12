@@ -295,7 +295,7 @@ Object? parseBoardMessage(Uint8List data) {
   if (data.length >= 3 && data[0] == _msgTalked) {
     return Talked(data[1], data[2] & 1 != 0, data[2] & 2 != 0, data[2] & 4 != 0);
   }
-  if (data.length >= 2 && data[0] == _msgStop) return UnitStop(data[1] != 0);
+  if (data.length >= 2 && data[0] == _msgStop) return UnitStop(data[1] & 1 != 0, playing: data[1] & 2 != 0);
   if (data.length >= 1 + 32 + 1 && data[0] == _msgShare) {
     return UnitShare(Uint8List.fromList(data.sublist(1, 33)), Uint8List.fromList(data.sublist(33)));
   }
@@ -472,10 +472,10 @@ class UnitShare {
   const UnitShare(this.key, this.what);
 }
 
-/// The wearer's STOP is on (or off) on the unit.
+/// The wearer's STOP is on (or off) on the unit, and whether one of its toys is set to do something.
 class UnitStop {
-  final bool locked;
-  const UnitStop(this.locked);
+  final bool locked, playing;
+  const UnitStop(this.locked, {this.playing = false});
 }
 
 /// Someone holding a turn: their key and their name.

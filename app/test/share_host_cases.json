@@ -1,5 +1,5 @@
 {
-  "about": "Shared cases for the wearer's side of sharing: the state kept for each class with a revision, the senders watching, and the pushes that tell them (app/lib/toys/share_host.dart; core/app/turns.c runs this file too: platforms/host/tests/turns_test.py). A case is a `script`. Steps as in share_cases.json (`rule`, `onerule`, `all`, `stopfrom`, `at`, `cmd`, `wearerstop`, `allow`, `expect`, `holders`, `standing`), plus: `hostwatch <who> <class[=rev],...|-> [allowed=class,...]` (a sender's watch, with the revision it has of each class; `-` is leaving; allowed defaults to every class), `record <class> <hex body|-> [from <who>]` (the class's toys are now as the body says; `from` is the sender of the change), `apply <class> <hex command> [from <who>]` (a command was done: the body follows from it), `tick`, `clear` (forget what was sent); checks: `nosent`, `state <who> <class> <rev|*> <plain|snapshot|echo> <hex body|->` (the last state sent to them), `statecount <who> <class> <n>`, `access <who> <class> <standing> <holders|->` (the last access), `bytes <who> <hex>` (the last message to them, whole), `estimbody <hex prev|-> <hex command> <hex expected|->`, `vibebody` the same. Classes start at revision 1.",
+  "about": "Shared cases for the wearer's side of sharing: the state kept for each class with a revision, the senders watching, and the pushes that tell them (app/lib/toys/share_host.dart; core/app/turns.c runs this file too: platforms/host/tests/turns_test.py). A case is a `script`. Steps as in share_cases.json (`rule`, `onerule`, `all`, `stopfrom`, `at`, `cmd`, `wearerstop`, `allow`, `expect`, `holders`, `standing`), plus: `hostwatch <who> <class[=rev],...|-> [allowed=class,...]` (a sender's watch, with the revision it has of each class; `-` is leaving; allowed defaults to every class; `answers=class,...`, the classes this side answers for, to every class too: one asked for and not allowed is told to them as denied), `record <class> <hex body|-> [from <who>]` (the class's toys are now as the body says; `from` is the sender of the change), `apply <class> <hex command> [from <who>]` (a command was done: the body follows from it), `tick`, `clear` (forget what was sent); checks: `nosent`, `state <who> <class> <rev|*> <plain|snapshot|echo> <hex body|->` (the last state sent to them), `statecount <who> <class> <n>`, `access <who> <class> <standing> <holders|->` (the last access), `noaccess <who> <class>` (no access sent), `bytes <who> <hex>` (the last message to them, whole), `estimbody <hex prev|-> <hex command> <hex expected|->`, `vibebody` the same. Classes start at revision 1.",
   "cases": [
     {"name": "a watch is answered with a snapshot and who holds what",
      "script": ["at 0", "apply estim 51280a7680", "hostwatch bob estim", "state bob estim 2 snapshot 280a7680", "access bob estim free -"]},
@@ -32,6 +32,14 @@
      "script": ["estimbody - 5132147664 32147664", "estimbody 32147664 510a14005a 0a14765a", "estimbody 0a14765a 50 0000765a", "estimbody - 40 -"]},
     {"name": "Vibe body keeps sets for channels not since replaced, and a stop empties it",
      "script": ["vibebody - 41031414 0441031414", "vibebody 0441031414 410c0808 044103141404410c0808", "vibebody 044103141404410c0808 410f0202 04410f0202",
-                "vibebody 04410f0202 41010909 04410f02020441010909", "vibebody 04410f02020441010909 40 -"]}
+                "vibebody 04410f0202 41010909 04410f02020441010909", "vibebody 04410f02020441010909 40 -"]},
+    {"name": "a class they may not have is told to them as denied, and they aren't watched",
+     "script": ["at 0", "hostwatch bob estim allowed=vibe", "access bob estim denied -", "statecount bob estim 0", "clear", "at 5000", "record estim 0a000180", "nosent"]},
+    {"name": "denied for one class, watched for another",
+     "script": ["at 0", "hostwatch bob estim,vibe allowed=vibe", "statecount bob vibe 1", "access bob vibe open -", "access bob estim denied -", "statecount bob estim 0"]},
+    {"name": "a class someone else answers for is left alone",
+     "script": ["at 0", "hostwatch bob estim,vibe allowed=vibe answers=vibe", "statecount bob vibe 1", "noaccess bob estim"]},
+    {"name": "a permission taken away is told at the next watch, and ends the watch",
+     "script": ["at 0", "hostwatch bob estim", "access bob estim free -", "clear", "at 30000", "hostwatch bob estim=1 allowed=vibe", "access bob estim denied -", "clear", "record estim 0a000180", "nosent"]}
   ]
 }
