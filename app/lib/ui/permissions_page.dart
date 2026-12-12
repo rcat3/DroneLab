@@ -4,7 +4,9 @@ import '../comm/comm_controller.dart';
 import '../comm/known_people.dart' show KnownPerson;
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
+import '../comm/sharing_rules.dart';
 import 'capabilities_ui.dart';
+import 'estim_control.dart' show StepButtons;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -396,6 +398,7 @@ class _FeaturesTabState extends State<_FeaturesTab> {
               ignoreToys),
         ],
       ]),
+      if (SharingRules.classes.contains(_cap)) _TakingTurns(comm: widget.comm, cls: _cap, name: kind.name),
       const SectionHeader('People'),
       if (people.isEmpty)
         const Panel(children: [PanelRow(title: 'Nobody yet')])
@@ -576,6 +579,23 @@ class CommandLogPage extends StatelessWidget {
                     trailing: [Switch(value: muted, onChanged: (on) => comm.setMuted(personId, on))],
                   ),
                 ]),
+                if (comm.arbiter.holds(key)) ...[
+                  const SectionHeader('Their turn'),
+                  Panel(color: Kc.bg, children: [
+                    PanelRow(
+                      key: const ValueKey('end-turn'),
+                      title: 'End their turn',
+                      subtitle: 'Others can send, and what they set is stopped',
+                      trailing: const [Icon(Icons.timer_off_outlined, color: Kc.muted)],
+                      onTap: () {
+                        comm.endTurn(key);
+                        Navigator.pop(sheet);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text("${e.who}'s turn is over, and what they set is stopped.")));
+                      },
+                    ),
+                  ]),
+                ],
                 const SectionHeader('Allowed to control'),
                 Panel(color: Kc.bg, children: [
                   for (final k in controlKinds)
@@ -663,4 +683,110 @@ class CommandLogPage extends StatelessWidget {
           );
         },
       );
+}
+
+
+/// How senders take turns with one class of toy, or with all of them (HiveRules.sharing): who can send at once, for
+/// how long, and what a STOP from others does.
+class _TakingTurns extends StatelessWidget {
+  final CommController comm;
+  final int cls;
+  final String name;
+  const _TakingTurns({required this.comm, required this.cls, required this.name});
+
+  static const _modes = {
+    TurnMode.open: 'Anyone at once',
+    TurnMode.leave: 'Until they leave the page',
+    TurnMode.timed: 'For a time after their last command',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final perms = comm.permissions;
+    return ListenableBuilder(
+      listenable: perms,
+      builder: (context, _) {
+        final sharing = perms.rules.sharing;
+        final rule = sharing.ruleFor(cls);
+        void changed(VoidCallback edit) {
+          edit();
+          perms.rulesChanged();
+        }
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SectionHeader(sharing.oneRule ? 'Taking turns, for everything' : 'Taking turns, $name'),
+          Panel(children: [
+            PanelRow(
+              key: const ValueKey('turns-one-rule'),
+              title: 'Same rule for everything',
+              subtitle: 'On: one rule and one set of turns for every kind. Whoever has a turn controls all of them, '
+                  'and everyone else is locked out of all of them.',
+              trailing: [
+                Switch(
+                  value: sharing.oneRule,
+                  onChanged: (on) => changed(() {
+                    if (on) sharing.all = sharing.own(cls).copy();
+                    sharing.oneRule = on;
+                  }),
+                ),
+              ],
+            ),
+            PanelRow(
+              title: 'Who can send',
+              trailing: [
+                DropdownButton<TurnMode>(
+                  key: const ValueKey('turns-mode'),
+                  value: rule.mode,
+                  underline: const SizedBox.shrink(),
+                  items: [for (final e in _modes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                  onChanged: (m) => changed(() => rule.mode = m ?? rule.mode),
+                ),
+              ],
+            ),
+            if (rule.mode == TurnMode.timed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const Text('Seconds after their last command', style: _small),
+                  const SizedBox(height: 6),
+                  StepButtons(
+                    keyPrefix: 'turns-seconds',
+                    value: rule.seconds,
+                    max: TurnRule.secondsMax,
+                    unit: ' s',
+                    big: 10,
+                    onChanged: (v) => changed(() => rule.seconds = v.clamp(TurnRule.secondsMin, TurnRule.secondsMax)),
+                  ),
+                ]),
+              ),
+            if (rule.mode != TurnMode.open)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  const Text('How many at once', style: _small),
+                  const SizedBox(height: 6),
+                  StepButtons(
+                    keyPrefix: 'turns-senders',
+                    value: rule.senders,
+                    max: TurnRule.sendersMax,
+                    fives: false,
+                    onChanged: (v) => changed(() => rule.senders = v.clamp(1, TurnRule.sendersMax)),
+                  ),
+                ]),
+              ),
+            PanelRow(
+              key: const ValueKey('turns-stop-others'),
+              title: 'A STOP from anyone allowed stops everything',
+              subtitle: "It doesn't take their turn or lock them out. Off: a STOP from someone without a turn is ignored.",
+              trailing: [
+                Switch(value: sharing.stopFromOthers, onChanged: (on) => changed(() => sharing.stopFromOthers = on)),
+              ],
+            ),
+          ]),
+          _note('Someone holding a turn keeps it until it ends; the others are locked out and see who is in control. '
+              'Your own STOP ends every turn.'),
+        ]);
+      },
+    );
+  }
 }
