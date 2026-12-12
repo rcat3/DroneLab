@@ -45,7 +45,7 @@ void main() {
     expect(find.byKey(const ValueKey('turns-senders+1')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('turns-mode')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Until they leave the page').last);
+    await tester.tap(find.text('One at a time, until they leave').last);
     await tester.pumpAndSettle();
     expect(comm.permissions.rules.sharing.own(Capabilities.vibe).mode, TurnMode.leave);
     expect(find.byKey(const ValueKey('turns-senders+1')), findsOneWidget);
@@ -59,11 +59,23 @@ void main() {
     final s = comm.permissions.rules.sharing;
     expect(s.oneRule, isTrue);
     expect(s.all.mode, TurnMode.timed);
-    expect(find.text('> TAKING TURNS, FOR EVERYTHING'), findsOneWidget);
+    expect(find.text('> TAKING TURNS, ALL TOYS'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('turns-seconds-10')));
     await tester.pump();
     expect(s.ruleFor(Capabilities.vibe).seconds, 50, reason: 'every class has the one rule');
     expect(s.own(Capabilities.estim).seconds, 60, reason: 'the classes keep their own for when it is turned off');
+  });
+
+  testWidgets('on a narrow phone the choice has a line of its own, wide enough to read', (tester) async {
+    tester.view.physicalSize = const Size(360, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: PermissionsPage(comm: comm, feature: RuleClass.estim)));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(tester.getSize(find.byKey(const ValueKey('turns-mode'))).width, greaterThan(280));
+    expect(tester.getTopLeft(find.byKey(const ValueKey('turns-mode'))).dy,
+        greaterThan(tester.getBottomLeft(find.text('When several people send')).dy - 1));
   });
 
   testWidgets('a STOP from others can be turned off', (tester) async {
