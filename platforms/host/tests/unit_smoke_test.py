@@ -153,7 +153,7 @@ def screen_pixels(link: Link) -> tuple[int, int, bytes]:
 
 
 MSG_HEARD, MSG_COMMAND, MSG_RULES = 0x0F, 0x0B, 0x10
-MSG_SHARE, MSG_STOP, MSG_TURNS = 0x20, 0x21, 0x22
+MSG_SHARE, MSG_STOP, MSG_TURNS = 0x21, 0x22, 0x23
 ALICE, BOB = b"A" * 32, b"B" * 32
 _counter = [1000]
 
@@ -223,6 +223,12 @@ def turns_scenario(link: Link) -> None:
     access = [m[33:] for m in told if m[0] == MSG_SHARE and m[1:33] == BOB and m[33] == 0x5A]
     check("the second sender's watch says they're locked out, and by whom",
           len(access) == 1 and access[0][6] == 3 and b"alice" in access[0], f"{[m.hex() for m in access]}")
+
+    # ending a sender's turn from the phone's command log
+    link.send(bytes([MSG_STOP, 3]) + ALICE)
+    drain(link, 0.2)
+    link.send(command("bob", BOB, vibe_set))
+    check("ending the first sender's turn lets the second take it", heard_done(drain(link)) == [True], "")
 
     # the wearer's STOP on the phone: every turn ends, and commands stay out until allowed
     link.send(bytes([MSG_STOP, 1, 1]))
