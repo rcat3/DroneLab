@@ -56,6 +56,18 @@ class SharingRules {
   /// What a class's turns are kept in: its own, or 0 when all share one set.
   int poolOf(int cls) => oneRule ? 0 : cls;
 
+  /// The rules as a unit has them (core/app/rules.h, section 0x05): flags (bit 0 one rule, bit 1 STOP from others), the
+  /// rule for all, then each class's own: its id and the rule. A rule is its mode (0 open, 1 until they leave, 2
+  /// timed), its seconds (2 bytes, little endian) and the senders allowed.
+  List<int> encode() {
+    List<int> rule(TurnRule r) => [r.mode.index, r.seconds & 0xFF, r.seconds >> 8, r.senders];
+    return [
+      (oneRule ? 1 : 0) | (stopFromOthers ? 2 : 0),
+      ...rule(all),
+      for (final c in classes) ...[c, ...rule(own(c))],
+    ];
+  }
+
   Map<String, Object> toJson() => {
         'rules': {for (final e in _rules.entries) '${e.key}': e.value.toJson()},
         'oneRule': oneRule,
