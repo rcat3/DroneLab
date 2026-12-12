@@ -890,6 +890,10 @@ class OthersCommand {
   static const shareState = 0x59;
   static const shareAccess = 0x5A;
 
+  /// A sender asking the wearer to allow them a class of toys (the class id follows): the wearer's app lists it as a
+  /// permission request.
+  static const shareRequest = 0x5B;
+
   /// A picture's from: one sent, by its SHA-256, or one built into the
   /// firmware, by its name.
   static const pictureSent = 0, pictureBuiltIn = 1;

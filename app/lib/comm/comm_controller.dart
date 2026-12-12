@@ -3328,7 +3328,7 @@ class CommController extends ChangeNotifier {
         _estimCommand(u.name, cmd);
         return;
       }
-      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareAccess) {
+      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareRequest) {
         if (cmd.scope == OthersCommand.scopeOne) _onShare(who, u.name, cmd);
         return;
       }
@@ -3589,13 +3589,6 @@ class CommController extends ChangeNotifier {
         // What the unit answers for (Vibe, once there's one) isn't said here, nor is it for a class they may have
         final mine = {Capabilities.estim, if (!unitArbitrates) Capabilities.vibe};
         shareHost.onWatch(hex, who.id, name, w, allowed, mine: mine);
-        // Opening the page for toys they aren't allowed yet is asking for them, as a command would be
-        for (final c in w.have.keys) {
-          if ((c == Capabilities.estim || c == Capabilities.vibe) && !may(c)) {
-            permissions.refused(c, cmd.key, name, who.id,
-                everyone: false, channel: false, what: 'Opened the controls for your toys');
-          }
-        }
         // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's)
         if (w.have.isEmpty || w.have.keys.any((c) => c != Capabilities.estim)) {
           if (unitArbitrates) {
@@ -3603,6 +3596,12 @@ class CommController extends ChangeNotifier {
             board.send(commandFromServer(name, cmd.body));
           }
         }
+      case OthersCommand.shareRequest:
+        // The sender's button: listed as a request, as a command that wasn't allowed would be
+        final r = ShareRequest.parse(what);
+        if (r == null || (r.cls != Capabilities.estim && r.cls != Capabilities.vibe)) return;
+        permissions.refused(r.cls, cmd.key, name, who.id,
+            everyone: false, channel: false, what: 'Asked for permission to control your toys');
       case OthersCommand.shareState:
         final s = ShareState.parse(what);
         if (s != null) _shareViews[hex]?.view.onState(s);
@@ -3625,7 +3624,11 @@ class CommController extends ChangeNotifier {
       _shareViews[hex] = (view: have.view, pages: have.pages + 1);
       return have.view;
     }
-    final view = ShareView(wearerKey: hex, send: (w) => _shareToPerson(personId, w.encode()));
+    final view = ShareView(
+      wearerKey: hex,
+      send: (w) => _shareToPerson(personId, w.encode()),
+      sendRequest: (r) => _shareToPerson(personId, r.encode()),
+    );
     _shareViews[hex] = (view: view, pages: 1);
     view.start();
     return view;

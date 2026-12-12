@@ -103,6 +103,9 @@ Phases 1 and 2 are the bulk of the work; 3 and 4 can wait for real use.
 
 Not done in phase 2: the one-line turn note on the pages that send Display and Sounds (decided, later), direct mode (phase 3), channels (phase 4), the phone's glue (`CommController`) has no automated test beyond the message tests: the unit's side is exercised end to end by `unit_smoke_test.py` over the virtual unit's socket.
 
+- **Denied and the request button**: a watch for a class the sender isn't allowed is answered with ACCESS standing *denied* (no state, no revision), by whoever answers for the class (the phone for E-stim, and for Vibe with no unit; the unit for Vibe, Display and Sounds).  The page greys out and shows an *Ask for permission* button; it sends op 0x5B (`ShareRequest`, the class id), which the wearer's phone (never the unit) lists as a permission request.  Opening a page doesn't ask by itself.  The button turns into "Asked ... Waiting for an answer" until the next ACCESS that isn't denied.
+- **Floating STOP for the unit's toys**: the unit's STOP message (0x22) has a second flag bit, a toy is set to do something, so the phone's floating STOP shows for them.
+
 ## Test plan (for the user, once everything is built)
 
 Kept up to date as phases land.  Desktop app: one profile as the wearer, `--profile 2` and `--profile 3` as senders, over the test Mumble server; a real phone and a flashed unit for the hardware items.
@@ -122,7 +125,7 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - Vibe on the phone (no unit): the same turn behaviour with the phone's own toys, and with a unit connected the phone does not arbitrate Vibe (phase 2).
 
 **Phase 2, the unit** (flash the unit and install the app; the host checks already pass: `python3 platforms/host/tests/turns_test.py`, `python3 platforms/host/tests/unit_smoke_test.py`)
-- Rules reach the unit: change a rule in Permissions → Features → Taking turns, and the Permissions screen's sync says up to date; reboot the unit, reconnect, and the rule is still in force.
+- Ask for permission: sender A has no permission for Vibe or E-stim; its page greys out and shows the button.  Opening the page lists nothing on the wearer's phone.  Tap the button: a request appears on the wearer's Permissions Requests tab, and the button says it's waiting.  Allow it: the controls come alive and the button is gone.\n- Rules reach the unit: change a rule in Permissions → Features → Taking turns, and the Permissions screen's sync says up to date; reboot the unit, reconnect, and the rule is still in force.
 - Vibe on the unit, two senders: A sends, B's page shows A's levels, says *A is in control* and greys out; B's commands do nothing and the log says not applied.  Timed (Vibe set to 60 s): after A stops, B is free after the time.  Until they leave: A closes the page and B is free at once.  Senders allowed = 2: a third is locked out.
 - Display and Sounds turns (set one of them to Timed, one sender): A shows words (or plays a sound), B's words or sound don't show or play, and the log says not applied; once the time is up B can.  (There's no turn note on those pages yet.)
 - The unit's STOP: with A holding a turn and something playing, tap STOP on the unit's Toys screen: the toys stop, the button reads **ALLOW**, the phone shows TAP TO ALLOW and E-stim stops too; A and B's commands do nothing (their pages say *Stopped by …*) except a STOP; tap ALLOW on the unit: both are free, and the phone's lock clears.  The Sound Visualizer's STOP does the same.

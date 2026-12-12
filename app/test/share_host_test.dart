@@ -6,6 +6,7 @@ import 'package:dronelab/comm/sharing_rules.dart';
 import 'package:dronelab/toys/arbiter.dart';
 import 'package:dronelab/toys/share_host.dart';
 import 'package:dronelab/toys/share_messages.dart';
+import 'package:dronelab/toys/share_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const vibe = Capabilities.vibe, estim = Capabilities.estim;
@@ -29,6 +30,7 @@ class Rig {
 }
 
 void main() {
+  shareRequestTests();
   test('messages round trip', () {
     final w = ShareWatch.parse(const ShareWatch({2: 7, 3: 0x01020304}).encode())!;
     expect(w.have, {2: 7, 3: 0x01020304});
@@ -182,5 +184,25 @@ void main() {
     b = ShareHost.vibeBody(b, setOf(0x01, 9));
     expect(ShareHost.vibeSets(b).map((s) => s[1]), [0x0F, 0x01]);
     expect(ShareHost.vibeBody(b, Uint8List.fromList([OthersCommand.vibeStop])), isEmpty);
+  });
+}
+
+void shareRequestTests() {
+  group('asking for permission', () {
+    test('the message round trips, and a request is kept until the denial is lifted', () {
+      expect(ShareRequest.parse(const ShareRequest(Capabilities.estim).encode())?.cls, Capabilities.estim);
+      expect(ShareRequest.parse(Uint8List.fromList([OthersCommand.shareWatch, 3])), isNull);
+      final sent = <ShareRequest>[];
+      final v = ShareView(wearerKey: 'aa', send: (_) {}, sendRequest: sent.add);
+      v.onAccess(const ShareAccess(Capabilities.estim, 0, Standing.denied, []));
+      expect(v.locked(Capabilities.estim), isTrue);
+      v.requestAccess(Capabilities.estim);
+      expect(sent.single.cls, Capabilities.estim);
+      expect(v.requested, {Capabilities.estim});
+      v.onAccess(const ShareAccess(Capabilities.estim, 1, Standing.free, []));
+      expect(v.requested, isEmpty);
+      expect(v.locked(Capabilities.estim), isFalse);
+      v.dispose();
+    });
   });
 }

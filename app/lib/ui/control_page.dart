@@ -378,13 +378,25 @@ class _ToysPageState extends State<ToysPage> {
       Standing.denied => (Icons.block_rounded, "You don't have permission to control this yet"),
     };
     if (icon == null) return const SizedBox.shrink();
+    final denied = v.standing(cls) == Standing.denied;
+    final asked = v.requested.contains(cls);
     return Padding(
       key: const ValueKey('turn-note'),
       padding: const EdgeInsets.only(top: 8),
-      child: Row(children: [
-        Icon(icon, size: 18, color: v.locked(cls) ? Kc.warn : Kc.muted),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text, style: TextStyle(fontWeight: FontWeight.w600, color: v.locked(cls) ? Kc.warn : Kc.text))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Icon(icon, size: 18, color: v.locked(cls) ? Kc.warn : Kc.muted),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: TextStyle(fontWeight: FontWeight.w600, color: v.locked(cls) ? Kc.warn : Kc.text))),
+        ]),
+        if (denied) ...[
+          const SizedBox(height: 8),
+          FilledButton.tonal(
+            key: const ValueKey('ask-permission'),
+            onPressed: asked ? null : () => v.requestAccess(cls),
+            child: Text(asked ? 'Asked ${widget.target!.audience}. Waiting for an answer' : 'Ask ${widget.target!.audience} for permission'),
+          ),
+        ],
       ]),
     );
   }

@@ -24,7 +24,12 @@ class ShareClassView {
 }
 
 class ShareView extends ChangeNotifier {
-  ShareView({required this.wearerKey, required this.send, this.classes = const [Capabilities.vibe, Capabilities.estim]});
+  ShareView({
+    required this.wearerKey,
+    required this.send,
+    this.sendRequest,
+    this.classes = const [Capabilities.vibe, Capabilities.estim],
+  });
 
   /// The wearer's key in hex: only what they sign is taken.
   final String wearerKey;
@@ -32,6 +37,20 @@ class ShareView extends ChangeNotifier {
 
   /// Puts a watch on its way to the wearer.
   final void Function(ShareWatch w) send;
+
+  /// Puts a request for permission on its way to the wearer.
+  final void Function(ShareRequest r)? sendRequest;
+
+  /// The classes we've asked permission for, until it's given (or the page is closed).
+  final Set<int> requested = {};
+
+  /// Ask the wearer to allow us [cls].
+  void requestAccess(int cls) {
+    if (_disposed || sendRequest == null) return;
+    requested.add(cls);
+    sendRequest!(ShareRequest(cls));
+    notifyListeners();
+  }
 
   final Map<int, ShareClassView> _views = {};
   Timer? _timer;
@@ -91,6 +110,7 @@ class ShareView extends ChangeNotifier {
     v.known = true;
     v.standing = a.standing;
     v.holders = a.holders;
+    if (a.standing != Standing.denied) requested.remove(a.cls);
     notifyListeners();
   }
 }
