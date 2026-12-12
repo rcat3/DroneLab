@@ -31,6 +31,18 @@ class ShareWatch {
   }
 }
 
+/// A sender asking the wearer for permission to control a class of toys: the button on a page that's been told it
+/// isn't allowed.
+class ShareRequest {
+  final int cls;
+  const ShareRequest(this.cls);
+
+  Uint8List encode() => Uint8List.fromList([OthersCommand.shareRequest, cls]);
+
+  static ShareRequest? parse(Uint8List what) =>
+      what.length < 2 || what[0] != OthersCommand.shareRequest ? null : ShareRequest(what[1]);
+}
+
 /// What the toys of a class are doing: [body] is the class's own (an E-stim set's levels, preset and effect; the Vibe sets
 /// last applied), as [ShareHost] keeps it. [echo]: the receiver is only passing the revision on to the sender
 /// of the change, who knows what it set; the body is empty.
