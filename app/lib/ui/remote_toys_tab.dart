@@ -5,6 +5,7 @@ import '../comm/comm_controller.dart';
 import '../comm/remote_model.dart';
 import 'control_page.dart';
 import 'remote_widgets.dart';
+import 'estim_stop_overlay.dart';
 import 'theme.dart';
 import 'toys_setup_page.dart';
 import 'widgets.dart';
@@ -162,22 +163,40 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
           ]),
         ),
       ),
-      // Docked, so it's always there, and reacts the moment it's touched
-      SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: SizedBox(
-            width: double.infinity,
-            height: 56,
-            child: Listener(
-              onPointerDown: (_) => m.stop(),
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: Kc.red, borderRadius: BorderRadius.circular(28)),
-                child: const Text('STOP',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
-              ),
+      // Docked, so it's always there, and reacts the moment it's touched. It stops the unit's toys and this phone's
+      // (the box too); after that it's "tap to allow", as commands are held off until then. It's the screen's STOP,
+      // so the floating one stays away.
+      HasStopButton(
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: ListenableBuilder(
+              listenable: widget.comm,
+              builder: (context, _) {
+                final locked = widget.comm.stopLocked;
+                return SizedBox(
+                  width: double.infinity,
+                  height: 56,
+                  child: Listener(
+                    onPointerDown: (_) {
+                      if (locked) return;
+                      m.stop();
+                      widget.comm.stopEverything();
+                    },
+                    child: GestureDetector(
+                      onTap: locked ? widget.comm.allowCommands : null,
+                      child: Container(
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(color: locked ? Kc.warn : Kc.red, borderRadius: BorderRadius.circular(28)),
+                        child: Text(locked ? 'TAP TO ALLOW' : 'STOP',
+                            style: TextStyle(
+                                fontSize: 22, fontWeight: FontWeight.w800, color: locked ? Colors.black : Colors.white)),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
         ),
