@@ -3486,7 +3486,8 @@ class CommController extends ChangeNotifier {
   /// Who may send to our toys now, and what they're doing as the senders watching are told it.
   late final Arbiter arbiter = Arbiter(() => permissions.rules.sharing);
   late final ShareHost shareHost = ShareHost(arbiter,
-      send: _shareToPerson, clock: _nowMs, pushGap: (h) => serverUser(h) != null ? ShareHost.pushEvery : directPushEvery);
+      send: _shareToPerson, clock: _nowMs, pushGap: (h) => serverUser(h) != null ? ShareHost.pushEvery : directPushEvery,
+      log: debugPrint);
   Timer? _shareTimer, _pushTimer;
   String _turnsJson = '';
 
