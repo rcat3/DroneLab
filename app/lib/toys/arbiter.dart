@@ -103,7 +103,8 @@ class Arbiter {
 
   /// A command for [cls] from [key] (already allowed by the rules). [stop] is a STOP. A command to a whole [channel]
   /// never takes a turn: it plays if the sender holds one or a turn is free, and not if the turns are all held by
-  /// others, so a channel can't be used to get past someone's turn, nor to lock others out.
+  /// others, so a channel can't be used to get past someone's turn, nor to lock others out. A STOP to a channel is
+  /// the same (a STOP to one person from others goes through whenever the wearer allows it).
   Verdict admit(int cls, String key, String name, int now, {bool stop = false, bool channel = false}) {
     expire(now);
     final r = rules().ruleFor(cls);
@@ -112,7 +113,9 @@ class Arbiter {
     final mine = pool.where((t) => t.key == key).firstOrNull;
     if (stop) {
       // A STOP never takes, ends or refreshes a turn
-      return mine != null || rules().stopFromOthers ? Verdict.ok : Verdict.locked;
+      if (mine != null) return Verdict.ok;
+      // From a whole channel it doesn't push past others' turns either: it's taken only while a turn is free
+      if (!channel) return rules().stopFromOthers ? Verdict.ok : Verdict.locked;
     }
     if (mine != null) {
       mine.lastCommand = now;
@@ -127,7 +130,7 @@ class Arbiter {
       there = _inMirror(key);
     }
     if (there ? held > r.senders : held >= r.senders) return Verdict.locked;
-    if (channel) return Verdict.ok;
+    if (channel || stop) return Verdict.ok;
     pool.add(Turn(key, name, now, _isWatching(key, rules().poolOf(cls), now)));
     version++;
     return Verdict.ok;

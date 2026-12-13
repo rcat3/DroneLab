@@ -271,9 +271,17 @@ turns_verdict_t turns_admit(turns_t *t, uint8_t cls, const uint8_t key[TURNS_KEY
     if (stop)
     {
         // A STOP never takes, ends or refreshes a turn
-        return mine != NULL || t->rules.stop_from_others ? TURNS_OK : TURNS_LOCKED;
+        if (mine != NULL)
+        {
+            return TURNS_OK;
+        }
+        // From a whole channel it doesn't push past others' turns either: it's taken only while a turn is free
+        if (!channel)
+        {
+            return t->rules.stop_from_others ? TURNS_OK : TURNS_LOCKED;
+        }
     }
-    if (mine != NULL)
+    else if (mine != NULL)
     {
         mine->last = now;
         turns_set_name(mine->who.name, name);
@@ -291,7 +299,7 @@ turns_verdict_t turns_admit(turns_t *t, uint8_t cls, const uint8_t key[TURNS_KEY
     {
         return TURNS_LOCKED;
     }
-    if (channel)
+    if (channel || stop)
     {
         return TURNS_OK;
     }
