@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/arbiter.dart';
+import '../toys/channel_state.dart';
 import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
@@ -3762,6 +3763,9 @@ class CommController extends ChangeNotifier {
 
   final Map<String, ({ShareView view, int pages})> _shareViews = {};
 
+  /// What was last commanded to each channel, heard or sent (not the wearers' state: see toys/channel_state.dart).
+  final ChannelStates channelStates = ChannelStates();
+
   /// A Toys page for [personId] is open: watch their toys, and be told what they do and who may send. Null if we can't
   /// (no key of theirs, or the server isn't there). Give it back with [unwatchShared].
   ShareView? watchShared(String personId) {
@@ -4295,6 +4299,14 @@ class CommController extends ChangeNotifier {
         final b = directBoard(personOf(c));
         if (u != null && key != null) toServer([u.session], theirKey: key);
         if (b != null && b.key != null) toDirect(to: b);
+    }
+    // What we told a channel (also a slider's many small commands, which aren't logged)
+    if (sent && c.kind != ConversationKind.person) {
+      final k = _kindOf(cmd.what);
+      if (k == ConversationEntry.vibe || k == ConversationEntry.estim) {
+        channelStates.record(c.key, k == ConversationEntry.estim ? Capabilities.estim : Capabilities.vibe, cmd.what, '',
+            _nowMs(), mine: true);
+      }
     }
     if (sent && log) {
       final op = cmd.what;
@@ -4885,6 +4897,10 @@ class CommController extends ChangeNotifier {
     }
     // Toy commands aren't lines here (the command log has each): a session of them is noted when it starts and ends
     if (h.what == Heard.vibe || h.what == Heard.estim) {
+      // What a channel was last told, whether or not our toys took it
+      if (h.scope != OthersCommand.scopeOne) {
+        channelStates.record(c.key, h.what == Heard.estim ? Capabilities.estim : Capabilities.vibe, h.data, h.from, _nowMs());
+      }
       if (h.done) _controlActivity(c, who.id, h.from, mine: false);
       if (h.done && h.what == Heard.vibe) playUnitSound(UnitSoundEvent.vibe);
       return;

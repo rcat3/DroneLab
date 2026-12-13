@@ -11,10 +11,12 @@ import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
 import '../comm/hivesight_toy_cue.dart';
 import '../comm/patterns.dart';
+import '../toys/channel_state.dart';
 import '../toys/share_host.dart';
 import '../toys/share_view.dart';
 import '../toys/estim_generator.dart';
 import 'capabilities_ui.dart';
+import 'channel_note.dart';
 import 'estim_control.dart';
 import '../toys/phone_estim.dart';
 import 'estim_setup_page.dart';
@@ -104,6 +106,22 @@ class _ToysPageState extends State<ToysPage> {
   /// Whether these are the phone's own toys, not someone's.
   bool get _own => widget.target == null;
 
+  /// Whether this is for a whole channel: no wearer to watch, only what was last commanded to it.
+  bool get _channel => widget.target != null && widget.target!.kind != ConversationKind.person;
+  final Map<int, int> _channelSeen = {};   // by class: how many commands to the channel this page has taken in
+
+  /// What was commanded to the channel by someone else, shown (never sent); our own is already on the page.
+  void _onChannel() {
+    final t = widget.target;
+    if (t == null) return;
+    for (final cls in ChannelStates.classes) {
+      final s = comm.channelStates.of(t.key, cls);
+      if (s.count == (_channelSeen[cls] ?? 0)) continue;
+      _channelSeen[cls] = s.count;
+      if (!s.mine) _onBody(cls, s.body);
+    }
+  }
+
   /// A command to whoever it's for: sent to them, or played here.
   void _sendTo(OthersCommand cmd, {bool log = true}) {
     if (log) _lastSent = DateTime.now();
@@ -142,6 +160,17 @@ class _ToysPageState extends State<ToysPage> {
     _stopEpoch = comm.stopEpoch;
     comm.addListener(_onComm);
     final t = widget.target;
+    if (_channel) {
+      comm.channelStates.addListener(_onChannel);
+      // What's already known of the channel, heard before the page was opened
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final cls in ChannelStates.classes) {
+          final s = comm.channelStates.of(t!.key, cls);
+          _channelSeen[cls] = s.count;
+          if (s.known) _onBody(cls, s.body);
+        }
+      });
+    }
     if (t != null && t.kind == ConversationKind.person) {
       _share = comm.watchShared(CommController.personOf(t))
         ?..onBody = _onBody;
@@ -163,6 +192,7 @@ class _ToysPageState extends State<ToysPage> {
       comm.unwatchShared(share);
     }
     _heldTimer?.cancel();
+    if (_channel) comm.channelStates.removeListener(_onChannel);
     comm.removeListener(_onComm);
     for (final t in [..._again.values, ..._dragLater.values]) {
       t.cancel();
@@ -366,10 +396,15 @@ class _ToysPageState extends State<ToysPage> {
   }
 
   /// Who's in control, or that it's free or stopped, or that we aren't allowed yet, for the class shown.
-  Widget _turnNote() => TurnNote(
-      view: _share,
-      cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe,
-      audience: widget.target?.audience ?? '');
+  Widget _turnNote() => _channel
+      ? ChannelNote(
+          states: comm.channelStates,
+          channelKey: widget.target!.key,
+          cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe)
+      : TurnNote(
+          view: _share,
+          cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe,
+          audience: widget.target?.audience ?? '');
 
   /// Whether the wearer's app says we can't send in [cls] just now.
   bool _lockedOut(int cls) => _share?.locked(cls) ?? false;
@@ -804,7 +839,7 @@ class _ToysPageState extends State<ToysPage> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([comm, comm.patterns, _estim, ?_share, if (_own) ...[comm.phoneToys, ?comm.phoneEstim]]),
+      listenable: Listenable.merge([comm, comm.patterns, _estim, ?_share, if (_channel) comm.channelStates, if (_own) ...[comm.phoneToys, ?comm.phoneEstim]]),
       builder: (context, _) {
         final canSend = _own || comm.isOnline(widget.target!);
         final caps = _caps;
