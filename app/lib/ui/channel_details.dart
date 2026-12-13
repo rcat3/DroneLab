@@ -261,7 +261,9 @@ class _RulesPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = comm.serverChannelRules;
     final names = [for (final c in r.commanders) comm.commanderName(c)];
-    final summary = r.blocked
+    final summary = r.unknown
+        ? 'Not known yet (no commands)'
+        : r.blocked
         ? 'No one (blocked)'
         : r.commanders.isEmpty
             ? 'Anyone here'
@@ -270,7 +272,7 @@ class _RulesPanel extends StatelessWidget {
     final edit = comm.canEditServerChannelRules;
     const small = TextStyle(color: Kc.muted, fontSize: 13);
     return Panel(children: [
-      Fact('Who can command it', summary, color: r.blocked ? Kc.warn : null),
+      Fact('Who can command it', summary, color: r.blocked || r.unknown ? Kc.warn : null),
       if (!edit)
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 0, 16, 12),

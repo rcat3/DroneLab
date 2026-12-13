@@ -11,7 +11,8 @@
 ///  - nobody listed and not blocked: open, anyone in the channel may send to it (as before);
 ///  - commanders listed: only they may;
 ///  - blocked: nobody may, commanders included. The block wins over a list.
-/// Commands to one person are not affected. A description that can't be read counts as open.
+/// Commands to one person are not affected. No description at all is open. One that is
+/// still being fetched, or has a `DroneLab:` line that can't be read, is [unknown]: no commands, the safer way.
 library;
 
 class Commander {
@@ -31,15 +32,21 @@ class Commander {
 class ChannelRules {
   final bool blocked;
   final List<Commander> commanders;
-  const ChannelRules({this.blocked = false, this.commanders = const []});
+
+  /// Not known: the description is still on its way, or says something that can't be read. Nobody may command it.
+  final bool unknown;
+  const ChannelRules({this.blocked = false, this.commanders = const [], this.unknown = false});
 
   /// Nothing set: anyone in the channel may send to it.
   static const open = ChannelRules();
 
-  bool get isOpen => !blocked && commanders.isEmpty;
+  /// What a channel counts as while its description isn't here yet.
+  static const loading = ChannelRules(unknown: true);
+
+  bool get isOpen => !blocked && !unknown && commanders.isEmpty;
 
   /// Whether the person with this id may send commands to the whole channel.
-  bool allows(String id) => !blocked && (commanders.isEmpty || commanders.any((c) => c.id == id));
+  bool allows(String id) => !blocked && !unknown && (commanders.isEmpty || commanders.any((c) => c.id == id));
 
   /// Whether this is a commander (listed), whether or not the channel is blocked.
   bool isCommander(String id) => commanders.any((c) => c.id == id);
@@ -49,10 +56,10 @@ class ChannelRules {
   static final _commander = RegExp(r'^DroneLab:\s*commander\s+([0-9a-fA-F]{16})(?:\s+(.*))?$', caseSensitive: false);
   static final _block = RegExp(r'^DroneLab:\s*no channel commands\s*$', caseSensitive: false);
 
-  /// The rules a description says; open for none, or for one that is null (not known, or not readable).
+  /// The rules a description says; open for none (or null: no description), unknown for a line that can't be read.
   static ChannelRules parse(String? description) {
     if (description == null) return open;
-    var blocked = false;
+    var blocked = false, unknown = false;
     final out = <Commander>[];
     for (final line in plain(description).split('\n')) {
       // A server that doesn't take HTML may have run lines together: each marker starts at its own mark
@@ -64,12 +71,15 @@ class ChannelRules {
           continue;
         }
         final m = _commander.firstMatch(piece);
-        if (m == null) continue;
+        if (m == null) {
+          unknown = true;
+          continue;
+        }
         final id = m.group(1)!.toLowerCase();
         if (!out.any((c) => c.id == id)) out.add(Commander(id, label(m.group(2) ?? '')));
       }
     }
-    return ChannelRules(blocked: blocked, commanders: out);
+    return ChannelRules(blocked: blocked, commanders: out, unknown: unknown);
   }
 
   /// A name fit for the description: no markup or line breaks, and not long.
@@ -113,9 +123,9 @@ class ChannelRules {
 
   @override
   bool operator ==(Object other) =>
-      other is ChannelRules && other.blocked == blocked && _same(other.commanders, commanders);
+      other is ChannelRules && other.blocked == blocked && other.unknown == unknown && _same(other.commanders, commanders);
   @override
-  int get hashCode => Object.hash(blocked, Object.hashAll(commanders));
+  int get hashCode => Object.hash(blocked, unknown, Object.hashAll(commanders));
 
   static bool _same(List<Commander> a, List<Commander> b) {
     if (a.length != b.length) return false;

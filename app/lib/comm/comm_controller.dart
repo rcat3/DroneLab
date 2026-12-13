@@ -3285,10 +3285,11 @@ class CommController extends ChangeNotifier {
   // ----- Who may command a server channel (HiveMind Control, phase 4b) -----
 
   /// The rules of the server channel we're in, from its description: open if it isn't known or can't be read.
-  ChannelRules get serverChannelRules {
-    final m = mumble;
-    return m == null ? ChannelRules.open : ChannelRules.parse(m.channelDescriptions[m.myChannel]);
-  }
+  ChannelRules get serverChannelRules => mumble == null ? ChannelRules.open : _rulesOf(mumble!);
+
+  /// The rules of the channel [m] is in: none taken while its description is still being fetched.
+  static ChannelRules _rulesOf(MumbleClient m) =>
+      m.descriptionPending(m.myChannel) ? ChannelRules.loading : ChannelRules.parse(m.channelDescriptions[m.myChannel]);
 
   /// Whether we may send commands to the whole server channel we're in.
   bool get mayCommandServerChannel {
@@ -3330,15 +3331,17 @@ class CommController extends ChangeNotifier {
   bool _channelTakes(MumbleClient m, ReadCommand cmd, String name) {
     const at = OthersCommand.headerLength;
     if (cmd.body.length <= at || !OthersCommand.isChannelCommand(cmd.body[at])) return true;
-    final rules = ChannelRules.parse(m.channelDescriptions[m.myChannel]);
+    final rules = _rulesOf(m);
     if (rules.allows(Identity.idOf(cmd.key))) return true;
-    final why = rules.blocked
-        ? 'Not done: this channel takes no commands sent to it'
-        : "Not done: only this channel's commanders can send to it";
+    final why = rules.unknown
+        ? "Not done: this channel's settings aren't known yet"
+        : rules.blocked
+            ? 'Not done: this channel takes no commands sent to it'
+            : "Not done: only this channel's commanders can send to it";
     final hex = _hexOf(cmd.key);
     final now = _nowMs();
-    if (now - (_dropLogged['$hex:${rules.blocked}'] ?? 0) > 10000) {
-      _dropLogged['$hex:${rules.blocked}'] = now;
+    if (now - (_dropLogged['$hex:$why'] ?? 0) > 10000) {
+      _dropLogged['$hex:$why'] = now;
       permissions.log(LogEntry(DateTime.now(), name, describeCommand(Uint8List.sublistView(cmd.body, at), mine: false),
           key: hex, via: 'Cloud', scope: 'To the channel', outcome: why));
     }

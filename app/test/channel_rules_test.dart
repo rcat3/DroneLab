@@ -7,11 +7,20 @@ const bob = '9f8e7d6c5b4a3921';
 
 void main() {
   group('parse', () {
-    test('nothing, null or unreadable is open', () {
+    test('no description, or one with no marker, is open', () {
       expect(ChannelRules.parse(null).isOpen, true);
       expect(ChannelRules.parse('').isOpen, true);
       expect(ChannelRules.parse('<p>Welcome! Be nice.</p>').isOpen, true);
-      expect(ChannelRules.parse('DroneLab: commander nothex').isOpen, true);
+    });
+
+    test('a marker that cannot be read, or a description still loading, takes no commands', () {
+      final bad = ChannelRules.parse('DroneLab: commander nothex');
+      expect(bad.unknown, true);
+      expect(bad.isOpen, false);
+      expect(bad.allows(alice), false);
+      expect(ChannelRules.parse('DroneLab: commander $alice\nDroneLab: whatever').allows(alice), false);
+      expect(ChannelRules.loading.allows(alice), false);
+      expect(ChannelRules.loading.isOpen, false);
     });
 
     test('plain lines', () {
