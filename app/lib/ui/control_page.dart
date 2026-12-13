@@ -301,11 +301,14 @@ class _ToysPageState extends State<ToysPage> {
   void _onBody(int cls, Uint8List body) {
     if (!mounted) return;
     if (_atControls) {
+      debugPrint('page: change to class $cls held, ${DateTime.now().difference(_lastSent).inMilliseconds} ms after our last command'
+          '${_dragLater.isNotEmpty ? ' (slider waiting)' : ''}');
       _held[cls] = body;
       _heldTimer ??= Timer(_holdFor + const Duration(milliseconds: 100), () {
         _heldTimer = null;
         final held = Map.of(_held);
         _held.clear();
+        if (held.isNotEmpty) debugPrint('page: held change(s) to class ${held.keys.join(', ')} let through after ${_holdFor.inMilliseconds + 100} ms');
         for (final e in held.entries) {
           _onBody(e.key, e.value);
         }

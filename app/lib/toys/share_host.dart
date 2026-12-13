@@ -16,6 +16,8 @@ class _Watcher {
   final Set<int> classes = {};
   int lastKeepalive;
   int? lastSend;
+  /// When it first had something waiting (for the log).
+  int? dirtyAt;
   /// Classes to tell it about: the whole state, a snapshot (it asked, or is new), or just that it changed (echo).
   final Map<int, _Push> dirty = {};
   _Watcher(this.key, this.handle, this.name, this.lastKeepalive);
@@ -27,7 +29,7 @@ class _Push {
 }
 
 class ShareHost {
-  ShareHost(this.arbiter, {required this.send, required this.clock, this.pushGap});
+  ShareHost(this.arbiter, {required this.send, required this.clock, this.pushGap, this.log});
 
   final Arbiter arbiter;
 
@@ -43,6 +45,9 @@ class ShareHost {
   /// How long to leave between pushes to one watcher, if not [pushEvery]: longer for those reached over a way with
   /// less room.
   final int Function(String handle)? pushGap;
+
+  /// Where timing notes go, if anywhere.
+  final void Function(String line)? log;
 
   final Map<int, int> _rev = {for (final c in classes) c: 1};
   final Map<int, Uint8List> _body = {for (final c in classes) c: Uint8List(0)};
@@ -147,10 +152,17 @@ class ShareHost {
 
   void _flush(int now) {
     for (final w in _watchers.values) {
-      if (w.dirty.isEmpty) continue;
+      if (w.dirty.isEmpty) {
+        w.dirtyAt = null;
+        continue;
+      }
+      w.dirtyAt ??= now;
       final last = w.lastSend;
       if (last != null && now - last < (pushGap?.call(w.handle) ?? pushEvery)) continue;
       w.lastSend = now;
+      log?.call('push to ${w.name}: waited ${now - w.dirtyAt!} ms, ${last == null ? 'first' : '${now - last} ms since the last'}, '
+          '${w.dirty.length} class${w.dirty.length == 1 ? '' : 'es'}');
+      w.dirtyAt = null;
       for (final e in w.dirty.entries) {
         final c = e.key;
         send(w.handle,
