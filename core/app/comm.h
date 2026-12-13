@@ -409,8 +409,11 @@
  *      Display and Sounds, and told to the senders watching through the
  *      phone (0x21); the wearer's STOP locks commands out here too (0x22);
  *      the wearer's rules' section 0x05; and who holds turns on each side,
- *      with one rule for all (0x23) */
-#define COMM_VERSION            29
+ *      with one rule for all (0x23)
+ *  30  E-stim commands and sharing messages (0x58 to 0x5B) heard over
+ *      direct comms are passed up to the phone (0x0F kinds ESTIM and
+ *      SHARE), and a sender's watch is answered over direct comms too */
+#define COMM_VERSION            30
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
 #define COMM_HEARING_MAX        4
@@ -522,6 +525,8 @@ typedef enum
     COMM_HEARD_INVITE,      // an invitation to a direct channel (OTHERS_INVITE), for the app
     COMM_HEARD_REACTION,    // a reaction to a message (OTHERS_REACTION), for the app
     COMM_HEARD_SOUND,       // a command to play a sound from the speaker (from COMM_VERSION 21)
+    COMM_HEARD_ESTIM,       // an E-stim command heard over direct comms, the phone's to decide (from COMM_VERSION 30)
+    COMM_HEARD_SHARE,       // a sharing message (turns.h, 0x58 to 0x5B) heard over direct comms (from COMM_VERSION 30)
 } comm_heard_t;
 
 /* Pass on to the app what someone sent: a text, or a command and whether it
