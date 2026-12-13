@@ -68,6 +68,10 @@ const _dragEvery = Duration(milliseconds: 300);
 /// The last command's sent again this long after, in case it was lost.
 const _againAfter = Duration(milliseconds: 1500);
 
+/// How long after our own last command what someone else did is held back: our command has reached the wearer and
+/// come back as a change by then, and an older change would only put the controls back as they were.
+const _holdFor = Duration(milliseconds: 800);
+
 enum _ToyClass { vibe, estim, machine }
 
 enum _Section { levels, patterns, react }
@@ -290,7 +294,7 @@ class _ToysPageState extends State<ToysPage> {
   // ----- What someone else did, as the wearer tells it -----
 
   /// Whether we're at the controls: a slider held back to be sent, or a command sent a moment ago.
-  bool get _atControls => _dragLater.isNotEmpty || DateTime.now().difference(_lastSent) < _againAfter;
+  bool get _atControls => _dragLater.isNotEmpty || DateTime.now().difference(_lastSent) < _holdFor;
 
   /// A change someone else made to a class's toys: shown, and never sent. While we're at the controls it waits, so
   /// a slider being dragged isn't pulled from under the finger.
@@ -298,7 +302,7 @@ class _ToysPageState extends State<ToysPage> {
     if (!mounted) return;
     if (_atControls) {
       _held[cls] = body;
-      _heldTimer ??= Timer(_againAfter + const Duration(milliseconds: 100), () {
+      _heldTimer ??= Timer(_holdFor + const Duration(milliseconds: 100), () {
         _heldTimer = null;
         final held = Map.of(_held);
         _held.clear();

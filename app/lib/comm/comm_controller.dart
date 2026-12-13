@@ -419,9 +419,12 @@ class CommController extends ChangeNotifier {
     };
     _turnsJson = jsonEncode(permissions.rules.sharing.toJson());
     _shareTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (shareHost.hasWatchers) shareHost.tick();
       _tellUnitTurns();
       _tellUnitEstim();
+    });
+    // A push held back by its gap goes as soon as the gap's over
+    _pushTimer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      if (shareHost.hasWatchers) shareHost.tick();
     });
     phoneToys.addListener(_syncPhoneCaps);
     await _loadEstim(p);
@@ -3484,7 +3487,7 @@ class CommController extends ChangeNotifier {
   late final Arbiter arbiter = Arbiter(() => permissions.rules.sharing);
   late final ShareHost shareHost = ShareHost(arbiter,
       send: _shareToPerson, clock: _nowMs, pushGap: (h) => serverUser(h) != null ? ShareHost.pushEvery : directPushEvery);
-  Timer? _shareTimer;
+  Timer? _shareTimer, _pushTimer;
   String _turnsJson = '';
 
   /// A sharing message to someone: over the server if they're on it, and otherwise over direct comms, to their board
@@ -3533,7 +3536,13 @@ class CommController extends ChangeNotifier {
     _directUnanswered.removeWhere((q) => same(q.person, q.what));
     _directShares.add((person: personId, what: fit));
     _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
+    // Now, if the radio's had its turn since the last: after this call's other messages are in (a state's access)
+    Timer.run(() {
+      if (_nowMs() - _directShareAt >= directShareEvery.inMilliseconds) _sendDirectShare();
+    });
   }
+
+  int _directShareAt = 0;
 
   static bool _sameBytes(Uint8List a, int ai, Uint8List b, int bi, int n) {
     for (var i = 0; i < n; i++) {
@@ -3573,6 +3582,7 @@ class CommController extends ChangeNotifier {
       return;
     }
     final q = _directShares.removeAt(0);
+    _directShareAt = now;
     final b = directBoard(q.person);
     if (b == null || b.key == null || !boardTakesCommands) return;
     _toDirect(newCommand(OthersCommand.sharing(q.what)).withScope(OthersCommand.scopeOne), to: b);
@@ -5119,6 +5129,8 @@ class CommController extends ChangeNotifier {
   @override
   void dispose() {
     _shareTimer?.cancel();
+    _pushTimer?.cancel();
+    _directShareTimer?.cancel();
     _controlTimer?.cancel();
     for (final v in _shareViews.values) {
       v.view.dispose();
