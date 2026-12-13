@@ -33,6 +33,7 @@ class ShareView extends ChangeNotifier {
     this.sendRequest,
     this.every,
     this.answerAfter,
+    this.answerGap = const Duration(milliseconds: 1500),
     this.classes = const [Capabilities.vibe, Capabilities.estim, Capabilities.display, Capabilities.sounds],
   });
 
@@ -50,6 +51,7 @@ class ShareView extends ChangeNotifier {
   /// How soon after hearing something to say so with a watch, so the wearer knows it got here (and says it again if it
   /// didn't); null for none, as on the server, which doesn't lose them.
   final Duration? Function()? answerAfter;
+  final Duration answerGap;
   Timer? _answer;
 
   /// Puts a request for permission on its way to the wearer.
@@ -123,7 +125,10 @@ class ShareView extends ChangeNotifier {
   void _heardSomething() {
     final after = answerAfter?.call();
     if (after == null || (_answer?.isActive ?? false)) return;
-    _answer = Timer(after, _sendWatch);
+    // Not more than every so often: each is a command the radio has to carry, and answered with another if what we
+    // have is already out of date
+    final wait = after + answerGap - DateTime.now().difference(_watchedAt);
+    _answer = Timer(wait > after ? wait : after, _sendWatch);
   }
 
   void onState(ShareState s) {

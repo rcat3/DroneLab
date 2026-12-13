@@ -3482,7 +3482,8 @@ class CommController extends ChangeNotifier {
 
   /// Who may send to our toys now, and what they're doing as the senders watching are told it.
   late final Arbiter arbiter = Arbiter(() => permissions.rules.sharing);
-  late final ShareHost shareHost = ShareHost(arbiter, send: _shareToPerson, clock: _nowMs);
+  late final ShareHost shareHost = ShareHost(arbiter,
+      send: _shareToPerson, clock: _nowMs, pushGap: (h) => serverUser(h) != null ? ShareHost.pushEvery : directPushEvery);
   Timer? _shareTimer;
   String _turnsJson = '';
 
@@ -3518,12 +3519,17 @@ class CommController extends ChangeNotifier {
   /// signature, which takes a while, and holds only a few.
   final List<({String person, Uint8List what})> _directShares = [];
   Timer? _directShareTimer;
-  static const directShareEvery = Duration(milliseconds: 150);
+  /// A unit sends one copy of one command every 100 ms and each goes out three times (direct.c), so it can take a
+  /// command every 300 ms; more only waits in its queue of 8, where nothing can be taken back.
+  static const directShareEvery = Duration(milliseconds: 300);
+
+  /// Pushes to a watcher over direct comms: a state and an access are two commands, so 600 ms of the unit's time.
+  static const directPushEvery = 2000;
 
   /// A state or access sent over direct comms, until the person's next watch says they have it (a page that has
   /// heard something says so at once): sent again if that doesn't come, a few times, as the radio loses some.
   final List<({String person, Uint8List what, int due, int tries})> _directUnanswered = [];
-  static const _directAnswerMs = 1500, _directResends = 2;
+  static const _directAnswerMs = 3000, _directResends = 1;
 
   void _sendDirectShare() {
     final now = _nowMs();
