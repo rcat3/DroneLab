@@ -4165,7 +4165,7 @@ class CommController extends ChangeNotifier {
   /// starts, and when it ends (they leave the controls, or send nothing for [_controlIdle]).
   final Map<String, _ControlSession> _controlSessions = {};
   Timer? _controlTimer;
-  static const _controlIdle = Duration(seconds: 45);
+  static const _controlIdle = Duration(minutes: 2);
 
   void _controlActivity(Conversation c, String who, String from, {required bool mine}) {
     final key = '${c.key}\n${mine ? '' : who}';
