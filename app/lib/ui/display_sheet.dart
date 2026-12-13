@@ -9,6 +9,7 @@ import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
 import '../comm/capabilities.dart';
 import 'avatar_crop.dart';
+import 'channel_note.dart';
 import 'theme.dart';
 import 'turn_note.dart';
 import 'widgets.dart';
@@ -46,7 +47,7 @@ Future<void> showDisplaySheet(BuildContext context, CommController comm, Convers
     context: context,
     isScrollControlled: true,
     builder: (sheet) => ListenableBuilder(
-      listenable: Listenable.merge([?share]),
+      listenable: Listenable.merge([comm, ?share]),
       builder: (sheet, _) => StatefulBuilder(
       builder: (sheet, setState) {
         const sizes = ['AUTO', '8', '16', '24', '32', '40', '48'];
@@ -284,9 +285,10 @@ Future<void> showDisplaySheet(BuildContext context, CommController comm, Convers
                     'if allowed by their permissions.  It will be visible to other people.',
                     style: const TextStyle(color: Kc.muted, fontSize: 13)),
                 TurnNote(view: share, cls: Capabilities.display, audience: c.audience),
+                ChannelRulesNote(comm: comm, conversation: c),
                 const SizedBox(height: 10),
                 LockedOut(
-                  locked: share?.locked(Capabilities.display) ?? false,
+                  locked: (share?.locked(Capabilities.display) ?? false) || comm.commandsBlocked(c),
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 SegmentedButton<bool>(
                   showSelectedIcon: false,

@@ -3297,6 +3297,16 @@ class CommController extends ChangeNotifier {
     return me == null ? r.isOpen : r.allows(me.id);
   }
 
+  /// Whether the channel's rules keep us from sending commands to the conversation [c] (a server channel).
+  bool commandsBlocked(Conversation c) => c.kind == ConversationKind.server && !mayCommandServerChannel;
+
+  /// What a commander is called here: who we know them as, or the name in the description, or their id.
+  String commanderName(Commander c) {
+    if (identity?.id == c.id) return 'you';
+    final known = people['k:${c.id}']?.name ?? '';
+    return known.isNotEmpty ? known : (c.name.isNotEmpty ? c.name : c.id.substring(0, 8));
+  }
+
   /// Whether the server lets us change the channel's description, and so who may command it.
   bool get canEditServerChannelRules {
     final m = mumble;
