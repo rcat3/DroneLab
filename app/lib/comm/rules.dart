@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'capabilities.dart';
+import 'sharing_rules.dart';
 
 /// HiveMind Control's rules, which this app owns: who may control what of
 /// ours, and how our toys are laid out. They're pushed to each host that
@@ -31,6 +32,11 @@ class RuleClass {
 
   /// Where a class starts, before it's been set.
   static Policy defaultPolicy(int cls) => cls == estim ? Policy.off : Policy.ask;
+
+  /// What a class ignores before it's been set: E-stim takes nothing sent to a whole channel or to everyone (opt in),
+  /// and HiveSight shows no light pulse.
+  static int defaultIgnore(int cls) =>
+      cls == estim ? ignoreChannel : (cls == hiveSight ? ignoreLightPulse : 0);
 }
 
 /// Who a class is taken from (RULES_OFF, RULES_ASK, RULES_ANYONE).
@@ -42,8 +48,8 @@ enum Policy {
   static Policy of(int v) => v == 2 ? anyone : v == 1 ? ask : off;
 }
 
-/// What a class ignores, whoever it's from (OTHERS_IGNORE_*).
-const ignoreEveryone = 0x02, ignoreChannel = 0x04;
+/// What a class ignores, whoever it's from (OTHERS_IGNORE_*). 0x02 was broadcasts, which no longer carry commands.
+const ignoreChannel = 0x04;
 
 /// HiveSight's: never show the light pulse, whoever guides. Set to begin with.
 const ignoreLightPulse = 0x08;
@@ -110,13 +116,16 @@ class HiveRules {
   /// The unit's screen controls as laid out; null for one per mapped channel.
   List<ScreenControl>? controls;
 
+  /// How senders take turns (sharing_rules.dart). Phase 1 keeps it here only: it isn't given to a unit.
+  SharingRules sharing = SharingRules();
+
   /// Whether they've ever been set or given to a unit: until then, a unit's
   /// own are taken on when it connects (a new phone, or the app put back).
   bool owned = false;
 
   ClassRule rule(int cls) => classes.putIfAbsent(
     cls,
-    () => ClassRule(RuleClass.defaultPolicy(cls), cls == RuleClass.hiveSight ? ignoreLightPulse : 0),
+    () => ClassRule(RuleClass.defaultPolicy(cls), RuleClass.defaultIgnore(cls)),
   );
   Policy policy(int cls) => rule(cls).policy;
 
@@ -154,6 +163,7 @@ class HiveRules {
 
   Map<String, Object?> toJson() => {
         'owned': owned,
+        'sharing': sharing.toJson(),
         'classes': {for (final e in classes.entries) '${e.key}': e.value.toJson()},
         'people': [for (final p in people.values) p.toJson()],
         'toys': toys,
@@ -161,7 +171,9 @@ class HiveRules {
       };
 
   static HiveRules fromJson(Map<String, dynamic> j) {
-    final r = HiveRules()..owned = j['owned'] == true;
+    final r = HiveRules()
+      ..owned = j['owned'] == true
+      ..sharing = SharingRules.fromJson(j['sharing'] as Map<String, dynamic>?);
     for (final e in (j['classes'] as Map<String, dynamic>? ?? const {}).entries) {
       r.classes[int.parse(e.key)] = ClassRule.fromJson(e.value as Map<String, dynamic>);
     }
@@ -225,6 +237,7 @@ class HiveRules {
         for (final c in cs) ...[..._utf8(c.label, 11, withLength: true), c.channels & 0x3F],
       ]));
     }
+    sections.add((0x05, sharing.encode()));
     return Uint8List.fromList([
       1,
       sections.length,
@@ -310,19 +323,17 @@ class HiveRules {
   // ----- Deciding, as a host does -----
 
   /// Whether a command for [cls] from [keyHex] is taken, as every host
-  /// decides it: and if not, why. [everyone] is that it came to everyone
-  /// who can hear them (or to the open direct channel), [channel] that it
-  /// came to a whole channel.
+  /// decides it: and if not, why. [channel] is that it came to a whole channel (the
+  /// open direct channel is one).
   Decision decide(int cls, String keyHex,
-      {required bool muted, required bool everyone, required bool channel}) {
+      {required bool muted, required bool channel}) {
     final r = rule(cls);
     if (muted) return Decision.muted;
     if (r.policy == Policy.off) return Decision.off;
-    if (everyone && r.ignore & ignoreEveryone != 0) return Decision.ignoredEveryone;
-    if (channel && !everyone && r.ignore & ignoreChannel != 0) return Decision.ignoredChannel;
+    if (channel && r.ignore & ignoreChannel != 0) return Decision.ignoredChannel;
     if (_open(cls) || (people[keyHex]?.allowed.contains(cls) ?? false)) return Decision.taken;
     return Decision.notAllowed;
   }
 }
 
-enum Decision { taken, muted, off, ignoredEveryone, ignoredChannel, notAllowed }
+enum Decision { taken, muted, off, ignoredChannel, notAllowed }

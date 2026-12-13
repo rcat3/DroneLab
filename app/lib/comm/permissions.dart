@@ -8,7 +8,7 @@ import 'board_protocol.dart';
 import 'capabilities.dart';
 import 'rules.dart';
 
-export 'rules.dart' show Policy, ignoreEveryone, ignoreChannel, ignoreLightPulse, ignoreToys;
+export 'rules.dart' show Policy, ignoreChannel, ignoreLightPulse, ignoreToys;
 
 /// Who may control what of ours, in one place: the rules this app owns
 /// (rules.dart: each class's policy, what it ignores, and who's allowed),
@@ -256,15 +256,12 @@ class Permissions extends ChangeNotifier {
   /// A command for [cap] that came, from [name] ([key] theirs, [who] who
   /// they are): logged, with how it came and what came of it; one the
   /// unit didn't take, a request if it was for want of being allowed.
-  /// [scope] is OthersCommand.scope*; [openChannel] that it came to the
-  /// open direct channel, which anyone nearby hears, so it's taken as to
-  /// everyone.
+  /// [scope] is OthersCommand.scope*.
   void heard(int cap, List<int> key, String name, String who,
       {required bool done,
       required bool muted,
       required bool direct,
       required int scope,
-      bool openChannel = false,
       required String what}) {
     final String outcome;
     if (muted) {
@@ -274,9 +271,10 @@ class Permissions extends ChangeNotifier {
       outcome = 'Done';
     } else {
       outcome = refused(cap, key, name, who,
-          everyone: scope == _scopeEveryone || openChannel, channel: scope == _scopeChannel, what: what);
+          channel: scope == _scopeChannel, what: what);
     }
     log(LogEntry(DateTime.now(), name, what,
+        key: _hex(key),
         via: direct ? 'Direct' : 'Cloud',
         scope: switch (scope) { _scopeEveryone => 'To everyone', _scopeChannel => 'To the channel', _ => 'To you only' },
         outcome: outcome));
@@ -288,17 +286,15 @@ class Permissions extends ChangeNotifier {
   /// want of being allowed and they haven't been declined it. Returns why
   /// it wasn't taken, for the log.
   String refused(int cap, List<int> key, String name, String who,
-      {required bool everyone, required bool channel, required String what}) {
+      {required bool channel, required String what}) {
     final feature = capName(cap);
     final hex = _hex(key);
     final listed = rules.people.containsKey(hex);
     rules.note(hex, name);
     if (!listed) rulesChanged();
-    switch (rules.decide(cap, hex, muted: false, everyone: everyone, channel: channel)) {
+    switch (rules.decide(cap, hex, muted: false, channel: channel)) {
       case Decision.off:
         return 'Not done: $feature is off';
-      case Decision.ignoredEveryone:
-        return 'Not done: you ignore commands sent to everyone';
       case Decision.ignoredChannel:
         return 'Not done: you ignore commands sent to a channel';
       case Decision.taken:
@@ -481,13 +477,14 @@ class LogEntry {
   final String? via;        // 'Cloud' or 'Direct'
   final String? scope;      // to everyone, the channel, or you only
   final String outcome;
-  const LogEntry(this.time, this.who, this.what, {this.via, this.scope, required this.outcome});
+  final String? key;        // who sent it, their whole key in hex; none in a log from before this
+  const LogEntry(this.time, this.who, this.what, {this.key, this.via, this.scope, required this.outcome});
 
   bool get isCommand => what.isNotEmpty;
 
   Map<String, Object?> toJson() =>
-      {'t': time.millisecondsSinceEpoch, 'who': who, 'what': what, 'via': via, 'scope': scope, 'out': outcome};
+      {'t': time.millisecondsSinceEpoch, 'who': who, 'what': what, 'via': via, 'scope': scope, 'out': outcome, 'key': key};
   static LogEntry fromJson(Map<String, dynamic> j) => LogEntry(
       DateTime.fromMillisecondsSinceEpoch(j['t'] as int), j['who'] as String, j['what'] as String,
-      via: j['via'] as String?, scope: j['scope'] as String?, outcome: j['out'] as String);
+      key: j['key'] as String?, via: j['via'] as String?, scope: j['scope'] as String?, outcome: j['out'] as String);
 }

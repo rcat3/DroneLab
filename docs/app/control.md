@@ -8,7 +8,7 @@ Back to [the app](README.md).  Running *your own* toys is on your unit's [Toys](
 
 ## Sending
 
-The **HiveMind Control button** (a remote) at the top of a [Text](text.md) conversation opens a menu of what you can control, by area: under *Toys*, **Vibe**, their toys, and **E-stim**, their e-stim box; under *Display unit*, **Display**, words or a picture on their display, and **Sounds**, a sound from their speaker.  It's for whoever that conversation is with, which it says at the top.  From a person's conversation it's their unit, sent both ways they can be reached (their unit does each once, by whichever way it allows); from a channel's, the units of everyone in it; from *Broadcast*, everyone who can hear you.
+The **HiveMind Control button** (a remote) at the top of a [Text](text.md) conversation opens a menu of what you can control, by area: under *Toys*, **Vibe**, their toys, and **E-stim**, their e-stim box; under *Display unit*, **Display**, words or a picture on their display, and **Sounds**, a sound from their speaker.  It's for whoever that conversation is with, which it says at the top.  From a person's conversation it's their unit, sent both ways they can be reached (their unit does each once, by whichever way it allows); from a channel's, the units of everyone in it, if the channel [takes commands](#commands-to-a-channel).  *Broadcast*, to everyone who can hear you, carries texts only: nobody can set off everyone's toys at once.
 
 <img src="../images/app/control_menu.png" width="300" alt="The HiveMind Control menu in a conversation: Vibe under Toys, Display and Sounds under Display unit">
 
@@ -47,7 +47,7 @@ Picking **E-stim** opens the same *Toys* page on its **E-STIM** tab, for someone
 - **EFFECT**: the preset's speed, like turning the MK-312's multi-adjust dial clockwise: more is faster, and it rests at 128 (0 to 255).  Buttons again, **−10 −1 +1 +10**, as a slider is hard to set exactly.
 - **STOP** is the same one on both tabs: it sets both channels to 0, stops the pulses and stops their vibes too, and is sent again a moment later in case the first was lost.  On your own toys, if the E-stim box isn't connected or your limits aren't set, a notice at the top says so, with **CONNECT** or **SET LIMITS** to take you to Setup → E-stim.
 
-Changing the preset cuts the old one at once, and the new one fades in over a couple of seconds.  Changes go out as you press, at most every third of a second, and again a moment after the last.  What you set stays on their box until it's changed or stopped.  They're noted in your conversation like the other commands: *set your e-stim to 40 % and 40 %*.  E-stim goes **over the server only**: their unit knows nothing of it, so it works with or without a unit, but not over direct mode.
+Changing the preset cuts the old one at once, and the new one fades in over a couple of seconds.  Changes go out as you press, at most every third of a second, and again a moment after the last.  What you set stays on their box until it's changed or stopped.  They're noted in your conversation like the other commands: *set your e-stim to 40 % and 40 %*.  E-stim goes by their phone, which runs the box: over the server, or over [direct mode](../features/comms.md#direct-mode) when their phone is connected to their unit, which passes it on.  Direct mode is slower than the server.
 
 ## Display unit
 
@@ -63,9 +63,35 @@ Picking **Sounds** plays a sound from their unit's speaker: one of your [recordi
 - It goes **over the server only**, as it's too big for direct mode.  A recording, or a 16-bit WAV file, is made small on the way (about 60 KB for 10 seconds), and made loud, to about the level of a song: recordings come at HiveMind's level, which the unit's player would play far quieter than the voice effect.  An MP3 or FLAC file goes as it is, so it must be small enough already, 96 KB at most, less if the server's limit for pictures is lower, and plays as loud as it was made.  A file that can't go says why under the list as soon as it's picked.
 - Someone on plain Mumble (not DroneLab) sees a small pink speaker and *🔊 A sound for DroneLab units*: the sound travels inside that picture, and only DroneLab plays it.
 
+## Taking turns
+
+When several people send to the same person, the one who owns the toys decides how they [take turns](permissions.md#taking-turns): everyone at once, or one at a time (or a few at a time), until they leave or for a set time.  On a page for one person, a line under STOP says where you stand: **You're in control**, **Free: the first command takes it**, **Alice is in control**, or **Stopped by Alice. Waiting for them to allow commands**.  While someone else is in control, the controls are grayed out, and they come back when the turn is free.  The same line is on the Display and Sounds sheets.  If you aren't allowed yet, it says so, with **Ask for permission**, which makes a request on their phone, and shows *Asked ... Waiting for an answer* until they answer.
+
+STOP is the exception: it works for anyone they've allowed (unless they've turned that off), whoever is in control, and takes no turn.  It stops their vibes and their E-stim.  Their own STOP also locks commands out, which shows as *Stopped by ...*, until they allow them.
+
+The same rules work over [direct mode](../features/comms.md#direct-mode) and the server, and for the toys the phone runs on its own.  Over direct mode it's a second or so behind the other person, as everything goes by radio.
+
+## Watching someone's toys
+
+A page for one person doesn't only show what *you* sent.  While it's open, it follows what's set on their toys, whoever set it: the levels, the patterns, each group's speed and reaction, E-stim's A and B, preset and effect.  When someone else changes something, your sliders and buttons move to match, and nothing is sent when they do.  It leaves alone what you're holding, and for half a second after you've sent something, so your own change doesn't jump.  Closing the page stops it.  Each person's phone or unit only tells those with a page open, and only the names of those in control.
+
+## Commands to a channel
+
+A page for a channel shows **what was last sent to the channel**: *Last commanded by Bob, 2 min ago*, with the levels or the preset as he set them, and your own sends as *you*.  It says *Not known yet* until something has been sent to the channel since the app started, as the app has no one to ask.  It's what was *sent*, not what each person's toys did: everyone in a channel chooses their own permissions and turns, so a command can play for some and be dropped by others, and nothing tells the sender.  A STOP sent to the channel shows both Vibe and E-stim at 0.
+
+**E-stim ignores channel commands unless its owner turns that on**, so the E-STIM tab says so.
+
+A channel can say **who may command it**.  On a server, it's in the channel's description (the app writes it for you, under [Channel details](text.md#channel-details)):
+
+- **Open**, to start with: anyone in the channel can send to all of it.
+- **Commanders**: only the people listed can.  Everyone else's controls for the channel are grayed out, with *Only Alice and Bob can command this channel* above them, and a command sent anyway is dropped by everyone's app, with a line in their [log](permissions.md#command-log).  That includes their STOP.
+- **Blocked**: nobody can, the commanders included.  The channel takes only texts.
+
+A channel with a description the app can't read yet (a long one takes a moment to arrive after you connect), or can't read at all, takes **no commands** until it can, and says so.  This is for server channels, root included; each has its own, and nothing carries down into the channels below.  A direct channel isn't covered, and commands to one person aren't affected.
+
 ## Who can control your toys
 
-The same works the other way: you choose whose commands your toys take, in [Permissions](permissions.md).  E-stim is stricter: see [Setup: E-stim](#setup-e-stim).  It's **Allowed** to start with, so someone new asks you first, and you accept or decline.  **STOP** on your own unit, or in your Remote tab, stops whatever anyone's set.  A STOP pressed by *you* (on screen, the floating one, or your own button) stops every toy you have, vibes and E-stim, and also locks commands out: the next command from anyone is refused until you tap **TAP TO ALLOW**, or hold your STOP button for 5 seconds.  Allowing sets every level back to 0.
+The same works the other way: you choose whose commands your toys take, in [Permissions](permissions.md).  E-stim is stricter: see [Setup: E-stim](#setup-e-stim).  It's **Allowed** to start with, so someone new asks you first, and you accept or decline.  **STOP** on your own unit, or in your Remote tab, stops whatever anyone's set.  A STOP pressed by *you* (on screen, the floating one, or your own button) stops every toy you have, vibes and E-stim, ends everyone's turn, and also locks commands out: the next command from anyone is refused until you tap **TAP TO ALLOW**, or hold your STOP button for 5 seconds (the unit's button reads **ALLOW** while it's locked, and tapping it allows).  Allowing sets every level back to 0.  When more than one person sends, you choose how they [take turns](permissions.md#taking-turns).
 
 Which of your toys follow which channel, and what your unit's screen shows, is up to you: see [Setup: Pairing and Mapping](#setup-pairing-and-mapping).
 

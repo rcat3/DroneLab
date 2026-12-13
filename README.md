@@ -99,7 +99,7 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td width="190" align="center"><a href="docs/features/toys.md"><img src="docs/images/screens/lovense_control.png" width="170" alt="The Toys Control page"></a></td>
 <td>
 <h3>HiveMind Control for Toys</h3>
-<p>Take orders from the hive.  With your consent, other drones can run your toys from their phones, wherever they are: one drone, a channel of them, or the whole hive at once.  You choose who has such control.  DroneLab's consent model means someone new must always get your permission first.</p>
+<p>Take orders from the hive.  With your consent, other drones can run your toys from their phones, wherever they are: one drone, or a group of them.  You choose who has such control, and whether several people share it or take turns.  DroneLab's consent model puts you in control of how you want to be controlled.</p>
 <p>Lovense toys are supported and tested.  Magic Motion has been tried with the Candy, and We-Vibe and Kiiroo toys should work too, but they're untested, so please <a href="docs/features/toys.md#does-yours-work">tell us whether yours does</a>.  Up to three run at once, straight from the unit over Bluetooth, with no manufacturer's app.  The <a href="docs/features/toys.md#supported-toys">full list, and the exceptions</a>, are on the toys page.  Support for additional toys of all kinds is in the works.  Toys run by channel, so every drone's toys can be different and still obey the same orders: levels, patterns (including your own), and reactions to your voice, movement or stillness.</p>
 <p><a href="docs/features/toys.md">HiveMind Control for Toys →</a></p>
 </td>
@@ -108,8 +108,8 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td width="190" align="center"><a href="docs/features/e-stim.md"><img src="docs/images/app/estim_find_limits.png" width="170" alt="Finding your limits: a step button, I FEEL IT and THIS IS MY LIMIT for each channel"></a></td>
 <td>
 <h3>HiveMind Control for E-stim</h3>
-<p><i>Experimental.</i>  Your phone can run a DG-LAB Coyote 3 e-stim box, with or without a display unit, and the drones you allow can play it from theirs, wherever they are.  You set your own limits each time: the lowest you feel and the most you'd ever want.  Everything others send is only a share of that range, so nothing can go past your limit, and it climbs at the rate you chose, never in a jump.  It's off until you allow someone, and never open to everyone.  Eleven presets, modeled on the MK-312BT's modes, and a STOP that is always in reach.</p>
-<p>The Coyote 3 is tested.  Other boxes aren't supported yet.  E-stim can hurt you if it's used carelessly, and some people must not use it at all: the app makes you read the <a href="docs/app/e-stim-safety.md">safety notes</a> before you set it up, and so should you.</p>
+<p>Surrender the controls of your compatible E-stim box to the hive (if you like).  Set your limits with an easy calibration procedure.  You pick your minimum and maximum intensity.  All commands are then scaled to your calibrated range, so nothing exceeds your limits.  You choose who has this control, with the capability turned off by default.  Multiple options (including physical buttons) for "emergency stop".  Currently supports the DG-LAB Coyote 3, with plans to support the MK-312BT in the future.</p>
+<p>E-stim can hurt you if it's used carelessly, and some people must not use it at all.  Read all <a href="docs/app/e-stim-safety.md">safety notes</a> and understand the risks before using this feature.</p>
 <p><a href="docs/features/e-stim.md">HiveMind Control for E-stim →</a></p>
 </td>
 </tr>

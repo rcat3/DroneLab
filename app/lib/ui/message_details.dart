@@ -46,6 +46,7 @@ class MessageDetailsPage extends StatelessWidget {
                   ConversationEntry.display => 'Display command',
                   ConversationEntry.sound => 'Sound command',
                   ConversationEntry.estim => 'E-stim command',
+                  ConversationEntry.control => 'HiveMind Control session',
                   _ => 'Toy command',
                 }),
                 if (e.kind == ConversationEntry.text)

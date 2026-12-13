@@ -58,9 +58,6 @@ static void show(others_kind_t kind, bool always)
     lv_obj_set_hidden(p->off, permission == OTHERS_OFF);
     uint8_t ignore = others_ignoring(kind);
     lv_label_set_text(p->ignore, permission == OTHERS_OFF ? ""
-                                 : (ignore & OTHERS_IGNORE_EVERYONE) && (ignore & OTHERS_IGNORE_CHANNEL)
-                                     ? "Ignores broadcasts and channels"
-                                 : (ignore & OTHERS_IGNORE_EVERYONE) ? "Ignores broadcasts"
                                  : (ignore & OTHERS_IGNORE_CHANNEL)  ? "Ignores whole channels"
                                                                      : "");
 

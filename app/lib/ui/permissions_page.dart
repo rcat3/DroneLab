@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../comm/comm_controller.dart';
+import '../comm/known_people.dart' show KnownPerson;
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
+import '../comm/sharing_rules.dart';
 import 'capabilities_ui.dart';
+import 'estim_control.dart' show StepButtons;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -384,9 +387,7 @@ class _FeaturesTabState extends State<_FeaturesTab> {
           ]),
         ),
         if (!phoneOnly) ...[
-          ignoring('Ignore broadcasts', 'Commands sent to everyone, including on the open direct channel',
-              ignoreEveryone),
-          ignoring('Ignore channel commands', 'Commands sent to a whole channel rather than just to you',
+          ignoring('Ignore channel commands', 'Commands sent to a whole channel, including the open direct channel, rather than just to you',
               ignoreChannel),
         ] else ...[
           ignoring('Ignore light pulses', 'Never show the flashing light pulse in a session, whoever guides you',
@@ -395,6 +396,7 @@ class _FeaturesTabState extends State<_FeaturesTab> {
               ignoreToys),
         ],
       ]),
+      if (SharingRules.classes.contains(_cap)) _TakingTurns(comm: widget.comm, cls: _cap, name: kind.name),
       const SectionHeader('People'),
       if (people.isEmpty)
         const Panel(children: [PanelRow(title: 'Nobody yet')])
@@ -547,6 +549,77 @@ class CommandLogPage extends StatelessWidget {
     return Kc.softRed;
   }
 
+  /// What to do about whoever sent a command: mute them, or change what
+  /// they may control. Only for an entry that has their key.
+  void _act(BuildContext context, LogEntry e) {
+    final key = e.key!;
+    final perms = comm.permissions;
+    final personId = KnownPerson.keyId([
+      for (var i = 0; i + 1 < key.length; i += 2) int.parse(key.substring(i, i + 2), radix: 16),
+    ]);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: ListenableBuilder(
+          listenable: Listenable.merge([comm, perms]),
+          builder: (sheet, _) {
+            final person = perms.rules.people[key];
+            final muted = comm.isMuted(personId);
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                SectionHeader(e.who),
+                Panel(color: Kc.bg, children: [
+                  PanelRow(
+                    title: 'Mute',
+                    subtitle: muted ? 'Muted: their commands are ignored' : 'Ignore their commands, texts and voice',
+                    trailing: [Switch(value: muted, onChanged: (on) => comm.setMuted(personId, on))],
+                  ),
+                ]),
+                // A unit keeps its own turns, which the phone doesn't see
+                if (comm.arbiter.holds(key) || comm.unitArbitrates) ...[
+                  const SectionHeader('Their turn'),
+                  Panel(color: Kc.bg, children: [
+                    PanelRow(
+                      key: const ValueKey('end-turn'),
+                      title: 'End their turn',
+                      subtitle: 'Others can send, and what they set is stopped',
+                      trailing: const [Icon(Icons.timer_off_outlined, color: Kc.muted)],
+                      onTap: () {
+                        comm.endTurn(key);
+                        Navigator.pop(sheet);
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text("${e.who}'s turn is over, and what they set is stopped.")));
+                      },
+                    ),
+                  ]),
+                ],
+                const SectionHeader('Allowed to control'),
+                Panel(color: Kc.bg, children: [
+                  for (final k in controlKinds)
+                    PanelRow(
+                      title: k.name,
+                      trailing: [
+                        Switch(
+                          value: person?.allowed.contains(k.id) ?? false,
+                          onChanged: (on) async {
+                            perms.rules.note(key, e.who);
+                            final failed = await perms.setAllowed(key.substring(0, 16), {k.id: on});
+                            if (sheet.mounted) _reportFailed(sheet, e.who, failed);
+                          },
+                        ),
+                      ],
+                    ),
+                ]),
+              ]),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _clear(BuildContext context) async {
     final yes = await showDialog<bool>(
       context: context,
@@ -585,7 +658,10 @@ class CommandLogPage extends StatelessWidget {
                     separatorBuilder: (_, _) => const Divider(height: 1, color: Kc.line),
                     itemBuilder: (context, i) {
                       final e = log[i];
-                      return Padding(
+                      final actionable = e.isCommand && e.key != null;
+                      return InkWell(
+                        onTap: actionable ? () => _act(context, e) : null,
+                        child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 8),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           SizedBox(width: 92, child: Text(_time(e.time), style: Kc.term(13, color: Kc.muted))),
@@ -597,11 +673,134 @@ class CommandLogPage extends StatelessWidget {
                               if (e.via != null) Text('${e.via} · ${e.scope}', style: _small),
                             ]),
                           ),
+                          if (actionable) const Icon(Icons.more_vert, size: 20, color: Kc.muted, semanticLabel: 'Actions'),
                         ]),
+                        ),
                       );
                     },
                   ),
           );
         },
       );
+}
+
+
+/// How senders take turns with one class of toy, or with all of them (HiveRules.sharing): who has control when
+/// several people send, for how long, and what a STOP from others does.
+class _TakingTurns extends StatelessWidget {
+  final CommController comm;
+  final int cls;
+  final String name;
+  const _TakingTurns({required this.comm, required this.cls, required this.name});
+
+  static const _modes = {
+    TurnMode.open: 'Everyone at once',
+    TurnMode.leave: 'One at a time, until they leave',
+    TurnMode.timed: 'One at a time, for a set time',
+  };
+
+  static const _modeHelp = {
+    TurnMode.open: 'Everyone you allow can send whenever they like. The last command wins.',
+    TurnMode.leave: 'The first person to send has control until they close the controls. Others wait.',
+    TurnMode.timed: 'The first person to send has control until they have sent nothing for the time below. '
+        'Others wait.',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final perms = comm.permissions;
+    return ListenableBuilder(
+      listenable: perms,
+      builder: (context, _) {
+        final sharing = perms.rules.sharing;
+        final rule = sharing.ruleFor(cls);
+        void changed(VoidCallback edit) {
+          edit();
+          perms.rulesChanged();
+        }
+
+        Widget label(String text) => Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+              child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
+            );
+
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SectionHeader(sharing.oneRule ? 'Taking turns, all toys' : 'Taking turns, $name'),
+          Panel(children: [
+            PanelRow(
+              key: const ValueKey('turns-one-rule'),
+              title: 'One rule for all toys',
+              subtitle: sharing.oneRule
+                  ? 'This rule covers every kind of toy. Whoever has control has it of all of them.'
+                  : 'Off: each kind of toy has its own rule. Turn on to use one rule for all of them.',
+              trailing: [
+                Switch(
+                  value: sharing.oneRule,
+                  onChanged: (on) => changed(() {
+                    if (on) sharing.all = sharing.own(cls).copy();
+                    sharing.oneRule = on;
+                  }),
+                ),
+              ],
+            ),
+            label('When several people send'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: DropdownButton<TurnMode>(
+                key: const ValueKey('turns-mode'),
+                isExpanded: true,
+                value: rule.mode,
+                items: [for (final e in _modes.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                onChanged: (m) => changed(() => rule.mode = m ?? rule.mode),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(_modeHelp[rule.mode]!, style: _small),
+            ),
+            if (rule.mode == TurnMode.timed) ...[
+              label('Seconds until turn expires (after last command)'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: StepButtons(
+                  keyPrefix: 'turns-seconds',
+                  value: rule.seconds,
+                  max: TurnRule.secondsMax,
+                  unit: ' s',
+                  big: 10,
+                  onChanged: (v) => changed(() => rule.seconds = v.clamp(TurnRule.secondsMin, TurnRule.secondsMax)),
+                ),
+              ),
+            ],
+            if (rule.mode != TurnMode.open) ...[
+              label('How many senders at once?'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: StepButtons(
+                  keyPrefix: 'turns-senders',
+                  value: rule.senders,
+                  max: TurnRule.sendersMax,
+                  fives: false,
+                  onChanged: (v) => changed(() => rule.senders = v.clamp(1, TurnRule.sendersMax)),
+                ),
+              ),
+            ],
+            PanelRow(
+              key: const ValueKey('turns-stop-others'),
+              title: 'Anyone you allow can STOP',
+              subtitle: sharing.stopFromOthers
+                  ? 'Their STOP stops every kind of toy, even if someone else has control. It does not end '
+                      "anyone's turn."
+                  : 'Only someone who has control can STOP. A STOP from anyone else is ignored.',
+              trailing: [
+                Switch(value: sharing.stopFromOthers, onChanged: (on) => changed(() => sharing.stopFromOthers = on)),
+              ],
+            ),
+          ]),
+          _note('People who are waiting see who has control. Your own STOP ends every turn, and nothing plays '
+              'until you tap Allow.'),
+        ]);
+      },
+    );
+  }
 }
