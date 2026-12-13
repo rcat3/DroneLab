@@ -28,7 +28,7 @@ class ShareView extends ChangeNotifier {
     required this.wearerKey,
     required this.send,
     this.sendRequest,
-    this.classes = const [Capabilities.vibe, Capabilities.estim],
+    this.classes = const [Capabilities.vibe, Capabilities.estim, Capabilities.display, Capabilities.sounds],
   });
 
   /// The wearer's key in hex: only what they sign is taken.

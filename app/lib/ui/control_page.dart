@@ -11,7 +11,6 @@ import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
 import '../comm/hivesight_toy_cue.dart';
 import '../comm/patterns.dart';
-import '../toys/arbiter.dart';
 import '../toys/share_host.dart';
 import '../toys/share_view.dart';
 import '../toys/estim_generator.dart';
@@ -22,6 +21,7 @@ import 'estim_setup_page.dart';
 import 'estim_stop_overlay.dart';
 import 'patterns_page.dart';
 import 'theme.dart';
+import 'turn_note.dart';
 import 'widgets.dart';
 
 /// HiveMind Control's Toys, for everyone in a conversation, over the server
@@ -358,48 +358,11 @@ class _ToysPageState extends State<ToysPage> {
     });
   }
 
-  /// Who's in control, or that it's free or stopped, for the class shown. Not for the open ones.
-  Widget _turnNote() {
-    final v = _share;
-    if (v == null) return const SizedBox.shrink();
-    final cls = _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe;
-    final names = v.holders(cls);
-    final who = switch (names.length) {
-      0 => 'Someone else',
-      1 => names.first,
-      _ => '${names.take(names.length - 1).join(', ')} and ${names.last}',
-    };
-    final (icon, text) = switch (v.standing(cls)) {
-      Standing.open => (null, ''),
-      Standing.yours => (Icons.check_circle_outline, "You're in control"),
-      Standing.free => (Icons.lock_open_rounded, 'Free: the first command takes it'),
-      Standing.locked => (Icons.lock_outline_rounded, names.length > 1 ? '$who are in control' : '$who is in control'),
-      Standing.stopped => (Icons.front_hand_outlined, 'Stopped by ${widget.target!.audience}. Waiting for them to allow commands'),
-      Standing.denied => (Icons.block_rounded, "You don't have permission to control this yet"),
-    };
-    if (icon == null) return const SizedBox.shrink();
-    final denied = v.standing(cls) == Standing.denied;
-    final asked = v.requested.contains(cls);
-    return Padding(
-      key: const ValueKey('turn-note'),
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Icon(icon, size: 18, color: v.locked(cls) ? Kc.warn : Kc.muted),
-          const SizedBox(width: 8),
-          Expanded(child: Text(text, style: TextStyle(fontWeight: FontWeight.w600, color: v.locked(cls) ? Kc.warn : Kc.text))),
-        ]),
-        if (denied) ...[
-          const SizedBox(height: 8),
-          FilledButton.tonal(
-            key: const ValueKey('ask-permission'),
-            onPressed: asked ? null : () => v.requestAccess(cls),
-            child: Text(asked ? 'Asked ${widget.target!.audience}. Waiting for an answer' : 'Ask ${widget.target!.audience} for permission'),
-          ),
-        ],
-      ]),
-    );
-  }
+  /// Who's in control, or that it's free or stopped, or that we aren't allowed yet, for the class shown.
+  Widget _turnNote() => TurnNote(
+      view: _share,
+      cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe,
+      audience: widget.target!.audience);
 
   /// Whether the wearer's app says we can't send in [cls] just now.
   bool _lockedOut(int cls) => _share?.locked(cls) ?? false;
