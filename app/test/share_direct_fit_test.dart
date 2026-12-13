@@ -42,6 +42,18 @@ void main() {
 }
 
 void answerTests() {
+  test('an old snapshot arriving just after a newer state does not put the toys back', () {
+    final v = ShareView(wearerKey: 'ab', send: (_) {}, classes: const [1]);
+    final bodies = <Uint8List>[];
+    v.onBody = (c, b) => bodies.add(b);
+    v.onState(ShareState(1, 5, Uint8List.fromList([50, 50, 1, 128])));
+    v.onState(ShareState(1, 6, Uint8List.fromList([0, 0, 1, 128])));
+    v.onState(ShareState(1, 5, Uint8List.fromList([50, 50, 1, 128]), snapshot: true));
+    expect(bodies.length, 2);
+    expect(bodies.last[0], 0);
+    v.dispose();
+  });
+
   test('a page that hears something over a lossy way says so soon, once', () async {
     final watches = <ShareWatch>[];
     final v = ShareView(

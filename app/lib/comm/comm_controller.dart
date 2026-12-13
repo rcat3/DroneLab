@@ -3382,10 +3382,20 @@ class CommController extends ChangeNotifier {
     _onHeard(Heard(direct, done, Heard.estim, scope, from, key, what, counter));
   }
 
+  /// How long a command heard over direct comms took, by the sender's clock (its counter): in the log, to see where
+  /// the time goes (the clocks of two devices agree to some tens of ms).
+  void _logLatency(Heard h) {
+    final c = h.counter;
+    if (c == null) return;
+    final what = h.data.isEmpty ? 0 : h.data[0];
+    debugPrint('direct: 0x${what.toRadixString(16)} from ${h.from} took ${_nowMs() - c} ms');
+  }
+
   /// What the unit heard: E-stim and sharing messages that came over direct comms are the phone's to answer, and
   /// the rest is as it always was.
   void _onBoardHeard(Heard h) {
     if (h.direct && (h.what == Heard.estim || h.what == Heard.share)) {
+      _logLatency(h);
       final who = people.byKey(h.key, h.from);
       if (who.muted || h.counter == null) return;
       if (h.what == Heard.estim) {

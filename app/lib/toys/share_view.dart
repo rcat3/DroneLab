@@ -15,6 +15,9 @@ class ShareClassView {
   /// The revisions of the last state and access taken; the class is known once one has come.
   int stateRev = 0, accessRev = 0;
   bool known = false;
+
+  /// When a state was last taken (ms).
+  int stateAtMs = 0;
   Uint8List body = Uint8List(0);
   Standing standing = Standing.open;
   List<String> holders = const [];
@@ -62,6 +65,9 @@ class ShareView extends ChangeNotifier {
     sendRequest!(ShareRequest(cls));
     notifyListeners();
   }
+
+  /// How long after a state a snapshot older than it is taken for a late copy, and ignored.
+  static const staleSnapshotMs = 10000;
 
   final Map<int, ShareClassView> _views = {};
   Timer? _timer;
@@ -125,6 +131,11 @@ class ShareView extends ChangeNotifier {
     _heardSomething();
     final v = of(s.cls);
     if (!s.snapshot && v.known && !revNewer(s.rev, v.stateRev)) return;
+    // A snapshot that's older than what we have, and soon after it: one sent again, or held up on the way, that would
+    // put the toys back as they were. A wearer's app that started over has older revisions too, but that's not soon.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (s.snapshot && v.known && revNewer(v.stateRev, s.rev) && now - v.stateAtMs < staleSnapshotMs) return;
+    v.stateAtMs = now;
     v.stateRev = s.rev;
     v.known = true;
     if (!s.echo) {
