@@ -3538,7 +3538,9 @@ class CommController extends ChangeNotifier {
     _directShares.add((person: personId, what: fit));
     _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
     // Now, if the radio's had its turn since the last: after this call's other messages are in (a state's access)
-    Timer.run(() {
+    // (a unit's state and its access reach us as two messages, so a lone one waits a moment for the other)
+    final alone = fit[0] == OthersCommand.shareState || fit[0] == OthersCommand.shareAccess;
+    Timer(alone ? const Duration(milliseconds: 60) : Duration.zero, () {
       if (_nowMs() - _directShareAt >= directShareEvery.inMilliseconds) _sendDirectShare();
     });
   }
@@ -3567,7 +3569,7 @@ class CommController extends ChangeNotifier {
   /// A state or access sent over direct comms, until the person's next watch says they have it (a page that has
   /// heard something says so at once): sent again if that doesn't come, a few times, as the radio loses some.
   final List<({String person, Uint8List what, int due, int tries})> _directUnanswered = [];
-  static const _directAnswerMs = 3000, _directResends = 1;
+  static const _directAnswerMs = 3000, _directResends = 0;
 
   void _sendDirectShare() {
     final now = _nowMs();
@@ -3803,7 +3805,7 @@ class CommController extends ChangeNotifier {
       wearerKey: hex,
       send: (w) => _shareToPerson(personId, w.encode()),
       every: () => serverUser(personId) != null ? ShareWatch.watchEvery : ShareWatch.watchEveryDirect,
-      answerAfter: () => serverUser(personId) != null ? null : const Duration(milliseconds: 800),
+      answerAfter: () => null,
       sendRequest: (r) => _shareToPerson(personId, r.encode()),
     );
     _shareViews[hex] = (view: view, pages: 1);
