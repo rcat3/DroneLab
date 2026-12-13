@@ -213,7 +213,10 @@ def turns_scenario(link: Link) -> None:
 
     vibe_set = bytes([0x41, 1, 5, 100, 0, 0, 0])
     link.send(command("alice", ALICE, vibe_set))
-    check("a Vibe command from the first sender is done", heard_done(drain(link)) == [True], "")
+    first = drain(link, 1.2)
+    check("a Vibe command from the first sender is done", heard_done(first) == [True], "")
+    check("the phone is told a toy is set to do something", any(m[0] == MSG_STOP and m[1] & 2 for m in first),
+          f"{[m.hex() for m in first if m[0] == MSG_STOP]}")
     link.send(command("bob", BOB, vibe_set))
     check("one from a second sender, while the first holds a turn, is not", heard_done(drain(link)) == [False], "")
     link.send(command("bob", BOB, bytes([0x40])))

@@ -888,13 +888,13 @@ void others_from_phone_turns(const uint8_t *msg, size_t len)
 
 /* What the phone should know of the turns: the wearer's STOP on or off, and who holds them here when there's one rule
  * for all (it counts the others', and the senders' pages show them). */
-/* Whether a toy that's connected is set to do something (a level, a pattern or a reaction): for the phone's floating STOP. */
+/* Whether a toy is running something (a level, a pattern or a reaction): for the phone's floating STOP. */
 static bool toys_playing(void)
 {
     for (uint8_t c = 0; c < TOYS_CHANNELS; c++)
     {
         const toy_channel_t *ch = toys_channel(c);
-        if (toys_driven(c) && (ch->level > 0 || ch->pattern >= 0 || ch->react != 0))
+        if (toys_driven(c) || ch->out > 0)
         {
             return true;
         }
