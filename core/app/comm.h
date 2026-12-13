@@ -414,7 +414,7 @@
  *      direct comms are passed up to the phone (0x0F kinds ESTIM and
  *      SHARE), and a sender's watch is answered over direct comms too;
  *      E-stim offered by the phone (0x24) is said in the direct hello's
- *      caps */
+ *      caps; 0x5C, a state and its access in one, is passed up too */
 #define COMM_VERSION            30
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
@@ -529,7 +529,7 @@ typedef enum
     COMM_HEARD_REACTION,    // a reaction to a message (OTHERS_REACTION), for the app
     COMM_HEARD_SOUND,       // a command to play a sound from the speaker (from COMM_VERSION 21)
     COMM_HEARD_ESTIM,       // an E-stim command heard over direct comms, the phone's to decide (from COMM_VERSION 30)
-    COMM_HEARD_SHARE,       // a sharing message (turns.h, 0x58 to 0x5B) heard over direct comms (from COMM_VERSION 30)
+    COMM_HEARD_SHARE,       // a sharing message (turns.h, 0x58 to 0x5C) heard over direct comms (from COMM_VERSION 30)
 } comm_heard_t;
 
 /* Pass on to the app what someone sent: a text, or a command and whether it

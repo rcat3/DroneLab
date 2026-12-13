@@ -51,6 +51,7 @@
 #define OP_SHARE_STATE      0x59
 #define OP_SHARE_ACCESS     0x5A
 #define OP_SHARE_REQUEST    0x5B
+#define OP_SHARE_BOTH       0x5C    // a state and its access in one, over direct comms
 #define SHARE_SEEN          32          // the last sharing messages and watches heard, by sender and counter
 #define HOLDERS_PIECE       4           // holders to a piece (a key is 32 bytes, and a message holds 244)
 #define HOLDERS_EVERY_MS    30000       // the list of who holds turns is said again this often, while there is one
@@ -437,6 +438,7 @@ static int kind_of(const uint8_t *what, size_t len)
     case OP_SHARE_STATE:
     case OP_SHARE_ACCESS:
     case OP_SHARE_REQUEST:
+    case OP_SHARE_BOTH:
         return len >= 2 ? KIND_RELAY : -1;
     case OTHERS_VIBE_STOP:
         return OTHERS_VIBE;
