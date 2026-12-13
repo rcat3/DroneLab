@@ -3562,7 +3562,7 @@ class CommController extends ChangeNotifier {
 
   /// Pushes to a watcher over direct comms: a state with its access is one command, 300 ms of the unit's time (it was
   /// two, and 2 s, before 0x5C).
-  static const directPushEvery = 1000;
+  static const directPushEvery = 500;
 
   /// A state or access sent over direct comms, until the person's next watch says they have it (a page that has
   /// heard something says so at once): sent again if that doesn't come, a few times, as the radio loses some.
