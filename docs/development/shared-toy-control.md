@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); 4 and 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); phase 4 (channels) built 2026-12-13, host tests pass, not flashed or tried; 4b (designated commanders, cloud only) designed, not built; 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -129,6 +129,25 @@ Not done in phase 2: the one-line turn note on the pages that send Display and S
 - **A crash on the wearer's own Toys page** (since 9d5c49f, any class): `_turnNote` used `widget.target!`, null for the phone's own toys; the page built blank grey.  Fixed.
 - **Tests**: `share_direct_fit_test.dart`; the C side through the existing `turns_test.py` and `unit_smoke_test.py` (no two-unit direct test on the host build).
 
+## Phase 4 as built (channels)
+
+- **A channel page** (`ui/control_page.dart`, `ui/channel_note.dart`, `toys/channel_state.dart`): the Toys page for a server channel, a direct group or Everyone has no watch and no turn note.  `CommController.channelStates` keeps, per channel and class (Vibe, E-stim), the toy commands the phone heard sent to it, by anyone not muted and whether or not our own toys took them, and the ones it sent itself, merged as a wearer's state is (`ShareHost.vibeBody` / `estimBody`).  It is kept while the app runs, not only while a page is open, and not saved.  A page applies what others sent without sending anything, held while you are at the controls like a wearer's push; its own sends are not applied back.  Nothing heard yet: *Not known yet. Nothing has been sent to this channel since the app started.*  After: *Last commanded by X, 2 min ago. This is what was sent to the channel, not what each person's toys did.*  On the E-stim tab: *People's E-stim ignores commands sent to a whole channel unless they've turned that on.*  No revisions, holders or acknowledgements: a channel has no wearer to ask.
+- **Direct**: the unit hands up every valid Vibe and E-stim command in its group (phase 0 and 3), so a unit connected to the phone fills the same store; a phone with no unit hears no direct channel traffic and says *not known yet*.
+- **E-stim ignores broadcasts and channel commands to begin with** (`RuleClass.defaultIgnore`): opt in under Permissions → E-stim.  A device that already stored an E-stim rule keeps its saved flags (no migration).
+- **The open direct channel is a channel, not everyone** (`others.c` `permitted`, `HiveRules.decide`, `Permissions.heard`): *Ignore broadcasts* is now broadcasts only, *Ignore channel commands* covers the open direct channel too.  (The unit used to apply the channel flag to it anyway and the phone's E-stim inbox already counted it as a channel; the log counted it as everyone.)
+- **Turns**: a command to a whole channel **takes no turn**.  It plays if the sender holds one or a turn is free, and is refused if others hold them all (`Arbiter.admit(channel: true)`, `turns_admit(.., channel)`, new `channelcmd` step in `share_cases.json`, run by both sides).  A channel can't be used to get past someone's turn, nor to lock others out.  Wearers set their own rules, so one channel command can play for some members and be dropped by others (allowed or not, ignoring, a held turn); nothing tells the sender.  "Wild west" by design, until commanders are designated.
+- **Message layouts**: none changed.  Firmware: `others.c` only (comm version unchanged).
+
+## Phase 4b: designated commanders (designed 2026-12-13, cloud server only, not built)
+
+Much of the unpredictability of a channel comes from anyone on it being able to send.  The hive-mistress idea: a channel names a small number of **commanders**, and only they may send channel-wide commands.
+
+- **Cloud server only** to begin with, on every channel including the root.  **A channel with no commanders listed allows no channel-wide commands**, the root too.  Commands to one person are unaffected (their own permissions decide).
+- Designation: a marker in the channel description naming the commanders by key (e.g. `DroneLab: commanders <key>, <key>`), editable only by those with Write on the channel in the Mumble server's ACL; the app shows the editor to them alone.  Receivers can't query other people's Mumble permissions, so the description carries the keys (fetched with RequestBlob when long).  Each channel has its own list, none inherited.
+- Enforcement on receipt in `_onPluginData` (the command is signed for the server fingerprint and channel): a channel command from anyone not listed is dropped with *Not done: only the channel's commanders can send to it*, creating no permission request; the sender's page greys out sending to the channel.  The channel page then says who is in charge.
+- Receivers' own rules still apply on top (allowed, ignoring, turns), so a commander's command still plays only where the wearer allows it.
+- Direct groups: not now (no owner; option A, a list fixed at creation in the key, is the likely way).  The firmware doesn't change for the cloud case.
+
 ## Test plan (for the user, once everything is built)
 
 Kept up to date as phases land.  Desktop app: one profile as the wearer, `--profile 2` and `--profile 3` as senders, over the test Mumble server; a real phone and a flashed unit for the hardware items.
@@ -176,7 +195,14 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - Loss at range with voice (optional, only if wanted; the acknowledgement watch is off, so a lost push is made up by the 10 s watch): put the wearer's phone and unit across the room from a sender, run a voice call, and make a dozen changes (Vibe slider, Stop, E-stim set).  Note any control that stays wrong for several seconds.  If it does, add a quiet ack: one watch from the sender after about 1.5 s with nothing new heard (never during a burst, so it can't queue ahead of its own commands); or the wearer repeating its last push once a second after the last change.  Direct commands go behind voice (one per 100 ms, three copies, nothing confirms them), so replies will be slower than in the side-by-side runs.
 - Traffic: with two direct watchers and a sender dragging a level, pushes stay about two a second each at most and the radio isn't swamped (voice over direct meanwhile still works).
 
-**Phase 4, channels (to add when built)**: a channel page showing what was last commanded, *not known yet* before anything is heard, and E-stim ignoring channel commands by default.
+**Phase 4, channels** (flash the unit for the `others.c` change; the host checks pass: `turns_test.py`, `unit_smoke_test.py`, and the Dart tests `channel_state_test`, `channel_note_test`, `estim_inbox_test`, `share_cases_test`)
+- Cloud: three phones in one Mumble channel.  Open the Toys page for the channel on A: *Not known yet*.  B sets Vibe levels (and then a pattern): A's page moves to B's levels and says *Last commanded by B*; A's own sends say *you* and don't move the sliders back.  B sends a STOP: A's levels go to 0.  Leave the page and come back: it shows what was last sent.
+- The same for the E-stim tab (once someone opts in): the note says E-stim is ignored unless turned on.
+- E-stim defaults: on a fresh profile, Permissions → E-stim shows both *Ignore broadcasts* and *Ignore channel commands* on; a channel set from B doesn't play on A's box; switch *Ignore channel commands* off, allow B, and it does.
+- Open direct channel: a unit on the open channel hears C's Vibe command: *Ignore broadcasts* on and *Ignore channel commands* off takes it; the other way round ignores it, and the log says "To the channel".
+- Direct group (keyed): with the unit connected, the page fills from what the group sends; with no unit, it says *not known yet*.
+- Turns: wearer W has Vibe on Timed, one sender, and A holds the turn with a 1:1 command.  B's channel command doesn't play on W's toys and the log says not in control; A's own channel command does.  With the turn free, B's channel command plays and **doesn't** show B as holding it (A's page says *Free*); A's next 1:1 command takes the turn.
+- Display and Sounds: unchanged (no channel state).
 
 ## Phase 0 findings
 
