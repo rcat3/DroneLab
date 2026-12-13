@@ -256,15 +256,12 @@ class Permissions extends ChangeNotifier {
   /// A command for [cap] that came, from [name] ([key] theirs, [who] who
   /// they are): logged, with how it came and what came of it; one the
   /// unit didn't take, a request if it was for want of being allowed.
-  /// [scope] is OthersCommand.scope*; [openChannel] that it came to the
-  /// open direct channel, which anyone nearby hears, so it's taken as to
-  /// everyone.
+  /// [scope] is OthersCommand.scope*.
   void heard(int cap, List<int> key, String name, String who,
       {required bool done,
       required bool muted,
       required bool direct,
       required int scope,
-      bool openChannel = false,
       required String what}) {
     final String outcome;
     if (muted) {
@@ -274,7 +271,7 @@ class Permissions extends ChangeNotifier {
       outcome = 'Done';
     } else {
       outcome = refused(cap, key, name, who,
-          everyone: scope == _scopeEveryone || openChannel, channel: scope == _scopeChannel, what: what);
+          everyone: scope == _scopeEveryone, channel: scope == _scopeChannel, what: what);
     }
     log(LogEntry(DateTime.now(), name, what,
         key: _hex(key),

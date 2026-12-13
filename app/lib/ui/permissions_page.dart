@@ -387,9 +387,9 @@ class _FeaturesTabState extends State<_FeaturesTab> {
           ]),
         ),
         if (!phoneOnly) ...[
-          ignoring('Ignore broadcasts', 'Commands sent to everyone, including on the open direct channel',
+          ignoring('Ignore broadcasts', 'Commands sent to everyone',
               ignoreEveryone),
-          ignoring('Ignore channel commands', 'Commands sent to a whole channel rather than just to you',
+          ignoring('Ignore channel commands', 'Commands sent to a whole channel, including the open direct channel, rather than just to you',
               ignoreChannel),
         ] else ...[
           ignoring('Ignore light pulses', 'Never show the flashing light pulse in a session, whoever guides you',

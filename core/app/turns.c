@@ -252,7 +252,7 @@ void turns_expire(turns_t *t, uint32_t now)
 }
 
 turns_verdict_t turns_admit(turns_t *t, uint8_t cls, const uint8_t key[TURNS_KEY_LEN], const char *name,
-                            uint32_t now, bool stop)
+                            uint32_t now, bool stop, bool channel)
 {
     int ci = turns_class_index(cls);
     if (ci < 0)
@@ -290,6 +290,10 @@ turns_verdict_t turns_admit(turns_t *t, uint8_t cls, const uint8_t key[TURNS_KEY
     if (there ? held > r->senders : held >= r->senders)
     {
         return TURNS_LOCKED;
+    }
+    if (channel)
+    {
+        return TURNS_OK;
     }
     if (pool->n >= TURNS_SENDERS_MAX)
     {

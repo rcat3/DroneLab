@@ -3,7 +3,7 @@
 /// (here) and on the unit (core/app/others.c, phase 2): test/share_cases.json.
 ///
 /// A command from someone the rules already allow is [admit]ted: it takes a turn if one is free, refreshes the
-/// one they hold, or is [Verdict.locked]. Turns are kept per class, or in one set for all of them (oneRule).
+/// one they hold, or is [Verdict.locked]; one sent to a whole channel takes none. Turns are kept per class, or in one set for all of them (oneRule).
 library;
 
 import '../comm/sharing_rules.dart';
@@ -101,8 +101,10 @@ class Arbiter {
   /// How many hold a turn on the other side and not here (one rule only).
   int _mirrorOnly() => _mirror.where((m) => !(_turns[0] ?? const <Turn>[]).any((t) => t.key == m.key)).length;
 
-  /// A command for [cls] from [key] (already allowed by the rules). [stop] is a STOP.
-  Verdict admit(int cls, String key, String name, int now, {bool stop = false}) {
+  /// A command for [cls] from [key] (already allowed by the rules). [stop] is a STOP. A command to a whole [channel]
+  /// never takes a turn: it plays if the sender holds one or a turn is free, and not if the turns are all held by
+  /// others, so a channel can't be used to get past someone's turn, nor to lock others out.
+  Verdict admit(int cls, String key, String name, int now, {bool stop = false, bool channel = false}) {
     expire(now);
     final r = rules().ruleFor(cls);
     if (r.mode == TurnMode.open) return Verdict.ok;
@@ -125,6 +127,7 @@ class Arbiter {
       there = _inMirror(key);
     }
     if (there ? held > r.senders : held >= r.senders) return Verdict.locked;
+    if (channel) return Verdict.ok;
     pool.add(Turn(key, name, now, _isWatching(key, rules().poolOf(cls), now)));
     version++;
     return Verdict.ok;

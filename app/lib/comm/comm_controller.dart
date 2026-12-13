@@ -3469,7 +3469,9 @@ class CommController extends ChangeNotifier {
     var taken = done;
     // Someone else's turn: not taken (a part is only the definition of a pattern, and goes with its set)
     if (taken && op != OthersCommand.vibePart &&
-        arbiter.admit(Capabilities.vibe, hex, from, _nowMs(), stop: op == OthersCommand.vibeStop) == Verdict.locked) {
+        arbiter.admit(Capabilities.vibe, hex, from, _nowMs(),
+                stop: op == OthersCommand.vibeStop, channel: cmd.scope == OthersCommand.scopeChannel) ==
+            Verdict.locked) {
       taken = false;
     }
     if (taken && op != OthersCommand.vibePart && !phoneToys.rejects(what)) {
@@ -4864,8 +4866,6 @@ class CommController extends ChangeNotifier {
           muted: false,
           direct: h.direct,
           scope: h.scope,
-          // To the open direct channel is to anyone nearby, as the board takes it
-          openChannel: h.scope == OthersCommand.scopeChannel && h.direct && !(boardSettings?.direct?.keyed ?? true),
           what: describeCommand(h.data, mine: false));
     }
     final c = switch (h.scope) {

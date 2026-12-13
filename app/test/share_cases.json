@@ -1,6 +1,16 @@
 {
-  "about": "Shared cases for the arbiter (app/lib/toys/arbiter.dart; core/app/turns.c runs this file too: platforms/host/tests/turns_test.py). A case is a `script`: `rule <class> <open|leave|timed> <seconds> <senders>`, `onerule <on|off>`, `all <mode> <seconds> <senders>` (the one rule), `stopfrom <on|off>`, `at <ms>` (the clock), `cmd <who> <class>`, `stop <who> <class>`, `watch <who> <class...>`, `unwatch <who>`, `wearerstop`, `allow`, `remove <who>`, `yields <on|off>` (this side gives way to the other's turns), `mirror <who,who|->` (who holds turns on the other side, with one rule); checks: `expect <ok|locked>` (the last cmd or stop), `holders <class> <who,who|->`, `standing <who> <class> <open|yours|free|locked|stopped>`, `local <who,who|->` (who holds turns here, to tell the other side), `evicted <who,who|->` (whose turns the last mirror ended). `holders` includes those on the other side. Classes: vibe estim display sounds.",
+  "about": "Shared cases for the arbiter (app/lib/toys/arbiter.dart; core/app/turns.c runs this file too: platforms/host/tests/turns_test.py). A case is a `script`: `rule <class> <open|leave|timed> <seconds> <senders>`, `onerule <on|off>`, `all <mode> <seconds> <senders>` (the one rule), `stopfrom <on|off>`, `at <ms>` (the clock), `cmd <who> <class>`, `channelcmd <who> <class>` (to a whole channel: never takes a turn), `stop <who> <class>`, `watch <who> <class...>`, `unwatch <who>`, `wearerstop`, `allow`, `remove <who>`, `yields <on|off>` (this side gives way to the other's turns), `mirror <who,who|->` (who holds turns on the other side, with one rule); checks: `expect <ok|locked>` (the last cmd or stop), `holders <class> <who,who|->`, `standing <who> <class> <open|yours|free|locked|stopped>`, `local <who,who|->` (who holds turns here, to tell the other side), `evicted <who,who|->` (whose turns the last mirror ended). `holders` includes those on the other side. Classes: vibe estim display sounds.",
   "cases": [
+    {"name": "channel: plays while a turn is free and takes none",
+     "script": ["channelcmd alice estim", "expect ok", "holders estim -", "cmd bob estim", "expect ok", "holders estim bob"]},
+    {"name": "channel: refused while another holds the only turn",
+     "script": ["cmd alice estim", "expect ok", "channelcmd bob estim", "expect locked", "holders estim alice"]},
+    {"name": "channel: the holder's own channel command plays and refreshes the turn",
+     "script": ["rule estim timed 60 1", "at 0", "cmd alice estim", "at 50000", "channelcmd alice estim", "expect ok", "at 100000", "channelcmd bob estim", "expect locked", "holders estim alice"]},
+    {"name": "channel: with two senders allowed and one holding, another's channel command plays without a turn",
+     "script": ["rule estim timed 60 2", "cmd alice estim", "channelcmd bob estim", "expect ok", "holders estim alice", "cmd carol estim", "expect ok", "channelcmd dave estim", "expect locked", "holders estim alice,carol"]},
+    {"name": "channel: a STOP is as any STOP",
+     "script": ["cmd alice estim", "stop bob estim", "expect ok", "stopfrom off", "stop bob estim", "expect locked"]},
     {"name": "open lets everyone send",
      "script": ["rule estim open 60 1", "cmd alice estim", "expect ok", "cmd bob estim", "expect ok", "holders estim -", "standing bob estim open"]},
     {"name": "defaults: e-stim is timed 60 s, one sender; the rest open",

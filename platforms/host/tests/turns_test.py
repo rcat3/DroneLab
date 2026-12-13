@@ -41,7 +41,7 @@ def build(out: Path) -> ctypes.CDLL:
     lib.s_onerule.argtypes = [c.c_int]
     lib.s_stopfrom.argtypes = [c.c_int]
     lib.s_yields.argtypes = [c.c_int]
-    lib.s_cmd.argtypes = [c.c_char_p, c.c_int, c.c_int, c.c_uint32]
+    lib.s_cmd.argtypes = [c.c_char_p, c.c_int, c.c_int, c.c_int, c.c_uint32]
     lib.s_cmd.restype = c.c_int
     lib.s_arb_watch.argtypes = [c.c_char_p, u8p, c.c_int, c.c_uint32]
     lib.s_arb_unwatch.argtypes = [c.c_char_p, c.c_uint32]
@@ -128,8 +128,8 @@ def run_case(lib, case) -> str | None:
             lib.s_yields(1 if w[1] == "on" else 0)
         elif op == "at":
             now = int(w[1])
-        elif op in ("cmd", "stop"):
-            last = VERDICT[lib.s_cmd(w[1].encode(), CLASSES[w[2]], 1 if op == "stop" else 0, now)]
+        elif op in ("cmd", "stop", "channelcmd"):
+            last = VERDICT[lib.s_cmd(w[1].encode(), CLASSES[w[2]], 1 if op == "stop" else 0, 1 if op == "channelcmd" else 0, now)]
         elif op == "watch":
             cl = [CLASSES[n] for n in w[2:]]
             lib.s_arb_watch(w[1].encode(), buf(bytes(cl)), len(cl), now)

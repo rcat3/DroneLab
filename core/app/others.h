@@ -268,8 +268,8 @@ typedef enum
 others_permission_t others_permission(others_kind_t kind);
 
 /* What a kind ignores, whoever it's from: OTHERS_IGNORE_* together. */
-#define OTHERS_IGNORE_EVERYONE  0x02    // broadcasts, and the open direct group's channel
-#define OTHERS_IGNORE_CHANNEL   0x04    // those to a whole channel
+#define OTHERS_IGNORE_EVERYONE  0x02    // broadcasts
+#define OTHERS_IGNORE_CHANNEL   0x04    // those to a whole channel, the open direct group's too
 uint8_t others_ignoring(others_kind_t kind);
 
 /* Who sent the last command of a kind that was done, and how long ago, in
