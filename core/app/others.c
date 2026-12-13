@@ -51,7 +51,7 @@
 #define OP_SHARE_STATE      0x59
 #define OP_SHARE_ACCESS     0x5A
 #define OP_SHARE_REQUEST    0x5B
-#define SHARE_SEEN          8           // watchers whose last counter is kept
+#define SHARE_SEEN          32          // the last sharing messages and watches heard, by sender and counter
 #define HOLDERS_PIECE       4           // holders to a piece (a key is 32 bytes, and a message holds 244)
 #define HOLDERS_EVERY_MS    30000       // the list of who holds turns is said again this often, while there is one
 
@@ -636,24 +636,17 @@ static void share_command(comm_transport_t via, const char *from, const uint8_t 
     {
         return;
     }
-    // Newer than the last of theirs: an old watch played back would only end their page's wait, but still
-    int slot = -1;
+    // Once, whatever order they come in: a lost copy's repeat can come after the next message's, and these are all
+    // safe to take late (the phone has the rest: a revision is only taken if newer, an E-stim counter if newer)
     for (int i = 0; i < SHARE_SEEN; i++)
     {
-        if (memcmp(share_seen[i].id, key, OTHERS_ID_LEN) == 0 && share_seen[i].counter != 0)
+        if (share_seen[i].counter == counter && memcmp(share_seen[i].id, key, OTHERS_ID_LEN) == 0)
         {
-            slot = i;
+            return;
         }
     }
-    if (slot >= 0 && counter <= share_seen[slot].counter)
-    {
-        return;
-    }
-    if (slot < 0)
-    {
-        slot = share_seen_next++ % SHARE_SEEN;
-        memcpy(share_seen[slot].id, key, OTHERS_ID_LEN);
-    }
+    int slot = share_seen_next++ % SHARE_SEEN;
+    memcpy(share_seen[slot].id, key, OTHERS_ID_LEN);
     share_seen[slot].counter = counter;
     if (direct)
     {

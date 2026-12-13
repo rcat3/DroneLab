@@ -3477,7 +3477,8 @@ class CommController extends ChangeNotifier {
   String _turnsJson = '';
 
   /// A sharing message to someone: over the server if they're on it, and otherwise over direct comms, to their board
-  /// (in the room a direct command has, so a long one is cut down). One way, not both: these come often.
+  /// (in the room a direct command has, so a long one is cut down, and paced: see [_directShares]). One way, not
+  /// both: these come often.
   void _shareToPerson(String personId, Uint8List what) {
     final key = _keyOf(personId);
     if (key == null) return;
@@ -3488,10 +3489,34 @@ class CommController extends ChangeNotifier {
       return;
     }
     final b = directBoard(personId);
-    if (b == null || b.key == null || !boardTakesCommands) return;
+    if (b == null || b.key == null || !boardTakesCommands) {
+      debugPrint('share: no way to reach ${people[personId]?.name ?? personId} (server ${u != null}, direct ${b != null})');
+      return;
+    }
     final fit = fitting(what, OthersCommand.whatMax - 1);
     if (fit == null) return;
-    _toDirect(newCommand(OthersCommand.sharing(fit)).withScope(OthersCommand.scopeOne), to: b);
+    // A newer one of the same kind for the same person takes the place of one still waiting
+    _directShares.removeWhere((q) => q.person == personId && q.what[0] == fit[0] && (fit[0] == OthersCommand.shareWatch || q.what[1] == fit[1]));
+    _directShares.add((person: personId, what: fit));
+    _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
+  }
+
+  /// Sharing messages waiting to go over direct comms, one at a time: the unit that hears them checks each one's
+  /// signature, which takes a while, and holds only a few.
+  final List<({String person, Uint8List what})> _directShares = [];
+  Timer? _directShareTimer;
+  static const directShareEvery = Duration(milliseconds: 150);
+
+  void _sendDirectShare() {
+    if (_directShares.isEmpty) {
+      _directShareTimer?.cancel();
+      _directShareTimer = null;
+      return;
+    }
+    final q = _directShares.removeAt(0);
+    final b = directBoard(q.person);
+    if (b == null || b.key == null || !boardTakesCommands) return;
+    _toDirect(newCommand(OthersCommand.sharing(q.what)).withScope(OthersCommand.scopeOne), to: b);
   }
 
   /// End [keyHex]'s turns now, and stop what they set in the classes they held. Returns whether they held any.
@@ -3614,7 +3639,9 @@ class CommController extends ChangeNotifier {
   static String _hexOf(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
   static List<int> _unhexKey(String hex) => [for (var i = 0; i + 1 < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)];
 
-  final Map<String, int> _shareCounters = {};
+  /// The sharing messages taken lately, by who and which: once each, whatever order they come in (a direct one's
+  /// repeat can come after the next message). Older state is dropped by its revision, not here.
+  final Set<String> _shareSeen = {};
 
   /// A sharing message from [who], on the server or (no [server]) heard by the unit over direct comms (which has
   /// answered a watch for what it decides itself): a watch is ours to answer; state and access are the wearer's, for
@@ -3622,9 +3649,8 @@ class CommController extends ChangeNotifier {
   void _onShare(KnownPerson who, String name, Uint8List key, int counter, Uint8List what, {ReadCommand? server}) {
     if (what.isEmpty) return;
     final hex = _hexOf(key);
-    // Newer than the last, or it's an old one played back
-    if (counter <= (_shareCounters[hex] ?? 0)) return;
-    _shareCounters[hex] = counter;
+    if (!_shareSeen.add('$hex:$counter')) return;
+    if (_shareSeen.length > 128) _shareSeen.remove(_shareSeen.first);
     switch (what[0]) {
       case OthersCommand.shareWatch:
         final w = ShareWatch.parse(what);
@@ -3682,6 +3708,7 @@ class CommController extends ChangeNotifier {
     final view = ShareView(
       wearerKey: hex,
       send: (w) => _shareToPerson(personId, w.encode()),
+      every: () => serverUser(personId) != null ? ShareWatch.watchEvery : ShareWatch.watchEveryDirect,
       sendRequest: (r) => _shareToPerson(personId, r.encode()),
     );
     _shareViews[hex] = (view: view, pages: 1);
