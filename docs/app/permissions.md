@@ -8,7 +8,7 @@ Back to [the app](README.md).
 
 ## Features
 
-<img src="../images/app/permissions_features.png" width="300" alt="The Features tab for the Terminal: Nobody, Allowed or Anyone, Ignore broadcasts and Ignore channel commands, and each person with a switch">
+<img src="../images/app/permissions_features.png" width="300" alt="The Features tab for Vibe: Nobody, Allowed or Anyone, Ignore channel commands, Taking turns with One rule for all toys, When several people send and Anyone you allow can STOP, and each person with a switch">
 
 Pick a feature from the chips at the top, *VIBE*, *E-STIM*, *DISPLAY*, *SOUNDS* and *HIVESIGHT*, and any more to come, to see one at a time.  A feature set to *NOBODY* has its icon grayed.
 
@@ -18,16 +18,35 @@ Pick a feature from the chips at the top, *VIBE*, *E-STIM*, *DISPLAY*, *SOUNDS* 
 - **ALLOWED**, to start with: only the people switched on below.  Commands from anyone else aren't carried out, and come in as [requests](#requests).
 - **ANYONE**: everyone's commands are carried out.  The switches for each person make no difference while it's set.
 
-Two more switches ignore some commands whoever they're from, allowed or not:
+One more switch ignores some commands whoever they're from, allowed or not:
 
-- **Ignore broadcasts**: commands sent to everyone who can hear the sender, from their *Broadcast*.  Those sent to the open direct channel count too, as anyone nearby can hear that.
-- **Ignore channel commands**: commands sent to a whole channel, server or direct, rather than just to you.
+- **Ignore channel commands**: commands sent to a whole channel, server or direct, rather than just to you.  The open direct channel counts as a channel, as anyone nearby can hear it.
 
-With both on, only commands sent to you alone get through.
+With it on, only commands sent to you alone get through.  Commands are never carried out when they're sent to *everyone* (a broadcast): a broadcast carries texts and their reactions only, so one person can't set off everyone's toys at once.  Who may command a *channel* is for the channel to say: see [Commands to a channel](control.md#commands-to-a-channel).
 
-**E-stim is different**: it starts at *NOBODY*, there is no *ANYONE* for it, and only the people you've switched on can play it.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.  Read the [E-stim safety notes](e-stim-safety.md) before you allow anyone: they cover what it means to let others play your box.
+**E-stim is different**: it starts at *NOBODY*, there is no *ANYONE* for it, and only the people you've switched on can play it.  It also starts with *Ignore channel commands* on, so a command sent to a whole channel never plays your box until you switch that off.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.  Read the [E-stim safety notes](e-stim-safety.md) before you allow anyone: they cover what it means to let others play your box.
 
 **People** is everyone on your list: anyone who's sent you a command, or been allowed something.  Switch someone on to let them control the feature.
+
+### Taking turns
+
+When two people send to you at once, your toys would do whatever came last, and each of them would see something different.  **Taking turns**, at the bottom of each of *VIBE*, *E-STIM*, *DISPLAY* and *SOUNDS*, is how you decide who is in control:
+
+- **Everyone at once**: everyone you allow can send whenever they like, and the last command wins.  To start with, this is how *Vibe*, *Display* and *Sounds* work.
+- **One at a time, until they leave**: the first to send has control until they close the controls.  Others wait.
+- **One at a time, for a set time**: the first to send has control until they've sent nothing for the number of seconds you set (it's counted from their last command, so carrying on keeps the turn).  To start with, *E-stim* is this, for 60 seconds.
+
+**How many senders at once?** lets more than one hold control: with 2, two people share your toys and a third waits.  **One rule for all toys** makes a single rule cover every kind, so whoever is in control of one is in control of all of them, and everyone else is locked out of all of them.  That gives one person complete control.  The rule you set is the same on your unit and on your phone, so it holds whichever of them is running your toys.
+
+Everyone waiting sees who is in control, on their own controls, which grey out until it's their turn or the turn is free: *Alice is in control*.  Anyone with the controls open also sees what the person in control has set, and sees it change as they change it (see [Watching someone's toys](control.md#watching-someones-toys)).  Someone who isn't allowed yet sees an **Ask for permission** button, which makes a [request](#requests) for you.
+
+**Anyone you allow can STOP** is on to start with: a STOP from anyone you've allowed stops every kind of toy, even from someone who isn't in control, because stopping must always work.  It doesn't end anyone's turn.  Off, only the person in control can STOP and a STOP from anyone else is ignored.
+
+**Your own STOP** is the emergency stop.  Pressed on screen, the floating one or your unit's button, it stops every toy you have, ends everyone's turn and locks commands out until you allow them: **TAP TO ALLOW** in the app, or **ALLOW**, which your unit's STOP button reads while it's locked.  Only a STOP from someone else you've allowed still gets through.  Whichever of your phone and unit you press it on, the other follows.
+
+How the turns are kept, and what was tried, is in [the development note](../development/shared-toy-control.md).
+
+A command to a whole channel takes no turn: it plays if you're not in the middle of someone's turn, and is dropped if others hold every turn, so a channel can't be used to get past someone's turn. 
 
 ## People
 
@@ -80,10 +99,18 @@ Their commands for what you declined don't make new requests; the [log](#command
 The log button at the top of Permissions lists every command that came to you, newest first, with the time:
 
 - **Who and what**: *RCat-Linux2 put "Report to the hive" on your display*, or *set your toys on V1 to 4*.
-- **What came of it**: *Done* (green); *Not done: they asked for permission* or *their request is waiting* (yellow); or *Not done* and why (red): the feature's off, you ignore commands sent to everyone or to a channel, you declined them before, or you muted them.
+- **What came of it**: *Done* (green); *Not done: they asked for permission* or *their request is waiting* (yellow); or *Not done* and why (red): the feature's off, you ignore commands sent to a channel, the channel doesn't take commands, it isn't their turn, you declined them before, or you muted them.
 - **How it came**: *Cloud* (the server) or *Direct*, and whether it was sent *To you only*, *To the channel* or *To everyone*.
 
 Accepting, declining and allowing are noted too, in pink.  It keeps the last 500 entries; the button at its top clears it.  A command that came both ways is listed for each.
+
+**Tap an entry** to deal with the person who sent it, in two taps, without leaving the log:
+
+- **Mute** them: their commands, texts and voice are ignored, and the switch turns it back.
+- **End their turn**, while they hold one: others can send, and what they set is stopped.
+- **Allowed to control**: a switch for each of *Vibe*, *E-stim*, *Display* and *Sounds*, as on their [card](#people), to change what they may do from now on.
+
+An entry from before the log kept who sent it has no actions.
 
 ## What others see
 
