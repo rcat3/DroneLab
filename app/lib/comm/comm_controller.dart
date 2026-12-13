@@ -3495,8 +3495,11 @@ class CommController extends ChangeNotifier {
     }
     final fit = fitting(what, OthersCommand.whatMax - 1);
     if (fit == null) return;
-    // A newer one of the same kind for the same person takes the place of one still waiting
-    _directShares.removeWhere((q) => q.person == personId && q.what[0] == fit[0] && (fit[0] == OthersCommand.shareWatch || q.what[1] == fit[1]));
+    // A newer one of the same kind for the same person takes the place of one still waiting, or still unanswered
+    bool same(String person, Uint8List w) =>
+        person == personId && w[0] == fit[0] && (fit[0] == OthersCommand.shareWatch || w[1] == fit[1]);
+    _directShares.removeWhere((q) => same(q.person, q.what));
+    _directUnanswered.removeWhere((q) => same(q.person, q.what));
     _directShares.add((person: personId, what: fit));
     _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
   }
@@ -3507,17 +3510,46 @@ class CommController extends ChangeNotifier {
   Timer? _directShareTimer;
   static const directShareEvery = Duration(milliseconds: 150);
 
+  /// A state or access sent over direct comms, until the person's next watch says they have it (a page that has
+  /// heard something says so at once): sent again if that doesn't come, a few times, as the radio loses some.
+  final List<({String person, Uint8List what, int due, int tries})> _directUnanswered = [];
+  static const _directAnswerMs = 1500, _directResends = 2;
+
   void _sendDirectShare() {
+    final now = _nowMs();
+    for (final q in _directUnanswered.where((q) => q.due <= now).toList()) {
+      _directUnanswered.remove(q);
+      if (q.tries < _directResends) _directResend(q.person, q.what, q.tries + 1);
+    }
     if (_directShares.isEmpty) {
-      _directShareTimer?.cancel();
-      _directShareTimer = null;
+      if (_directUnanswered.isEmpty) {
+        _directShareTimer?.cancel();
+        _directShareTimer = null;
+      }
       return;
     }
     final q = _directShares.removeAt(0);
     final b = directBoard(q.person);
     if (b == null || b.key == null || !boardTakesCommands) return;
     _toDirect(newCommand(OthersCommand.sharing(q.what)).withScope(OthersCommand.scopeOne), to: b);
+    if (q.what[0] == OthersCommand.shareState || q.what[0] == OthersCommand.shareAccess) {
+      final tries = _resendTries.remove(q) ?? 0;
+      _directUnanswered.add((person: q.person, what: q.what, due: now + _directAnswerMs, tries: tries));
+    }
   }
+
+  final Map<({String person, Uint8List what}), int> _resendTries = {};
+
+  void _directResend(String person, Uint8List what, int tries) {
+    final q = (person: person, what: what);
+    // Not if a newer one of its kind is waiting
+    if (_directShares.any((w) => w.person == person && w.what[0] == what[0] && w.what[1] == what[1])) return;
+    _resendTries[q] = tries;
+    _directShares.add(q);
+  }
+
+  /// [person] has said what they have: what we sent them is known to have got there, or it's answered by this.
+  void _directAnswered(String person) => _directUnanswered.removeWhere((q) => q.person == person);
 
   /// End [keyHex]'s turns now, and stop what they set in the classes they held. Returns whether they held any.
   bool endTurn(String keyHex) {
@@ -3655,6 +3687,7 @@ class CommController extends ChangeNotifier {
       case OthersCommand.shareWatch:
         final w = ShareWatch.parse(what);
         if (w == null) return;
+        _directAnswered(who.id);
         if (w.have.isEmpty) _controlLeft(who.id);
         final rules = permissions.rules;
         bool may(int cls) =>
@@ -3709,6 +3742,7 @@ class CommController extends ChangeNotifier {
       wearerKey: hex,
       send: (w) => _shareToPerson(personId, w.encode()),
       every: () => serverUser(personId) != null ? ShareWatch.watchEvery : ShareWatch.watchEveryDirect,
+      answerAfter: () => serverUser(personId) != null ? null : const Duration(milliseconds: 300),
       sendRequest: (r) => _shareToPerson(personId, r.encode()),
     );
     _shareViews[hex] = (view: view, pages: 1);
