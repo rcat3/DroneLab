@@ -125,9 +125,9 @@ class ChannelDetailsPage extends StatelessWidget {
                 const SectionHeader('Commands to this channel'),
                 _RulesPanel(comm: comm, people: people),
               ],
-              if (online && people.isNotEmpty) ...[
+              if (online) ...[
                 const SectionHeader('Offering control'),
-                _OfferCounts(comm: comm, people: people),
+                _OfferCounts(comm: comm, people: people, you: online),
               ],
               if (online && c.kind == ConversationKind.direct && g != null) ...[
                 const SizedBox(height: 12),
@@ -144,6 +144,7 @@ class ChannelDetailsPage extends StatelessWidget {
                     leading: DroneAvatar(picture: comm.avatar, size: 40),
                     title: 'You',
                     subtitle: c.kind == ConversationKind.direct ? d?.name : comm.server.username,
+                    trailing: [_OfferIcons(comm.myCaps)],
                   ),
                 for (final p in people)
                   PanelRow(
@@ -216,11 +217,14 @@ class _OfferIcons extends StatelessWidget {
 class _OfferCounts extends StatelessWidget {
   final CommController comm;
   final List<Person> people;
-  const _OfferCounts({required this.comm, required this.people});
+
+  /// Whether we're on the channel, and count too.
+  final bool you;
+  const _OfferCounts({required this.comm, required this.people, required this.you});
 
   @override
   Widget build(BuildContext context) {
-    final all = [for (final p in people) comm.capabilitiesOf(user: p.user, board: p.board)];
+    final all = [for (final p in people) comm.capabilitiesOf(user: p.user, board: p.board), if (you) comm.myCaps];
     return Panel(children: [
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -242,7 +246,7 @@ class _OfferCounts extends StatelessWidget {
       ),
       const Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Text('How many of the others here let people control each: Vibe, E-stim, Display, Sounds. '
+        child: Text('How many here, you too, let people control each: Vibe, E-stim, Display, Sounds. '
             'Some only the people they allow.',
             style: TextStyle(color: Kc.muted, fontSize: 13)),
       ),
