@@ -54,34 +54,6 @@ void answerTests() {
     expect(bodies.last[0], 0);
     v.dispose();
   });
-
-  test('a page that hears something over a lossy way says so soon, once', () async {
-    final watches = <ShareWatch>[];
-    final v = ShareView(
-        wearerKey: 'ab',
-        send: watches.add,
-        classes: const [1],
-        answerAfter: () => const Duration(milliseconds: 20),
-        answerGap: Duration.zero);
-    v.start(keepalive: false);
-    expect(watches.length, 1);
-    v.onState(ShareState(1, 4, Uint8List(4)));
-    v.onAccess(ShareAccess(1, 4, Standing.free, const []));
-    await Future<void>.delayed(const Duration(milliseconds: 60));
-    expect(watches.length, 2, reason: 'one answer for both');
-    expect(watches.last.have[1], 4);
-    v.dispose();
-  });
-
-  test('no answer on the server', () async {
-    final watches = <ShareWatch>[];
-    final v = ShareView(wearerKey: 'ab', send: watches.add, classes: const [1], answerAfter: () => null);
-    v.start(keepalive: false);
-    v.onState(ShareState(1, 4, Uint8List(4)));
-    await Future<void>.delayed(const Duration(milliseconds: 40));
-    expect(watches.length, 1);
-    v.dispose();
-  });
 }
 
 void bothTests() {

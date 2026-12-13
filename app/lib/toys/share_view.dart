@@ -32,8 +32,6 @@ class ShareView extends ChangeNotifier {
     required this.send,
     this.sendRequest,
     this.every,
-    this.answerAfter,
-    this.answerGap = const Duration(milliseconds: 2500),
     this.classes = const [Capabilities.vibe, Capabilities.estim, Capabilities.display, Capabilities.sounds],
   });
 
@@ -47,12 +45,6 @@ class ShareView extends ChangeNotifier {
   /// How often to say we're watching, as it is now (shorter over direct comms, which loses more): checked every few
   /// seconds. Null: every [ShareWatch.watchEvery].
   final Duration Function()? every;
-
-  /// How soon after hearing something to say so with a watch, so the wearer knows it got here (and says it again if it
-  /// didn't); null for none, as on the server, which doesn't lose them.
-  final Duration? Function()? answerAfter;
-  final Duration answerGap;
-  Timer? _answer;
 
   /// Puts a request for permission on its way to the wearer.
   final void Function(ShareRequest r)? sendRequest;
@@ -116,24 +108,12 @@ class ShareView extends ChangeNotifier {
     if (_disposed) return;
     _disposed = true;
     _timer?.cancel();
-    _answer?.cancel();
     send(const ShareWatch({}));
     super.dispose();
   }
 
-  /// Something came from the wearer: say what we have, soon, if the way it came is one that loses messages.
-  void _heardSomething() {
-    final after = answerAfter?.call();
-    if (after == null || (_answer?.isActive ?? false)) return;
-    // Not more than every so often: each is a command the radio has to carry, and answered with another if what we
-    // have is already out of date
-    final wait = after + answerGap - DateTime.now().difference(_watchedAt);
-    _answer = Timer(wait > after ? wait : after, _sendWatch);
-  }
-
   void onState(ShareState s) {
     if (_disposed) return;
-    _heardSomething();
     final v = of(s.cls);
     if (!s.snapshot && v.known && !revNewer(s.rev, v.stateRev)) return;
     // A snapshot that's older than what we have, and soon after it: one sent again, or held up on the way, that would
@@ -152,7 +132,6 @@ class ShareView extends ChangeNotifier {
 
   void onAccess(ShareAccess a) {
     if (_disposed) return;
-    _heardSomething();
     final v = of(a.cls);
     // Not being allowed holds whatever the revision (it has none), and ends with the next state
     if (a.standing != Standing.denied && v.known && !revNewer(a.rev, v.accessRev) && a.rev != v.accessRev) return;
