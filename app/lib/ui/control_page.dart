@@ -70,7 +70,7 @@ const _againAfter = Duration(milliseconds: 1500);
 
 /// How long after our own last command what someone else did is held back: our command has reached the wearer and
 /// come back as a change by then, and an older change would only put the controls back as they were.
-const _holdFor = Duration(milliseconds: 800);
+const _holdFor = Duration(milliseconds: 500);
 
 enum _ToyClass { vibe, estim, machine }
 
