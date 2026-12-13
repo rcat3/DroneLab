@@ -116,6 +116,8 @@ Not done in phase 2: the one-line turn note on the pages that send Display and S
 - **Routes**: `_shareToPerson` (replies, a sender's watches and requests) uses the server if the person is on it, and otherwise the direct board, signed for them alone.  One way, not both: they come often.  The wearer's phone must be connected to its unit, or nothing is signed and a direct sender sees no answer (the unit still enforces turns).
 - **Room**: a direct command holds 117 bytes of what (`OthersCommand.whatMax`), so `fitting()` (share_messages.dart) cuts an access to the holders that fit, and doesn't send a state that doesn't (the access that goes with it still says where the sender stands).  A Vibe state is at most 100 bytes of body, so it fits.
 - **One rule for all**: unchanged.  Holders are kept by key, so a direct sender's E-stim turn is counted and mirrored like any other, and the unit still wins a race.  Direct E-stim has a longer path (radio, unit, BLE) so the window is a little wider.
+- **E-stim offered over direct** (found in the first hardware try): a sender's page greys out E-stim unless the wearer's capabilities include it, and the phone said that over the server only; the unit's direct hello knew Vibe, Display and Sounds only.  The phone now tells its unit (comm.h 0x24, `unitEstimMessage`: 1 or 0, on change and every 30 s) and the unit adds E-stim, by asking only, to its hello's caps for 90 s after the last (`others_from_phone_estim`, `others_capabilities`).
+- **A crash on the wearer's own Toys page** (since 9d5c49f, any class): `_turnNote` used `widget.target!`, null for the phone's own toys; the page built blank grey.  Fixed.
 - **Tests**: `share_direct_fit_test.dart`; the C side through the existing `turns_test.py` and `unit_smoke_test.py` (no two-unit direct test on the host build).
 
 ## Test plan (for the user, once everything is built)
@@ -156,7 +158,8 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - Watch: the sender opens the wearer's Toys page: after a moment it shows *Free* / who is in control, and the wearer's toy levels once something is set.  Closing the page ends the watch (a holder under *Until they leave* is freed).
 - Vibe over direct, turns: set Vibe to Timed 60 s or Until they leave; two direct senders, or one direct and one server: only the first is in control, the other page greys out and names them; the second's commands do nothing and the log says so.
 - Display and Sounds turns over direct, the same.
-- E-stim over direct: allow the sender E-stim (it starts Off); the page lights up, a set plays on the box, STOP stops it.  Not allowed: the page greys out with the Ask button, and Ask lists a request on the wearer's phone.  The turn rules (Timed, one sender) hold as on the server.
+- The wearer's own Toys page (Vibe and E-stim) opens and shows its controls.
+- E-stim over direct: the sender's E-STIM tab is enabled once the wearer's box is ready and E-stim isn't Off (the unit says so in its hello, a few seconds after the phone connects); allow the sender E-stim (it starts Off); the page lights up, a set plays on the box, STOP stops it.  Not allowed: the page greys out with the Ask button, and Ask lists a request on the wearer's phone.  The turn rules (Timed, one sender) hold as on the server.
 - Others' STOP from a direct sender stops Vibe and E-stim and takes no turn.
 - One rule for everything: a direct sender holding E-stim locks a server sender out of Vibe, and the other way round.
 - Wearer's phone away (unit alone): turns still hold on the unit for Vibe, Display and Sounds, but the sender's page gets no answer.

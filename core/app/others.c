@@ -1211,6 +1211,13 @@ uint8_t others_offered(others_kind_t kind)
     return kind < OTHERS_KIND_COUNT ? __atomic_load_n(&caps_how[kind], __ATOMIC_RELAXED) : 0;
 }
 
+static uint32_t estim_until;            // the phone offers E-stim till then (0: not)
+
+void others_from_phone_estim(const uint8_t *msg, size_t len)
+{
+    __atomic_store_n(&estim_until, len >= 1 && msg[0] != 0 ? rcat_hal_millis() + OTHERS_ESTIM_FOR_MS : 0, __ATOMIC_RELAXED);
+}
+
 size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX])
 {
     static const uint8_t ids[OTHERS_KIND_COUNT] = { [OTHERS_VIBE] = OTHERS_CAP_VIBE,
@@ -1218,6 +1225,14 @@ size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX])
                                                     [OTHERS_SOUNDS] = OTHERS_CAP_SOUNDS };
     size_t at = 1;
     out[0] = 0;
+    uint32_t until = __atomic_load_n(&estim_until, __ATOMIC_RELAXED);
+    if (until != 0 && (int32_t)(until - rcat_hal_millis()) > 0)
+    {
+        out[at++] = OTHERS_CAP_ESTIM;
+        out[at++] = OTHERS_CAP_ASK;     // by asking only, never open
+        out[at++] = 0;
+        out[0]++;
+    }
     for (int k = 0; k < OTHERS_KIND_COUNT; k++)
     {
         uint8_t how = __atomic_load_n(&caps_how[k], __ATOMIC_RELAXED);

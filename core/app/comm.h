@@ -412,7 +412,9 @@
  *      with one rule for all (0x23)
  *  30  E-stim commands and sharing messages (0x58 to 0x5B) heard over
  *      direct comms are passed up to the phone (0x0F kinds ESTIM and
- *      SHARE), and a sender's watch is answered over direct comms too */
+ *      SHARE), and a sender's watch is answered over direct comms too;
+ *      E-stim offered by the phone (0x24) is said in the direct hello's
+ *      caps */
 #define COMM_VERSION            30
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
@@ -513,6 +515,7 @@ void comm_send_to_phone(const uint8_t *msg, size_t len);
 #define COMM_MSG_SHARE          0x21
 #define COMM_MSG_STOP           0x22
 #define COMM_MSG_TURNS          0x23
+#define COMM_MSG_ESTIM          0x24    // from the phone: it offers E-stim (1) or not (0), for the unit's hello over direct comms
 
 /* What someone sent this board, for the app (0x0F). */
 typedef enum

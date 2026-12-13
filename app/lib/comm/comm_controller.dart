@@ -421,6 +421,7 @@ class CommController extends ChangeNotifier {
     _shareTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
       if (shareHost.hasWatchers) shareHost.tick();
       _tellUnitTurns();
+      _tellUnitEstim();
     });
     phoneToys.addListener(_syncPhoneCaps);
     await _loadEstim(p);
@@ -3561,6 +3562,24 @@ class CommController extends ChangeNotifier {
       shareHost.tick();
     }
     notifyListeners();
+  }
+
+  bool? _estimTold;
+  int _estimToldAt = 0;
+
+  /// With a unit, whether this phone offers E-stim, for it to say to boards nearby over direct comms (the server
+  /// hears it from us): when it changes and every 30 s while we do (the unit stops saying it after 90 s).
+  void _tellUnitEstim() {
+    if (board.state != BoardState.connected || (board.status?.version ?? 0) < commVersionDirectShare) {
+      _estimTold = null;
+      return;
+    }
+    final offered = myCaps?.has(Capabilities.estim) ?? false;
+    final now = _nowMs();
+    if (offered == _estimTold && (!offered || now - _estimToldAt < 30000)) return;
+    _estimTold = offered;
+    _estimToldAt = now;
+    board.send(unitEstimMessage(offered));
   }
 
   String _lastHolders = '';
