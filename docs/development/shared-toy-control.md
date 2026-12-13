@@ -173,6 +173,7 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - One rule for everything: a direct sender holding E-stim locks a server sender out of Vibe, and the other way round.
 - Wearer's phone away (unit alone): turns still hold on the unit for Vibe, Display and Sounds, but the sender's page gets no answer.
 - Many holders: three or more senders with long names holding turns: the access still arrives, with the first names only.
+- Loss at range with voice (optional, only if wanted; the acknowledgement watch is off, so a lost push is made up by the 10 s watch): put the wearer's phone and unit across the room from a sender, run a voice call, and make a dozen changes (Vibe slider, Stop, E-stim set).  Note any control that stays wrong for several seconds.  If it does, add a quiet ack: one watch from the sender after about 1.5 s with nothing new heard (never during a burst, so it can't queue ahead of its own commands); or the wearer repeating its last push once a second after the last change.  Direct commands go behind voice (one per 100 ms, three copies, nothing confirms them), so replies will be slower than in the side-by-side runs.
 - Traffic: with two direct watchers and a sender dragging a level, pushes stay about two a second each at most and the radio isn't swamped (voice over direct meanwhile still works).
 
 **Phase 4, channels (to add when built)**: a channel page showing what was last commanded, *not known yet* before anything is heard, and E-stim ignoring channel commands by default.
