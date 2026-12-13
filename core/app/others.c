@@ -602,11 +602,10 @@ bool others_owner(uint8_t key[OTHERS_KEY_LEN], uint8_t sig[OTHERS_SIG_LEN])
  * it's only for want of being allowed. */
 static bool permitted(int which, const uint8_t *key, uint8_t scope, bool *say)
 {
-    // The open direct group's channel is a channel like any other, not everyone
-    bool everyone = scope == OTHERS_SCOPE_EVERYONE;
     uint8_t cls = others_class((others_kind_t)which);
     uint8_t options = rules_ignoring(cls);
-    bool ignored = is_muted(key) || (everyone && (options & OTHERS_IGNORE_EVERYONE))
+    // The open direct group's channel is a channel like any other
+    bool ignored = is_muted(key)
                    || (scope == OTHERS_SCOPE_CHANNEL && (options & OTHERS_IGNORE_CHANNEL));
     uint8_t policy = rules_policy(cls);
     if (policy == RULES_OFF || ignored)
@@ -696,6 +695,11 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
     if (which < 0 || (which == OTHERS_SOUNDS && via == COMM_TALK_DIRECT))
     {
         return;     // not a command; or a sound over direct comms, which can't bring it
+    }
+    // A broadcast is for texts (and their reactions): it carries no command
+    if (cmd[SCOPE_AT] == OTHERS_SCOPE_EVERYONE && which != OTHERS_KIND_COUNT)
+    {
+        return;
     }
     const uint8_t *key = cmd + KEY_AT;
     uint64_t counter = 0;

@@ -81,17 +81,17 @@ void main() {
     expect(inbox.take('bb', 1, OthersCommand.scopeOne, set(1, 1)), false, reason: "each person's own count");
   });
 
-  test('ignoring broadcasts and channel commands holds for E-stim too', () {
+  test('ignoring channel commands holds for E-stim too', () {
     rules.rule(RuleClass.estim)
       ..policy = Policy.ask
-      ..ignore = ignoreEveryone | ignoreChannel;
+      ..ignore = ignoreChannel;
     allow('aa');
     expect(inbox.take('aa', 1, OthersCommand.scopeEveryone, set(50, 50)), false);
     expect(inbox.take('aa', 2, OthersCommand.scopeChannel, set(50, 50)), false);
     expect(inbox.take('aa', 3, OthersCommand.scopeOne, set(50, 50)), true);
   });
 
-  test('E-stim ignores broadcasts and channel commands to begin with, and opting in takes them', () {
+  test('E-stim ignores channel commands to begin with, and opting in takes them', () {
     rules.rule(RuleClass.estim).policy = Policy.ask;
     allow('aa');
     expect(inbox.take('aa', 1, OthersCommand.scopeEveryone, set(50, 50)), false);

@@ -387,8 +387,6 @@ class _FeaturesTabState extends State<_FeaturesTab> {
           ]),
         ),
         if (!phoneOnly) ...[
-          ignoring('Ignore broadcasts', 'Commands sent to everyone',
-              ignoreEveryone),
           ignoring('Ignore channel commands', 'Commands sent to a whole channel, including the open direct channel, rather than just to you',
               ignoreChannel),
         ] else ...[

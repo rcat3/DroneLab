@@ -3329,6 +3329,8 @@ class CommController extends ChangeNotifier {
         if (cmd.scope == OthersCommand.scopeOne) _onInvitation(who, Uint8List.sublistView(cmd.body, at + 1));
         return;
       }
+      // A broadcast is for texts (and their reactions): it carries no command
+      if (cmd.scope == OthersCommand.scopeEveryone) return;
       if (cmd.body.length > at && (cmd.body[at] == OthersCommand.estimStop || cmd.body[at] == OthersCommand.estimSet)) {
         _estimCommand(u.name, cmd);
         return;
@@ -3464,7 +3466,6 @@ class CommController extends ChangeNotifier {
     }
     final done = permissions.rules.decide(RuleClass.vibe, hex,
             muted: false,
-            everyone: cmd.scope == OthersCommand.scopeEveryone,
             channel: cmd.scope == OthersCommand.scopeChannel) ==
         Decision.taken;
     var taken = done;
@@ -3721,7 +3722,7 @@ class CommController extends ChangeNotifier {
           if (w.have.isEmpty) _controlLeft(who.id);
         final rules = permissions.rules;
         bool may(int cls) =>
-            rules.decide(cls, hex, muted: false, everyone: false, channel: false) == Decision.taken;
+            rules.decide(cls, hex, muted: false, channel: false) == Decision.taken;
         // Vibe is the phone's to arbitrate only while no unit runs the toys
         final allowed = {
           if (may(Capabilities.estim)) Capabilities.estim,
@@ -3745,7 +3746,7 @@ class CommController extends ChangeNotifier {
           return;
         }
         permissions.refused(r.cls, key, name, who.id,
-            everyone: false, channel: false, what: 'Asked for permission to control your toys');
+            channel: false, what: 'Asked for permission to control your toys');
       case OthersCommand.shareState:
         final s = ShareState.parse(what);
         if (s != null) _shareViews[hex]?.view.onState(s);
@@ -4269,6 +4270,10 @@ class CommController extends ChangeNotifier {
   /// conversation: everyone in it, whichever ways reach them. Returns false
   /// if it couldn't go anywhere.
   bool sendCommandTo(Conversation c, OthersCommand command, {bool log = true, bool serverOnly = false}) {
+    // A broadcast is for texts: only a reaction to one goes with it
+    if (c.kind == ConversationKind.everyone && command.what.isNotEmpty && command.what[0] != OthersCommand.reaction) {
+      return false;
+    }
     final cmd = command.withScope(_scopeOf(c));
     final m = mumble;
     var sent = false;

@@ -308,8 +308,6 @@ Future<void> showSendRecording(BuildContext context, CommController comm, Record
               else
                 Flexible(
                   child: ListView(shrinkWrap: true, children: [
-                    target(comm.everyoneConversation,
-                        icon: Icons.campaign_outlined, title: 'Broadcast', subtitle: 'Everyone who can hear you'),
                     target(channel, icon: Icons.forum_outlined, title: channel.title, subtitle: 'Everyone in the channel'),
                     for (final p in people)
                       if (comm.capabilitiesOf(user: p.user, board: p.board) case final caps)
