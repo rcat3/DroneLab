@@ -77,8 +77,16 @@ class ShareAccess {
 
   static const nameMax = 15;
 
-  Uint8List encode() {
-    final names = [for (final h in holders.take(8)) _cutName(h)];
+  /// The message; with [maxLen] (a direct command's room), as many holders as fit, the first ones.
+  Uint8List encode({int maxLen = 1 << 16}) {
+    final names = <List<int>>[];
+    var size = 8;
+    for (final h in holders.take(8)) {
+      final n = _cutName(h);
+      if (size + 1 + n.length > maxLen) break;
+      size += 1 + n.length;
+      names.add(n);
+    }
     return Uint8List.fromList([
       OthersCommand.shareAccess,
       cls,
@@ -114,6 +122,17 @@ class ShareAccess {
     }
     return b;
   }
+}
+
+/// [what] as it can go in [maxLen] bytes (a direct command's room): a state that doesn't fit isn't sent (null; the
+/// access that goes with it says where the sender stands), an access names the holders that fit.
+Uint8List? fitting(Uint8List what, int maxLen) {
+  if (what.length <= maxLen) return what;
+  if (what.isNotEmpty && what[0] == OthersCommand.shareAccess) {
+    final a = ShareAccess.parse(what);
+    return a?.encode(maxLen: maxLen);
+  }
+  return null;
 }
 
 /// Whether revision [a] is newer than [b], counted round the 32 bits.

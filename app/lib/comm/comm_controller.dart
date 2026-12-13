@@ -462,7 +462,7 @@ class CommController extends ChangeNotifier {
       _unitVoiceState(json);
     });
     _directAvatarSub = board.directAvatars.listen(_onDirectAvatar);
-    _heardSub = board.heard.listen(_onHeard);
+    _heardSub = board.heard.listen(_onBoardHeard);
     _unitShareSub = board.unitShares.listen(_onUnitShare);
     _unitStopSub = board.unitStops.listen(_onUnitStop);
     _unitTurnsSub = board.unitTurns.listen(_onUnitTurns);
@@ -3329,7 +3329,10 @@ class CommController extends ChangeNotifier {
         return;
       }
       if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareRequest) {
-        if (cmd.scope == OthersCommand.scopeOne) _onShare(who, u.name, cmd);
+        if (cmd.scope == OthersCommand.scopeOne) {
+          _onShare(who, u.name, cmd.key, cmd.counter, Uint8List.sublistView(cmd.body, OthersCommand.headerLength),
+              server: cmd);
+        }
         return;
       }
       if (boardTakesCommands) {
@@ -3367,11 +3370,31 @@ class CommController extends ChangeNotifier {
   void _estimCommand(String from, ReadCommand cmd) {
     const at = OthersCommand.headerLength;
     if (cmd.body.length <= at) return;
-    final what = Uint8List.sublistView(cmd.body, at);
-    final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-    final done = _estimInbox.take(hex, cmd.counter, cmd.scope, what, name: from);
+    _estimTake(from, cmd.key, cmd.counter, cmd.scope, Uint8List.sublistView(cmd.body, at), direct: false);
+  }
+
+  /// An e-stim command, from the server or, [direct]ly, passed up by the unit (which has checked its signature).
+  void _estimTake(String from, Uint8List key, int counter, int scope, Uint8List what, {required bool direct}) {
+    final hex = _hexOf(key);
+    final done = _estimInbox.take(hex, counter, scope, what, name: from);
     if (done == null) return;
-    _onHeard(Heard(false, done, Heard.estim, cmd.scope, from, cmd.key, what, cmd.counter));
+    _onHeard(Heard(direct, done, Heard.estim, scope, from, key, what, counter));
+  }
+
+  /// What the unit heard: E-stim and sharing messages that came over direct comms are the phone's to answer, and
+  /// the rest is as it always was.
+  void _onBoardHeard(Heard h) {
+    if (h.direct && (h.what == Heard.estim || h.what == Heard.share)) {
+      final who = people.byKey(h.key, h.from);
+      if (who.muted || h.counter == null) return;
+      if (h.what == Heard.estim) {
+        _estimTake(h.from, h.key, h.counter!, h.scope, h.data, direct: true);
+      } else if (h.scope == OthersCommand.scopeOne) {
+        _onShare(who, h.from, h.key, h.counter!, h.data);
+      }
+      return;
+    }
+    _onHeard(h);
   }
 
   late final EstimInbox _estimInbox = EstimInbox(() => permissions.rules, () => phoneEstim,
@@ -3452,13 +3475,22 @@ class CommController extends ChangeNotifier {
   Timer? _shareTimer;
   String _turnsJson = '';
 
-  /// A sharing message to someone, over the server (direct comes later).
+  /// A sharing message to someone: over the server if they're on it, and otherwise over direct comms, to their board
+  /// (in the room a direct command has, so a long one is cut down). One way, not both: these come often.
   void _shareToPerson(String personId, Uint8List what) {
     final key = _keyOf(personId);
+    if (key == null) return;
     final u = serverUser(personId);
     final m = mumble;
-    if (key == null || u == null || m == null) return;
-    _toServer(m, newCommand(OthersCommand.sharing(what)).withScope(OthersCommand.scopeOne), [u.session], theirKey: key);
+    if (u != null && m != null) {
+      _toServer(m, newCommand(OthersCommand.sharing(what)).withScope(OthersCommand.scopeOne), [u.session], theirKey: key);
+      return;
+    }
+    final b = directBoard(personId);
+    if (b == null || b.key == null || !boardTakesCommands) return;
+    final fit = fitting(what, OthersCommand.whatMax - 1);
+    if (fit == null) return;
+    _toDirect(newCommand(OthersCommand.sharing(fit)).withScope(OthersCommand.scopeOne), to: b);
   }
 
   /// End [keyHex]'s turns now, and stop what they set in the classes they held. Returns whether they held any.
@@ -3565,15 +3597,15 @@ class CommController extends ChangeNotifier {
 
   final Map<String, int> _shareCounters = {};
 
-  /// A sharing message from [who], on the server: a watch is ours to answer; state and access are the wearer's, for a
-  /// page we have open for them.
-  void _onShare(KnownPerson who, String name, ReadCommand cmd) {
-    const at = OthersCommand.headerLength;
-    final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  /// A sharing message from [who], on the server or (no [server]) heard by the unit over direct comms (which has
+  /// answered a watch for what it decides itself): a watch is ours to answer; state and access are the wearer's, for
+  /// a page we have open for them.
+  void _onShare(KnownPerson who, String name, Uint8List key, int counter, Uint8List what, {ReadCommand? server}) {
+    if (what.isEmpty) return;
+    final hex = _hexOf(key);
     // Newer than the last, or it's an old one played back
-    if (cmd.counter <= (_shareCounters[hex] ?? 0)) return;
-    _shareCounters[hex] = cmd.counter;
-    final what = Uint8List.sublistView(cmd.body, at);
+    if (counter <= (_shareCounters[hex] ?? 0)) return;
+    _shareCounters[hex] = counter;
     switch (what[0]) {
       case OthersCommand.shareWatch:
         final w = ShareWatch.parse(what);
@@ -3590,11 +3622,12 @@ class CommController extends ChangeNotifier {
         // What the unit answers for (Vibe, once there's one) isn't said here, nor is it for a class they may have
         final mine = {Capabilities.estim, if (!unitArbitrates) Capabilities.vibe};
         shareHost.onWatch(hex, who.id, name, w, allowed, mine: mine);
-        // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's)
+        // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's); one that
+        // told us of the watch has it already, and is to reach them through us
         if (w.have.isEmpty || w.have.keys.any((c) => c != Capabilities.estim)) {
           if (unitArbitrates) {
             _shareHandles[hex] = who.id;
-            board.send(commandFromServer(name, cmd.body));
+            if (server != null) board.send(commandFromServer(name, server.body));
           }
         }
       case OthersCommand.shareRequest:
@@ -3603,7 +3636,7 @@ class CommController extends ChangeNotifier {
         if (r == null || !const [Capabilities.estim, Capabilities.vibe, Capabilities.display, Capabilities.sounds].contains(r.cls)) {
           return;
         }
-        permissions.refused(r.cls, cmd.key, name, who.id,
+        permissions.refused(r.cls, key, name, who.id,
             everyone: false, channel: false, what: 'Asked for permission to control your toys');
       case OthersCommand.shareState:
         final s = ShareState.parse(what);
