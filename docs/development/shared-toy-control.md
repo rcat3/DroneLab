@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); 3 to 5 not started.  Phase 3 (direct mode) is next, in a new session.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12, host tests pass and the firmware builds, nothing flashed or tried (unpushed); 4 and 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -108,6 +108,16 @@ Not done in phase 2: the one-line turn note on the pages that send Display and S
 - **Command lines in conversations**: Vibe and E-stim commands (heard or sent) no longer add a line each.  A session is noted in the conversation when it starts (first command that was done) and when it ends (the sender leaves the controls, or 2 minutes of quiet; our own sessions only by the quiet), each with a link to the command log (`_controlActivity` in comm_controller.dart).  Refused commands appear only in the log.  Display and Sound commands keep their lines.
 - **Floating STOP for the unit's toys**: the unit's STOP message (0x22) has a second flag bit, a toy is set to do something, so the phone's floating STOP shows for them.
 
+## Phase 3 as built (direct mode)
+
+- **Finding**: phase 0's "the unit hands everything up" held only for Vibe, Display, Sounds and texts.  `kind_of()` dropped E-stim (0x50/0x51) and the sharing messages 0x59 to 0x5B, and a watch was only taken from the server, so E-stim never worked over direct.  Turns for Vibe, Display and Sounds were already enforced for direct commands (`turns_admit` doesn't look at the route).
+- **The unit** (`others.c` `share_command`, comm version 30): E-stim and 0x58 to 0x5B heard over direct are passed up to the phone as heard kinds `COMM_HEARD_ESTIM` (8) and `COMM_HEARD_SHARE` (9); nothing else is decided there.  A watch heard direct is also answered by the unit for Vibe, Display and Sounds, as one from the server.  All of these are deduped in RAM by sender and counter (the `share_seen` table), so none writes the senders' list to flash.  A server watch relayed by the phone is not passed back up.
+- **The phone** (`comm_controller.dart`): `_onBoardHeard` takes the two kinds apart from the rest; E-stim goes through `_estimTake` (the same inbox, rules and turns as from the server, now with the direct flag), a sharing message through `_onShare` (a watch is answered by the phone for E-stim; the unit has answered the rest, so it isn't relayed down again; the sender is remembered in `_shareHandles` for the unit's replies).
+- **Routes**: `_shareToPerson` (replies, a sender's watches and requests) uses the server if the person is on it, and otherwise the direct board, signed for them alone.  One way, not both: they come often.  The wearer's phone must be connected to its unit, or nothing is signed and a direct sender sees no answer (the unit still enforces turns).
+- **Room**: a direct command holds 117 bytes of what (`OthersCommand.whatMax`), so `fitting()` (share_messages.dart) cuts an access to the holders that fit, and doesn't send a state that doesn't (the access that goes with it still says where the sender stands).  A Vibe state is at most 100 bytes of body, so it fits.
+- **One rule for all**: unchanged.  Holders are kept by key, so a direct sender's E-stim turn is counted and mirrored like any other, and the unit still wins a race.  Direct E-stim has a longer path (radio, unit, BLE) so the window is a little wider.
+- **Tests**: `share_direct_fit_test.dart`; the C side through the existing `turns_test.py` and `unit_smoke_test.py` (no two-unit direct test on the host build).
+
 ## Test plan (for the user, once everything is built)
 
 Kept up to date as phases land.  Desktop app: one profile as the wearer, `--profile 2` and `--profile 3` as senders, over the test Mumble server; a real phone and a flashed unit for the hardware items.
@@ -142,7 +152,18 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - Conversations: a sender's Vibe or E-stim commands show as one line *started a HiveMind Control session* and, after they leave or 2 minutes of quiet, *ended the HiveMind Control session*, with a link to the command log; no line per command.
 - Floating STOP: with the phone connected to the unit, setting any toy level (slider or pattern) shows the red STOP on every screen without its own STOP.
 
-**Phase 3, direct mode; phase 4, channels (to add when built)**: a sender reaching the unit with no server; a channel page showing what was last commanded, *not known yet* before anything is heard, and E-stim ignoring channel commands by default.
+**Phase 3, direct mode** (flash a unit for the wearer and one for the sender, install the app on both phones; turn direct on on both units, same group, sender's phone off the server, e.g. its server disconnected)
+- Watch: the sender opens the wearer's Toys page: after a moment it shows *Free* / who is in control, and the wearer's toy levels once something is set.  Closing the page ends the watch (a holder under *Until they leave* is freed).
+- Vibe over direct, turns: set Vibe to Timed 60 s or Until they leave; two direct senders, or one direct and one server: only the first is in control, the other page greys out and names them; the second's commands do nothing and the log says so.
+- Display and Sounds turns over direct, the same.
+- E-stim over direct: allow the sender E-stim (it starts Off); the page lights up, a set plays on the box, STOP stops it.  Not allowed: the page greys out with the Ask button, and Ask lists a request on the wearer's phone.  The turn rules (Timed, one sender) hold as on the server.
+- Others' STOP from a direct sender stops Vibe and E-stim and takes no turn.
+- One rule for everything: a direct sender holding E-stim locks a server sender out of Vibe, and the other way round.
+- Wearer's phone away (unit alone): turns still hold on the unit for Vibe, Display and Sounds, but the sender's page gets no answer.
+- Many holders: three or more senders with long names holding turns: the access still arrives, with the first names only.
+- Traffic: with two direct watchers and a sender dragging a level, pushes stay about one a second each and the radio isn't swamped (voice over direct meanwhile still works).
+
+**Phase 4, channels (to add when built)**: a channel page showing what was last commanded, *not known yet* before anything is heard, and E-stim ignoring channel commands by default.
 
 ## Phase 0 findings
 
@@ -152,7 +173,7 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 
 ## Open
 
-- **Phase 3 starting points**: the sharing messages (0x58 to 0x5B) go over the server only (`_shareToPerson`, `_onShare`); the unit already hands direct commands up to the phone and relays WATCH from the phone.  Decide how a direct sender watches (through the unit's direct link to its own phone, or the unit answering itself) and how the phone's one-rule mirror and unit holders list behave when the sender is direct.
+- Direct mode (phase 3) is built but untried on hardware: see its test plan.  Not decided: E-stim over a *channel* heard direct (rules count an open direct channel as a channel, not everyone, so it stays ignored by default); that is phase 4.
 - The sender's own control sessions end only by quiet, not when they close the controls.
 - No automated test for the `CommController` glue (watch relay, session notes, request handling).
 
