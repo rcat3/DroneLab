@@ -3803,7 +3803,7 @@ class CommController extends ChangeNotifier {
       wearerKey: hex,
       send: (w) => _shareToPerson(personId, w.encode()),
       every: () => serverUser(personId) != null ? ShareWatch.watchEvery : ShareWatch.watchEveryDirect,
-      answerAfter: () => serverUser(personId) != null ? null : const Duration(milliseconds: 300),
+      answerAfter: () => serverUser(personId) != null ? null : const Duration(milliseconds: 800),
       sendRequest: (r) => _shareToPerson(personId, r.encode()),
     );
     _shareViews[hex] = (view: view, pages: 1);
