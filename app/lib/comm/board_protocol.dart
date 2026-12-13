@@ -903,6 +903,12 @@ class OthersCommand {
   /// permission request.
   static const shareRequest = 0x5B;
 
+  /// Whether [op] is one a whole channel may be sent: a command for the toys, the display or the speaker (texts, calls,
+  /// reactions and invitations are not, and the sharing messages are to one person).
+  static bool isChannelCommand(int op) =>
+      op == message || op == clear || op == picture || op == sound || (op >= vibeStop && op <= vibePart) ||
+      op == estimStop || op == estimSet;
+
   /// A picture's from: one sent, by its SHA-256, or one built into the
   /// firmware, by its name.
   static const pictureSent = 0, pictureBuiltIn = 1;
