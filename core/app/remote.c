@@ -1160,7 +1160,11 @@ static bool run_command(const char *name, const char *query, const char *body, s
     }
     else if (strcmp(name, "stop") == 0)
     {
-        toys_stop_all();
+        others_stop_by_wearer(true);
+    }
+    else if (strcmp(name, "allow") == 0)
+    {
+        others_allow();
     }
     else if (strcmp(name, "show") == 0)
     {

@@ -184,6 +184,27 @@ void others_receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
  * commands only. From the UI loop. */
 void others_run_own(const uint8_t *what, size_t len);
 
+/* The wearer's own STOP (this unit's button, the app's, a remote): every toy stops and every turn ends. With [locks],
+ * nothing from others is done but a STOP, until others_allow(): the wearer's tap on ALLOW. The phone's told, and does
+ * the same for what it runs, as the phone's own STOP tells the unit (comm.h). From the UI loop. */
+void others_stop_by_wearer(bool locks);
+void others_allow(void);
+bool others_locked(void);
+
+/* Who may send, and who does, is shared with the senders watching (turns.h, and others' 0x58 to 0x5A); with one rule
+ * for all, this unit and the phone tell each other who holds turns. From the phone (comm.h 0x22 and 0x23), the body
+ * after the message's first byte. */
+#define OTHERS_PHONE_STOP       1       // the wearer's STOP on the phone: then locks (1 byte, 0 or 1)
+#define OTHERS_PHONE_ALLOW      2       // the wearer allows commands again, on the phone
+#define OTHERS_PHONE_END        3       // end a sender's turns (their key follows), and stop what they set
+void others_from_phone_stop(const uint8_t *msg, size_t len);
+void others_from_phone_turns(const uint8_t *msg, size_t len);
+
+/* The phone offers E-stim (comm.h 0x24: 1 byte, 0 or 1; said again every 30 s while it does). It's the phone's to run,
+ * so the unit only says so to boards nearby, with what else it lets others control: for 90 s after the last. */
+#define OTHERS_ESTIM_FOR_MS     90000
+void others_from_phone_estim(const uint8_t *msg, size_t len);
+
 /* A lease on the toys, from the wearer's app, for as long as it's kept up:
  * every Vibe toy stops if [seconds] go by without it being given again, as
  * they do if the phone or the link to it is lost. 0 ends it, with the toys
@@ -247,8 +268,8 @@ typedef enum
 others_permission_t others_permission(others_kind_t kind);
 
 /* What a kind ignores, whoever it's from: OTHERS_IGNORE_* together. */
-#define OTHERS_IGNORE_EVERYONE  0x02    // broadcasts, and the open direct group's channel
-#define OTHERS_IGNORE_CHANNEL   0x04    // those to a whole channel
+/* 0x02 was broadcasts, which carry no commands now */
+#define OTHERS_IGNORE_CHANNEL   0x04    // those to a whole channel, the open direct group's too
 uint8_t others_ignoring(others_kind_t kind);
 
 /* Who sent the last command of a kind that was done, and how long ago, in
@@ -267,11 +288,12 @@ const char *others_last(others_kind_t kind, uint32_t now_ms, uint32_t *age_ms);
  * and Machines (5 was to be Pictures, which Display covers). */
 #define OTHERS_CAP_DISPLAY      1       // words and pictures
 #define OTHERS_CAP_VIBE         2
+#define OTHERS_CAP_ESTIM        3       // the phone's: told by it (others_from_phone_estim), not decided here
 #define OTHERS_CAP_SOUNDS       6
 #define OTHERS_CAP_ASK          1
 #define OTHERS_CAP_OPEN         2
 #define OTHERS_CAP_ENTRY        3
-#define OTHERS_CAPS_MAX         (1 + OTHERS_CAP_ENTRY * OTHERS_KIND_COUNT)
+#define OTHERS_CAPS_MAX         (1 + OTHERS_CAP_ENTRY * (OTHERS_KIND_COUNT + 1))
 size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX]);
 
 /* How a kind's offered in the capabilities: OTHERS_CAP_ASK or

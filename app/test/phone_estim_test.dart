@@ -52,14 +52,14 @@ void main() {
   test('E-stim starts Off and never goes to Anyone', () {
     final r = HiveRules();
     expect(r.policy(RuleClass.estim), Policy.off);
-    expect(r.decide(RuleClass.estim, 'aa', muted: false, everyone: false, channel: false), Decision.off);
+    expect(r.decide(RuleClass.estim, 'aa', muted: false, channel: false), Decision.off);
     r.rule(RuleClass.estim).policy = Policy.anyone;
-    expect(r.decide(RuleClass.estim, 'aa', muted: false, everyone: false, channel: false), Decision.notAllowed);
+    expect(r.decide(RuleClass.estim, 'aa', muted: false, channel: false), Decision.notAllowed);
     expect(r.allows('aa', RuleClass.estim), false);
     r.note('aa', 'A').allowed.add(RuleClass.estim);
-    expect(r.decide(RuleClass.estim, 'aa', muted: false, everyone: false, channel: false), Decision.taken);
+    expect(r.decide(RuleClass.estim, 'aa', muted: false, channel: false), Decision.taken);
     r.rule(RuleClass.vibe).policy = Policy.anyone;
-    expect(r.decide(RuleClass.vibe, 'zz', muted: false, everyone: false, channel: false), Decision.taken);
+    expect(r.decide(RuleClass.vibe, 'zz', muted: false, channel: false), Decision.taken);
   });
 
   test('nothing plays until the wearer has calibrated this session', () async {

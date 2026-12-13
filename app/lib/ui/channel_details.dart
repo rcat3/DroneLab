@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../comm/channel_rules.dart';
+import '../comm/capabilities.dart';
 import '../comm/comm_controller.dart';
+import '../comm/identity.dart';
 import '../comm/conversations.dart';
 import 'call_ui.dart';
+import 'capabilities_ui.dart';
 import 'people.dart';
 import 'person_sheet.dart';
 import 'theme.dart';
@@ -117,6 +121,14 @@ class ChannelDetailsPage extends StatelessWidget {
                   const Fact('Reaches', 'Your server channel, and every unit heard nearby'),
                 Fact('Messages', texts == 0 ? 'None yet' : '$texts${first == null ? '' : ' since ${_date(first)}'}'),
               ]),
+              if (online && c.kind == ConversationKind.server && m != null) ...[
+                const SectionHeader('Commands to this channel'),
+                _RulesPanel(comm: comm, people: people),
+              ],
+              if (online) ...[
+                const SectionHeader('Offering control'),
+                _OfferCounts(comm: comm, people: people, you: online),
+              ],
               if (online && c.kind == ConversationKind.direct && g != null) ...[
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
@@ -132,6 +144,7 @@ class ChannelDetailsPage extends StatelessWidget {
                     leading: DroneAvatar(picture: comm.avatar, size: 40),
                     title: 'You',
                     subtitle: c.kind == ConversationKind.direct ? d?.name : comm.server.username,
+                    trailing: [_OfferIcons(comm.myCaps)],
                   ),
                 for (final p in people)
                   PanelRow(
@@ -143,7 +156,7 @@ class ChannelDetailsPage extends StatelessWidget {
                             ? 'TALKING'
                             : [if (p.onServer) 'Server', if (p.board != null) 'Direct'].join(' · '),
                     trailing: [
-                      if (p.board != null) SignalBars(p.board!.rssi),
+                      _OfferIcons(comm.capabilitiesOf(user: p.user, board: p.board)),
                       const Icon(Icons.chevron_right, color: Kc.muted),
                     ],
                     onTap: () => showPerson(context, comm, id: p.id),
@@ -181,4 +194,163 @@ class Fact extends StatelessWidget {
           ?trailing,
         ]),
       );
+}
+
+/// What a person offers others to control, as the icons of the kinds (nothing for none, or if they haven't said).
+class _OfferIcons extends StatelessWidget {
+  final Capabilities? caps;
+  const _OfferIcons(this.caps);
+
+  @override
+  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        for (final k in controlKinds)
+          if (caps != null && caps!.has(k.id))
+            Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Icon(k.icon, size: 18, color: Kc.pink, semanticLabel: 'Offers ${k.name}'),
+            ),
+        const SizedBox(width: 6),
+      ]);
+}
+
+/// How many of the people here offer each kind of control: an icon and a number for each.
+class _OfferCounts extends StatelessWidget {
+  final CommController comm;
+  final List<Person> people;
+
+  /// Whether we're on the channel, and count too.
+  final bool you;
+  const _OfferCounts({required this.comm, required this.people, required this.you});
+
+  @override
+  Widget build(BuildContext context) {
+    final all = [for (final p in people) comm.capabilitiesOf(user: p.user, board: p.board), if (you) comm.myCaps];
+    return Panel(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+          for (final k in controlKinds)
+            Builder(builder: (context) {
+              final n = all.where((c) => c != null && c.has(k.id)).length;
+              return Semantics(
+                label: '$n offer ${k.name}',
+                excludeSemantics: true,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(k.icon, size: 22, color: n == 0 ? Kc.muted : Kc.pink),
+                  const SizedBox(width: 6),
+                  Text('$n', style: Kc.term(16, color: n == 0 ? Kc.muted : Kc.text)),
+                ]),
+              );
+            }),
+        ]),
+      ),
+      const Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Text('Total count of channel members offering control of each toy class.',
+            style: TextStyle(color: Kc.muted, fontSize: 13)),
+      ),
+    ]);
+  }
+}
+
+/// Who may command the server channel we're in: what its description says, to everyone; and, to those the server
+/// lets change it, the way to change it. Only they can name commanders: being one gives no say in it.
+class _RulesPanel extends StatelessWidget {
+  final CommController comm;
+  final List<Person> people;
+  const _RulesPanel({required this.comm, required this.people});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = comm.serverChannelRules;
+    final names = [for (final c in r.commanders) comm.commanderName(c)];
+    final summary = r.unknown
+        ? 'Not known yet (no commands)'
+        : r.blocked
+        ? 'No one (blocked)'
+        : r.commanders.isEmpty
+            ? 'Anyone here'
+            : 'Only ${names.join(', ')}';
+    final m = comm.mumble!;
+    final edit = comm.canEditServerChannelRules;
+    const small = TextStyle(color: Kc.muted, fontSize: 13);
+    return Panel(children: [
+      Fact('Who can command it', summary, color: r.blocked || r.unknown ? Kc.warn : null),
+      if (!edit)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Text('Commands sent to the whole channel. Those the server lets manage the channel set this.',
+              style: small),
+        )
+      else ...[
+        SwitchListTile(
+          key: const ValueKey('rules-block'),
+          title: const Text('Block commands to this channel'),
+          subtitle: const Text("Nobody can send to the whole channel, commanders included.", style: small),
+          value: r.blocked,
+          onChanged: (on) => comm.setServerChannelRules(ChannelRules(blocked: on, commanders: r.commanders)),
+        ),
+        for (final c in r.commanders)
+          PanelRow(
+            title: comm.commanderName(c) == 'you' ? 'You' : comm.commanderName(c),
+            subtitle: 'Commander',
+            trailing: [
+              IconButton(
+                tooltip: 'Remove ${comm.commanderName(c)} as a commander',
+                icon: const Icon(Icons.close, color: Kc.muted),
+                onPressed: () => comm.setServerChannelRules(
+                    ChannelRules(blocked: r.blocked, commanders: [for (final x in r.commanders) if (x != c) x])),
+              ),
+            ],
+          ),
+        PanelRow(
+          title: 'Add a commander',
+          subtitle: r.commanders.isEmpty
+              ? 'While nobody is listed, anyone in the channel can command it.'
+              : 'Only the commanders can command the channel.',
+          trailing: const [Icon(Icons.person_add_alt, color: Kc.pink), SizedBox(width: 8)],
+          onTap: () => _add(context, r),
+        ),
+        if (m.denied != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text(m.denied!, style: const TextStyle(color: Kc.softRed, fontSize: 13)),
+          ),
+      ],
+    ]);
+  }
+
+  /// Pick one of the people here (with a key: others on the server are only a name) to list.
+  void _add(BuildContext context, ChannelRules r) {
+    final me = comm.identity;
+    final candidates = <(String id, String name)>[
+      if (me != null && !r.isCommander(me.id)) (me.id, 'You'),
+      for (final p in people)
+        if (p.who.key != null && !r.isCommander(Identity.idOf(p.who.key!))) (Identity.idOf(p.who.key!), p.name),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 4), child: SectionHeader('Add a commander')),
+          if (candidates.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('Nobody else here can be named: only people using DroneLab have a key.',
+                  style: TextStyle(color: Kc.muted)),
+            ),
+          for (final (id, name) in candidates)
+            ListTile(
+              leading: const Icon(Icons.person_outline, color: Kc.pink),
+              title: Text(name),
+              onTap: () {
+                Navigator.pop(sheet);
+                comm.setServerChannelRules(ChannelRules(
+                    blocked: r.blocked, commanders: [...r.commanders, Commander(id, name == 'You' ? comm.server.username : name)]));
+              },
+            ),
+        ]),
+      ),
+    );
+  }
 }

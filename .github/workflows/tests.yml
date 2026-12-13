@@ -88,6 +88,8 @@ jobs:
         run: |
           git submodule update --init --depth 1 third_party/miniaudio third_party/lvgl \
               third_party/dr_libs third_party/mbedtls third_party/opus
+      - name: Taking turns, the unit's C against the app's shared cases
+        run: python3 platforms/host/tests/turns_test.py
       - name: Tools
         run: |
           sudo apt-get update

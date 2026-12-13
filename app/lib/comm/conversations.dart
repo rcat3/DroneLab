@@ -18,6 +18,7 @@ enum ConversationKind { everyone, server, direct, person }
 /// speaker or Vibe toys devices, ours or someone else's.
 class ConversationEntry {
   static const text = 'text', display = 'display', vibe = 'vibe', sound = 'sound', estim = 'estim';
+  static const control = 'control';   // someone started or ended a HiveMind Control session here (the toys' commands are in the log)
   static const photo = 'photo';     // body: the picture's file, in Conversations.photosPath
 
   final DateTime time;

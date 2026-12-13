@@ -23,6 +23,7 @@
 #include "app/settings.h"
 #include "app/sounds.h"
 #include "app/toys.h"
+#include "app/turns.h"
 #include "crypto/monocypher-ed25519.h"
 #include "hal.h"
 #include "media/media_library.h"
@@ -43,6 +44,17 @@
 #define SCOPE_AT            39
 #define OP                  OTHERS_HEADER_LEN   // where what to do is
 #define TERMINAL_FEATURE    "Terminal"
+#define KIND_SHARE          (OTHERS_KIND_COUNT + 1)     // a watch of the toys, which the turns take (and the phone too, if direct)
+#define KIND_RELAY          (OTHERS_KIND_COUNT + 2)     // E-stim, and the rest of what's shared: the phone's, passed up if direct
+#define OP_ESTIM_STOP       0x50
+#define OP_ESTIM_SET        0x51
+#define OP_SHARE_STATE      0x59
+#define OP_SHARE_ACCESS     0x5A
+#define OP_SHARE_REQUEST    0x5B
+#define OP_SHARE_BOTH       0x5C    // a state and its access in one, over direct comms
+#define SHARE_SEEN          32          // the last sharing messages and watches heard, by sender and counter
+#define HOLDERS_PIECE       4           // holders to a piece (a key is 32 bytes, and a message holds 244)
+#define HOLDERS_EVERY_MS    30000       // the list of who holds turns is said again this often, while there is one
 
 static const char signed_prefix[] = "dronelab-command\n";
 
@@ -118,6 +130,22 @@ static volatile uint32_t results_write; // only the checker moves it
 static volatile uint32_t results_read;  // only direct comms' task moves it
 static int known_next;
 
+// Taking turns (turns.h): made by others_init(), out of internal RAM too
+static turns_t *turns;
+static uint32_t rules_seen;
+static int lock_told = -1;              // what the phone's been told of the wearer's STOP: -1 not yet
+static bool holders_sent;
+static uint32_t holders_hash;
+static uint32_t holders_ms;
+static turns_holder_t holders_in[TURNS_SENDERS_MAX];    // who holds turns on the phone, coming in pieces
+static int holders_in_n;
+static struct
+{
+    uint8_t id[OTHERS_ID_LEN];
+    uint64_t counter;
+} share_seen[SHARE_SEEN];
+static int share_seen_next;
+
 static uint32_t order_next;             // one more than any sender's order
 
 static seen_t seen[SEEN_MAX];
@@ -146,6 +174,21 @@ static void load(void)
 
 static void checker_task(void *arg);
 
+/* What the turns have to say to a sender watching goes through the phone, which signs it for them. */
+static void share_send(void *ctx, const uint8_t key[TURNS_KEY_LEN], const uint8_t *what, size_t len)
+{
+    (void)ctx;
+    uint8_t msg[1 + OTHERS_KEY_LEN + 7 + TURNS_BODY_MAX + 8 * TURNS_NAME_MAX + 16];
+    if (len > sizeof(msg) - 1 - OTHERS_KEY_LEN || len > RCAT_HAL_BLE_PEER_MSG_MAX - 1 - OTHERS_KEY_LEN)
+    {
+        return;
+    }
+    msg[0] = COMM_MSG_SHARE;
+    memcpy(msg + 1, key, OTHERS_KEY_LEN);
+    memcpy(msg + 1 + OTHERS_KEY_LEN, what, len);
+    comm_send_to_phone(msg, 1 + OTHERS_KEY_LEN + len);
+}
+
 void others_init(void)
 {
     list = lv_malloc(sizeof(stored_t));
@@ -164,6 +207,13 @@ void others_init(void)
     }
     memset(known_good, 0, KNOWN_GOOD * sizeof(queued_t));
     load();
+    turns = lv_malloc(sizeof(turns_t));
+    if (turns != NULL)
+    {
+        turns_init(turns, share_send, NULL);
+        turns_set_rules(turns, rules_sharing());
+        rules_seen = rules_changes();
+    }
 }
 
 /* The checker, once direct comms is there to hear commands (it's set up
@@ -379,6 +429,17 @@ static int kind_of(const uint8_t *what, size_t len)
 {
     switch (what[0])
     {
+    case TURNS_WATCH:
+        return len >= 2 ? KIND_SHARE : -1;
+    case OP_ESTIM_STOP:
+        return len == 1 ? KIND_RELAY : -1;
+    case OP_ESTIM_SET:
+        return len == 5 ? KIND_RELAY : -1;
+    case OP_SHARE_STATE:
+    case OP_SHARE_ACCESS:
+    case OP_SHARE_REQUEST:
+    case OP_SHARE_BOTH:
+        return len >= 2 ? KIND_RELAY : -1;
     case OTHERS_VIBE_STOP:
         return OTHERS_VIBE;
     case OTHERS_VIBE_SET:
@@ -536,6 +597,89 @@ bool others_owner(uint8_t key[OTHERS_KEY_LEN], uint8_t sig[OTHERS_SIG_LEN])
 
 /* ----- Taking them ----- */
 
+/* Whether the rules let [key] send [which] (an others_kind_t) to this board, for [scope]: the kind
+ * isn't off, they're not muted, the kind doesn't ignore what it came as, and they're allowed it. [say] is set if
+ * it's only for want of being allowed. */
+static bool permitted(int which, const uint8_t *key, uint8_t scope, bool *say)
+{
+    uint8_t cls = others_class((others_kind_t)which);
+    uint8_t options = rules_ignoring(cls);
+    // The open direct group's channel is a channel like any other
+    bool ignored = is_muted(key)
+                   || (scope == OTHERS_SCOPE_CHANNEL && (options & OTHERS_IGNORE_CHANNEL));
+    uint8_t policy = rules_policy(cls);
+    if (policy == RULES_OFF || ignored)
+    {
+        return false;
+    }
+    const rules_person_t *p = rules_person(key);
+    bool allowed = policy == RULES_ANYONE || (p != NULL && (p->allowed & (1u << cls)));
+    if (!allowed && say != NULL)
+    {
+        *say = true;
+    }
+    return allowed;
+}
+
+/* What the phone answers for, and so is passed up to it when it comes over direct comms: E-stim, and the sharing
+ * messages. And a sender's watch of the toys, from the server (relayed by the phone) or direct: the classes of
+ * this board's that they may have are told to them, and who holds turns in them. A watch that comes direct goes
+ * up to the phone too, which answers for E-stim. None are kept in the senders' list, which is saved to flash. */
+static void share_command(comm_transport_t via, const char *from, const uint8_t *key, uint64_t counter,
+                          uint8_t scope, const uint8_t *what, size_t len, int which)
+{
+    bool relayed = which == KIND_RELAY;
+    bool direct = via == COMM_TALK_DIRECT;
+    // Sharing messages are to one person alone; E-stim may be for more, which the phone's rules decide
+    if ((what[0] != OP_ESTIM_STOP && what[0] != OP_ESTIM_SET && scope != OTHERS_SCOPE_ONE)
+        || (relayed && !direct) || (!relayed && turns == NULL) || (!relayed && !direct && via != COMM_TALK_SERVER))
+    {
+        return;
+    }
+    // Once, whatever order they come in: a lost copy's repeat can come after the next message's, and these are all
+    // safe to take late (the phone has the rest: a revision is only taken if newer, an E-stim counter if newer)
+    for (int i = 0; i < SHARE_SEEN; i++)
+    {
+        if (share_seen[i].counter == counter && memcmp(share_seen[i].id, key, OTHERS_ID_LEN) == 0)
+        {
+            return;
+        }
+    }
+    int slot = share_seen_next++ % SHARE_SEEN;
+    memcpy(share_seen[slot].id, key, OTHERS_ID_LEN);
+    share_seen[slot].counter = counter;
+    if (direct)
+    {
+        comm_heard_to_phone(via, from, key, counter, what[0] <= OP_ESTIM_SET ? COMM_HEARD_ESTIM : COMM_HEARD_SHARE,
+                            scope, false, what, len);
+    }
+    if (relayed)
+    {
+        return;
+    }
+    uint8_t classes[TURNS_CLASSES];
+    uint32_t have[TURNS_CLASSES];
+    int n = turns_parse_watch(what, len, classes, have, TURNS_CLASSES);
+    if (n < 0)
+    {
+        return;
+    }
+    uint8_t allowed = 0, answers = 0;
+    for (int k = 0; k < OTHERS_KIND_COUNT; k++)
+    {
+        int ci = turns_class_index(others_class((others_kind_t)k));
+        if (ci >= 0)
+        {
+            answers |= (uint8_t)(1u << ci);     // this unit's classes: E-stim is the phone's
+            if (permitted(k, key, scope, NULL))
+            {
+                allowed |= (uint8_t)(1u << ci);
+            }
+        }
+    }
+    turns_host_watch(turns, key, from, classes, have, n, allowed, answers, rcat_hal_millis());
+}
+
 /* A command that's been checked, without its signature: from the server,
  * by the phone, or over direct comms, by the checker. */
 static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, size_t len)
@@ -552,11 +696,21 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
     {
         return;     // not a command; or a sound over direct comms, which can't bring it
     }
+    // A broadcast is for texts (and their reactions): it carries no command
+    if (cmd[SCOPE_AT] == OTHERS_SCOPE_EVERYONE && which != OTHERS_KIND_COUNT)
+    {
+        return;
+    }
     const uint8_t *key = cmd + KEY_AT;
     uint64_t counter = 0;
     for (int i = 5; i >= 0; i--)
     {
         counter = (counter << 8) | cmd[COUNTER_AT + i];
+    }
+    if (which == KIND_SHARE || which == KIND_RELAY)
+    {
+        share_command(via, from, key, counter, cmd[SCOPE_AT], what, what_len, which);
+        return;
     }
     // Once, however many times it comes, and by whichever way. Senders send
     // to someone both ways they can reach them, so one refused may come
@@ -607,24 +761,30 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
     comm_heard_t heard = which == OTHERS_VIBE      ? COMM_HEARD_VIBE
                          : which == OTHERS_SOUNDS  ? COMM_HEARD_SOUND
                                                    : COMM_HEARD_DISPLAY;
-    bool done = false;
-    // To everyone nearby, if it's to the channel in the open direct group
-    bool open = via == COMM_TALK_DIRECT && !settings_get()->direct_keyed;
-    bool everyone = scope == OTHERS_SCOPE_EVERYONE || (scope == OTHERS_SCOPE_CHANNEL && open);
+    bool say = false;
     uint8_t cls = others_class((others_kind_t)which);
-    uint8_t options = rules_ignoring(cls);
-    bool ignored = is_muted(key) || (everyone && (options & OTHERS_IGNORE_EVERYONE))
-                   || (scope == OTHERS_SCOPE_CHANNEL && (options & OTHERS_IGNORE_CHANNEL));
-    uint8_t policy = rules_policy(cls);
-    if (policy != RULES_OFF && !ignored)
+    bool done = permitted(which, key, scope, &say);
+    if (say)
     {
-        const rules_person_t *p = rules_person(key);
-        done = policy == RULES_ANYONE || (p != NULL && (p->allowed & (1u << cls)));
-        if (!done)
+        printf("others: %s commands from %s (%s), not allowed\n",
+               which == OTHERS_VIBE ? "Vibe" : which == OTHERS_SOUNDS ? "Sounds" : "Display",
+               from, via == COMM_TALK_DIRECT ? "direct" : "server");
+    }
+    if (done && turns != NULL)
+    {
+        // The wearer's STOP holds everything but a STOP; and only those whose turn it is may send, if there are turns
+        bool stop = what[0] == OTHERS_VIBE_STOP;
+        if (turns->wearer_stopped && !stop)
         {
-            printf("others: %s commands from %s (%s), not allowed\n",
-                   which == OTHERS_VIBE ? "Vibe" : which == OTHERS_SOUNDS ? "Sounds" : "Display",
-                   from, via == COMM_TALK_DIRECT ? "direct" : "server");
+            printf("others: a command from %s is ignored, the wearer has stopped\n", from);
+            done = false;
+        }
+        else if (turns_admit(turns, cls, key, from, rcat_hal_millis(), stop,
+                                  scope == OTHERS_SCOPE_CHANNEL) == TURNS_LOCKED)
+        {
+            printf("others: %s is not in control of %s now\n", from,
+                   which == OTHERS_VIBE ? "Vibe" : which == OTHERS_SOUNDS ? "Sounds" : "Display");
+            done = false;
         }
     }
     if (!done && again)
@@ -635,6 +795,10 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
     {
         seen_as->done = true;
         run(what, what_len, from);
+        if (turns != NULL && which == OTHERS_VIBE)
+        {
+            turns_host_apply(turns, TURNS_CLASS_VIBE, what, what_len, key, rcat_hal_millis());
+        }
         snprintf(last_from[which], sizeof(last_from[which]), "%s", from);
         last_ms[which] = rcat_hal_millis();
         changes++;
@@ -655,6 +819,171 @@ void others_run_own(const uint8_t *what, size_t len)
         return;
     }
     run(what, len, "");
+    if (turns != NULL)
+    {
+        turns_host_apply(turns, TURNS_CLASS_VIBE, what, len, NULL, rcat_hal_millis());
+    }
+}
+
+/* ----- The wearer's STOP, and who holds turns ----- */
+
+void others_stop_by_wearer(bool locks)
+{
+    toys_stop_all();
+    if (turns != NULL)
+    {
+        uint32_t now = rcat_hal_millis();
+        turns_stop_by_wearer(turns, locks);
+        turns_host_record(turns, TURNS_CLASS_VIBE, NULL, 0, NULL, now);
+        turns_host_tick(turns, now);
+    }
+    changes++;
+}
+
+void others_allow(void)
+{
+    if (turns != NULL && turns->wearer_stopped)
+    {
+        turns_allow(turns);
+        turns_host_tick(turns, rcat_hal_millis());
+        changes++;
+    }
+}
+
+bool others_locked(void)
+{
+    return turns != NULL && turns->wearer_stopped;
+}
+
+void others_from_phone_stop(const uint8_t *msg, size_t len)
+{
+    if (len >= 1 && msg[0] == OTHERS_PHONE_STOP)
+    {
+        others_stop_by_wearer(len < 2 || msg[1] != 0);
+    }
+    else if (len >= 1 && msg[0] == OTHERS_PHONE_ALLOW)
+    {
+        others_allow();
+    }
+    else if (len >= 1 + OTHERS_KEY_LEN && msg[0] == OTHERS_PHONE_END && turns != NULL)
+    {
+        uint32_t now = rcat_hal_millis();
+        if (turns_remove(turns, msg + 1) & (1u << turns_class_index(TURNS_CLASS_VIBE)))
+        {
+            toys_stop_all();
+            turns_host_record(turns, TURNS_CLASS_VIBE, NULL, 0, NULL, now);
+        }
+        turns_host_tick(turns, now);
+        changes++;
+    }
+}
+
+void others_from_phone_turns(const uint8_t *msg, size_t len)
+{
+    if (turns == NULL || len < 2)
+    {
+        return;
+    }
+    // flags (bit 0 the first piece, bit 1 the last), how many in this one, then each: its key, and its name
+    bool first = (msg[0] & 0x01) != 0, last = (msg[0] & 0x02) != 0;
+    size_t at = 2;
+    if (first)
+    {
+        holders_in_n = 0;
+    }
+    for (int i = 0; i < msg[1]; i++)
+    {
+        if (at + OTHERS_KEY_LEN + 1 > len || at + OTHERS_KEY_LEN + 1 + msg[at + OTHERS_KEY_LEN] > len)
+        {
+            return;
+        }
+        if (holders_in_n < TURNS_SENDERS_MAX)
+        {
+            turns_holder_t *h = &holders_in[holders_in_n++];
+            memcpy(h->key, msg + at, OTHERS_KEY_LEN);
+            size_t n = msg[at + OTHERS_KEY_LEN];
+            n = n < TURNS_NAME_MAX - 1 ? n : TURNS_NAME_MAX - 1;
+            memcpy(h->name, msg + at + OTHERS_KEY_LEN + 1, n);
+            h->name[n] = '\0';
+        }
+        at += OTHERS_KEY_LEN + 1 + msg[at + OTHERS_KEY_LEN];
+    }
+    if (last)
+    {
+        turns_set_mirror(turns, holders_in, holders_in_n, rcat_hal_millis(), NULL, 0);
+    }
+}
+
+/* What the phone should know of the turns: the wearer's STOP on or off, and who holds them here when there's one rule
+ * for all (it counts the others', and the senders' pages show them). */
+/* Whether a toy is running something (a level, a pattern or a reaction): for the phone's floating STOP. */
+static bool toys_playing(void)
+{
+    for (uint8_t c = 0; c < TOYS_CHANNELS; c++)
+    {
+        const toy_channel_t *ch = toys_channel(c);
+        if (toys_driven(c) || ch->out > 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void tell_phone(uint32_t now_ms)
+{
+    if (!comm_phone_connected())
+    {
+        lock_told = -1;
+        holders_sent = false;
+        return;
+    }
+    int locked = (turns->wearer_stopped ? 1 : 0) | (toys_playing() ? 2 : 0);
+    if (locked != lock_told)
+    {
+        uint8_t msg[2] = { COMM_MSG_STOP, (uint8_t)locked };
+        comm_send_to_phone(msg, sizeof(msg));
+        lock_told = locked;
+    }
+    turns_holder_t who[TURNS_SENDERS_MAX];
+    int n = turns_local_holders(turns, who, TURNS_SENDERS_MAX);
+    uint32_t hash = 2166136261u;
+    for (int i = 0; i < n; i++)
+    {
+        for (int b = 0; b < TURNS_KEY_LEN; b++)
+        {
+            hash = (hash ^ who[i].key[b]) * 16777619u;
+        }
+    }
+    hash = (hash ^ (uint32_t)n) * 16777619u;
+    if (holders_sent && hash == holders_hash && (n == 0 || now_ms - holders_ms < HOLDERS_EVERY_MS))
+    {
+        return;
+    }
+    holders_sent = true;
+    holders_hash = hash;
+    holders_ms = now_ms;
+    int at = 0;
+    do
+    {
+        int count = n - at < HOLDERS_PIECE ? n - at : HOLDERS_PIECE;
+        uint8_t msg[2 + HOLDERS_PIECE * (OTHERS_KEY_LEN + 1 + TURNS_NAME_MAX)];
+        size_t len = 0;
+        msg[len++] = COMM_MSG_TURNS;
+        msg[len++] = (uint8_t)((at == 0 ? 0x01 : 0) | (at + count >= n ? 0x02 : 0));
+        msg[len++] = (uint8_t)count;
+        for (int i = at; i < at + count; i++)
+        {
+            memcpy(msg + len, who[i].key, OTHERS_KEY_LEN);
+            len += OTHERS_KEY_LEN;
+            size_t l = strlen(who[i].name);
+            msg[len++] = (uint8_t)l;
+            memcpy(msg + len, who[i].name, l);
+            len += l;
+        }
+        comm_send_to_phone(msg, len);
+        at += count;
+    } while (at < n);
 }
 
 static bool leased;
@@ -881,6 +1210,13 @@ uint8_t others_offered(others_kind_t kind)
     return kind < OTHERS_KIND_COUNT ? __atomic_load_n(&caps_how[kind], __ATOMIC_RELAXED) : 0;
 }
 
+static uint32_t estim_until;            // the phone offers E-stim till then (0: not)
+
+void others_from_phone_estim(const uint8_t *msg, size_t len)
+{
+    __atomic_store_n(&estim_until, len >= 1 && msg[0] != 0 ? rcat_hal_millis() + OTHERS_ESTIM_FOR_MS : 0, __ATOMIC_RELAXED);
+}
+
 size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX])
 {
     static const uint8_t ids[OTHERS_KIND_COUNT] = { [OTHERS_VIBE] = OTHERS_CAP_VIBE,
@@ -888,6 +1224,14 @@ size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX])
                                                     [OTHERS_SOUNDS] = OTHERS_CAP_SOUNDS };
     size_t at = 1;
     out[0] = 0;
+    uint32_t until = __atomic_load_n(&estim_until, __ATOMIC_RELAXED);
+    if (until != 0 && (int32_t)(until - rcat_hal_millis()) > 0)
+    {
+        out[at++] = OTHERS_CAP_ESTIM;
+        out[at++] = OTHERS_CAP_ASK;     // by asking only, never open
+        out[at++] = 0;
+        out[0]++;
+    }
     for (int k = 0; k < OTHERS_KIND_COUNT; k++)
     {
         uint8_t how = __atomic_load_n(&caps_how[k], __ATOMIC_RELAXED);
@@ -905,6 +1249,16 @@ size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX])
 void others_poll(uint32_t now_ms)
 {
     update_capabilities();
+    if (turns != NULL)
+    {
+        if (rules_changes() != rules_seen)
+        {
+            rules_seen = rules_changes();
+            turns_set_rules(turns, rules_sharing());
+        }
+        turns_host_tick(turns, now_ms);
+        tell_phone(now_ms);
+    }
     if (leased && (int32_t)(now_ms - lease_until) >= 0)
     {
         leased = false;

@@ -74,6 +74,12 @@ class BoardLink extends ChangeNotifier {
   Stream<HeardCopy> get copies => _copies.stream;
   final _talked = StreamController<Talked>.broadcast();
   Stream<Talked> get talked => _talked.stream;
+  final _unitShares = StreamController<UnitShare>.broadcast();
+  Stream<UnitShare> get unitShares => _unitShares.stream;
+  final _unitStops = StreamController<UnitStop>.broadcast();
+  Stream<UnitStop> get unitStops => _unitStops.stream;
+  final _unitTurns = StreamController<UnitTurns>.broadcast();
+  Stream<UnitTurns> get unitTurns => _unitTurns.stream;
   final _talkHeld = StreamController<TalkHeld>.broadcast();
   Stream<TalkHeld> get talkHeld => _talkHeld.stream;
   final _directAvatars = StreamController<DirectAvatarPiece>.broadcast();
@@ -365,6 +371,12 @@ class BoardLink extends ChangeNotifier {
       _talked.add(msg);
     } else if (msg is TalkHeld) {
       _talkHeld.add(msg);
+    } else if (msg is UnitShare) {
+      _unitShares.add(msg);
+    } else if (msg is UnitStop) {
+      _unitStops.add(msg);
+    } else if (msg is UnitTurns) {
+      _unitTurns.add(msg);
     } else if (msg is DirectGroupHeard) {
       _directGroups.add(msg);
     } else if (msg is RecordedSound) {
