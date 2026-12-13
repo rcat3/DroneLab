@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); phase 4 (channels) built 2026-12-13, host tests pass, not flashed or tried; 4b (designated commanders, cloud only) designed, not built; 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); phase 4 (channels) built 2026-12-13, host tests pass, not flashed or tried; 4b (designated commanders and a block flag, cloud channels only) designed, not built; 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -138,15 +138,22 @@ Not done in phase 2: the one-line turn note on the pages that send Display and S
 - **Turns**: a command to a whole channel **takes no turn**.  It plays if the sender holds one or a turn is free, and is refused if others hold them all (`Arbiter.admit(channel: true)`, `turns_admit(.., channel)`, new `channelcmd` step in `share_cases.json`, run by both sides).  A channel can't be used to get past someone's turn, nor to lock others out.  **A STOP to a channel is the same** (`channelstop` in the shared cases): it goes through while a turn is free or when the sender holds one, and is refused when others hold them all, whatever *STOP from others* says; a STOP to one person still goes through when the wearer allows it.  A channel page's STOP sends both the Vibe and the E-stim STOP, and a STOP of either class zeroes both in the channel's state.  Wearers set their own rules, so one channel command can play for some members and be dropped by others (allowed or not, ignoring, a held turn); nothing tells the sender.  "Wild west" by design, until commanders are designated.
 - **Message layouts**: none changed.  Firmware: `others.c` only (comm version unchanged).
 
-## Phase 4b: designated commanders (designed 2026-12-13, cloud server only, not built)
+## Phase 4b: designated commanders and a block flag (designed 2026-12-13, revised the same day; cloud server only, not built)
 
-Much of the unpredictability of a channel comes from anyone on it being able to send.  The hive-mistress idea: a channel names a small number of **commanders**, and only they may send channel-wide commands.
+Much of the unpredictability of a channel comes from anyone on it being able to send.  The hive-mistress idea: a channel can name a small number of **commanders**, and then only they may send channel-wide commands.  A channel can also **block all channel-wide commands**.
 
-- **Cloud server only** to begin with, on every channel including the root.  **A channel with no commanders listed allows no channel-wide commands**, the root too.  Commands to one person are unaffected (their own permissions decide).
-- Designation: a marker in the channel description naming the commanders by key (e.g. `DroneLab: commanders <key>, <key>`), editable only by those with Write on the channel in the Mumble server's ACL; the app shows the editor to them alone.  Receivers can't query other people's Mumble permissions, so the description carries the keys (fetched with RequestBlob when long).  Each channel has its own list, none inherited.
-- Enforcement on receipt in `_onPluginData` (the command is signed for the server fingerprint and channel): a channel command from anyone not listed is dropped with *Not done: only the channel's commanders can send to it*, creating no permission request; the sender's page greys out sending to the channel.  The channel page then says who is in charge.
+- **Cloud server channels only**, every channel including the root.  Direct groups are not touched (no owner; they stay as phase 4 left them).  Commands to one person are unaffected in every case (their own permissions decide).
+- **Three states per channel**, each channel with its own settings and none inherited:
+  1. **No commanders listed, not blocked**: open, exactly as today (phase 4's wild west).  This is the default, so nothing changes for a channel nobody sets up.  (Revised: an earlier draft refused everything when no commanders were listed.)
+  2. **Commanders listed**: only they may send channel-wide commands there; from anyone else a command is dropped.
+  3. **Blocked** (a flag): no channel-wide command is taken from anyone, commanders included.  The flag wins over a list.
+- **Designation**: a marker in the channel description, in the same place as the flag (e.g. `DroneLab: commanders <key>, <key>` and `DroneLab: no channel commands`), editable only by those with Write on the channel in the Mumble server's ACL; the app shows the editor to them alone.  Receivers can't query other people's Mumble permissions, so the description carries the keys (long descriptions arrive as a hash, fetched with RequestBlob).  This is the old "no channel-wide commands" idea from the notes of 2026-11-23, now the block flag.
+- **Enforcement on receipt** in `_onPluginData` (comm_controller.dart): channel-scope commands are already signed for the server fingerprint and channel (`_serverChannelContext`), so the receiver knows the channel.  A command dropped for the flag or the list is logged as *Not done: ...* (wording to be shown first) and creates no permission request.  Applies to every class that takes channel commands (Vibe, E-stim, Display, Sounds), and to a channel STOP too.
+- **The senders' side**: the channel's Toys page, Display and Sounds sheets show who is in charge (or that the channel is blocked) in the channel note, and grey out sending when the sender isn't a commander or the channel is blocked.  The channel state still merges only commands heard from someone allowed to send there, so a dropped command doesn't show as "last commanded".
 - Receivers' own rules still apply on top (allowed, ignoring, turns), so a commander's command still plays only where the wearer allows it.
-- Direct groups: not now (no owner; option A, a list fixed at creation in the key, is the likely way).  The firmware doesn't change for the cloud case.
+- The firmware doesn't change (cloud commands are decided on the phone).
+
+**To decide when building** (not yet asked): the exact marker text and where the editor lives (channel details or Permissions); whether a commander can be named from the people list or by key; how long a fetched description is trusted before it's fetched again; what a channel with a description the app can't read (no permission to see it) counts as (open, as today); and the wording of the notes and log lines, which the user is to see before building.
 
 ## Test plan (for the user, once everything is built)
 
