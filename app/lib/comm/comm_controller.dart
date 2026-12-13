@@ -3578,6 +3578,7 @@ class CommController extends ChangeNotifier {
       case OthersCommand.shareWatch:
         final w = ShareWatch.parse(what);
         if (w == null) return;
+        if (w.have.isEmpty) _controlLeft(who.id);
         final rules = permissions.rules;
         bool may(int cls) =>
             rules.decide(cls, hex, muted: false, everyone: false, channel: false) == Decision.taken;
@@ -4148,10 +4149,61 @@ class CommController extends ChangeNotifier {
     }
     if (sent && log) {
       final op = cmd.what;
-      conversations.add(c, ConversationEntry(
-          from: '', mine: true, kind: _kindOf(op), body: describeCommand(op, mine: true)));
+      final kind = _kindOf(op);
+      if (kind == ConversationEntry.vibe || kind == ConversationEntry.estim) {
+        _controlActivity(c, '', '', mine: true);
+      } else {
+        conversations.add(c, ConversationEntry(from: '', mine: true, kind: kind, body: describeCommand(op, mine: true)));
+      }
     }
     return sent;
+  }
+
+  // ----- HiveMind Control sessions in the conversations -----
+
+  /// Who is sending toy commands (or whom we are), by conversation and person: noted in the conversation when it
+  /// starts, and when it ends (they leave the controls, or send nothing for [_controlIdle]).
+  final Map<String, _ControlSession> _controlSessions = {};
+  Timer? _controlTimer;
+  static const _controlIdle = Duration(seconds: 45);
+
+  void _controlActivity(Conversation c, String who, String from, {required bool mine}) {
+    final key = '${c.key}\n${mine ? '' : who}';
+    final s = _controlSessions[key];
+    if (s != null) {
+      s.last = DateTime.now();
+      return;
+    }
+    _controlSessions[key] = _ControlSession(c, who, from, mine);
+    conversations.add(c, ConversationEntry(
+        from: from, who: who, mine: mine, kind: ConversationEntry.control, body: 'started a HiveMind Control session'));
+    _controlTimer ??= Timer.periodic(const Duration(seconds: 5), (_) => _controlTick());
+  }
+
+  void _controlTick() {
+    final now = DateTime.now();
+    for (final k in [..._controlSessions.keys]) {
+      if (now.difference(_controlSessions[k]!.last) >= _controlIdle) _controlEnd(k);
+    }
+  }
+
+  void _controlEnd(String key) {
+    final s = _controlSessions.remove(key);
+    if (s == null) return;
+    conversations.add(s.c, ConversationEntry(
+        from: s.from, who: s.who, mine: s.mine, kind: ConversationEntry.control, body: 'ended the HiveMind Control session'));
+    if (_controlSessions.isEmpty) {
+      _controlTimer?.cancel();
+      _controlTimer = null;
+    }
+  }
+
+  /// [who] has left the controls: their sessions end now.
+  void _controlLeft(String who) {
+    for (final k in [..._controlSessions.keys]) {
+      final s = _controlSessions[k]!;
+      if (!s.mine && s.who == who) _controlEnd(k);
+    }
   }
 
   // ----- Following along, on our own toys -----
@@ -4684,6 +4736,12 @@ class CommController extends ChangeNotifier {
       _addRoute(ref, route!);
       return;
     }
+    // Toy commands aren't lines here (the command log has each): a session of them is noted when it starts and ends
+    if (h.what == Heard.vibe || h.what == Heard.estim) {
+      if (h.done) _controlActivity(c, who.id, h.from, mine: false);
+      if (h.done && h.what == Heard.vibe) playUnitSound(UnitSoundEvent.vibe);
+      return;
+    }
     final e = h.what == Heard.text
         ? ConversationEntry(
             from: h.from,
@@ -4896,6 +4954,7 @@ class CommController extends ChangeNotifier {
   @override
   void dispose() {
     _shareTimer?.cancel();
+    _controlTimer?.cancel();
     for (final v in _shareViews.values) {
       v.view.dispose();
     }
@@ -4938,3 +4997,12 @@ enum FirmwareStanding {
   newer,            // newer than the app's: the app wants updating
 }
 
+
+/// A run of toy commands from one person (or ours to them), as the conversation notes it.
+class _ControlSession {
+  final Conversation c;
+  final String who, from;
+  final bool mine;
+  DateTime last = DateTime.now();
+  _ControlSession(this.c, this.who, this.from, this.mine);
+}
