@@ -64,6 +64,7 @@ const fromPhoneUuid = 'efe06e1d-a7ff-4823-bfbb-b3a82ea05849';
 const commVersion = 3;
 const commVersionCommands = 4;
 const commVersionRemote = 2;
+const commVersionDirectShare = 30; // E-stim and sharing messages heard over direct comms are passed up (Heard.estim, Heard.share)
 const commVersionTurns = 29;      // taking turns decided on the unit (0x21 to 0x23): the rules' section 0x05, the wearer's STOP locks it, who holds turns
 const commVersionButtonStop = 28; // the talk button as E-stim's STOP: it doesn't talk (0x18 flag 8), and says it's down (0x18 flag 2)
 const commVersionShots = 27;     // the SD card's screenshots: GET /api/shots, GET /api/shot, POST /api/shots?del=
@@ -236,7 +237,7 @@ class DirectAvatarPiece {
 /// What someone sent the board, passed on as it came (commVersion 8): a
 /// text, or a command for its display or Vibe toys, done or not.
 class Heard {
-  static const text = 0, display = 1, vibe = 2, textPart = 3, call = 4, invite = 5, reaction = 6, sound = 7, estim = 8;    // comm_heard_t
+  static const text = 0, display = 1, vibe = 2, textPart = 3, call = 4, invite = 5, reaction = 6, sound = 7, estim = 8, share = 9;    // comm_heard_t
   final bool direct;        // heard over direct comms, not the server
   final bool done;          // a command: taken, by the permission for its kind
   final int what;
