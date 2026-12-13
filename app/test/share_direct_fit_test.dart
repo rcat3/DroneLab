@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dronelab/comm/board_protocol.dart';
 import 'package:dronelab/toys/arbiter.dart';
 import 'package:dronelab/toys/share_messages.dart';
+import 'package:dronelab/toys/share_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // What a direct command has room for (OthersCommand.whatMax), as _shareToPerson fits a sharing message to it.
@@ -35,5 +36,36 @@ void main() {
   test('a state at its largest Vibe body fits', () {
     final s = ShareState(1, 3, Uint8List(100), snapshot: true).encode();
     expect(fitting(s, room), isNotNull);
+  });
+
+  answerTests();
+}
+
+void answerTests() {
+  test('a page that hears something over a lossy way says so soon, once', () async {
+    final watches = <ShareWatch>[];
+    final v = ShareView(
+        wearerKey: 'ab',
+        send: watches.add,
+        classes: const [1],
+        answerAfter: () => const Duration(milliseconds: 20));
+    v.start(keepalive: false);
+    expect(watches.length, 1);
+    v.onState(ShareState(1, 4, Uint8List(4)));
+    v.onAccess(ShareAccess(1, 4, Standing.free, const []));
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(watches.length, 2, reason: 'one answer for both');
+    expect(watches.last.have[1], 4);
+    v.dispose();
+  });
+
+  test('no answer on the server', () async {
+    final watches = <ShareWatch>[];
+    final v = ShareView(wearerKey: 'ab', send: watches.add, classes: const [1], answerAfter: () => null);
+    v.start(keepalive: false);
+    v.onState(ShareState(1, 4, Uint8List(4)));
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(watches.length, 1);
+    v.dispose();
   });
 }
