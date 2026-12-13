@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phases 0, 1 and 2 built (phase 2, the unit, tested on the host build and in the app's unit tests only: nothing flashed, nothing pushed); 3 to 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); 3 to 5 not started.  Phase 3 (direct mode) is next, in a new session.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -104,6 +104,8 @@ Phases 1 and 2 are the bulk of the work; 3 and 4 can wait for real use.
 Not done in phase 2: the one-line turn note on the pages that send Display and Sounds (decided, later), direct mode (phase 3), channels (phase 4), the phone's glue (`CommController`) has no automated test beyond the message tests: the unit's side is exercised end to end by `unit_smoke_test.py` over the virtual unit's socket.
 
 - **Denied and the request button**: a watch for a class the sender isn't allowed is answered with ACCESS standing *denied* (no state, no revision), by whoever answers for the class (the phone for E-stim, and for Vibe with no unit; the unit for Vibe, Display and Sounds).  The page greys out and shows an *Ask for permission* button; it sends op 0x5B (`ShareRequest`, the class id), which the wearer's phone (never the unit) lists as a permission request.  Opening a page doesn't ask by itself.  The button turns into "Asked ... Waiting for an answer" until the next ACCESS that isn't denied.
+- **Display and Sounds sheets**: the sheets watch the wearer while open (`ShareView` now watches all four classes), show the same `TurnNote` as the Toys page (`ui/turn_note.dart`: in control, free, locked by X, stopped, or denied with the Ask button), and grey out and absorb taps (`LockedOut`) while locked.  The phone accepts a request for any of the four classes.
+- **Command lines in conversations**: Vibe and E-stim commands (heard or sent) no longer add a line each.  A session is noted in the conversation when it starts (first command that was done) and when it ends (the sender leaves the controls, or 2 minutes of quiet; our own sessions only by the quiet), each with a link to the command log (`_controlActivity` in comm_controller.dart).  Refused commands appear only in the log.  Display and Sound commands keep their lines.
 - **Floating STOP for the unit's toys**: the unit's STOP message (0x22) has a second flag bit, a toy is set to do something, so the phone's floating STOP shows for them.
 
 ## Test plan (for the user, once everything is built)
@@ -125,9 +127,10 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - Vibe on the phone (no unit): the same turn behaviour with the phone's own toys, and with a unit connected the phone does not arbitrate Vibe (phase 2).
 
 **Phase 2, the unit** (flash the unit and install the app; the host checks already pass: `python3 platforms/host/tests/turns_test.py`, `python3 platforms/host/tests/unit_smoke_test.py`)
-- Ask for permission: sender A has no permission for Vibe or E-stim; its page greys out and shows the button.  Opening the page lists nothing on the wearer's phone.  Tap the button: a request appears on the wearer's Permissions Requests tab, and the button says it's waiting.  Allow it: the controls come alive and the button is gone.\n- Rules reach the unit: change a rule in Permissions → Features → Taking turns, and the Permissions screen's sync says up to date; reboot the unit, reconnect, and the rule is still in force.
+- Ask for permission: sender A has no permission for Vibe or E-stim; its page greys out and shows the button.  Opening the page lists nothing on the wearer's phone.  Tap the button: a request appears on the wearer's Permissions Requests tab, and the button says it's waiting.  Allow it: the controls come alive and the button is gone.
+- Rules reach the unit: change a rule in Permissions → Features → Taking turns, and the Permissions screen's sync says up to date; reboot the unit, reconnect, and the rule is still in force.
 - Vibe on the unit, two senders: A sends, B's page shows A's levels, says *A is in control* and greys out; B's commands do nothing and the log says not applied.  Timed (Vibe set to 60 s): after A stops, B is free after the time.  Until they leave: A closes the page and B is free at once.  Senders allowed = 2: a third is locked out.
-- Display and Sounds turns (set one of them to Timed, one sender): A shows words (or plays a sound), B's words or sound don't show or play, and the log says not applied; once the time is up B can.  (There's no turn note on those pages yet.)
+- Display and Sounds turns (set one of them to Timed, one sender): A shows words (or plays a sound), B's words or sound don't show or play, and the log says not applied; once the time is up B can.  The Display and Sounds sheets show the same turn note and grey out while B is locked out; with no permission for Sounds, the sheet shows the Ask button.
 - The unit's STOP: with A holding a turn and something playing, tap STOP on the unit's Toys screen: the toys stop, the button reads **ALLOW**, the phone shows TAP TO ALLOW and E-stim stops too; A and B's commands do nothing (their pages say *Stopped by …*) except a STOP; tap ALLOW on the unit: both are free, and the phone's lock clears.  The Sound Visualizer's STOP does the same.
 - The phone's STOP with a unit connected: the unit's button turns to ALLOW; tap TAP TO ALLOW on the phone and the unit clears too.
 - Others' STOP: B (no turn) taps STOP on their Toys page: Vibe and E-stim both stop, A keeps the turn.  An E-stim STOP from a sender stops the unit's toys too.  Switch *STOP from others* off: B's STOP does nothing.
@@ -135,6 +138,9 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - End their turn: in the command log, a sender holding a Vibe turn on the unit: *End their turn* frees it and stops their toys.
 - Unit away: switch the unit off in the middle of a turn: the phone takes over Vibe (turns start over, pages recover within about 30 s); switch it on again and it takes it back.
 - Watching traffic: two watchers and a sender dragging a level, pushes about one a second each (the unit's log and the Mumble server).
+
+- Conversations: a sender's Vibe or E-stim commands show as one line *started a HiveMind Control session* and, after they leave or 2 minutes of quiet, *ended the HiveMind Control session*, with a link to the command log; no line per command.
+- Floating STOP: with the phone connected to the unit, setting any toy level (slider or pattern) shows the red STOP on every screen without its own STOP.
 
 **Phase 3, direct mode; phase 4, channels (to add when built)**: a sender reaching the unit with no server; a channel page showing what was last commanded, *not known yet* before anything is heard, and E-stim ignoring channel commands by default.
 
@@ -145,6 +151,10 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - **Remove-slot** was left out of the log sheet in phase 0; it is added in phase 1, once slots exist.
 
 ## Open
+
+- **Phase 3 starting points**: the sharing messages (0x58 to 0x5B) go over the server only (`_shareToPerson`, `_onShare`); the unit already hands direct commands up to the phone and relays WATCH from the phone.  Decide how a direct sender watches (through the unit's direct link to its own phone, or the unit answering itself) and how the phone's one-rule mirror and unit holders list behave when the sender is direct.
+- The sender's own control sessions end only by quiet, not when they close the controls.
+- No automated test for the `CommController` glue (watch relay, session notes, request handling).
 
 - Watchers are told the names of the holders only, not of other watchers (decided).
 - Direct-mode channels: answered by phase 0 (the unit hands them up); nothing left open there.
