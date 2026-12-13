@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); phase 4 (channels) built 2026-12-13, host tests pass, not flashed or tried; 4b (designated commanders and a block flag, cloud channels only) designed, not built; 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); phase 4 (channels) built and tested by the user 2026-12-13 (channel STOP no longer pre-empts a turn); 4b (designated commanders and a block flag, cloud channels only) designed, not built; 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
