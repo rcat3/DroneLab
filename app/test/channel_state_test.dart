@@ -39,6 +39,19 @@ void main() {
     expect(v.known, true);
   });
 
+  test('a stop of either class stops both', () {
+    final s = ChannelStates();
+    s.record('c1', Capabilities.estim, Uint8List.fromList(OthersCommand.setEstim(levelA: 30, levelB: 40, preset: 0x7A).what), 'Alice', 1);
+    s.record('c1', Capabilities.vibe, vibe(1, 40), 'Alice', 1);
+    s.record('c1', Capabilities.vibe, Uint8List.fromList(OthersCommand.stopAll().what), 'Bob', 2);
+    expect(s.of('c1', Capabilities.estim).body.sublist(0, 2), [0, 0]);
+    expect(s.of('c1', Capabilities.vibe).body, isEmpty);
+    expect(s.of('c1', Capabilities.estim).by, 'Bob');
+    s.record('c1', Capabilities.estim, Uint8List.fromList(OthersCommand.setEstim(levelA: 30, levelB: 40, preset: 0x7A).what), 'Alice', 3);
+    s.record('c1', Capabilities.estim, Uint8List.fromList(OthersCommand.stopEstim().what), 'Bob', 4);
+    expect(s.of('c1', Capabilities.estim).body.sublist(0, 2), [0, 0]);
+  });
+
   test('our own commands are told apart', () {
     final s = ChannelStates();
     s.record('c1', Capabilities.estim, Uint8List.fromList(OthersCommand.setEstim(levelA: 5, levelB: 6, preset: 0x7A).what), 'x', 5,
