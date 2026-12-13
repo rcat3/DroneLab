@@ -20,6 +20,7 @@ import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/arbiter.dart';
 import '../toys/channel_state.dart';
 import 'channel_rules.dart';
+import 'password_plan.dart';
 import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
@@ -5038,11 +5039,13 @@ class CommController extends ChangeNotifier {
     if (!_serverWanted) return;
     _closeMumble();
     refusedName = null;
+    final planKey = PasswordPlan.keyOf(server.host, server.port, server.username);
+    final sendsPassword = _passwordPlan.sends(planKey);
     final m = MumbleClient(
         host: server.host,
         port: server.port,
         username: server.username,
-        password: server.password,
+        password: sendsPassword ? server.password : '',
         identity: identity)
       ..avatar = avatar;
     mumble = m;
@@ -5067,12 +5070,23 @@ class CommController extends ChangeNotifier {
       await _audio.start();
 
     } on MumbleException catch (e) {
+      // A registered name has no password, and one in the settings keeps it out: once more without it
+      if (_passwordPlan.rejected(planKey, m.rejectType,
+          sentPassword: sendsPassword && server.password.isNotEmpty,
+          hasPassword: server.password.isNotEmpty,
+          hasIdentity: identity != null)) {
+        return _connectServer();
+      }
       serverError = e.message;
       _checkNameRefused(m);
       _scheduleReconnect();
     }
     notifyListeners();
   }
+
+  /// Which servers and names go without the password: the server turned it away for a registered name.
+  late final PasswordPlan _passwordPlan = PasswordPlan(
+      _prefs?.getStringList('noPassword') ?? const [], (s) => _prefs?.setStringList('noPassword', s.toList()));
 
   /// The name the server turned away, when it did: not tried again, as
   /// trying again won't help. Changing the name (setName) tries that.
