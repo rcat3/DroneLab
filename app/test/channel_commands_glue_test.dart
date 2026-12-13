@@ -1,7 +1,5 @@
 // What the controller does with a command to a server channel: a channel whose rules keep the sender out drops it
 // (logged once, no request, nothing played), one that's open lets it through, and a broadcast carries no command.
-import 'dart:typed_data';
-
 import 'package:dronelab/comm/board_protocol.dart';
 import 'package:dronelab/comm/channel_rules.dart';
 import 'package:dronelab/comm/comm_controller.dart';
