@@ -437,7 +437,8 @@ class _ToysPageState extends State<ToysPage> {
     }
     _send(OthersCommand.stopAll());
     comm.setPlayingPatterns(widget.target!, const []);
-    if (_caps?.has(Capabilities.estim) ?? false) _estim.stop();
+    // A channel's members haven't said what they have: STOP goes to every class, as it does for one person
+    if (_channel || (_caps?.has(Capabilities.estim) ?? false)) _estim.stop();
   }
 
   /// Our own STOP or allow was pressed somewhere else (the floating button, a remote): the levels here go to 0 too,

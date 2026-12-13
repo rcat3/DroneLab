@@ -5,7 +5,6 @@
 /// Kept while the app runs, whether or not a page for the channel is open.
 library;
 
-
 import 'package:flutter/foundation.dart';
 
 import '../comm/board_protocol.dart';
@@ -46,14 +45,18 @@ class ChannelStates extends ChangeNotifier {
         : op != OthersCommand.vibeSet && op != OthersCommand.vibeStop) {
       return;
     }
-    final s = of(key, cls);
-    final body = cls == Capabilities.estim ? ShareHost.estimBody(s.body, what) : ShareHost.vibeBody(s.body, what);
-    s.body = body;
-    s.known = true;
-    s.by = mine ? 'You' : who;
-    s.mine = mine;
-    s.atMs = nowMs;
-    s.count++;
+    // A STOP stops every class of toy, as a wearer takes it
+    final stop = op == OthersCommand.estimStop || op == OthersCommand.vibeStop;
+    for (final c in stop ? classes : [cls]) {
+      final s = of(key, c);
+      final what1 = !stop ? what : Uint8List.fromList([c == Capabilities.estim ? OthersCommand.estimStop : OthersCommand.vibeStop]);
+      s.body = c == Capabilities.estim ? ShareHost.estimBody(s.body, what1) : ShareHost.vibeBody(s.body, what1);
+      s.known = true;
+      s.by = mine ? 'You' : who;
+      s.mine = mine;
+      s.atMs = nowMs;
+      s.count++;
+    }
     notifyListeners();
   }
 }
