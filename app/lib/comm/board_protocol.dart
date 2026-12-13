@@ -127,6 +127,7 @@ const _msgDirectVoice = 0x16; // to it: voice for it to send over direct comms
 const _msgDirectCaps = 0x17;  // from it: what a board's wearer lets others control
 const _msgShare = 0x21;       // from the unit: what to tell a sender watching the toys (the phone signs and sends it)
 const _msgStop = 0x22;        // both ways: the wearer's STOP and allowing; from the unit, whether it's on
+const _msgEstim = 0x24;       // to it: the phone offers E-stim (1) or not (0), for its hello over direct comms
 const _msgTurns = 0x23;       // both ways: who holds turns on that side, with one rule for all
 const _msgButton = 0x20;      // both ways: the unit's remote button: pair, cancel or forget it; and its state
 const _msgMic = 0x18;         // to it: which mic talks, its or the phone's
@@ -497,6 +498,9 @@ class UnitTurns {
 /// or has a sender's turns ended (and what they set stopped).
 Uint8List unitStopMessage({bool locks = true}) => Uint8List.fromList([_msgStop, 1, locks ? 1 : 0]);
 Uint8List unitAllowMessage() => Uint8List.fromList([_msgStop, 2]);
+/// Tell the unit whether this phone offers E-stim, which it says to boards nearby (commVersionDirectShare).
+Uint8List unitEstimMessage(bool offered) => Uint8List.fromList([_msgEstim, offered ? 1 : 0]);
+
 Uint8List unitEndTurnMessage(List<int> key) => Uint8List.fromList([_msgStop, 3, ...key]);
 
 /// Who holds turns here, with one rule for all, in pieces of four, for the unit to count (names cut to what it keeps).

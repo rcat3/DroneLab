@@ -2265,6 +2265,10 @@ void comm_poll(uint32_t now_ms)
         {
             others_from_phone_stop(msg + 1, len - 1);
         }
+        else if (msg[0] == COMM_MSG_ESTIM && len >= 2)
+        {
+            others_from_phone_estim(msg + 1, len - 1);
+        }
         else if (msg[0] == COMM_MSG_TURNS && len >= 3)
         {
             others_from_phone_turns(msg + 1, len - 1);

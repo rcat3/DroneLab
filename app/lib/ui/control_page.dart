@@ -362,7 +362,7 @@ class _ToysPageState extends State<ToysPage> {
   Widget _turnNote() => TurnNote(
       view: _share,
       cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe,
-      audience: widget.target!.audience);
+      audience: widget.target?.audience ?? '');
 
   /// Whether the wearer's app says we can't send in [cls] just now.
   bool _lockedOut(int cls) => _share?.locked(cls) ?? false;
