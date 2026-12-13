@@ -44,7 +44,13 @@
 #define SCOPE_AT            39
 #define OP                  OTHERS_HEADER_LEN   // where what to do is
 #define TERMINAL_FEATURE    "Terminal"
-#define KIND_SHARE          (OTHERS_KIND_COUNT + 1)     // a watch of the toys, which only the turns take
+#define KIND_SHARE          (OTHERS_KIND_COUNT + 1)     // a watch of the toys, which the turns take (and the phone too, if direct)
+#define KIND_RELAY          (OTHERS_KIND_COUNT + 2)     // E-stim, and the rest of what's shared: the phone's, passed up if direct
+#define OP_ESTIM_STOP       0x50
+#define OP_ESTIM_SET        0x51
+#define OP_SHARE_STATE      0x59
+#define OP_SHARE_ACCESS     0x5A
+#define OP_SHARE_REQUEST    0x5B
 #define SHARE_SEEN          8           // watchers whose last counter is kept
 #define HOLDERS_PIECE       4           // holders to a piece (a key is 32 bytes, and a message holds 244)
 #define HOLDERS_EVERY_MS    30000       // the list of who holds turns is said again this often, while there is one
@@ -424,6 +430,14 @@ static int kind_of(const uint8_t *what, size_t len)
     {
     case TURNS_WATCH:
         return len >= 2 ? KIND_SHARE : -1;
+    case OP_ESTIM_STOP:
+        return len == 1 ? KIND_RELAY : -1;
+    case OP_ESTIM_SET:
+        return len == 5 ? KIND_RELAY : -1;
+    case OP_SHARE_STATE:
+    case OP_SHARE_ACCESS:
+    case OP_SHARE_REQUEST:
+        return len >= 2 ? KIND_RELAY : -1;
     case OTHERS_VIBE_STOP:
         return OTHERS_VIBE;
     case OTHERS_VIBE_SET:
@@ -607,12 +621,18 @@ static bool permitted(int which, const uint8_t *key, uint8_t scope, comm_transpo
     return allowed;
 }
 
-/* A sender's watch of the toys, relayed by the phone (over the server only): the classes of this board's that
- * they may have are told to them, and who holds turns in them. */
+/* What the phone answers for, and so is passed up to it when it comes over direct comms: E-stim, and the sharing
+ * messages. And a sender's watch of the toys, from the server (relayed by the phone) or direct: the classes of
+ * this board's that they may have are told to them, and who holds turns in them. A watch that comes direct goes
+ * up to the phone too, which answers for E-stim. None are kept in the senders' list, which is saved to flash. */
 static void share_command(comm_transport_t via, const char *from, const uint8_t *key, uint64_t counter,
-                          uint8_t scope, const uint8_t *what, size_t len)
+                          uint8_t scope, const uint8_t *what, size_t len, int which)
 {
-    if (turns == NULL || via != COMM_TALK_SERVER || scope != OTHERS_SCOPE_ONE)
+    bool relayed = which == KIND_RELAY;
+    bool direct = via == COMM_TALK_DIRECT;
+    // Sharing messages are to one person alone; E-stim may be for more, which the phone's rules decide
+    if ((what[0] != OP_ESTIM_STOP && what[0] != OP_ESTIM_SET && scope != OTHERS_SCOPE_ONE)
+        || (relayed && !direct) || (!relayed && turns == NULL) || (!relayed && !direct && via != COMM_TALK_SERVER))
     {
         return;
     }
@@ -635,6 +655,15 @@ static void share_command(comm_transport_t via, const char *from, const uint8_t 
         memcpy(share_seen[slot].id, key, OTHERS_ID_LEN);
     }
     share_seen[slot].counter = counter;
+    if (direct)
+    {
+        comm_heard_to_phone(via, from, key, counter, what[0] <= OP_ESTIM_SET ? COMM_HEARD_ESTIM : COMM_HEARD_SHARE,
+                            scope, false, what, len);
+    }
+    if (relayed)
+    {
+        return;
+    }
     uint8_t classes[TURNS_CLASSES];
     uint32_t have[TURNS_CLASSES];
     int n = turns_parse_watch(what, len, classes, have, TURNS_CLASSES);
@@ -680,9 +709,9 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
     {
         counter = (counter << 8) | cmd[COUNTER_AT + i];
     }
-    if (which == KIND_SHARE)
+    if (which == KIND_SHARE || which == KIND_RELAY)
     {
-        share_command(via, from, key, counter, cmd[SCOPE_AT], what, what_len);
+        share_command(via, from, key, counter, cmd[SCOPE_AT], what, what_len, which);
         return;
     }
     // Once, however many times it comes, and by whichever way. Senders send
