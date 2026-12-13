@@ -33,7 +33,7 @@ class ShareView extends ChangeNotifier {
     this.sendRequest,
     this.every,
     this.answerAfter,
-    this.answerGap = const Duration(milliseconds: 1500),
+    this.answerGap = const Duration(milliseconds: 2500),
     this.classes = const [Capabilities.vibe, Capabilities.estim, Capabilities.display, Capabilities.sounds],
   });
 
