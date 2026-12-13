@@ -3349,6 +3349,10 @@ class CommController extends ChangeNotifier {
     return false;
   }
 
+  /// Lets a test hand a command to [_onPluginData] without a server.
+  @visibleForTesting
+  void handlePluginData(MumbleClient m, MumblePluginData d) => _onPluginData(m, d);
+
   /// A command from someone on the server: checked, then on to the board,
   /// which decides whether to do it.
   void _onPluginData(MumbleClient m, MumblePluginData d) {

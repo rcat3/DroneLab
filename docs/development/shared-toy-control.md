@@ -156,7 +156,7 @@ A channel can name **commanders**, and then only they may send channel-wide comm
 - **Broadcasts carry no commands any more** (decided with 4b): a command signed for everyone is dropped by the app (`_onPluginData`, `EstimInbox`) and the unit (`others.c`, any kind but texts; the reaction to a broadcast text still goes), Broadcast is gone from the sound picker, and *Ignore broadcasts* is gone (rules bit 0x02 is unused).  **Firmware: `others.c` and `others_page.c`**, comm version unchanged.
 - **Channel details also show** how many of the others offer each kind of control (an icon and a number for Vibe, E-stim, Display, Sounds, ourselves included), and each person (and our own row)'s row has the icons of what they offer in place of the signal bars.
 - **Lessons from the first try**: a registered Mumble name has no password, and a password in the settings is checked before the certificate, so it kept a registered user out; the app now retries once without it (`password_plan.dart`).  A registered user is named by the server whatever name the client asks for.  To make someone a Write holder on the test server: register them from a desktop Mumble as SuperUser, then add them to the `admin` group of the root channel (DroneLab Comms).
-- **Not done**: no automated test for the `CommController` glue (the drop, the log, the permission query); the decision itself and the marker text are tested.  `docs/app/permissions.md` described *Ignore broadcasts*: fixed in phase 5.
+- **Tests**: the decision and the marker text (`channel_rules_test`), and the controller's glue for the drop (`channel_commands_glue_test`: commanders, block, unreadable, other channels, STOP, texts, one person, broadcasts, one log line per sender).  Not tested: the permission query (who has Write) and the editor's write to the server.  `docs/app/permissions.md` described *Ignore broadcasts*: fixed in phase 5.
 
 ## Phase 5 as written (user docs)
 
@@ -246,7 +246,7 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 - Phase 5 leftovers: the README blurb, optional screenshots (turn note on a locked-out page, a channel page's *Last commanded by*, the commander editor in Channel details), then the release (comm v30, app and firmware together, 0.10.7 or later) and the PR; the unit needs the `others.c` / `others_page.c` flash for the broadcast drop.
 - Direct mode (phase 3) is built and tuned on hardware (about 0.6 to 1 s sender to sender); the test plan above is what to repeat after changes.  Not decided: E-stim over a *channel* heard direct (rules count an open direct channel as a channel, not everyone, so it stays ignored by default); that is phase 4.
 - The sender's own control sessions end only by quiet, not when they close the controls.
-- No automated test for the `CommController` glue (watch relay, session notes, request handling).
+- No automated test for the rest of the `CommController` glue (watch relay, session notes, request handling); the channel drop has one.
 
 - Watchers are told the names of the holders only, not of other watchers (decided).
 - Direct-mode channels: answered by phase 0 (the unit hands them up); nothing left open there.
