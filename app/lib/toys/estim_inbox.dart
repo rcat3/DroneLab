@@ -33,13 +33,14 @@ class EstimInbox {
   /// Null for one already taken or refused, or an old one played back; otherwise whether it was taken.
   bool? take(String keyHex, int counter, int scope, Uint8List what, {bool muted = false, String name = ''}) {
     if (what.isEmpty) return null;
+    // A broadcast carries no commands
+    if (scope == OthersCommand.scopeEveryone) return false;
     if (!_seen.add('$keyHex:$counter')) return null;
     if (_seen.length > 128) _seen.remove(_seen.first);
     if (counter <= (_counters[keyHex] ?? 0)) return null;
     _counters[keyHex] = counter;
     final done = rules().decide(RuleClass.estim, keyHex,
             muted: muted,
-            everyone: scope == OthersCommand.scopeEveryone,
             channel: scope == OthersCommand.scopeChannel) ==
         Decision.taken;
     final e = estim();

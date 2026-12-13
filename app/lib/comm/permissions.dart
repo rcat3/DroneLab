@@ -8,7 +8,7 @@ import 'board_protocol.dart';
 import 'capabilities.dart';
 import 'rules.dart';
 
-export 'rules.dart' show Policy, ignoreEveryone, ignoreChannel, ignoreLightPulse, ignoreToys;
+export 'rules.dart' show Policy, ignoreChannel, ignoreLightPulse, ignoreToys;
 
 /// Who may control what of ours, in one place: the rules this app owns
 /// (rules.dart: each class's policy, what it ignores, and who's allowed),
@@ -271,7 +271,7 @@ class Permissions extends ChangeNotifier {
       outcome = 'Done';
     } else {
       outcome = refused(cap, key, name, who,
-          everyone: scope == _scopeEveryone, channel: scope == _scopeChannel, what: what);
+          channel: scope == _scopeChannel, what: what);
     }
     log(LogEntry(DateTime.now(), name, what,
         key: _hex(key),
@@ -286,17 +286,15 @@ class Permissions extends ChangeNotifier {
   /// want of being allowed and they haven't been declined it. Returns why
   /// it wasn't taken, for the log.
   String refused(int cap, List<int> key, String name, String who,
-      {required bool everyone, required bool channel, required String what}) {
+      {required bool channel, required String what}) {
     final feature = capName(cap);
     final hex = _hex(key);
     final listed = rules.people.containsKey(hex);
     rules.note(hex, name);
     if (!listed) rulesChanged();
-    switch (rules.decide(cap, hex, muted: false, everyone: everyone, channel: channel)) {
+    switch (rules.decide(cap, hex, muted: false, channel: channel)) {
       case Decision.off:
         return 'Not done: $feature is off';
-      case Decision.ignoredEveryone:
-        return 'Not done: you ignore commands sent to everyone';
       case Decision.ignoredChannel:
         return 'Not done: you ignore commands sent to a channel';
       case Decision.taken:
