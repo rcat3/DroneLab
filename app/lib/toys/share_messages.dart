@@ -114,6 +114,8 @@ class ShareAccess {
     return ShareAccess(what[1], _read32(what, 2), Standing.values[what[6]], names);
   }
 
+  static List<int> cutName(String s) => _cutName(s);
+
   static List<int> _cutName(String s) {
     var b = utf8.encode(s);
     if (b.length > nameMax) {
@@ -127,10 +129,64 @@ class ShareAccess {
   }
 }
 
+/// A class's state and the access that goes with it, for the same revision, in one message (0x5C): over direct
+/// comms, where each message costs the unit's radio three sends.  The state's flags (bit 0 snapshot, bit 1 echo), the
+/// access's standing and holders (names as in [ShareAccess]), then the state's body unless it's an echo.
+class ShareBoth {
+  static const header = 7;      // op, class, revision (4), flags
+
+  /// [state] and [access] (0x59 and 0x5A messages) as one message in [maxLen] bytes, holders cut to fit; null if they
+  /// aren't a pair or the state's body leaves no room.
+  static Uint8List? combine(Uint8List state, Uint8List access, int maxLen) {
+    final s = ShareState.parse(state), a = ShareAccess.parse(access);
+    if (s == null || a == null || s.cls != a.cls || s.rev != a.rev) return null;
+    final names = <List<int>>[];
+    var size = header + 2 + (s.echo ? 0 : s.body.length);
+    if (size > maxLen) return null;
+    for (final h in a.holders.take(8)) {
+      final n = ShareAccess.cutName(h);
+      if (size + 1 + n.length > maxLen) break;
+      size += 1 + n.length;
+      names.add(n);
+    }
+    return Uint8List.fromList([
+      OthersCommand.shareBoth,
+      s.cls,
+      ..._u32(s.rev),
+      (s.snapshot ? 1 : 0) | (s.echo ? 2 : 0),
+      a.standing.index,
+      names.length,
+      for (final n in names) ...[n.length, ...n],
+      if (!s.echo) ...s.body,
+    ]);
+  }
+
+  /// The two it was made of, from [what]; null if it isn't one.
+  static (ShareState, ShareAccess)? split(Uint8List what) {
+    if (what.length < header + 2 || what[0] != OthersCommand.shareBoth) return null;
+    if (what[header] >= Standing.values.length) return null;
+    final cls = what[1], rev = _read32(what, 2), flags = what[6];
+    final n = what[header + 1];
+    var at = header + 2;
+    final names = <String>[];
+    for (var i = 0; i < n; i++) {
+      if (at >= what.length || at + 1 + what[at] > what.length) return null;
+      names.add(utf8.decode(what.sublist(at + 1, at + 1 + what[at]), allowMalformed: true));
+      at += 1 + what[at];
+    }
+    final echo = flags & 2 != 0;
+    return (
+      ShareState(cls, rev, Uint8List.fromList(echo ? const [] : what.sublist(at)), snapshot: flags & 1 != 0, echo: echo),
+      ShareAccess(cls, rev, Standing.values[what[header]], names)
+    );
+  }
+}
+
 /// [what] as it can go in [maxLen] bytes (a direct command's room): a state that doesn't fit isn't sent (null; the
 /// access that goes with it says where the sender stands), an access names the holders that fit.
 Uint8List? fitting(Uint8List what, int maxLen) {
   if (what.length <= maxLen) return what;
+  if (what.isNotEmpty && what[0] == OthersCommand.shareBoth) return null;
   if (what.isNotEmpty && what[0] == OthersCommand.shareAccess) {
     final a = ShareAccess.parse(what);
     return a?.encode(maxLen: maxLen);

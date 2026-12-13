@@ -895,6 +895,10 @@ class OthersCommand {
   static const shareState = 0x59;
   static const shareAccess = 0x5A;
 
+  /// A state and the access that goes with it, in one message: over direct comms, where each command costs the
+  /// unit's radio 300 ms (made and taken apart by the apps; a unit only passes it up).
+  static const shareBoth = 0x5C;
+
   /// A sender asking the wearer to allow them a class of toys (the class id follows): the wearer's app lists it as a
   /// permission request.
   static const shareRequest = 0x5B;

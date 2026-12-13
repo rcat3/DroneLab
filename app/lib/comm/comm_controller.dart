@@ -3504,15 +3504,42 @@ class CommController extends ChangeNotifier {
       debugPrint('share: no way to reach ${people[personId]?.name ?? personId} (server ${u != null}, direct ${b != null})');
       return;
     }
-    final fit = fitting(what, OthersCommand.whatMax - 1);
+    const room = OthersCommand.whatMax - 1;
+    var fit = fitting(what, room);
+    // A state and the access for the same revision go as one command: each costs the unit's radio 300 ms
+    final isState = what[0] == OthersCommand.shareState, isAccess = what[0] == OthersCommand.shareAccess;
+    if (isState || isAccess) {
+      for (final q in _directShares) {
+        final other = q.what;
+        if (q.person != personId || other.length < 6 || other[1] != what[1]) continue;
+        if (other[0] != (isState ? OthersCommand.shareAccess : OthersCommand.shareState)) continue;
+        if (!_sameBytes(other, 2, what, 2, 4)) continue;
+        final both = isState ? ShareBoth.combine(what, other, room) : ShareBoth.combine(other, what, room);
+        if (both != null) {
+          _directShares.remove(q);
+          fit = both;
+        }
+        break;
+      }
+    }
     if (fit == null) return;
-    // A newer one of the same kind for the same person takes the place of one still waiting, or still unanswered
+    // A newer one of the same kind for the same person takes the place of one still waiting, or still unanswered: a
+    // state, an access and the two together are one kind
+    int kind(Uint8List w) => w[0] == OthersCommand.shareAccess || w[0] == OthersCommand.shareBoth ? OthersCommand.shareState : w[0];
+    final fitKind = kind(fit);
     bool same(String person, Uint8List w) =>
-        person == personId && w[0] == fit[0] && (fit[0] == OthersCommand.shareWatch || w[1] == fit[1]);
+        person == personId && kind(w) == fitKind && (fitKind == OthersCommand.shareWatch || w[1] == fit![1]);
     _directShares.removeWhere((q) => same(q.person, q.what));
     _directUnanswered.removeWhere((q) => same(q.person, q.what));
     _directShares.add((person: personId, what: fit));
     _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
+  }
+
+  static bool _sameBytes(Uint8List a, int ai, Uint8List b, int bi, int n) {
+    for (var i = 0; i < n; i++) {
+      if (a[ai + i] != b[bi + i]) return false;
+    }
+    return true;
   }
 
   /// Sharing messages waiting to go over direct comms, one at a time: the unit that hears them checks each one's
@@ -3548,7 +3575,7 @@ class CommController extends ChangeNotifier {
     final b = directBoard(q.person);
     if (b == null || b.key == null || !boardTakesCommands) return;
     _toDirect(newCommand(OthersCommand.sharing(q.what)).withScope(OthersCommand.scopeOne), to: b);
-    if (q.what[0] == OthersCommand.shareState || q.what[0] == OthersCommand.shareAccess) {
+    if (q.what[0] == OthersCommand.shareState || q.what[0] == OthersCommand.shareAccess || q.what[0] == OthersCommand.shareBoth) {
       final tries = _resendTries.remove(q) ?? 0;
       _directUnanswered.add((person: q.person, what: q.what, due: now + _directAnswerMs, tries: tries));
     }
@@ -3559,7 +3586,7 @@ class CommController extends ChangeNotifier {
   void _directResend(String person, Uint8List what, int tries) {
     final q = (person: person, what: what);
     // Not if a newer one of its kind is waiting
-    if (_directShares.any((w) => w.person == person && w.what[0] == what[0] && w.what[1] == what[1])) return;
+    if (_directShares.any((w) => w.person == person && w.what[1] == what[1] && (w.what[0] == what[0] || w.what[0] == OthersCommand.shareBoth))) return;
     _resendTries[q] = tries;
     _directShares.add(q);
   }
@@ -3738,6 +3765,12 @@ class CommController extends ChangeNotifier {
       case OthersCommand.shareAccess:
         final a = ShareAccess.parse(what);
         if (a != null) _shareViews[hex]?.view.onAccess(a);
+      case OthersCommand.shareBoth:
+        final both = ShareBoth.split(what);
+        if (both != null) {
+          _shareViews[hex]?.view.onState(both.$1);
+          _shareViews[hex]?.view.onAccess(both.$2);
+        }
     }
   }
 

@@ -39,6 +39,7 @@ void main() {
   });
 
   answerTests();
+  bothTests();
 }
 
 void answerTests() {
@@ -80,5 +81,51 @@ void answerTests() {
     await Future<void>.delayed(const Duration(milliseconds: 40));
     expect(watches.length, 1);
     v.dispose();
+  });
+}
+
+void bothTests() {
+  const room = OthersCommand.whatMax - 1;
+
+  test('a state and its access go as one message and come apart as they were', () {
+    final s = ShareState(2, 9, Uint8List.fromList([40, 25, 0x7A, 90]), snapshot: true).encode();
+    final a = ShareAccess(2, 9, Standing.locked, const ['Alice', 'Bob']).encode();
+    final one = ShareBoth.combine(s, a, room)!;
+    expect(one.length, lessThan(s.length + a.length));
+    final (st, ac) = ShareBoth.split(one)!;
+    expect((st.cls, st.rev, st.snapshot, st.echo), (2, 9, true, false));
+    expect(st.body, [40, 25, 0x7A, 90]);
+    expect((ac.cls, ac.rev, ac.standing), (2, 9, Standing.locked));
+    expect(ac.holders, ['Alice', 'Bob']);
+  });
+
+  test('an echo carries no body', () {
+    final s = ShareState(2, 9, Uint8List(0), echo: true).encode();
+    final a = ShareAccess(2, 9, Standing.yours, const []).encode();
+    final (st, ac) = ShareBoth.split(ShareBoth.combine(s, a, room)!)!;
+    expect(st.echo, isTrue);
+    expect(st.body, isEmpty);
+    expect(ac.standing, Standing.yours);
+  });
+
+  test('holders are cut to fit beside a large body, and a body that fills the room is not combined', () {
+    final names = [for (var i = 0; i < 8; i++) 'Holder number $i'];
+    final a = ShareAccess(1, 3, Standing.locked, names).encode();
+    final s = ShareState(1, 3, Uint8List(90)).encode();
+    final one = ShareBoth.combine(s, a, room)!;
+    expect(one.length, lessThanOrEqualTo(room));
+    expect(ShareBoth.split(one)!.$2.holders.length, lessThan(8));
+    expect(ShareBoth.combine(ShareState(1, 3, Uint8List(room)).encode(), a, room), isNull);
+  });
+
+  test('a state and an access of different revisions or classes are not a pair', () {
+    final s = ShareState(1, 3, Uint8List(2)).encode();
+    expect(ShareBoth.combine(s, ShareAccess(1, 4, Standing.free, const []).encode(), room), isNull);
+    expect(ShareBoth.combine(s, ShareAccess(2, 3, Standing.free, const []).encode(), room), isNull);
+  });
+
+  test('a short or broken message is not taken', () {
+    expect(ShareBoth.split(Uint8List.fromList([OthersCommand.shareBoth, 1, 0, 0, 0, 0, 0])), isNull);
+    expect(ShareBoth.split(Uint8List.fromList([OthersCommand.shareBoth, 1, 0, 0, 0, 0, 0, 99, 0])), isNull);
   });
 }
