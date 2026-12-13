@@ -1,6 +1,6 @@
 # Shared control of toys: several senders, one set of toys
 
-**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); phase 4 (channels) built and tested by the user 2026-12-13 (channel STOP no longer pre-empts a turn); 4b (designated commanders and a block flag, cloud channels only; broadcasts no longer carry commands; an unknown channel takes no commands) built 2026-12-13 and tried by the user on the phone against the test server (it works; the unit's `others.c` broadcast drop is not yet flashed or tried); 5 not started.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
+**Status: phases 0, 1 and 2 built and phase 2 tested by the user on a flashed 1.75" and phone (branch `shared-toy-control`, pushed, no PR yet); phase 3 (direct mode) built 2026-12-12 and tuned on hardware by the user 2026-12-13 (see *As tuned*; unpushed); phase 4 (channels) built and tested by the user 2026-12-13 (channel STOP no longer pre-empts a turn); 4b (designated commanders and a block flag, cloud channels only; broadcasts no longer carry commands; an unknown channel takes no commands) built 2026-12-13 and tried by the user on the phone against the test server (it works; the unit's `others.c` broadcast drop is not yet flashed or tried); 5 (user documentation) written 2026-12-13, uncommitted README copy pending the user's look; no release, version bump or tag yet.**  Decided in conversation 2026-12-12; all questions settled except those under *Open*.
 
 ## The problem
 
@@ -156,7 +156,15 @@ A channel can name **commanders**, and then only they may send channel-wide comm
 - **Broadcasts carry no commands any more** (decided with 4b): a command signed for everyone is dropped by the app (`_onPluginData`, `EstimInbox`) and the unit (`others.c`, any kind but texts; the reaction to a broadcast text still goes), Broadcast is gone from the sound picker, and *Ignore broadcasts* is gone (rules bit 0x02 is unused).  **Firmware: `others.c` and `others_page.c`**, comm version unchanged.
 - **Channel details also show** how many of the others offer each kind of control (an icon and a number for Vibe, E-stim, Display, Sounds, ourselves included), and each person (and our own row)'s row has the icons of what they offer in place of the signal bars.
 - **Lessons from the first try**: a registered Mumble name has no password, and a password in the settings is checked before the certificate, so it kept a registered user out; the app now retries once without it (`password_plan.dart`).  A registered user is named by the server whatever name the client asks for.  To make someone a Write holder on the test server: register them from a desktop Mumble as SuperUser, then add them to the `admin` group of the root channel (DroneLab Comms).
-- **Not done**: no automated test for the `CommController` glue (the drop, the log, the permission query); the decision itself and the marker text are tested.  `docs/app/permissions.md` still describes *Ignore broadcasts* (phase 5).
+- **Not done**: no automated test for the `CommController` glue (the drop, the log, the permission query); the decision itself and the marker text are tested.  `docs/app/permissions.md` described *Ignore broadcasts*: fixed in phase 5.
+
+## Phase 5 as written (user docs)
+
+- `docs/app/permissions.md`: Features (no *Ignore broadcasts*, E-stim ignores channel commands to begin with, broadcasts carry no commands), *Taking turns* (modes, how many senders, one rule for all, anyone's STOP, the wearer's STOP and ALLOW, channel commands take no turn), the command log's actions; `permissions_features.png` retaken on the Linux app.
+- `docs/app/control.md`: *Taking turns*, *Watching someone's toys*, *Commands to a channel* (last commanded, commanders, block, unknown = no commands), E-stim over direct, STOP.
+- `docs/app/text.md`: *Channel details* (who can command, offering control, the commander editor for those with Write).
+- `docs/features/comms.md`: making someone a channel admin on a test or own Mumble server.  `toys.md`, `terminal.md`: broadcasts.
+- Not done: the README's toy-control blurb still says "or the whole hive at once" (broadcasts carry no commands now); the new copy waits for the user's OK.  No screenshots of the turn notes, channel pages or the commander editor.
 
 ## Test plan (for the user, once everything is built)
 
@@ -235,6 +243,7 @@ Kept up to date as phases land.  Desktop app: one profile as the wearer, `--prof
 
 ## Open
 
+- Phase 5 leftovers: the README blurb, optional screenshots (turn note on a locked-out page, a channel page's *Last commanded by*, the commander editor in Channel details), then the release (comm v30, app and firmware together, 0.10.7 or later) and the PR; the unit needs the `others.c` / `others_page.c` flash for the broadcast drop.
 - Direct mode (phase 3) is built and tuned on hardware (about 0.6 to 1 s sender to sender); the test plan above is what to repeat after changes.  Not decided: E-stim over a *channel* heard direct (rules count an open direct channel as a channel, not everyone, so it stays ignored by default); that is phase 4.
 - The sender's own control sessions end only by quiet, not when they close the controls.
 - No automated test for the `CommController` glue (watch relay, session notes, request handling).
