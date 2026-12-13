@@ -46,6 +46,8 @@ void main() {
             now = int.parse(w[1]);
           case 'cmd':
             last = arb.admit(cls(w[2]), w[1], w[1], now);
+          case 'channelcmd':
+            last = arb.admit(cls(w[2]), w[1], w[1], now, channel: true);
           case 'stop':
             last = arb.admit(cls(w[2]), w[1], w[1], now, stop: true);
           case 'watch':

@@ -174,9 +174,10 @@ void turns_set_rules(turns_t *t, const turns_rules_t *r);
 /* Ends turns that have run out. */
 void turns_expire(turns_t *t, uint32_t now);
 
-/* A command for [cls] from [key], already allowed by the rules; [stop] is a STOP. */
+/* A command for [cls] from [key], already allowed by the rules; [stop] is a STOP. One to a whole [channel] never
+ * takes a turn: it plays if the sender holds one or a turn is free, and not if others hold them all. */
 turns_verdict_t turns_admit(turns_t *t, uint8_t cls, const uint8_t key[TURNS_KEY_LEN], const char *name,
-                            uint32_t now, bool stop);
+                            uint32_t now, bool stop, bool channel);
 
 /* [key] has a page open for these classes, until TURNS_GRACE_MS from now or the next keepalive;
  * and has left (all its pages). */

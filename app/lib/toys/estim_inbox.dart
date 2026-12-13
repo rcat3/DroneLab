@@ -45,7 +45,8 @@ class EstimInbox {
     final e = estim();
     if (done && e != null && e.rejects(what)) return false;   // the wearer stopped: not until they allow it
     if (done && arbiter != null) {
-      final v = arbiter!.admit(Capabilities.estim, keyHex, name, now!(), stop: what[0] == OthersCommand.estimStop);
+      final v = arbiter!.admit(Capabilities.estim, keyHex, name, now!(), stop: what[0] == OthersCommand.estimStop,
+          channel: scope == OthersCommand.scopeChannel);
       if (v == Verdict.locked) return false;     // someone else has the turn
     }
     if (done && (e?.apply(what) ?? false)) onApplied?.call(keyHex, what);

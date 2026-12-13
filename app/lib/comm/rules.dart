@@ -32,6 +32,11 @@ class RuleClass {
 
   /// Where a class starts, before it's been set.
   static Policy defaultPolicy(int cls) => cls == estim ? Policy.off : Policy.ask;
+
+  /// What a class ignores before it's been set: E-stim takes nothing sent to a whole channel or to everyone (opt in),
+  /// and HiveSight shows no light pulse.
+  static int defaultIgnore(int cls) =>
+      cls == estim ? ignoreEveryone | ignoreChannel : (cls == hiveSight ? ignoreLightPulse : 0);
 }
 
 /// Who a class is taken from (RULES_OFF, RULES_ASK, RULES_ANYONE).
@@ -120,7 +125,7 @@ class HiveRules {
 
   ClassRule rule(int cls) => classes.putIfAbsent(
     cls,
-    () => ClassRule(RuleClass.defaultPolicy(cls), cls == RuleClass.hiveSight ? ignoreLightPulse : 0),
+    () => ClassRule(RuleClass.defaultPolicy(cls), RuleClass.defaultIgnore(cls)),
   );
   Policy policy(int cls) => rule(cls).policy;
 
@@ -319,15 +324,15 @@ class HiveRules {
 
   /// Whether a command for [cls] from [keyHex] is taken, as every host
   /// decides it: and if not, why. [everyone] is that it came to everyone
-  /// who can hear them (or to the open direct channel), [channel] that it
-  /// came to a whole channel.
+  /// who can hear them, [channel] that it came to a whole channel (the
+  /// open direct channel is one).
   Decision decide(int cls, String keyHex,
       {required bool muted, required bool everyone, required bool channel}) {
     final r = rule(cls);
     if (muted) return Decision.muted;
     if (r.policy == Policy.off) return Decision.off;
     if (everyone && r.ignore & ignoreEveryone != 0) return Decision.ignoredEveryone;
-    if (channel && !everyone && r.ignore & ignoreChannel != 0) return Decision.ignoredChannel;
+    if (channel && r.ignore & ignoreChannel != 0) return Decision.ignoredChannel;
     if (_open(cls) || (people[keyHex]?.allowed.contains(cls) ?? false)) return Decision.taken;
     return Decision.notAllowed;
   }

@@ -91,6 +91,16 @@ void main() {
     expect(inbox.take('aa', 3, OthersCommand.scopeOne, set(50, 50)), true);
   });
 
+  test('E-stim ignores broadcasts and channel commands to begin with, and opting in takes them', () {
+    rules.rule(RuleClass.estim).policy = Policy.ask;
+    allow('aa');
+    expect(inbox.take('aa', 1, OthersCommand.scopeEveryone, set(50, 50)), false);
+    expect(inbox.take('aa', 2, OthersCommand.scopeChannel, set(50, 50)), false);
+    rules.rule(RuleClass.estim).ignore = 0;
+    expect(inbox.take('aa', 3, OthersCommand.scopeChannel, set(50, 50)), true);
+    expect(rules.rule(RuleClass.vibe).ignore, 0, reason: 'only E-stim starts that way');
+  });
+
   test('a stop from someone allowed stops it at once', () {
     rules.rule(RuleClass.estim).policy = Policy.ask;
     allow('aa');

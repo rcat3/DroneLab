@@ -597,14 +597,13 @@ bool others_owner(uint8_t key[OTHERS_KEY_LEN], uint8_t sig[OTHERS_SIG_LEN])
 
 /* ----- Taking them ----- */
 
-/* Whether the rules let [key] send [which] (an others_kind_t) to this board, as [via] and for [scope]: the kind
+/* Whether the rules let [key] send [which] (an others_kind_t) to this board, for [scope]: the kind
  * isn't off, they're not muted, the kind doesn't ignore what it came as, and they're allowed it. [say] is set if
  * it's only for want of being allowed. */
-static bool permitted(int which, const uint8_t *key, uint8_t scope, comm_transport_t via, bool *say)
+static bool permitted(int which, const uint8_t *key, uint8_t scope, bool *say)
 {
-    // To everyone nearby, if it's to the channel in the open direct group
-    bool open = via == COMM_TALK_DIRECT && !settings_get()->direct_keyed;
-    bool everyone = scope == OTHERS_SCOPE_EVERYONE || (scope == OTHERS_SCOPE_CHANNEL && open);
+    // The open direct group's channel is a channel like any other, not everyone
+    bool everyone = scope == OTHERS_SCOPE_EVERYONE;
     uint8_t cls = others_class((others_kind_t)which);
     uint8_t options = rules_ignoring(cls);
     bool ignored = is_muted(key) || (everyone && (options & OTHERS_IGNORE_EVERYONE))
@@ -673,7 +672,7 @@ static void share_command(comm_transport_t via, const char *from, const uint8_t 
         if (ci >= 0)
         {
             answers |= (uint8_t)(1u << ci);     // this unit's classes: E-stim is the phone's
-            if (permitted(k, key, scope, via, NULL))
+            if (permitted(k, key, scope, NULL))
             {
                 allowed |= (uint8_t)(1u << ci);
             }
@@ -760,7 +759,7 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
                                                    : COMM_HEARD_DISPLAY;
     bool say = false;
     uint8_t cls = others_class((others_kind_t)which);
-    bool done = permitted(which, key, scope, via, &say);
+    bool done = permitted(which, key, scope, &say);
     if (say)
     {
         printf("others: %s commands from %s (%s), not allowed\n",
@@ -776,7 +775,8 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
             printf("others: a command from %s is ignored, the wearer has stopped\n", from);
             done = false;
         }
-        else if (turns_admit(turns, cls, key, from, rcat_hal_millis(), stop) == TURNS_LOCKED)
+        else if (turns_admit(turns, cls, key, from, rcat_hal_millis(), stop,
+                                  scope == OTHERS_SCOPE_CHANNEL) == TURNS_LOCKED)
         {
             printf("others: %s is not in control of %s now\n", from,
                    which == OTHERS_VIBE ? "Vibe" : which == OTHERS_SOUNDS ? "Sounds" : "Display");

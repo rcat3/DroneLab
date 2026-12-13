@@ -77,11 +77,11 @@ void s_yields(int on)
     T.yields = on != 0;
 }
 
-int s_cmd(const char *who, int cls, int stop, uint32_t now)
+int s_cmd(const char *who, int cls, int stop, int channel, uint32_t now)
 {
     uint8_t key[TURNS_KEY_LEN];
     key_of(who, key);
-    return turns_admit(&T, (uint8_t)cls, key, who, now, stop != 0);
+    return turns_admit(&T, (uint8_t)cls, key, who, now, stop != 0, channel != 0);
 }
 
 void s_arb_watch(const char *who, const uint8_t *classes, int n, uint32_t now)
