@@ -128,8 +128,8 @@ def run_case(lib, case) -> str | None:
             lib.s_yields(1 if w[1] == "on" else 0)
         elif op == "at":
             now = int(w[1])
-        elif op in ("cmd", "stop", "channelcmd"):
-            last = VERDICT[lib.s_cmd(w[1].encode(), CLASSES[w[2]], 1 if op == "stop" else 0, 1 if op == "channelcmd" else 0, now)]
+        elif op in ("cmd", "stop", "channelcmd", "channelstop"):
+            last = VERDICT[lib.s_cmd(w[1].encode(), CLASSES[w[2]], 1 if op in ("stop", "channelstop") else 0, 1 if op in ("channelcmd", "channelstop") else 0, now)]
         elif op == "watch":
             cl = [CLASSES[n] for n in w[2:]]
             lib.s_arb_watch(w[1].encode(), buf(bytes(cl)), len(cl), now)
