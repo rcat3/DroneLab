@@ -70,7 +70,9 @@ class ChannelRulesNote extends StatelessWidget {
     // "you" last, as "Alice, Bob (you)"
     final others = names.where((n) => n != 'you').toList();
     final list = [...others, if (names.contains('you')) '(you)'].join(', ').replaceFirst(', (you)', ' (you)');
-    final text = r.blocked
+    final text = r.unknown
+        ? "This channel's settings aren't known yet, so it takes no commands"
+        : r.blocked
         ? 'This channel takes no commands sent to it'
         : may
             ? 'In charge here: $list'
