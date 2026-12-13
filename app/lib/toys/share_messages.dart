@@ -17,6 +17,9 @@ class ShareWatch {
 
   static const watchEvery = Duration(seconds: 30);
 
+  /// Over direct comms, where a state that was lost is only made up by the next watch.
+  static const watchEveryDirect = Duration(seconds: 10);
+
   Uint8List encode() => Uint8List.fromList([
         OthersCommand.shareWatch,
         have.length,

@@ -28,6 +28,7 @@ class ShareView extends ChangeNotifier {
     required this.wearerKey,
     required this.send,
     this.sendRequest,
+    this.every,
     this.classes = const [Capabilities.vibe, Capabilities.estim, Capabilities.display, Capabilities.sounds],
   });
 
@@ -37,6 +38,10 @@ class ShareView extends ChangeNotifier {
 
   /// Puts a watch on its way to the wearer.
   final void Function(ShareWatch w) send;
+
+  /// How often to say we're watching, as it is now (shorter over direct comms, which loses more): checked every few
+  /// seconds. Null: every [ShareWatch.watchEvery].
+  final Duration Function()? every;
 
   /// Puts a request for permission on its way to the wearer.
   final void Function(ShareRequest r)? sendRequest;
@@ -73,10 +78,23 @@ class ShareView extends ChangeNotifier {
   /// Begin watching: now, and every [ShareWatch.watchEvery].
   void start({bool keepalive = true}) {
     _sendWatch();
-    if (keepalive) _timer = Timer.periodic(ShareWatch.watchEvery, (_) => _sendWatch());
+    if (!keepalive) return;
+    final e = every;
+    _timer = e == null
+        ? Timer.periodic(ShareWatch.watchEvery, (_) => _sendWatch())
+        : Timer.periodic(const Duration(seconds: 5), (_) {
+            if (DateTime.now().difference(_watchedAt) >= e()) _sendWatch();
+          });
   }
 
-  void _sendWatch() => send(ShareWatch({for (final c in classes) c: of(c).have}));
+  DateTime _watchedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _sendWatch() {
+    _watchedAt = DateTime.now();
+    _send();
+  }
+
+  void _send() => send(ShareWatch({for (final c in classes) c: of(c).have}));
 
   /// The page is closed: leave.
   @override
