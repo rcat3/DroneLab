@@ -450,6 +450,10 @@ class MumbleClient {
     _send(_permissionQuery, (ProtoWriter()..int_(1, channel)).toBytes());
   }
 
+  /// Whether a long description is still being fetched: what we have of it isn't all of it.
+  bool descriptionPending(int channel) =>
+      _descriptionHashes.containsKey(channel) && !channelDescriptions.containsKey(channel);
+
   /// Whether the server lets us change [channel] (as far as it's said).
   bool canWrite(int channel) => (channelPermissions[channel] ?? 0) & permissionWrite != 0;
 

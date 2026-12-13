@@ -19,6 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/arbiter.dart';
 import '../toys/channel_state.dart';
+import 'channel_rules.dart';
 import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
@@ -3281,6 +3282,59 @@ class CommController extends ChangeNotifier {
   List<int> _serverChannelContext(MumbleClient m) =>
       OthersCommand.contextServerChannel(_unhex(m.fingerprint ?? ''), m.myChannel);
 
+  // ----- Who may command a server channel (HiveMind Control, phase 4b) -----
+
+  /// The rules of the server channel we're in, from its description: open if it isn't known or can't be read.
+  ChannelRules get serverChannelRules {
+    final m = mumble;
+    return m == null ? ChannelRules.open : ChannelRules.parse(m.channelDescriptions[m.myChannel]);
+  }
+
+  /// Whether we may send commands to the whole server channel we're in.
+  bool get mayCommandServerChannel {
+    final r = serverChannelRules;
+    final me = identity;
+    return me == null ? r.isOpen : r.allows(me.id);
+  }
+
+  /// Whether the server lets us change the channel's description, and so who may command it.
+  bool get canEditServerChannelRules {
+    final m = mumble;
+    return m != null && _serverUp && m.canWrite(m.myChannel);
+  }
+
+  /// Make the channel's rules these, in its description (the server says no if we may not, see [MumbleClient.denied]).
+  /// Returns false if we couldn't try: its description isn't all here yet.
+  bool setServerChannelRules(ChannelRules rules) {
+    final m = mumble;
+    if (m == null || !_serverUp || m.descriptionPending(m.myChannel)) return false;
+    m.setChannelDescription(m.myChannel, rules.applyTo(m.channelDescriptions[m.myChannel]));
+    return true;
+  }
+
+  int _permissionsAsked = -1;
+  final Map<String, int> _dropLogged = {};
+
+  /// Whether a command to the whole channel is taken: not from someone the channel's rules keep out. One dropped is
+  /// logged (a line for each sender and reason in 10 s, not one for each step of a slider) and is no request.
+  bool _channelTakes(MumbleClient m, ReadCommand cmd, String name) {
+    const at = OthersCommand.headerLength;
+    if (cmd.body.length <= at || !OthersCommand.isChannelCommand(cmd.body[at])) return true;
+    final rules = ChannelRules.parse(m.channelDescriptions[m.myChannel]);
+    if (rules.allows(Identity.idOf(cmd.key))) return true;
+    final why = rules.blocked
+        ? 'Not done: this channel takes no commands sent to it'
+        : "Not done: only this channel's commanders can send to it";
+    final hex = _hexOf(cmd.key);
+    final now = _nowMs();
+    if (now - (_dropLogged['$hex:${rules.blocked}'] ?? 0) > 10000) {
+      _dropLogged['$hex:${rules.blocked}'] = now;
+      permissions.log(LogEntry(DateTime.now(), name, describeCommand(Uint8List.sublistView(cmd.body, at), mine: false),
+          key: hex, via: 'Cloud', scope: 'To the channel', outcome: why));
+    }
+    return false;
+  }
+
   /// A command from someone on the server: checked, then on to the board,
   /// which decides whether to do it.
   void _onPluginData(MumbleClient m, MumblePluginData d) {
@@ -3331,6 +3385,7 @@ class CommController extends ChangeNotifier {
       }
       // A broadcast is for texts (and their reactions): it carries no command
       if (cmd.scope == OthersCommand.scopeEveryone) return;
+      if (cmd.scope == OthersCommand.scopeChannel && !_channelTakes(m, cmd, u.name)) return;
       if (cmd.body.length > at && (cmd.body[at] == OthersCommand.estimStop || cmd.body[at] == OthersCommand.estimSet)) {
         _estimCommand(u.name, cmd);
         return;
@@ -4274,6 +4329,11 @@ class CommController extends ChangeNotifier {
     if (c.kind == ConversationKind.everyone && command.what.isNotEmpty && command.what[0] != OthersCommand.reaction) {
       return false;
     }
+    // A server channel that doesn't have us among its commanders, or takes no commands: nothing is sent to it
+    if (c.kind == ConversationKind.server && command.what.isNotEmpty &&
+        OthersCommand.isChannelCommand(command.what[0]) && !mayCommandServerChannel) {
+      return false;
+    }
     final cmd = command.withScope(_scopeOf(c));
     final m = mumble;
     var sent = false;
@@ -5047,6 +5107,13 @@ class CommController extends ChangeNotifier {
   void _onMumbleChanged(MumbleClient m) {
     if (m != mumble) return;
     if (m.state != MumbleState.connected) _channelTried = false;
+    // What we may do in the channel we're in (the server says it as we join, and when it changes)
+    if (m.state != MumbleState.connected) {
+      _permissionsAsked = -1;
+    } else if (m.mySession != null && m.users[m.mySession] != null && m.myChannel != _permissionsAsked) {
+      _permissionsAsked = m.myChannel;
+      m.queryPermissions(m.myChannel);
+    }
     _joinPickedChannel(m);
     _announce(m);
     _advertiseCaps(m);
