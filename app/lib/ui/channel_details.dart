@@ -246,8 +246,7 @@ class _OfferCounts extends StatelessWidget {
       ),
       const Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Text('How many here, you too, let people control each: Vibe, E-stim, Display, Sounds. '
-            'Some only the people they allow.',
+        child: Text('Total count of channel members offering control of each toy class.',
             style: TextStyle(color: Kc.muted, fontSize: 13)),
       ),
     ]);
