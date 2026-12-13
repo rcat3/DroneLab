@@ -27,7 +27,7 @@ class _Push {
 }
 
 class ShareHost {
-  ShareHost(this.arbiter, {required this.send, required this.clock});
+  ShareHost(this.arbiter, {required this.send, required this.clock, this.pushGap});
 
   final Arbiter arbiter;
 
@@ -39,6 +39,10 @@ class ShareHost {
   static const classes = [Capabilities.vibe, Capabilities.estim, Capabilities.display, Capabilities.sounds];
 
   static const pushEvery = 1000;
+
+  /// How long to leave between pushes to one watcher, if not [pushEvery]: longer for those reached over a way with
+  /// less room.
+  final int Function(String handle)? pushGap;
 
   final Map<int, int> _rev = {for (final c in classes) c: 1};
   final Map<int, Uint8List> _body = {for (final c in classes) c: Uint8List(0)};
@@ -145,7 +149,7 @@ class ShareHost {
     for (final w in _watchers.values) {
       if (w.dirty.isEmpty) continue;
       final last = w.lastSend;
-      if (last != null && now - last < pushEvery) continue;
+      if (last != null && now - last < (pushGap?.call(w.handle) ?? pushEvery)) continue;
       w.lastSend = now;
       for (final e in w.dirty.entries) {
         final c = e.key;

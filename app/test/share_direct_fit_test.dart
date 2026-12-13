@@ -60,7 +60,8 @@ void answerTests() {
         wearerKey: 'ab',
         send: watches.add,
         classes: const [1],
-        answerAfter: () => const Duration(milliseconds: 20));
+        answerAfter: () => const Duration(milliseconds: 20),
+        answerGap: Duration.zero);
     v.start(keepalive: false);
     expect(watches.length, 1);
     v.onState(ShareState(1, 4, Uint8List(4)));
