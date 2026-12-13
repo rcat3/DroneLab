@@ -51,6 +51,8 @@ Cloud mode needs one [Mumble](https://www.mumble.info) server for the whole hive
 
 Whichever you use, everyone needs its **address**, its **port** (64738, unless it says otherwise) and its **password**, if it has one.  The server should be Mumble 1.4 or newer for the app's *Terminal* and *Control* tabs.  Channels are made from Mumble on a computer, logged in as the server's *SuperUser*.
 
+To let someone besides the SuperUser manage a channel, including naming who may [command it](../app/control.md#commands-to-a-channel) from the app's channel details, make them an admin: log in as the *SuperUser* in Mumble on a computer and **register** them (they need to be connected: right-click them, *Register*), then, in the root channel's *Edit* ‣ *Groups*, add them to the **admin** group.  The app asks the server what each person may do, so it shows the editor only to those it lets write to the channel.  The group of a channel below the root gives its admins the same for that channel alone.
+
 ## On the display
 
 | ![The status screen](../images/screens/comm_status.png) | ![HiveMind Setup](../images/screens/comm_setup.png) |
