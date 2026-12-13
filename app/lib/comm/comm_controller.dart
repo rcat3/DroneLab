@@ -3600,7 +3600,9 @@ class CommController extends ChangeNotifier {
       case OthersCommand.shareRequest:
         // The sender's button: listed as a request, as a command that wasn't allowed would be
         final r = ShareRequest.parse(what);
-        if (r == null || (r.cls != Capabilities.estim && r.cls != Capabilities.vibe)) return;
+        if (r == null || !const [Capabilities.estim, Capabilities.vibe, Capabilities.display, Capabilities.sounds].contains(r.cls)) {
+          return;
+        }
         permissions.refused(r.cls, cmd.key, name, who.id,
             everyone: false, channel: false, what: 'Asked for permission to control your toys');
       case OthersCommand.shareState:

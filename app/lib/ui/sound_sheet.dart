@@ -10,6 +10,7 @@ import '../comm/conversations.dart';
 import '../comm/recorder.dart';
 import '../comm/sent_sounds.dart';
 import 'capabilities_ui.dart' show canControl;
+import 'turn_note.dart';
 import 'people.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -26,14 +27,16 @@ Future<void> showSoundSheet(BuildContext context, CommController comm, Conversat
   var visualizer = 0;       // the style to show on their display, 0 for none
   var sending = false;
   comm.loadRecordings();
+  // Where we stand with their turn rules, while the sheet is open
+  final share = c.kind == ConversationKind.person ? comm.watchShared(CommController.personOf(c)) : null;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     builder: (sheet) => ListenableBuilder(
-      listenable: comm,
+      listenable: Listenable.merge([comm, ?share]),
       builder: (sheet, _) => StatefulBuilder(
         builder: (sheet, setState) {
-          final canSend = comm.canSendPhoto(c);
+          final canSend = comm.canSendPhoto(c) && !(share?.locked(Capabilities.sounds) ?? false);
           const longest = Duration(milliseconds: soundMaxMs);
 
           Future<void> pickFile() async {
@@ -133,6 +136,7 @@ Future<void> showSoundSheet(BuildContext context, CommController comm, Conversat
                     'if allowed by their permissions.  It plays once, at their volume, for 10 seconds at most, '
                     'and is kept on their unit.  Sounds can only be sent via the cloud server.',
                     style: const TextStyle(color: Kc.muted, fontSize: 13)),
+                TurnNote(view: share, cls: Capabilities.sounds, audience: c.audience),
                 const SizedBox(height: 8),
                 Flexible(
                   child: ListView(shrinkWrap: true, children: [
@@ -210,7 +214,9 @@ Future<void> showSoundSheet(BuildContext context, CommController comm, Conversat
         },
       ),
     ),
-  );
+  ).whenComplete(() {
+    if (share != null) comm.unwatchShared(share);
+  });
 }
 
 /// Send one of our recordings to play from someone's speaker, from the
