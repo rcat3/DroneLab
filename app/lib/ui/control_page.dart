@@ -397,10 +397,13 @@ class _ToysPageState extends State<ToysPage> {
 
   /// Who's in control, or that it's free or stopped, or that we aren't allowed yet, for the class shown.
   Widget _turnNote() => _channel
-      ? ChannelNote(
-          states: comm.channelStates,
-          channelKey: widget.target!.key,
-          cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe)
+      ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          ChannelRulesNote(comm: comm, conversation: widget.target!),
+          ChannelNote(
+              states: comm.channelStates,
+              channelKey: widget.target!.key,
+              cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe),
+        ])
       : TurnNote(
           view: _share,
           cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe,
@@ -842,7 +845,10 @@ class _ToysPageState extends State<ToysPage> {
     return ListenableBuilder(
       listenable: Listenable.merge([comm, comm.patterns, _estim, ?_share, if (_channel) comm.channelStates, if (_own) ...[comm.phoneToys, ?comm.phoneEstim]]),
       builder: (context, _) {
-        final canSend = _own || comm.isOnline(widget.target!);
+        final reachable = _own || comm.isOnline(widget.target!);
+        // A server channel whose commanders don't include us, or that takes no commands: nothing to send
+        final ruled = _channel && widget.target!.kind == ConversationKind.server && !comm.mayCommandServerChannel;
+        final canSend = reachable && !ruled;
         final caps = _caps;
         const small = TextStyle(color: Kc.muted, fontSize: 13);
         return Scaffold(
@@ -865,7 +871,7 @@ class _ToysPageState extends State<ToysPage> {
                     ),
                     if (_own && _class == _ToyClass.estim && !_boxReady)
                       _boxNotReady()
-                    else if (!canSend)
+                    else if (!reachable)
                       const Padding(
                         padding: EdgeInsets.only(bottom: 4),
                         child: Text("They can't be reached just now", style: small),

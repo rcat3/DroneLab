@@ -10,6 +10,7 @@ import '../comm/conversations.dart';
 import '../comm/recorder.dart';
 import '../comm/sent_sounds.dart';
 import 'capabilities_ui.dart' show canControl;
+import 'channel_note.dart';
 import 'turn_note.dart';
 import 'people.dart';
 import 'theme.dart';
@@ -36,7 +37,8 @@ Future<void> showSoundSheet(BuildContext context, CommController comm, Conversat
       listenable: Listenable.merge([comm, ?share]),
       builder: (sheet, _) => StatefulBuilder(
         builder: (sheet, setState) {
-          final canSend = comm.canSendPhoto(c) && !(share?.locked(Capabilities.sounds) ?? false);
+          final ruled = comm.commandsBlocked(c);
+          final canSend = comm.canSendPhoto(c) && !ruled && !(share?.locked(Capabilities.sounds) ?? false);
           const longest = Duration(milliseconds: soundMaxMs);
 
           Future<void> pickFile() async {
@@ -137,6 +139,7 @@ Future<void> showSoundSheet(BuildContext context, CommController comm, Conversat
                     'and is kept on their unit.  Sounds can only be sent via the cloud server.',
                     style: const TextStyle(color: Kc.muted, fontSize: 13)),
                 TurnNote(view: share, cls: Capabilities.sounds, audience: c.audience),
+                ChannelRulesNote(comm: comm, conversation: c),
                 const SizedBox(height: 8),
                 Flexible(
                   child: ListView(shrinkWrap: true, children: [
@@ -194,7 +197,7 @@ Future<void> showSoundSheet(BuildContext context, CommController comm, Conversat
                 ]),
                 Row(children: [
                   Expanded(
-                    child: Text(problem ?? (canSend ? '' : 'Not on the server just now'),
+                    child: Text(problem ?? (canSend || ruled ? '' : 'Not on the server just now'),
                         style: TextStyle(color: problem != null ? Kc.softRed : Kc.muted, fontSize: 13)),
                   ),
                   sending
@@ -308,7 +311,11 @@ Future<void> showSendRecording(BuildContext context, CommController comm, Record
               else
                 Flexible(
                   child: ListView(shrinkWrap: true, children: [
-                    target(channel, icon: Icons.forum_outlined, title: channel.title, subtitle: 'Everyone in the channel'),
+                    target(channel,
+                        icon: Icons.forum_outlined,
+                        title: channel.title,
+                        subtitle: comm.commandsBlocked(channel) ? 'Not allowed to send to this channel' : 'Everyone in the channel',
+                        enabled: !comm.commandsBlocked(channel)),
                     for (final p in people)
                       if (comm.capabilitiesOf(user: p.user, board: p.board) case final caps)
                         target(comm.personConversation(p.id),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../comm/capabilities.dart';
+import '../comm/comm_controller.dart';
+import '../comm/conversations.dart';
 import '../toys/channel_state.dart';
 import 'theme.dart';
 
@@ -46,6 +48,40 @@ class ChannelNote extends StatelessWidget {
             child: Text("People's E-stim ignores commands sent to a whole channel unless they've turned that on.",
                 style: small),
           ),
+      ]),
+    );
+  }
+}
+
+/// Who may command a server channel, when it isn't open to anyone in it: the commanders, or that it takes no
+/// commands. Nothing for an open channel, a direct group or one person.
+class ChannelRulesNote extends StatelessWidget {
+  final CommController comm;
+  final Conversation conversation;
+  const ChannelRulesNote({super.key, required this.comm, required this.conversation});
+
+  @override
+  Widget build(BuildContext context) {
+    if (conversation.kind != ConversationKind.server) return const SizedBox.shrink();
+    final r = comm.serverChannelRules;
+    if (r.isOpen) return const SizedBox.shrink();
+    final may = comm.mayCommandServerChannel;
+    final names = [for (final c in r.commanders) comm.commanderName(c)];
+    // "you" last, as "Alice, Bob (you)"
+    final others = names.where((n) => n != 'you').toList();
+    final list = [...others, if (names.contains('you')) '(you)'].join(', ').replaceFirst(', (you)', ' (you)');
+    final text = r.blocked
+        ? 'This channel takes no commands sent to it'
+        : may
+            ? 'In charge here: $list'
+            : 'Only ${others.length > 1 ? '${others.take(others.length - 1).join(', ')} and ${others.last}' : others.first} can command this channel';
+    return Padding(
+      key: const ValueKey('channel-rules-note'),
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(may ? Icons.shield_outlined : Icons.block_rounded, size: 18, color: may ? Kc.muted : Kc.warn),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: TextStyle(fontWeight: FontWeight.w600, color: may ? Kc.text : Kc.warn))),
       ]),
     );
   }
