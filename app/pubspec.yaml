@@ -35,7 +35,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   bluez: ^0.9.0         # Linux: pairing with the board (linux_pairing.dart)
-  dbus: ^0.8.0
+  dbus: ^0.8.1
   ffi: ^2.1.0           # desktop: sound out (native/audio_out.c)
   universal_ble: ^3.3.0
   opus_codec: ^3.0.5
