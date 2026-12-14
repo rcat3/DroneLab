@@ -211,6 +211,14 @@ void others_from_phone_estim(const uint8_t *msg, size_t len);
  * as they are. From the UI loop. */
 void others_lease(uint32_t seconds);
 
+/* The toys take no one's commands while a HiveSight session is on (the
+ * phone's hold, from the UI loop): a Vibe command from anyone else, from
+ * the server or direct comms, is not done and is told to the phone as
+ * such, a STOP too (it comes from people with no eyes on the wearer). The
+ * wearer's own buttons (others_stop_by_wearer), others_run_own and a
+ * Guide's through the phone are the session's, and go on. */
+void others_lock_toys(bool on);
+
 /* How a command came over direct comms: the broadcast it came in (the
  * sending board's counter for it, the same in a copy another board passed
  * on), how strong (dBm, from the last board it came from), how many times
