@@ -8,6 +8,7 @@ import 'package:dronelab/comm/comm_controller.dart';
 import 'package:dronelab/comm/hivesight_guide.dart';
 import 'package:dronelab/comm/hivesight_toys.dart';
 import 'package:dronelab/comm/hivesight_vessel_toys.dart';
+import 'package:dronelab/ui/hivesight_button.dart' show joinEstimLine, joinVibeLine;
 import 'package:dronelab/comm/rules.dart';
 import 'package:dronelab/toys/estim_calibration.dart';
 import 'package:dronelab/toys/estim_generator.dart';
@@ -232,6 +233,50 @@ void main() {
     toys.dispose();
     tick(100);
     expect(estim.active, true);
+  });
+
+  group('the join dialog', () {
+    test('nothing is said when there is nothing to use', () {
+      expect(JoinToys.of(comm, guide).any, false, reason: 'E-stim is off and no toys are connected');
+    });
+
+    test('E-stim is listed once it is on or the box is there, with the reason it cannot be used', () async {
+      final r = comm.permissions.rules;
+      r.rule(RuleClass.estim).policy = Policy.ask;
+      expect(JoinToys.of(comm, guide).estim, 'not allowed');
+      r.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
+      expect(JoinToys.of(comm, guide).estim, 'no box');
+      estim.calibrate(const EstimCalibration(min: 10, max: 60), const EstimCalibration(min: 10, max: 40));
+      await estim.find(window: const Duration(seconds: 2));
+      tick(500);
+      final t = JoinToys.of(comm, guide);
+      expect((t.estim, t.usable, t.vibe), ('', true, null));
+      r.rule(RuleClass.hiveSight).ignore |= ignoreToys;
+      expect(JoinToys.of(comm, guide).estim, 'ignored');
+      expect(JoinToys.of(comm, guide).usable, false);
+    });
+
+    test('every reason has words that say what to change', () {
+      for (final why in ['', 'ignored', 'off', 'not allowed', 'no box', 'calibrating', 'not calibrated', 'stopped']) {
+        expect(joinEstimLine(why, 'Sam'), isNotEmpty);
+      }
+      expect(joinEstimLine('', 'Sam'), allOf(contains('Sam is on your E-stim list'), contains('STOP')));
+      expect(joinEstimLine('not allowed', 'Sam'), contains('Permissions → E-stim'));
+      expect(joinVibeLine('not allowed', 'Sam'), contains('Permissions → Vibe'));
+    });
+
+    test('joining without toys: nothing the Guide sends is taken, and nothing is saved', () async {
+      await ready();
+      final t = VesselToys(comm, guide, channel, estim: true, toysOff: true, estimLease: lease);
+      addTearDown(t.dispose);
+      expect(t.estimPermission, (false, 'ignored'));
+      expect(t.permission, (false, 'ignored'));
+      send(t, set());
+      tick(500);
+      expect(estim.engine!.levelA, 0);
+      expect(comm.permissions.rules.rule(RuleClass.hiveSight).ignore & ignoreToys, 0);
+      send(t, OthersCommand.stopEstim()); // a STOP still applies
+    });
   });
 
   group("the Guide's side", () {
