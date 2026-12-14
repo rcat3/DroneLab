@@ -416,7 +416,8 @@
  *      E-stim offered by the phone (0x24) is said in the direct hello's
  *      caps; 0x5C, a state and its access in one, is passed up too
  *  31  0x1F's second byte 2: voice held and the toys take no one's commands
- *      (a HiveSight session), a Vibe STOP from others too */
+ *      (a HiveSight session): Vibe (a STOP too), Display and Sounds commands from
+ *      others are refused, and nothing is offered in the direct hello */
 #define COMM_VERSION            31
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */

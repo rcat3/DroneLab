@@ -597,7 +597,7 @@ bool others_owner(uint8_t key[OTHERS_KEY_LEN], uint8_t sig[OTHERS_SIG_LEN])
 
 /* ----- Taking them ----- */
 
-static volatile bool toys_locked;   // a HiveSight session is on (others_lock_toys)
+static volatile bool toys_locked;   // a HiveSight session is on (others_lock_toys): Vibe, Display and Sounds
 
 /* Whether the rules let [key] send [which] (an others_kind_t) to this board, for [scope]: the kind
  * isn't off, they're not muted, the kind doesn't ignore what it came as, and they're allowed it. [say] is set if
@@ -772,7 +772,7 @@ static void receive(comm_transport_t via, const char *from, const uint8_t *cmd, 
                which == OTHERS_VIBE ? "Vibe" : which == OTHERS_SOUNDS ? "Sounds" : "Display",
                from, via == COMM_TALK_DIRECT ? "direct" : "server");
     }
-    if (done && which == OTHERS_VIBE && toys_locked)
+    if (done && toys_locked)    // Vibe, Display and Sounds: nothing from others breaks into a session
     {
         printf("others: a command from %s is ignored, in a HiveSight session\n", from);
         done = false;
@@ -1235,6 +1235,10 @@ size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX])
                                                     [OTHERS_SOUNDS] = OTHERS_CAP_SOUNDS };
     size_t at = 1;
     out[0] = 0;
+    if (toys_locked)
+    {
+        return at;      // a session is on: nothing is offered to others (the phone's E-stim too)
+    }
     uint32_t until = __atomic_load_n(&estim_until, __ATOMIC_RELAXED);
     if (until != 0 && (int32_t)(until - rcat_hal_millis()) > 0)
     {
