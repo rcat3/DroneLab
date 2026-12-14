@@ -126,7 +126,7 @@ class GuideToys {
     send(v, c.what);
   }
 
-  /// Both stops, the toys' and the box's (either stops every class on their phone), and both again a moment later.
+  /// Both stops, the toys' and the box's (each stops only its own class on their phone), and both again a moment later.
   void _stopTwice(GuideVessel v) {
     _stopAgain.remove(v.id)?.cancel();
     send(v, OthersCommand.stopAll().what);

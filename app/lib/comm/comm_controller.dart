@@ -2931,11 +2931,15 @@ class CommController extends ChangeNotifier {
   /// Bumped at every STOP and allow: a screen with levels of its own sets them to 0 then.
   int stopEpoch = 0;
 
+  /// How many times the wearer has pressed STOP (not allowed): a HiveSight recording that is playing pauses on each.
+  int wearerStops = 0;
+
   /// The wearer's STOP, from the screen, the unit's button or a controller: every toy stops, and commands from
   /// others don't play until [allowCommands].
   void stopEverything() => _stopEverything(true);
 
   void _stopEverything(bool tellUnit) {
+    wearerStops++;
     phoneToys.stopByWearer();
     phoneEstim?.stopByWearer();
     // A unit stops too and keeps commands out until allowed (it asked the phone to, if it was the unit's STOP)

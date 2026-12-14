@@ -473,9 +473,19 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   // Toys go to our unit as this author's, under the Vibe permissions, with the unit's lease
   final toys = withToys ? VesselToys(comm, r.authorHex, _channel, estim: true) : null;
   final facts = VesselFacts(comm, _channel, toys);
+  // The wearer's STOP (screen, unit or controller button) stops every toy and also pauses the recording
+  var stopsSeen = comm.wearerStops;
+  void onWearerStop() {
+    if (comm.wearerStops == stopsSeen) return;
+    stopsSeen = comm.wearerStops;
+    _channel.invokeMethod<void>('pauseNow').catchError((_) {});
+  }
+
+  comm.addListener(onWearerStop);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':
+        comm.removeListener(onWearerStop);
         toys?.dispose();
         facts.dispose();
         comm.setVesselView(false);
