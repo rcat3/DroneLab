@@ -21,7 +21,7 @@ the signature and the timeline's hash each time it opens one, and every
 file's hash once, at import.
 
 `features` is what the Vessel lists before playing: `words`, `light_pulse`
-(and later `toys`, `voice`, `video`). A recording that sets `photic.on` has
+(and later `toys`, `estim`, `voice`, `video`).  `estim` is a feature of its own: an E-stim cue adds `estim` and not `toys`, so the player can ask about the box separately. A recording that sets `photic.on` has
 `light_pulse`.
 
 `requires` (optional, absent means nothing) lists what a player must be able to do to play the
@@ -75,6 +75,17 @@ event. `events` are sorted by `t` (seconds):
   The player asks first ("Use my toys", off to begin with), needs Vibe not off and "Ignore
   toys" off, and checking it allows the author on Vibe. Whatever's playing stops at the end
   and when the viewer is left.
+- `toys {v}` with `v` starting 0x51 (set: levelA, levelB, MK-312 preset, effect; 5 bytes, levels 0 to 100) or 0x50
+  (stop, 1 byte) drives the wearer's E-stim box. The sender validates the lengths and levels
+  (`recording.is_estim_cue`), `authoring.estim_command` makes them from `estim {a,b,preset,effect}` and
+  `estim_stop: true`, and `toys_left_on` warns if one is left running at the end. Dart has `isEstimCue`,
+  `ToyKind.estim`, and the same checks. A Vibe stop (0x40) stops only the vibrating toys; 0x50 stops only the box.
+  The player's "Use my toys" grants Vibe only if the recording uses Vibe, and never the E-stim list: the play dialog
+  has its own E-stim line (`joinEstimLine`), and `VesselToys(estim: true)` applies the same permission as a live
+  Guide. Kotlin `Player` keeps the box's 6 s phone-side lease up by re-sending the playing 0x51 every 2 s
+  (`estimHold`, `estimTick`), `catchUp` skips 0x5x so a seek, resume or jump never restarts the box, and a cut jump
+  sends a zero set first. While the wearer's STOP stands (`viewStopped`) no cue plays, and the STOP pauses the
+  player (`CommController.wearerStops` -> `pauseNow`). The fixture is `estim.hivesight` in `make_test_recordings.py`.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
 A still picture's cue can carry `motion: {"from": {zoom, x, y}, "to": {zoom, x, y}}`: how it is framed when it appears and when
@@ -284,7 +295,13 @@ Toys clips are made as a channel list (`ToyCue`, `lib/comm/hivesight_toy_cue.dar
 V1 to V6, and optionally one of the built-in patterns with its speed, or one from the app's pattern library (favorites
 first). A custom pattern is a set by hash (`ToyCue.hash`) with the pattern's parts (0x45 cues, `ToyParts.cuesFor`) just
 before it at the same time, as a recording made live has them; `ToyParts.tidy` runs after each edit. The preview lists
-where each channel has been left, and never sends anything: the Vessel's own permissions decide what is done on playback.
+E-stim clips (`ClipKind.estim`) write a 0x51 at the start; at the end a zero set (which lets down on the wearer's
+ramp) or the set of the longer clip it was inside. Level A/B, preset (MK-312 modes from `estim_presets.json`) and
+effect are in the inspector; there are no fades, and the preview doesn't play E-stim. The lane only shows once it has a clip.
+Story facts `vibe_count`, `estim_count`, `has_vibe`, `has_estim` come from `VesselToys.vibeCount/estimCount` (what
+this Guide, or a recording's author, could use now), through `VesselFacts`, Kotlin `Vars` and the sender's `story.py`;
+a recording played without "Use my toys" reports 0.
+The preview lists where each channel has been left, and never sends anything: the Vessel's own permissions decide what is done on playback.
 
 Not done: a Left/Right/Both eye switch in the preview, previews while scrubbing for the made-up sounds, headset playback
 of tagged effect cues checked on a real Vessel, use on a tablet.
