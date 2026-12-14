@@ -75,12 +75,17 @@ What a condition can look at:
 | `name` | The Vessel's name (missing if they haven't one) |
 | `toy_count` | How many toys are connected |
 | `toy_level` | The toys' present level (missing if none) |
+| `vibe_count` | How many Vibe toys this Guide (or the recording's author) could use right now |
+| `estim_count` | 1 if the E-stim box could be used right now, else 0 |
+| `has_vibe`, `has_estim` | True when the matching count is above 0, so `has_estim` or `not has_estim` reads well in a condition |
 | `battery`, `charging` | The phone's battery percent, and whether it is charging |
 | `hour`, `minute`, `weekday` | The time of day, and the day (1 is Monday) |
 | `session_s` | Seconds since the session began |
 | `elapsed`, `remaining` | Seconds played and left of the recording |
 | your own variables | See below |
 | `visits.<scene>` | How many times that scene has been entered |
+
+The toy counts mean *could be used now*: connected, switched on in Permissions, allowed for this Guide or author, not ignored (*Ignore toys*, *Join without toys*) and not stopped by the wearer's STOP.  A recording played without *Use my toys* sees 0.  `toy_count` still counts every connected toy.  `{{vibe_count}}` and `{{estim_count}}` work in words too.
 
 The phone's facts are read when the cue is reached, and the Guide never sees them: they stay on the Vessel's phone.
 
