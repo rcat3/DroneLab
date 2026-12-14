@@ -127,7 +127,7 @@ void main() {
     comm.permissions.rules.rule(RuleClass.hiveSight).ignore |= ignoreToys;
     comm.notifyListeners();
     expect(types(), {'vibe': 0, 'estim': 0}, reason: 'Ignore toys');
-    // a recording (no live Guide) and a view with no toy handling have none
+    // a view with E-stim off (or joined without toys) has none
     comm.permissions.rules.rule(RuleClass.hiveSight).ignore = 0;
     final rec = make(live: false);
     expect(rec.estimCount, 0);
@@ -182,7 +182,7 @@ void main() {
     expect(estim.engine!.levelA, 0, reason: "the wearer's STOP holds in a session too");
   });
 
-  test('a recording (no live Guide) cannot drive the box', () async {
+  test('with E-stim switched off for the view, the box is left alone', () async {
     await ready();
     toys = make(live: false);
     send(toys, set());

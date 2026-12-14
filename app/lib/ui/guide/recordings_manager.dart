@@ -620,6 +620,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
       if (r.features.contains('music') || r.features.contains('voice')) 'sound',
       if (r.features.contains('words')) 'words',
       if (r.features.contains('toys')) 'toys',
+      if (r.features.contains('estim')) 'E-stim',
       if (r.features.contains('light_pulse')) 'light pulse',
     ];
     return Card(

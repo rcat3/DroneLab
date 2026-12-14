@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:dronelab/comm/hivesight_recording_writer.dart' show recordingFeatures;
+import 'package:dronelab/comm/hivesight_toy_cue.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:dronelab/comm/hivesight_clips.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
@@ -76,5 +80,36 @@ void main() {
     expect(d.problems({}), ['Cue 4: media/a.mp4 isn\'t in the recording']);
     d.events[0]['path'] = 'voice.mute';
     expect(d.problems({'media/a.mp4'}).single, contains("can't be set"));
+  });
+
+  group('E-stim cues', () {
+    String b64(List<int> b) => base64Encode(b);
+    Map<String, dynamic> cue(List<int> b) => {'t': 1, 'type': 'toys', 'v': b64(b)};
+
+    test('a set and a stop are E-stim, with a feature of their own apart from Vibe toys', () {
+      expect(isEstimCue(cue([0x51, 30, 20, 118, 128])), true);
+      expect(isEstimCue(cue([0x50])), true);
+      expect(isEstimCue(cue([0x41, 3, 8, 8, 100, 0, 0, 0])), false);
+      expect(isEstimCue({'type': 'words', 'v': 'x'}), false);
+      expect(recordingFeatures({'events': [cue([0x51, 30, 20, 118, 128])]}), {'estim'});
+      expect(recordingFeatures({'events': [cue([0x41, 3, 8, 8, 100, 0, 0, 0]), cue([0x50])]}), {'toys', 'estim'});
+    });
+
+    test('a badly formed one is a problem', () {
+      TimelineDoc doc(List<int> b) => TimelineDoc.parse(jsonEncode({'format': 1, 'start': {}, 'events': [cue(b)]}));
+      expect(doc([0x51, 30, 20, 118, 128]).problems({}), isEmpty);
+      expect(doc([0x50]).problems({}), isEmpty);
+      expect(doc([0x51, 101, 0, 0, 128]).problems({}).single, contains('E-stim'));
+      expect(doc([0x51, 30]).problems({}).single, contains('E-stim'));
+      expect(doc([0x50, 1]).problems({}).single, contains('E-stim'));
+    });
+
+    test('the cue list says what one does, and the clip model keeps it as it is', () {
+      expect(ToyCue.parse(b64([0x51, 30, 20, 118, 128])).summary, 'E-stim: A 30%, B 20%');
+      expect(ToyCue.parse(b64([0x50])).summary, 'E-stim stops');
+      final d = TimelineDoc.parse(jsonEncode({'format': 1, 'start': {}, 'events': [cue([0x51, 30, 20, 118, 128]), {'t': 4, 'type': 'end'}]}));
+      final back = ClipDoc.fromTimeline(d).toTimeline();
+      expect(back.events.where((e) => e['type'] == 'toys').single['v'], b64([0x51, 30, 20, 118, 128]));
+    });
   });
 }

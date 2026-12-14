@@ -13,7 +13,7 @@ import '../comm/hivesight_vessel_facts.dart' show VesselFacts;
 import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
-import 'hivesight_button.dart' show hiveSightSupported, offerHiveSightQuiet;
+import 'hivesight_button.dart' show hiveSightSupported, joinEstimLine, offerHiveSightQuiet;
 import 'hivesight_get_recording.dart' show scanForRecording;
 import 'hivesight_settings_page.dart';
 import 'hivesight_share_dialog.dart';
@@ -315,6 +315,7 @@ String _uses(Recording r) {
     if (r.features.contains('voice')) 'voice',
     if (r.features.contains('music')) 'music',
     if (r.features.contains('toys')) 'toys',
+    if (r.features.contains('estim')) 'E-stim',
     if (r.usesLightPulse) 'light pulse',
   ];
   return u.isEmpty ? 'settings only' : u.join(', ');
@@ -334,12 +335,20 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   final allowed = rules.allows(r.authorHex, RuleClass.hiveSight);
   final pulseOk = r.usesLightPulse && rules.rule(RuleClass.hiveSight).ignore & ignoreLightPulse == 0;
   if (!context.mounted) return null;
-  final usesToys = r.features.contains('toys');
+  final usesVibe = r.features.contains('toys');
+  final usesEstim = r.features.contains('estim');
+  final usesToys = usesVibe || usesEstim;
   final toysIgnored = rules.rule(RuleClass.hiveSight).ignore & ignoreToys != 0;
   final vibeOff = rules.policy(RuleClass.vibe) == Policy.off;
-  final toysPossible = usesToys && !toysIgnored && !vibeOff;
-  // Ticked to begin with for an author already allowed on Vibe (anyone who's been given it before)
-  var withToys = toysPossible && rules.allows(r.authorHex, RuleClass.vibe);
+  final estimOff = rules.policy(RuleClass.estim) == Policy.off;
+  final vibePossible = usesVibe && !toysIgnored && !vibeOff;
+  final estimPossible = usesEstim && !toysIgnored && !estimOff;
+  final toysPossible = vibePossible || estimPossible;
+  // Why the box would or wouldn't play it: the same reasons as in a live session (E-stim is never granted by ticking)
+  final estimWhy = VesselToys.estimWhy(rules, r.authorHex, comm.phoneEstim).$2;
+  // Ticked to begin with for an author already allowed on what it uses (anyone who's been given it before)
+  var withToys = (vibePossible && rules.allows(r.authorHex, RuleClass.vibe)) ||
+      (estimPossible && rules.allows(r.authorHex, RuleClass.estim));
   // null: cancel; otherwise whether the light pulse is shown
   final choice = await showDialog<bool>(
     context: context,
@@ -390,7 +399,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
                   onChanged: (v) => setState(() => withToys = v ?? false),
                   title: const Text('Use my toys'),
                   subtitle: Text(
-                    'It drives toys on your unit. Ticking this allows $author on Vibe in Setup → Permissions. '
+                    '${vibePossible ? 'It drives toys on your unit. Ticking this allows $author on Vibe in Setup → Permissions. ' : ''}'
                     'Whatever it has playing stops when it ends or you leave.',
                   ),
                 )
@@ -398,9 +407,22 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
                 Text(
                   toysIgnored
                       ? 'It uses toys, but "Ignore toys" is on in Setup → Permissions → HiveSight, so they won\'t play.'
-                      : 'It uses toys, but Vibe is set to Nobody in Setup → Permissions, so they won\'t play.',
+                      : usesVibe
+                      ? 'It uses toys, but Vibe is set to Nobody in Setup → Permissions, so they won\'t play.'
+                      : 'It uses your E-stim box, but E-stim is set to Nobody in Setup → Permissions, so it won\'t play.',
                   style: const TextStyle(color: Kc.muted),
                 ),
+              if (usesEstim && !toysIgnored) ...[
+                const SizedBox(height: 4),
+                const Text('E-stim', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(
+                  estimWhy == ''
+                      ? 'It runs your E-stim box if you tick Use my toys: $author is on your E-stim list. Your own maximum '
+                          'and ramp limit still apply, and STOP stops it.'
+                      : '${joinEstimLine(estimWhy, author)} It will not run your E-stim box.',
+                  style: TextStyle(color: estimWhy == '' ? Kc.warn : Kc.muted),
+                ),
+              ],
             ],
             const SizedBox(height: 8),
             const Text('Long-press for the controls, which include leaving.', style: TextStyle(color: Kc.muted)),
@@ -445,11 +467,11 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   if (!await offerHiveSightQuiet(context)) return null;
   if (!allowed) await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.hiveSight});
   withToys = withToys && toysPossible;
-  if (withToys && !rules.allows(r.authorHex, RuleClass.vibe)) {
+  if (withToys && vibePossible && !rules.allows(r.authorHex, RuleClass.vibe)) {
     await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.vibe});
   }
   // Toys go to our unit as this author's, under the Vibe permissions, with the unit's lease
-  final toys = withToys ? VesselToys(comm, r.authorHex, _channel) : null;
+  final toys = withToys ? VesselToys(comm, r.authorHex, _channel, estim: true) : null;
   final facts = VesselFacts(comm, _channel, toys);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {

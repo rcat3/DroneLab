@@ -14,7 +14,8 @@
 /// removed, the session ending and the link to the Guide dropping all stop
 /// them at once as well (hivesight/HiveSightActivity.kt).
 ///
-/// E-stim (0x50 stop, 0x51 set) is only taken in a live session ([estim]), under
+/// E-stim (0x50 stop, 0x51 set) is only taken when [estim] is on (a live session, or a recording the wearer ticked
+/// "Use my toys" for; the player keeps the lease up there), under
 /// the E-stim class's rules: not off, the Guide on the wearer's list by key, the
 /// box connected and calibrated, and no STOP of the wearer's standing. It goes
 /// straight to the box (PhoneEstim.apply), so the wearer's calibration, maximum
@@ -45,7 +46,8 @@ class VesselToys {
     _report();
   }
 
-  /// Whether the Guide may drive the E-stim box: a live session, not a recording.
+  /// Whether the box may be driven at all here. The source says it again every couple of seconds while it plays:
+  /// the Guide live, the recording's player otherwise.
   final bool estim;
 
   /// The wearer chose to join without toys (the join dialog): for this session only, nothing saved.
