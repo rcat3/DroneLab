@@ -17,7 +17,7 @@ MAX_DEPTH = 16                       # a story can't call itself deeper than thi
 TRANSITION_EFFECTS = ("cut", "fade", "dissolve", "scene")  # "scene": the picture cue's own; sound_s / toys_s alone
 TRANSITION_MAX_S = 60.0
 ACTION_KINDS = ("goto", "gosub", "return", "loop", "end", "stop", "continue")
-FACT_NAMES = ("name", "toy_count", "toy_level", "battery", "charging", "hour", "minute", "weekday",
+FACT_NAMES = ("name", "toy_count", "vibe_count", "estim_count", "has_vibe", "has_estim", "toy_level", "battery", "charging", "hour", "minute", "weekday",
               "session_s", "elapsed", "remaining")
 # A choice put to the viewer (the cue's `ask` block): the icons an option can show, the layouts and the defaults
 STORY_ICONS = ("yes", "no", "left", "right", "up", "down", "door", "heart", "star", "stop", "play", "question")

@@ -59,7 +59,9 @@ People are known by their identity, not their name: their app signs each command
 *HIVESIGHT* is about who may **guide you** in [HiveSight](../hivesight/README.md), not about commands to your unit, so it's kept on the phone.  Its *NOBODY*, *ALLOWED* and *ANYONE* mean the same as the others: *ALLOWED* lets in only the Guides, and the authors of recordings, you've switched on, and the first time one invites you, or you play their recording, the app asks.  Two switches below it hold whatever you've allowed:
 
 - **Ignore light pulses**: never show the flashing light pulse in a session or a recording, whoever guides you.
-- **Ignore toys**: never let a Guide or a recording use your toys, even if you've allowed them on *VIBE*.
+- **Ignore toys**: never let a Guide or a recording use your toys (Vibe or E-stim), even if you've allowed them on *VIBE* or *E-STIM*.
+
+While a HiveSight view is open, your toys answer only your Guide: commands from other people over HiveMind are not played, and are refused in the conversation, until the view closes.  A Guide can only run your E-stim box if you've put them on your *E-STIM* list.  Your own STOP stops everything and keeps the Guide out until you allow commands again.
 
 <img src="../images/app/permissions_hivesight.png" width="300" alt="The HIVESIGHT feature: Nobody, Allowed or Anyone, Ignore light pulses and Ignore toys, and each person with a switch">
 

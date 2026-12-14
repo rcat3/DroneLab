@@ -18,7 +18,7 @@ In the **Session** panel, *Start a session*.  Then:
 
 A session stays open for 12 hours, shown beside it ("Open until...").  The *Vessels* tab lists who's joined, with how their connection is doing (frames a second, bit rate, lost packets and delay), their battery, and whether they allow the light pulse, and removes anyone.  **End** closes the session for everyone.  The Vessel has the last word: they can always leave, whatever you do.
 
-Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.
+Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.  Before the view opens a Vessel is also told what you could do with their toys, and can join without them, so a Vessel's toys can be unavailable for one session only.
 
 ## Playing 360° pictures and videos live
 
@@ -77,6 +77,12 @@ Your voice goes to the Vessel through the effect you pick, made on your computer
 ## Toys
 
 The Vessel's toys run through their display unit, nearby and on, or, with no unit, from their phone, under the permissions they've set.  Pick a Vessel in the Toys panel, then a level per channel or a pattern with a speed.  Toys stop when the session ends, the Vessel leaves, or the link drops, and **STOP TOYS** stops every Vessel's at once.  See [Toys](../features/toys.md) for the channels.
+
+**E-stim.**  If the Vessel has an E-stim box, the Toys panel has an *E-stim* section for it: two levels (A and B), a preset, an effect, and STOP.  The levels are a *share* of what the Vessel accepts, never a strength: 100 % is the most they've set for themselves, and it climbs at their own ramp limit.  The same rules apply as for a preset sent in HiveMind: E-stim is off until the Vessel turns it on, *Anyone* only means they're asked, and you have to be on their E-stim list.  When the section is greyed out it says why (the box isn't connected, they haven't set their limits, you aren't on their list...).  While you hold a level above zero the app sends it again every couple of seconds, and if you go quiet for a few seconds (the sender stops, the link drops, you leave) the box stops by itself.
+
+**STOP.**  *STOP* in a Vessel's Toys section stops one kind of toy: Vibe's stops the vibrating toys, E-stim's stops the box.  **STOP TOYS** stops both, for every Vessel.  When the *Vessel* presses their own STOP, everything stops, a recording they're playing pauses, and you can't start anything again until they allow commands.
+
+**Only you.**  While a HiveSight view is open, nobody else's HiveMind commands play on that Vessel's toys, and HiveMind Control is paused until the view closes.
 
 ## Recording what you do
 

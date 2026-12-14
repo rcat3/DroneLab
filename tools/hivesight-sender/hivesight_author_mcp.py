@@ -280,10 +280,14 @@ def reference(o: Options) -> str:
         "audio_stop {track: music, fade_s} fades the music out; audio_ctl {track: music, paused | seek}.",
         "A video's own sound plays with it, at mix.media_vol.",
         "- toys: vibration for the person's toys, V1..V6 at levels 0..20, e.g. {t, type: toys, levels: [8, 8]} or "
-        "{levels: {\"V2\": 12}, pattern: \"Wave\", speed: 100}, and {stop: true} to stop all. Patterns: "
+        "{levels: {\"V2\": 12}, pattern: \"Wave\", speed: 100}, and {stop: true} to stop the vibrating toys (the E-stim box has its own estim_stop). Patterns: "
         + ", ".join(authoring.BUILTIN_PATTERNS) + " (speed 25..300 %; a level is how high the pattern goes). A set names the "
         "channels it drives; channels it doesn't name keep what they had. Always end with a stop. The person must agree before "
         "the toys play, and their own limits apply.",
+        "- toys, E-stim: {t, type: toys, estim: {a: 0..100, b: 0..100, preset: \"waves\" (a name or MK-312 mode number; leave out to keep "
+        "the one playing), effect: 0..255}} and {estim_stop: true}. Levels are a share of what the wearer accepts: their own maximum, ramp "
+        "limit and STOP still apply, and it only plays for a Vessel who ticked \"Use my toys\" AND has the author on their E-stim list "
+        "with the box connected and calibrated; otherwise it silently does nothing. Always end with an estim_stop. A Vibe stop leaves the box alone and the wearer's own STOP stops everything and pauses the recording.",
         "- end {t}: the recording is over.",
         "",
         "## Media (pictures, videos, sound)",
@@ -353,7 +357,7 @@ def reference(o: Options) -> str:
         "Cues that only run the story (set_var, jump, choice) never run again when a jump brings a scene's earlier state up.",
         "- Conditions: `toy_count >= 2 and battery > 20`, `visits.intro == 0`, `not charging`, `name contains \"a\"`; and, or, not "
         "(&&, ||, !), == != < <= > >= contains, parentheses, numbers, \"text\", true false null. Facts: " + ", ".join(storymod.FACT_NAMES)
-        + " (weekday 1 is Monday; battery and toy_level are missing when unknown); the story's own variables; `visits.<scene>` "
+        + " (weekday 1 is Monday; battery and toy_level are missing when unknown; vibe_count / estim_count / has_vibe / has_estim say what the Guide could drive on the wearer's phone now: connected and allowed, estim_count is 0 or 1, and a recording played without \"Use my toys\" has none); the story's own variables; `visits.<scene>` "
         "(how many times it was entered). A missing value fails every comparison except != and == null; text ignores case.",
         "- Variables are declared with their starting values (new_story / set_story `vars`); a name may not be a fact or start with "
         "`visits`. A loop's `count` is how many times the exit is reached before `then`. A call may nest up to 16 deep.",

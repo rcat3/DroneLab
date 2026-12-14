@@ -654,6 +654,11 @@ class HiveSightActivity : Activity() {
         @Volatile var toysState: String? = null
         @Volatile private var current: HiveSightActivity? = null
 
+        /** Pauses the recording that is playing, if one is (the wearer pressed STOP). */
+        fun pauseNow() {
+            current?.let { a -> a.runOnUiThread { if (!a.paused) a.togglePlayback() } }
+        }
+
         fun sendToysState(json: String) {
             toysState = json
             current?.takeIf { it::control.isInitialized }?.control?.sendToysState(json)

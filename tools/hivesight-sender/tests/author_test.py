@@ -119,6 +119,26 @@ def run(check):
     d2 = Draft("toys", opts(toys=False))
     check("author: toys can be switched off", "switched off" in (raises(d2.add_events, [{"t": 1, "type": "toys", "levels": [5]}]) or ""), "")
 
+    # ---- E-stim cues: 0x51 set / 0x50 stop, with a consent of their own (feature `estim`, not `toys`)
+    ec = authoring.estim_command
+    check("author: an E-stim set is 0x51 a b preset effect, a stop 0x50",
+          base64.b64decode(ec({"estim": {"a": 30, "b": 20, "preset": "waves"}})) == bytes([0x51, 30, 20, 118, 128])
+          and base64.b64decode(ec({"estim_stop": True})) == b"\x50", "")
+    for what, cue, word in [
+        ("an E-stim level over 100", {"t": 1, "type": "toys", "estim": {"a": 101, "b": 0}}, "0 to 100"),
+        ("an E-stim preset name", {"t": 1, "type": "toys", "estim": {"a": 1, "b": 1, "preset": "zap"}}, "preset"),
+        ("an E-stim field", {"t": 1, "type": "toys", "estim": {"a": 1, "x": 1}}, "estim"),
+    ]:
+        e = raises(Draft("e", opts()).add_events, [cue])
+        check(f"author: {what} is refused with the reason", bool(e) and word in e, e)
+    de = Draft("e", opts())
+    de.add_events([{"t": 1, "type": "toys", "estim": {"a": 40, "b": 40}}, {"t": 5, "type": "toys", "estim_stop": True}, {"t": 6, "type": "end"}])
+    sm = de.summary()
+    check("author: E-stim has its own feature and no Vibe `toys`", "estim" in sm["features"] and "toys" not in sm["features"], sm["features"])
+    de.add_events([{"t": 7, "type": "toys", "estim": {"a": 40, "b": 0}}])
+    check("author: an E-stim set left playing is warned about", any("toys are left running" in w for w in de.summary()["warnings"]), de.summary())
+    check("author: the cue list says what an E-stim cue does", authoring.toy_summary(ec({"estim": {"a": 30, "b": 20}}))["kind"] == "estim", "")
+
     # ---- the light pulse: off unless allowed, then held to 3 Hz
     d3 = Draft("p", opts())
     check("author: photic is refused by default, in cues and in the start state",

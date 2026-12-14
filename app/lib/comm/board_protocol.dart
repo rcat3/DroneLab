@@ -69,6 +69,7 @@ const commVersionTurns = 29;      // taking turns decided on the unit (0x21 to 0
 const commVersionButtonStop = 28; // the talk button as E-stim's STOP: it doesn't talk (0x18 flag 8), and says it's down (0x18 flag 2)
 const commVersionShots = 27;     // the SD card's screenshots: GET /api/shots, GET /api/shot, POST /api/shots?del=
 const commVersionDryRecord = 26; // recording the microphone dry (0x0A flag 8), for the HiveSight Guide's own effects
+const commVersionToyLock = 31;   // 0x1F with 2: the toys take no one's commands (a HiveSight session)
 const commVersionHold = 26;      // HiveMind voice held (0x1F): the unit doesn't talk, direct comms stay up
 const commVersionLease = 25;     // a lease on the toys (0x1E): they stop if it lapses, for HiveSight
 const commVersionStorage = 24;   // pictures and sounds saved to the unit's SD card (0x1D), GET and POST /api/storage
@@ -620,8 +621,10 @@ Uint8List recordMessage(bool on, {int? preset, bool beep = false, bool speakerOn
 /// HiveMind voice held, for a HiveSight session (commVersion 26): the board
 /// doesn't talk (its button, voice mode, screen or the phone's talk), on the
 /// server or direct comms, but a recording (the Guide's dry microphone) goes
-/// on, and direct comms stay up. Let go when the phone goes.
-Uint8List holdMessage(bool on) => Uint8List.fromList([_msgHold, on ? 1 : 0]);
+/// on, and direct comms stay up. Let go when the phone goes. With [toysLocked]
+/// (commVersion 31) the toys take no one's commands either, except a STOP.
+Uint8List holdMessage(bool on, {bool toysLocked = false}) =>
+    Uint8List.fromList([_msgHold, !on ? 0 : toysLocked ? 2 : 1]);
 
 /// A lease on the board's toys (commVersion 25): they all stop if it isn't
 /// given again within [seconds], as they do if the phone or the link to it

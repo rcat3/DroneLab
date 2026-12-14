@@ -34,6 +34,7 @@ Color clipColor(ClipKind k) => switch (k) {
   ClipKind.music => const Color(0xFF7E57C2),
   ClipKind.voice => const Color(0xFFAD4FA0),
   ClipKind.toys => const Color(0xFFC2185B),
+  ClipKind.estim => const Color(0xFFD84315),
 };
 
 IconData clipIcon(ClipKind k) => switch (k) {
@@ -44,6 +45,7 @@ IconData clipIcon(ClipKind k) => switch (k) {
   ClipKind.music => Icons.music_note,
   ClipKind.voice => Icons.mic_none,
   ClipKind.toys => Icons.vibration,
+  ClipKind.estim => Icons.bolt,
 };
 
 /// What a clip shows behind its label: frames along a video, a still picture repeated, or the shape of a sound.

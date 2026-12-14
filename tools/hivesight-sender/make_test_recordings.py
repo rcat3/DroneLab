@@ -12,6 +12,7 @@ person every time you make them). Three recordings:
   colors       the simplest test: solid red, green, blue, with and without setting the picture level
   pictures     colours, a still and a short video (test pattern), through cuts and fades
   toys         vibration on V1 in steps, with words (a unit with a toy on V1 needed)
+  estim        the E-stim box at 10 % then 20 % of your maximum, then stopped (the Test Author must be on your E-stim list)
   story        branching: a choice on the toys connected, a marker jump, a loop and two ends
   story-tour   every story action and a transition of each kind, on colour pictures (no media), ends 'plain' or 'with toys'
   ask-tour     choices put to the viewer: look at an option (a row, a stack, icons only, four at once) to pick it; needs a phone in a viewer
@@ -156,6 +157,22 @@ def toys():
           {"t": 8.0, "type": "toys", "v": vibe(10)},
           word(9.0, 0, "More", size=0.14),
           {"t": 13.0, "type": "toys", "v": STOP_TOYS},
+          word(14.0, 0, "And rest", size=0.14),
+          {"t": 18.0, "type": "end"}]
+    return {"start": {}, "events": ev}
+
+
+def estim():
+    """E-stim at low shares of the wearer's own range: 0x51 set (levelA, levelB, preset 118 waves, effect), 0x50 stop."""
+    import base64
+    def sets(a, b):
+        return base64.b64encode(bytes([0x51, a, b, 118, 128])).decode()
+    ev = [{"t": 0.0, "type": "set", "path": "fx.fade", "value": 1.0},
+          word(1.0, 0, "Gently", size=0.14),
+          {"t": 3.0, "type": "toys", "v": sets(10, 10)},
+          {"t": 8.0, "type": "toys", "v": sets(20, 20)},
+          word(9.0, 0, "A little more", size=0.14),
+          {"t": 13.0, "type": "toys", "v": "UA=="},      # 0x50
           word(14.0, 0, "And rest", size=0.14),
           {"t": 18.0, "type": "end"}]
     return {"start": {}, "events": ev}
@@ -405,6 +422,12 @@ def main():
     m = recording.build(p, title="Toys", author=TEST_AUTHOR, author_name="Test Author", timeline=toys(),
                         description="Vibration on V1 at a low level, then higher, then stopped, with words. Needs a unit with a "
                                     "toy mapped to V1, and your OK to use your toys.", origin="script")
+    print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features'])}")
+    p = out / "estim.hivesight"
+    m = recording.build(p, title="E-stim", author=TEST_AUTHOR, author_name="Test Author", timeline=estim(),
+                        description="Your E-stim box at 10 % then 20 % of your own maximum, then stopped, with words. Needs the "
+                                    "box connected and calibrated, Test Author on your E-stim list, and your OK to use your toys.",
+                        origin="script")
     print(f"{p}: {m['length_s']:.0f} s, uses {', '.join(m['features'])}")
     graph, scenes = story()
     p = out / "story.hivesight"

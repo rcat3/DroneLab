@@ -132,6 +132,7 @@
 #define MSG_PICTURE         0x1A    // both ways: a picture for the screen, in pieces, and the ack
 #define MSG_SENT_SOUND      0x1B    // both ways: a sound for the speaker, in pieces, and the ack, as a picture's
 #define MSG_HOLD            0x1F    // from the phone: HiveMind voice held (1) or not (0), for HiveSight
+#define HOLD_TOYS           2       //   held, and Vibe, Display and Sounds take no one's commands (COMM_VERSION 31)
 #define MSG_TOY_LEASE       0x1E    // from the phone: stop the toys if this isn't sent again within these seconds (0: no lease)
 #define MSG_STORAGE         0x1D    // both ways: a picture or sound to save to the SD card, in pieces, and the ack
 #define STORAGE_ABORT       0x08    // in 0x1D: give up on the file, deleting what's there of it
@@ -1647,6 +1648,7 @@ static void forget_phone(void)
     storage_save_abort();   // and a file for the card
     phone_talk = false;     // so a phone that's gone doesn't leave it talking
     held = false;           // nor held quiet
+    others_lock_toys(false);    // nor the toys locked
     phone_mic = false;      // and the board's own mic talks again
     phone_mic_sending = false;
     button_stop = false;    // and its talk button talks
@@ -2353,7 +2355,8 @@ void comm_poll(uint32_t now_ms)
         else if (msg[0] == MSG_HOLD && len >= 2)
         {
             held = msg[1] != 0;
-            printf("comm: HiveMind voice %s\n", held ? "held" : "let go");
+            others_lock_toys(msg[1] == HOLD_TOYS);
+            printf("comm: HiveMind voice %s%s\n", held ? "held" : "let go", msg[1] == HOLD_TOYS ? ", toys locked" : "");
         }
         else if (msg[0] == MSG_TOY_LEASE && len >= 2)
         {

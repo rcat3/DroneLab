@@ -325,7 +325,8 @@ void main() {
   test('every kind of clip gets at least one track, and words tracks are layers', () {
     final c = ClipDoc.fromTimeline(_d([]));
     for (final k in ClipKind.values) {
-      expect(c.tracksOf(k), isNotEmpty, reason: '$k');
+      // the box's lane appears once something is on it (or when it is added)
+      expect(c.tracksOf(k), k == ClipKind.estim ? isEmpty : isNotEmpty, reason: '$k');
     }
     expect(c.toTimeline().events.map((e) => e['type']), ['end']); // there is always an end
   });

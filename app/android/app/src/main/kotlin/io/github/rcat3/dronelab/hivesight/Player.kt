@@ -135,9 +135,31 @@ class Player(
 
     /** Sends a toys command (base64) to the app, noting what it says. */
     private fun sendToys(v: String) {
-        runCatching { Base64.decode(v, Base64.DEFAULT) }.getOrNull()?.let { toyState.see(it) }
+        val bytes = runCatching { Base64.decode(v, Base64.DEFAULT) }.getOrNull()
+        bytes?.let { toyState.see(it) }
+        when (vibeKind(v)) {
+            ESTIM_STOP -> estimHold = null
+            // a set with both levels at zero has nothing to keep playing
+            ESTIM_SET -> if (bytes != null && bytes.size >= 3 && (bytes[1].toInt() != 0 || bytes[2].toInt() != 0)) {
+                estimHold = v
+                estimSentAt = System.nanoTime() / 1_000_000L
+            } else estimHold = null
+        }
         HiveSightActivity.onToys?.invoke(v)
     }
+
+    /** The E-stim set that is playing (0x51), said again every [ESTIM_REFRESH_MS] so the phone's lease on the box doesn't lapse. */
+    private var estimHold: String? = null
+    private var estimSentAt = 0L
+
+    /** Keeps the box's lease up while a set is playing. A pause, seek or leave ends this player, and the app stops the box then. */
+    private fun estimTick(now: Long) {
+        val v = estimHold ?: return
+        if (toysOn && now - estimSentAt >= ESTIM_REFRESH_MS) sendToys(v)
+    }
+
+    /** What an E-stim cue's `v` is: 0x50 stop or 0x51 set, anything else is Vibe's. */
+    private fun isEstim(v: String) = vibeKind(v) in 0x50..0x5F
 
     /** A toys cue (a set or a stop) at the arrival of a jump with `toys_s`: the toys glide there instead of jumping. */
     private fun toysArrive(v: String, now: Long) {
@@ -206,7 +228,8 @@ class Player(
                 "audio_stop" -> music = null
                 "toys" -> {
                     val v = e.optString("v")
-                    if (vibeKind(v) == 0x45) parts.add(v) else lastToys = v
+                    // E-stim is never given back by a seek, a resume or a jump into the middle of it: a set plays only when its time comes
+                    if (isEstim(v)) Unit else if (vibeKind(v) == 0x45) parts.add(v) else lastToys = v
                 }
             }
         }
@@ -262,6 +285,8 @@ class Player(
             // the beats, noise and volumes glide to the scene's too, over the same time
             val oldAudio = if (soundS > 0) Params.audioSnapshot() else null
             settings = null
+            // the box doesn't glide: a set at zero lets it down on the wearer's own ramp, whatever happens to the Vibe toys
+            if (toysOn && estimHold != null) sendToys(Base64.encodeToString(byteArrayOf(0x51, 0, 0, 0, 128.toByte()), Base64.NO_WRAP))
             onCut(soundS <= 0, !glideToys, soundS > 0)
             if (soundS > 0) soundsOf()?.fadeOutAll(soundS.toFloat())
             if (glideToys) glide = ToyGlide.to(toyState, ToyState.stop(), toysS, now) else toyState.see(ToyState.stop())
@@ -419,6 +444,7 @@ class Player(
                     prime(t, next)
                 }
                 glideTick(now)
+                estimTick(now)
                 settings?.let { g ->
                     val (values, done) = g.at(now)
                     for ((k, v) in values) setValue(k, v)
@@ -448,5 +474,8 @@ class Player(
     companion object {
         /** How long before a jump the next scene's first video is got ready: longer than its decoder takes (0.1 to 0.6 s seen with an 8K video). */
         private const val PRELOAD_LEAD_S = 2.5
+        private const val ESTIM_STOP = 0x50
+        private const val ESTIM_SET = 0x51
+        private const val ESTIM_REFRESH_MS = 2000L
     }
 }

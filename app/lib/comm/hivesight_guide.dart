@@ -921,6 +921,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
       }
     }
     _clientsSeen = true;
+    toys.vesselChanged();
     final api = m['api'];
     if (api is Map<String, dynamic>) scripts = ScriptsState.fromJson(api);
     scenes = [for (final x in m['scenes'] as List<dynamic>? ?? const []) x as String];
@@ -1150,6 +1151,9 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   /// Send a Vibe command's bytes to [v], whose phone gives it to their unit if they allow it.
   void sendToys(GuideVessel v, List<int> what) => command('toys', {'to': v.id, 'v': toysWire(what)});
+
+  /// For the toys, which hold state the page shows, to say it's changed.
+  void toysChanged() => notifyListeners();
 
   void command(String type, [Map<String, Object?> more = const {}]) => _send({'type': type, ...more});
   void playFile(String name) => command('media_play', {'file': name});
