@@ -702,6 +702,7 @@ class ClipDoc {
     ];
     for (final k in order) {
       final mine = clips.where((c) => c.kind == k).toList()..sort((a, b) => a.start.compareTo(b.start));
+      if (k == ClipKind.estim && mine.isEmpty) continue; // a lane for the box only once there is something on it (Add a track, or a clip)
       if (k == ClipKind.words) {
         final layers = {for (final c in mine) _layerOf(c.cue)}.toList()..sort();
         if (layers.isEmpty) layers.add(0);
