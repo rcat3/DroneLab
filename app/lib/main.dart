@@ -127,8 +127,10 @@ class DroneLabApp extends StatelessWidget {
           child: EstimStopOverlay(
               changes: comm,
               listen: () => Listenable.merge([comm.phoneToys, if (comm.phoneEstim != null) comm.phoneEstim!]),
-              active: () => comm.stopActive,
-              locked: () => comm.stopLocked,
+              // Not in a HiveSight session: it would sit over the view (the session's own STOP is the Guide's, the
+              // wearer's physical button, and later one in the world)
+              active: () => !comm.inVesselView && comm.stopActive,
+              locked: () => !comm.inVesselView && comm.stopLocked,
               stop: comm.stopEverything,
               allow: comm.allowCommands,
               child: child ?? const SizedBox.shrink())),

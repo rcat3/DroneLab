@@ -63,9 +63,21 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
     final modes = (m.info['modes'] as List? ?? const []);
     final react = s['react'] as int? ?? 0;
     final devices = _devices;
-    return Column(children: [
+    return ListenableBuilder(
+        listenable: widget.comm,
+        builder: (context, _) => Column(children: [
+      if (widget.comm.inVesselView)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text('In a HiveSight session: the Guide runs your toys, STOP still stops them',
+              style: TextStyle(color: Kc.muted, fontSize: 13)),
+        ),
       Expanded(
-        child: ListView(
+        child: IgnorePointer(
+          ignoring: widget.comm.inVesselView,
+          child: Opacity(
+            opacity: widget.comm.inVesselView ? 0.45 : 1,
+            child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
           children: collapsibleSections('toys', [
             const SectionHeader('Channels'),
@@ -165,6 +177,8 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
               label: Text(s['scan'] == 1 ? 'Searching… tap to stop' : 'Search'),
             ),
           ]),
+            ),
+          ),
         ),
       ),
       // Docked, so it's always there, and reacts the moment it's touched. It stops the unit's toys and this phone's
@@ -211,7 +225,7 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
           ),
         ),
       ),
-    ]);
+    ]));
   }
 
   Widget _control(Map<String, dynamic> c) {
