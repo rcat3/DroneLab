@@ -14,6 +14,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart' hide Clip;
 import 'package:flutter/services.dart';
 
+import '../../comm/board_protocol.dart' show OthersCommand;
 import '../../comm/hivesight_clips.dart';
 import '../../comm/hivesight_effects.dart';
 import '../../comm/hivesight_guide.dart';
@@ -1063,6 +1064,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       2,
       2,
     ),
+    // gentle to begin with: 10 % of what the wearer accepts, the Waves preset (MK-312 mode 118)
+    'E-stim': _Template(Icons.bolt, ClipKind.estim, {
+      'type': 'toys',
+      'v': base64Encode(OthersCommand.setEstim(levelA: 10, levelB: 10, preset: 118).what),
+    }, 5),
     'Hold the video': _Template(
       Icons.pause_circle_outline,
       null,
@@ -2497,6 +2503,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             PopupMenuItem(value: ClipKind.music, child: Text('Music track (for a crossfade)')),
             PopupMenuItem(value: ClipKind.voice, child: Text('Voice track')),
             PopupMenuItem(value: ClipKind.toys, child: Text('Toys track')),
+            PopupMenuItem(value: ClipKind.estim, child: Text('E-stim track')),
             PopupMenuItem(value: ClipKind.look, child: Text('Settings track')),
           ],
         ),

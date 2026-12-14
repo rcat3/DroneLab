@@ -111,5 +111,39 @@ void main() {
       final back = ClipDoc.fromTimeline(d).toTimeline();
       expect(back.events.where((e) => e['type'] == 'toys').single['v'], b64([0x51, 30, 20, 118, 128]));
     });
+
+    test('stretches of the box are clips: a set opens one, the next set, a stop or a zero ends it, and it writes back', () {
+      List<int> set(int a, int b) => [0x51, a, b, 118, 128];
+      final d = TimelineDoc.parse(jsonEncode({
+        'format': 1,
+        'start': {},
+        'events': [
+          {...cue(set(10, 10)), 't': 3},
+          {...cue(set(20, 20)), 't': 8},
+          {...cue([0x50]), 't': 13},
+          {'t': 14, 'type': 'end'},
+        ],
+      }));
+      final c = ClipDoc.fromTimeline(d);
+      final es = c.clips.where((x) => x.kind == ClipKind.estim).toList();
+      expect([for (final x in es) (x.start, x.length)], [(3.0, 5.0), (8.0, 5.0)]);
+      final out = c.toTimeline().events.where((e) => e['type'] == 'toys').toList();
+      expect([for (final e in out) [e['t'], base64Decode(e['v'] as String).sublist(0, 3)]], [
+        [3.0, [0x51, 10, 10]],
+        [8.0, [0x51, 20, 20]],
+        [13.0, [0x51, 0, 0]], // lets down on the wearer's ramp
+      ]);
+    });
+
+    test('a short clip inside a longer one hands the box back to it', () {
+      final c = ClipDoc.fromTimeline(TimelineDoc.parse(jsonEncode({'format': 1, 'start': {}, 'events': [{'t': 20, 'type': 'end'}]})));
+      c.place(ClipKind.estim, 2, 12, cue([0x51, 10, 10, 118, 128]));
+      c.place(ClipKind.estim, 5, 3, cue([0x51, 40, 40, 118, 128]));
+      final out = [
+        for (final e in c.toTimeline().events)
+          if (e['type'] == 'toys') [e['t'], base64Decode(e['v'] as String)[1]],
+      ];
+      expect(out, [[2.0, 10], [5.0, 40], [8.0, 10], [14.0, 0]]);
+    });
   });
 }
