@@ -414,8 +414,10 @@
  *      direct comms are passed up to the phone (0x0F kinds ESTIM and
  *      SHARE), and a sender's watch is answered over direct comms too;
  *      E-stim offered by the phone (0x24) is said in the direct hello's
- *      caps; 0x5C, a state and its access in one, is passed up too */
-#define COMM_VERSION            30
+ *      caps; 0x5C, a state and its access in one, is passed up too
+ *  31  0x1F's second byte 2: voice held and the toys take no one's commands
+ *      (a HiveSight session), a Vibe STOP from others too */
+#define COMM_VERSION            31
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
 #define COMM_HEARING_MAX        4
