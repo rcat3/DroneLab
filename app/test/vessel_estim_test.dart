@@ -252,6 +252,31 @@ void main() {
     expect(comm.wearerStops, before + 1, reason: 'allowing is not a stop');
   });
 
+  test("a STOP in the view locks the Guide out even when nothing was playing, until the wearer allows commands", () async {
+    await ready();
+    toys = make();
+    await comm.hush('test', true);
+    comm.setVesselView(true);
+    comm.stopEverything(); // idle: the box and toys' own locks don't engage
+    expect(estim.locked, false);
+    expect(toys.estimPermission, (false, 'stopped'));
+    expect(toys.permission, (false, 'stopped'));
+    expect(lastEstim()['why'], 'stopped');
+    send(toys, set());
+    tick(1000);
+    expect(estim.active, false);
+    comm.allowCommands();
+    expect(toys.estimPermission, (true, ''));
+    send(toys, set());
+    tick(1000);
+    expect(estim.engine!.levelA, greaterThan(0));
+    // a STOP before a view was open is not held against the next one
+    comm.setVesselView(false);
+    comm.stopEverything();
+    comm.setVesselView(true);
+    expect(comm.viewStopped, false);
+  });
+
   test('the wearer\'s STOP, losing the permission, the box and the view closing each stop it', () async {
     await ready();
     toys = make();

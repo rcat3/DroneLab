@@ -2694,6 +2694,7 @@ class CommController extends ChangeNotifier {
   void setVesselView(bool on) {
     if (on == inVesselView) return;
     inVesselView = on;
+    viewStopped = false; // a STOP before this view, or in the last one, isn't this one's
     if (on) {
       _stopVibes();
       _stopEstim();
@@ -2934,12 +2935,21 @@ class CommController extends ChangeNotifier {
   /// How many times the wearer has pressed STOP (not allowed): a HiveSight recording that is playing pauses on each.
   int wearerStops = 0;
 
+  /// The wearer pressed STOP while a HiveSight view was open and hasn't allowed commands since. Unlike the toys' own
+  /// locks (which only engage if something was playing) this holds either way, so the Guide or a recording can't
+  /// start anything after a STOP, and it covers the unit's toys, which take the view's commands as the wearer's own.
+  bool viewStopped = false;
+
+  /// A STOP of the wearer's is standing, whichever of the toys it was pressed for.
+  bool get toysStopped => stopLocked || viewStopped;
+
   /// The wearer's STOP, from the screen, the unit's button or a controller: every toy stops, and commands from
   /// others don't play until [allowCommands].
   void stopEverything() => _stopEverything(true);
 
   void _stopEverything(bool tellUnit) {
     wearerStops++;
+    if (inVesselView) viewStopped = true;
     phoneToys.stopByWearer();
     phoneEstim?.stopByWearer();
     // A unit stops too and keeps commands out until allowed (it asked the phone to, if it was the unit's STOP)
@@ -2962,7 +2972,8 @@ class CommController extends ChangeNotifier {
   void allowCommands() => _allowCommands(true);
 
   void _allowCommands(bool tellUnit) {
-    final was = stopLocked;
+    final was = stopLocked || viewStopped;
+    viewStopped = false;
     if (_unitLocked) {
       _unitLocked = false;
       if (tellUnit && unitArbitrates) board.send(unitAllowMessage());

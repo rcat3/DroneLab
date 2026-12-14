@@ -89,8 +89,13 @@ class VesselToys {
   /// Whether the Guide's toys play now: running a command.
   bool get playing => _lease != null || _phonePlaying;
 
-  /// Whether the Guide may use our toys, and if not, why.
-  (bool, String) get permission => toysOff ? (false, 'ignored') : vibeWhy(comm.permissions.rules, guideKey);
+  /// Whether the Guide may use our toys, and if not, why: ignored, off, not allowed, or stopped (the wearer's STOP,
+  /// until they allow commands again).
+  (bool, String) get permission => toysOff
+      ? (false, 'ignored')
+      : comm.toysStopped
+          ? (false, 'stopped')
+          : vibeWhy(comm.permissions.rules, guideKey);
 
   /// Whether a Guide may use Vibe toys under [r], and if not, why: ignored, off or not allowed.
   static (bool, String) vibeWhy(HiveRules r, String guideKey) {
@@ -103,7 +108,11 @@ class VesselToys {
   /// Whether the Guide may drive our E-stim box now, and if not, why: ignored, off, not allowed, no box,
   /// calibrating, not calibrated, or stopped (the wearer's STOP, until they allow it again).
   (bool, String) get estimPermission =>
-      toysOff ? (false, 'ignored') : estimWhy(comm.permissions.rules, guideKey, comm.phoneEstim);
+      toysOff
+          ? (false, 'ignored')
+          : comm.toysStopped
+              ? (false, 'stopped')
+              : estimWhy(comm.permissions.rules, guideKey, comm.phoneEstim);
 
   /// Whether a Guide may drive [box] under [r], and if not, why.
   static (bool, String) estimWhy(HiveRules r, String guideKey, PhoneEstim? box) {
