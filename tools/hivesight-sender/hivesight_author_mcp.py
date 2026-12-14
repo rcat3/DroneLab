@@ -284,6 +284,10 @@ def reference(o: Options) -> str:
         + ", ".join(authoring.BUILTIN_PATTERNS) + " (speed 25..300 %; a level is how high the pattern goes). A set names the "
         "channels it drives; channels it doesn't name keep what they had. Always end with a stop. The person must agree before "
         "the toys play, and their own limits apply.",
+        "- toys, E-stim: {t, type: toys, estim: {a: 0..100, b: 0..100, preset: \"waves\" (a name or MK-312 mode number; leave out to keep "
+        "the one playing), effect: 0..255}} and {estim_stop: true}. Levels are a share of what the wearer accepts: their own maximum, ramp "
+        "limit and STOP still apply, and it only plays for a Vessel who ticked \"Use my toys\" AND has the author on their E-stim list "
+        "with the box connected and calibrated; otherwise it silently does nothing. Always end with an estim_stop.",
         "- end {t}: the recording is over.",
         "",
         "## Media (pictures, videos, sound)",
