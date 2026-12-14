@@ -154,6 +154,7 @@ static bool ask_speaker(void)
     lv_obj_t *low = speaker_button(screen, "Low-profile", SETTINGS_SPEAKER_NONE, 46, px, font);
     lv_obj_t *hint = lv_label_create(screen);
     lv_label_set_text(hint, "Change it later\nin Settings");
+    lv_obj_set_style_text_font(hint, font, 0);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x9e9e9e), 0);
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(hint, LV_ALIGN_CENTER, 0, 92 * px / 240);
