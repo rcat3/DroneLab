@@ -229,6 +229,36 @@ def toy_command(e: dict) -> str:
     return base64.b64encode(bytes(out)).decode()
 
 
+# the E-stim presets by name -> MK-312 mode number (app/lib/toys/estim_presets.json)
+ESTIM_PRESETS = {"waves": 118, "stroke": 119, "climb": 120, "combo": 121, "intense": 122, "rhythm": 123,
+                 "random1": 128, "random2": 129, "toggle": 130, "orgasm": 131, "torment": 132}
+
+
+def estim_command(e: dict) -> str:
+    """The base64 E-stim command for a friendly cue: `estim_stop: true`, or `estim: {a, b, preset?, effect?}`
+    (levels 0..100, a share of what the wearer accepts; preset a name or a mode number, none keeps the one playing)."""
+    if e.get("estim_stop"):
+        return base64.b64encode(bytes([0x50])).decode()
+    x = e.get("estim")
+    if not isinstance(x, dict) or set(x) - {"a", "b", "preset", "effect"}:
+        raise RecordingError("an E-stim cue is `estim_stop: true` or `estim: {a, b, preset?, effect?}`")
+    out = []
+    for k in ("a", "b"):
+        n = _num(x.get(k, 0))
+        if n is None or n != int(n) or not 0 <= n <= 100:
+            raise RecordingError("E-stim levels a and b are whole numbers from 0 to 100 (a share of what the wearer accepts)")
+        out.append(int(n))
+    p = x.get("preset", 0)
+    if isinstance(p, str):
+        if p.lower() not in ESTIM_PRESETS:
+            raise RecordingError(f"E-stim preset is one of {', '.join(ESTIM_PRESETS)} or a mode number")
+        p = ESTIM_PRESETS[p.lower()]
+    eff = _num(x.get("effect", 128))
+    if _num(p) is None or not 0 <= p <= 255 or eff is None or eff != int(eff) or not 0 <= eff <= 255:
+        raise RecordingError("E-stim preset is a name or 0..255, effect is 0..255")
+    return base64.b64encode(bytes([0x51, *out, int(p), int(eff)])).decode()
+
+
 def toy_summary(v: str) -> dict:
     """What a toys cue's `v` says, for listings."""
     try:
@@ -239,6 +269,10 @@ def toy_summary(v: str) -> dict:
         return {"kind": "unreadable"}
     if b[0] == VIBE_STOP:
         return {"kind": "stop"}
+    if b[0] == 0x50:
+        return {"kind": "estim_stop"}
+    if b[0] == 0x51 and len(b) == 5:
+        return {"kind": "estim", "level_a": b[1], "level_b": b[2], "preset": b[3], "effect": b[4]}
     if b[0] != VIBE_SET or len(b) < 2:
         return {"kind": "other"}
     mask, at, levels = b[1], 2, {}
@@ -253,6 +287,22 @@ def toy_summary(v: str) -> dict:
         out["pattern"] = b[at + 4:].decode(errors="replace")
         out["speed"] = b[at] | (b[at + 1] << 8)
     return out
+
+
+def toys_left_on(events: list) -> bool:
+    """Whether the cues leave Vibe toys or the E-stim box running at the end (each is stopped by its own stop cue)."""
+    vibe = estim = False
+    for e in events:
+        if e["type"] != "toys":
+            continue
+        k = toy_summary(e["v"])
+        if k["kind"] == "estim_stop":
+            estim = False
+        elif k["kind"] == "estim":
+            estim = k["level_a"] > 0 or k["level_b"] > 0
+        else:
+            vibe = k["kind"] != "stop"
+    return vibe or estim
 
 
 # ---------------------------------------------------------------- options
@@ -674,6 +724,12 @@ class Draft:
     def _check_toys(self, e):
         if not self.o.toys:
             raise RecordingError("toys are switched off on this server")
+        if "estim" in e or "estim_stop" in e:
+            e["v"] = estim_command(e)
+            e.pop("estim", None)
+            e.pop("estim_stop", None)
+            self._only(e, ("t", "type", "v"))
+            return
         if "v" in e and not any(k in e for k in ("levels", "stop", "pattern", "speed")):
             if not isinstance(e["v"], str) or not 0 < len(e["v"]) <= 400:
                 raise RecordingError("toys v is a base64 command up to 400 characters")
@@ -910,11 +966,7 @@ class Draft:
             warn.append("cues come after the `end` cue; the recording stops at the end")
         if not any(e["type"] == "picture" for e in self.events):
             warn.append("no picture cue: the picture stays black (the words and effects draw over it)")
-        toys_on = False
-        for e in self.events:
-            if e["type"] == "toys":
-                toys_on = toy_summary(e["v"]).get("kind") != "stop"
-        if toys_on:
+        if toys_left_on(self.events):
             warn.append("the toys are left running at the end (the Vessel stops them when it ends, but add a stop cue)")
         return errors, warn
 

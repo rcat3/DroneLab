@@ -68,6 +68,24 @@ def requires_of(timeline: dict) -> list[str]:
     return []
 
 
+ESTIM_STOP, ESTIM_SET = 0x50, 0x51   # others.h: the wearer's E-stim box; a set is levelA, levelB (0-100), preset, effect
+
+
+def toys_command(e: dict) -> bytes:
+    """The command bytes of a toys cue, or b"" if it doesn't read."""
+    import base64
+    try:
+        return base64.b64decode(str(e.get("v", "")), validate=True)
+    except Exception:
+        return b""
+
+
+def is_estim_cue(e: dict) -> bool:
+    """A toys cue that is for the E-stim box (0x50 stop, 0x51 set)."""
+    b = toys_command(e) if e.get("type") == "toys" else b""
+    return bool(b) and b[0] in (ESTIM_STOP, ESTIM_SET)
+
+
 def features_of(timeline: dict) -> list[str]:
     """What the timeline uses, for the manifest (and the Vessel's consent step)."""
     used: set[str] = set()
@@ -91,7 +109,7 @@ def features_of(timeline: dict) -> list[str]:
         if e.get("type") == "audio":
             used.add(e.get("track", ""))
         if e.get("type") == "toys":
-            used.add("toys")
+            used.add("estim" if is_estim_cue(e) else "toys")   # E-stim has its own consent, apart from Vibe toys
     return sorted(used)
 
 
@@ -126,6 +144,10 @@ def check_timeline(timeline: dict, story: bool = False) -> None:
             check_control(n, e)
         if e["type"] == "toys" and not (isinstance(e.get("v"), str) and 0 < len(e["v"]) <= 400):
             raise RecordingError(f"event {n}: a toys cue carries a command (v, base64)")
+        if is_estim_cue(e):
+            b = toys_command(e)
+            if not (b == bytes([ESTIM_STOP]) or (b[0] == ESTIM_SET and len(b) == 5 and b[1] <= 100 and b[2] <= 100)):
+                raise RecordingError(f"event {n}: an E-stim cue is 0x50 (stop) or 0x51 + level A, level B (0-100), preset, effect")
         if e["type"] in ("set", "ramp") and str(e.get("path", "")).split(".")[0] not in SETTING_SECTIONS:
             raise RecordingError(f"event {n}: {e.get('path')!r} can't be set by a recording")
 

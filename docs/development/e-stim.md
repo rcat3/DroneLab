@@ -43,6 +43,32 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
 - **Developer hook** (adb or the dev socket, never a text from someone else): `/estim` for the status, `find`,
   `cal minA maxA minB maxB [ramp per s]`, `stop`, `off`.  This is how the calibration is set until its screen exists.
 
+## In a HiveSight session
+
+A Guide, or a recording, plays the box through the Vessel's phone with the same rules as a preset sent in HiveMind.
+
+- **Path.** The Guide's `GuideToys` sends 0x50/0x51 in the ordinary `toys` message, and the Vessel's
+  `VesselToys(estim: true)` (`comm/hivesight_vessel_toys.dart`) routes by the first byte: Vibe to the unit or the
+  phone's toys, 0x5x to `PhoneEstim`. `estimPermission` gives (allowed, why): `ignored` (Ignore toys or "Join
+  without toys"), `off`, `not allowed` (`rules.allows` by the Guide's key, Anyone being Ask), `no box`,
+  `calibrating`, `not calibrated`, `stopped`. It goes back to the Guide in `toys_state.estim`. Every path ends in
+  `PhoneEstim.apply`/`stop`, so the calibration, maximum, ramp and lock-out apply.
+- **Lease.** The box stops if no 0x51 with a level arrives for `estimLeaseSeconds` (6). The Guide re-sends the
+  current set every 2 s while a level is above zero; a recording's `Player` does the same. The box also stops on
+  session end, the Guide leaving, the link dropping and permission lost.
+- **Session toy lock.** While `CommController.inVesselView` is set (`setVesselView`), commands from HiveMind for
+  Vibe, E-stim, Display and Sounds, STOPs included, are refused and say so in the conversation, and no
+  capabilities are advertised. The unit is told with hold value 2 in `0x1F` (comm 31, `commVersionToyLock`).
+- **Stops are per class.** 0x40 stops only Vibe and 0x50 only the box (at once; a zero set lets down on the ramp).
+  STOP TOYS sends both.
+- **The wearer's STOP in a view** (`stopEverything`) stops everything, pauses a playing recording, and sets
+  `viewStopped`, so `toysStopped` (`stopLocked || viewStopped`) holds even when nothing was playing. `allowCommands`
+  clears it, and a view opening or closing resets it. A display unit takes the view's Vibe commands as its own
+  ("own" commands, which skip the unit's wearer lock), so the phone has to refuse them itself: `viewStopped` is what
+  closes that gap.
+- **Join dialog.** `JoinToys.of` and `_askToys` (`ui/hivesight_button.dart`) say what the Guide could use and why
+  not. "Join without toys" sets `toysOff` for the session only.
+
 ## The screens
 
 - **Setup → E-stim** (`ui/estim_setup_page.dart`): look for the box, then set the wearer's limits.  A confirmation

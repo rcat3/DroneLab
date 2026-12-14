@@ -293,11 +293,7 @@ class StoryDraft:
     def _toys_at_ends(self, g: storymod.Graph) -> list[str]:
         out = []
         for sid, d in self.scenes.items():
-            on = False
-            for e in d.events:
-                if e["type"] == "toys":
-                    on = authoring.toy_summary(e["v"]).get("kind") != "stop"
-            if not on:
+            if not authoring.toys_left_on(d.events):
                 continue
             s = g.scenes[sid]
             ends_here = s.next is None or any(x["do"] in ("end", "stop") for x in storymod.walk(s.next)) \

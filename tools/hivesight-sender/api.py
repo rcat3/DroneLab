@@ -404,12 +404,14 @@ class ApiService:
         to, v = str(cue.get("to", "")), cue.get("v", "")
         self._stop_toy_ramp(rec["id"], to)      # the script's own command takes over
         try:
-            stop = base64.b64decode(v)[:1] == bytes([0x40])
+            op = base64.b64decode(v)[:1]
         except ValueError:
             return
-        if stop:
+        # A Vibe stop (0x40) clears what the toys had; the box's own stop (0x50) leaves them. E-stim is never given back
+        # on resume: it only plays while its Guide keeps saying it, and nothing should start a person's box by itself
+        if op == bytes([0x40]):
             mine.pop(to, None)
-        else:
+        elif not op or not 0x50 <= op[0] <= 0x5F:
             mine[to] = v
 
     # ------------------------------------------------------------------ cues

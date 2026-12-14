@@ -74,6 +74,9 @@ def run(check):
           and refused(call, "simulate", {"facts": {"nope": 1}}) is not None
           and refused(call, "simulate", {"vars": {"nope": 1}}) is not None, "")
 
+    check("story author: simulate takes the toy-type facts",
+          call("simulate", {"facts": {"toy_count": 2, "estim_count": 1, "has_estim": True}})["end"] == "done", "")
+
     # a choice put to the viewer
     call("new_story", {"name": "asky", "title": "Asked", "entry": "hall"})
     call("add_scene", {"draft": "asky", "scene": "left"})

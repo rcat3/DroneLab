@@ -13,6 +13,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:path_provider/path_provider.dart';
 
 import 'hivesight_story.dart' show storyRequirement;
+import 'hivesight_timeline.dart' show isEstimCue;
 import 'hivesight_vars.dart';
 import 'identity.dart';
 
@@ -33,7 +34,7 @@ Set<String> recordingFeatures(Map<String, dynamic> timeline) {
     if (type == 'ramp' && m['path'] == 'photic.on' && m['to'] == true) used.add('light_pulse');
     if (type.startsWith('words')) used.add('words');
     if (type == 'audio') used.add('${m['track']}');
-    if (type == 'toys') used.add('toys');
+    if (type == 'toys') used.add(isEstimCue(m) ? 'estim' : 'toys'); // E-stim has its own consent, apart from Vibe
     if (type == 'picture') {
       final kind = (m['source'] as Map?)?['kind'];
       if (kind == 'file') used.add('video');

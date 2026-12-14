@@ -84,4 +84,12 @@ In DroneLab, other people can send your box levels, only if you allow them.
 - If the box and phone lose touch, the box drops to 0 and starts again from 0 when it is back, with your limits kept. Do not rely on that to protect you: stay within reach.
 - Never leave it connected and playing with nobody watching.
 
+A HiveSight Guide, or a recording, can play your box too.
+
+- It can only if its author is on your E-stim list, and the app tells you so before the session opens or the recording plays.  Ticking *Use my toys* for a recording never adds its author to your list.
+- While a Guide has the view open, they are the only one who can play your box: nobody else's commands reach it.
+- Your maximum and ramp limit apply exactly as for anyone else.  If the Guide, or the recording, stops sending for a few seconds, the box stops by itself.
+- Your STOP stops everything, pauses a recording that is playing, and keeps the Guide and any recording out until you allow commands again.
+- *Join without toys*, or *Ignore toys* in Permissions, keeps your box out of a session whatever your list says.
+
 See also [Setup: E-stim](control.md#setup-e-stim) and [Permissions](permissions.md).

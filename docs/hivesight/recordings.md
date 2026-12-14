@@ -29,14 +29,15 @@ The pencil in the top bar opens **My recordings**, which lists the recordings in
 
 <img src="../images/hivesight/guide_editor.png" alt="The timeline editor: the media panel at the top left, the clip's settings beside it, the preview at the top right with its transport, and the timeline below with tracks for Picture, Words, Effects, Music, Voice, Toys and Settings">
 
-The editor works like a video editor.  The **media** panel has your files and the kinds of cue you can add; the **preview** plays what the Vessel would see in one eye; the **inspector** shows the selected clip's settings; and the **timeline** across the bottom has a track for each of *Picture*, *Words*, *Effects*, *Music*, *Voice* and *Toys*.
+The editor works like a video editor.  The **media** panel has your files and the kinds of cue you can add; the **preview** plays what the Vessel would see in one eye; the **inspector** shows the selected clip's settings; and the **timeline** across the bottom has a track for each of *Picture*, *Words*, *Effects*, *Music*, *Voice*, *Toys* and *E-stim*.
 
 - Drag a clip to move it and its edges to resize it.  Overlapping two pictures makes a fade or a dissolve between them; overlapping two tracks of music crossfades them.  Select several clips with Shift or Ctrl, or by drawing a box over them.
 - Split at the playhead, duplicate, delete, undo and redo.
 - Drag files in from the media panel, or *Add files* to bring in pictures, videos and sounds.  A video can be watched in a source monitor, and the part you mark with `[` and `]` is what goes in.
+- - An **E-stim** clip plays on the Vessel's own E-stim box: *Level A* and *Level B* (a share of the most they accept), a *preset* and an *effect*.  When the clip ends, the levels let down to zero at the Vessel's own ramp, or go back to the set of the longer clip it sat inside.  The E-stim lane shows once it has a clip: use *Add a track → E-stim track* or the *E-stim* template.  It only plays if the Vessel has put you on their E-stim list.
 - The *Effects* track holds the spiral, binaural beats, the light pulse, the screen's look, dimming, volume and pan and zoom.  Each one is a clip that sets a setting when it starts, glides it in, and puts it back when it ends.
 
-The preview is an approximation: binaural beats and the typing sounds are made up for it, and the motion of words, the light pulse, toys, panning and voice effects aren't shown.  The light pulse is never flashed in the editor.  The real thing is drawn on the Vessel's phone, so play it there before you share it.
+The preview is an approximation: binaural beats and the typing sounds are made up for it, and the motion of words, the light pulse, toys (E-stim included), panning and voice effects aren't shown.  The light pulse is never flashed in the editor.  The real thing is drawn on the Vessel's phone, so play it there before you share it.
 
 **Save** writes a new recording signed with your key.  The recording is yours from then on, even if someone else made the first version.
 
@@ -89,7 +90,7 @@ The other person scans it with *HiveSight → Get a recording from a code*.  Bef
 ## Trust and safety
 
 - **Every recording is signed** by its author's identity key (the same one that makes their [identity](../app/connecting.md#3-identity) in HiveMind).  If the file has been changed since, the phone refuses it.  The signature says who made it, not that they're trustworthy: a recording from someone you don't know is marked as such.
-- **A recording can't do more than you've allowed.**  It can only use the light pulse if you haven't chosen *Ignore light pulses*, and only run toys if you say *Use my toys* and haven't chosen *Ignore toys*.  Both are asked before it plays.
+- **A recording can't do more than you've allowed.**  It can only use the light pulse if you haven't chosen *Ignore light pulses*, and only run Vibe toys if you say *Use my toys* and haven't chosen *Ignore toys*.  It can only run your E-stim box if its author is on your E-stim list, which ticking *Use my toys* never does.  All of this is shown before it plays.  If you press STOP while it plays, it pauses, and nothing runs again until you allow commands.  Pausing, skipping or resuming never restarts the E-stim box on its own.
 - **You can always leave**: long-press for the menu and tap Leave, or press Back. The volume buttons are the phone's volume.
 - **The author's note is theirs.**  It's their description.  The list of what a recording uses (words, video, toys, light pulse) comes from the recording's own signed record, and it's shown above their note.
 

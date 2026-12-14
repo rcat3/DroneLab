@@ -355,6 +355,25 @@ async def _run(check):
         await asyncio.sleep(0.3)
         await svc.discard(lrec["id"])
 
+        # E-stim from a script is never given back on resume: it only plays while its Guide keeps saying it
+        estim = base64.b64encode(bytes([0x51, 20, 20, 0x76, 128])).decode()
+        ws, _ = await connect(lauth)
+        await ws.send_json({"type": "toys", "to": "v1", "v": estim})
+        await until(ws, "result")
+        await ws.close()
+        await asyncio.sleep(0.3)
+        ws, _ = await connect(lauth)
+        await until(ws, "held")
+        host.toys_sent.clear()
+        await ws.send_json({"type": "resume"})
+        await until(ws, "result")
+        await asyncio.sleep(0.5)
+        check("an E-stim set is not given back on resume",
+              not any(base64.b64decode(v)[:1] == b"\x51" for _, v in host.toys_sent), str(host.toys_sent))
+        await ws.send_json({"type": "bye"})
+        await asyncio.sleep(0.3)
+        await svc.discard(lrec["id"])
+
         # a drop, then a new state instead of resume
         ws, _ = await connect(lauth)
         await ws.send_json({"type": "set", "path": "fx.fade", "value": 0.9})

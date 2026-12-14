@@ -410,7 +410,10 @@ class _ToysPageState extends State<ToysPage> {
           audience: widget.target?.audience ?? '');
 
   /// Whether the wearer's app says we can't send in [cls] just now.
-  bool _lockedOut(int cls) => _share?.locked(cls) ?? false;
+  bool _lockedOut(int cls) => _inSession || (_share?.locked(cls) ?? false);
+
+  /// A HiveSight session's view is open: our own toys are the Guide's, not ours or anyone else's to run.
+  bool get _inSession => _own && comm.inVesselView;
 
   /// The levels on this screen back to 0, with nothing playing: nothing is sent.
   void _clearLevels() {
@@ -869,7 +872,12 @@ class _ToysPageState extends State<ToysPage> {
                       helpPadding: const EdgeInsets.only(bottom: 6),
                       builder: (context, info) => SectionHeader(_own ? 'On this phone' : 'To ${widget.target!.audience}', trailing: info),
                     ),
-                    if (_own && _class == _ToyClass.estim && !_boxReady)
+                    if (_inSession)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 4),
+                        child: Text('In a HiveSight session: the Guide runs your toys, STOP still stops them', style: small),
+                      )
+                    else if (_own && _class == _ToyClass.estim && !_boxReady)
                       _boxNotReady()
                     else if (!reachable)
                       const Padding(

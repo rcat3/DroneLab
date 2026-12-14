@@ -262,10 +262,13 @@ class Permissions extends ChangeNotifier {
       required bool muted,
       required bool direct,
       required int scope,
+      bool session = false,
       required String what}) {
     final String outcome;
     if (muted) {
       outcome = 'Ignored: you muted them';
+    } else if (session) {
+      outcome = 'Not done: in a HiveSight session';   // our toys are the session Guide's alone: not a request
     } else if (done) {
       taken(cap, key);
       outcome = 'Done';
