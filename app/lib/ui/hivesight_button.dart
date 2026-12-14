@@ -231,7 +231,7 @@ Future<_ToysChoice> _askToys(BuildContext context, CommController comm, String k
                   Text(joinEstimLine(t.estim!, from), style: TextStyle(color: t.estim == '' ? Kc.warn : Kc.muted)),
                   const SizedBox(height: 10),
                 ],
-                const Text('"Join without toys" leaves them alone for this session only; nothing is saved.',
+                const Text('"Join without toys" disables toy control for this session only.',
                     style: TextStyle(color: Kc.muted)),
               ],
             ),
@@ -254,7 +254,7 @@ Future<_ToysChoice> _askToys(BuildContext context, CommController comm, String k
 
 /// What the join dialog says of Vibe toys: [why] is JoinToys.vibe.
 String joinVibeLine(String why, String guide) => switch (why) {
-      '' => '$guide can play your toys.',
+      '' => '$guide can operate your toys.',
       'ignored' => 'Off: "Ignore toys" is on (Setup → Permissions → HiveSight).',
       'off' => 'Off: Vibe is set to Nobody (Setup → Permissions → Vibe).',
       _ => "Off: $guide isn't allowed on Vibe (Setup → Permissions → Vibe).",
