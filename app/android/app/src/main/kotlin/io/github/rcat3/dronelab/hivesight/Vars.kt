@@ -29,6 +29,9 @@ object Vars {
         val guide: String = "",
         val toys: List<String> = emptyList(),
         val toyLevel: Int = -1,
+        /** Vibe toys and E-stim boxes (0 or 1) the Guide could drive now. */
+        val vibeCount: Int = 0,
+        val estimCount: Int = 0,
         val battery: Int = -1,
         val charging: Boolean = false,
         val title: String = "",
@@ -48,6 +51,8 @@ object Vars {
     @Volatile var guide = ""
     @Volatile var toys: List<String> = emptyList()
     @Volatile var toyLevel = -1
+    @Volatile var vibeCount = 0
+    @Volatile var estimCount = 0
     @Volatile var title = ""
     @Volatile var author = ""
     /** Where the recording has got to, and how long it is; null in a Guide's session. */
@@ -74,6 +79,9 @@ object Vars {
         val a = j.optJSONArray("toys")
         toys = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it).take(40) }.filter { it.isNotBlank() }.take(16)
         toyLevel = j.optInt("toy_level", -1)
+        val types = j.optJSONObject("types")
+        vibeCount = types?.optInt("vibe", 0)?.coerceAtLeast(0) ?: 0
+        estimCount = types?.optInt("estim", 0)?.coerceIn(0, 1) ?: 0
     }
 
     private fun batteryNow() {
@@ -93,7 +101,7 @@ object Vars {
         batteryNow()
         val elapsed = elapsedOf?.invoke()
         return Facts(
-            name = name, guide = guide, toys = toys, toyLevel = toyLevel, battery = batteryPct, charging = batteryCharging,
+            name = name, guide = guide, toys = toys, toyLevel = toyLevel, vibeCount = vibeCount, estimCount = estimCount, battery = batteryPct, charging = batteryCharging,
             title = title, author = author, elapsed = elapsed,
             remaining = if (elapsed != null && lengthSeconds > 0) (lengthSeconds - elapsed).coerceAtLeast(0.0) else null,
             sessionSeconds = (System.currentTimeMillis() - startedMs) / 1000.0,
@@ -106,6 +114,10 @@ object Vars {
         "name" to f.name.trim().ifEmpty { null },
         "toy_count" to f.toys.size,
         "toy_level" to if (f.toyLevel < 0) null else f.toyLevel,
+        "vibe_count" to f.vibeCount,
+        "estim_count" to f.estimCount,
+        "has_vibe" to (f.vibeCount > 0),
+        "has_estim" to (f.estimCount > 0),
         "battery" to if (f.battery < 0) null else f.battery,
         "charging" to f.charging,
         "hour" to f.now.hour,
@@ -171,6 +183,8 @@ object Vars {
         "remaining" -> f.remaining?.let { span(it, format) }
         "toys" -> pick(f.toys, index)
         "toy_count" -> f.toys.size.toString()
+        "vibe_count" -> f.vibeCount.toString()
+        "estim_count" -> f.estimCount.toString()
         "toy_level" -> if (f.toys.isEmpty() || f.toyLevel < 0) null else f.toyLevel.toString()
         "battery" -> if (f.battery < 0) null else f.battery.toString()
         "charging" -> if (f.charging) "charging" else null

@@ -6,7 +6,11 @@ import 'dart:io';
 import 'package:dronelab/comm/board_protocol.dart';
 import 'package:dronelab/comm/comm_controller.dart';
 import 'package:dronelab/comm/hivesight_guide.dart';
+import 'package:dronelab/comm/hivesight_condition.dart';
+import 'package:dronelab/comm/hivesight_story.dart';
 import 'package:dronelab/comm/hivesight_toys.dart';
+import 'package:dronelab/comm/hivesight_vars.dart';
+import 'package:dronelab/comm/hivesight_vessel_facts.dart';
 import 'package:dronelab/comm/hivesight_vessel_toys.dart';
 import 'package:dronelab/ui/hivesight_button.dart' show joinEstimLine, joinVibeLine;
 import 'package:dronelab/comm/rules.dart';
@@ -92,6 +96,51 @@ void main() {
     estim.locked = false;
     comm.permissions.rules.rule(RuleClass.hiveSight).ignore |= ignoreToys;
     expect(toys.estimPermission, (false, 'ignored'));
+  });
+
+  test('the toy-type facts say what this Guide could drive now', () async {
+    final vars = <Map<String, dynamic>>[];
+    const factsChannel = MethodChannel('vessel_facts_test');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(factsChannel, (call) async {
+      if (call.method == 'vars') vars.add(jsonDecode(call.arguments as String) as Map<String, dynamic>);
+      return null;
+    });
+    Map<String, dynamic> types() => (vars.last['types'] as Map).cast<String, dynamic>();
+    toys = make();
+    final facts = VesselFacts(comm, factsChannel, toys);
+    addTearDown(facts.dispose);
+    expect(types(), {'vibe': 0, 'estim': 0}, reason: 'E-stim off, no toys');
+    await ready();
+    comm.notifyListeners();
+    expect(types(), {'vibe': 0, 'estim': 1});
+    comm.permissions.rules.people.remove(guide);
+    comm.notifyListeners();
+    expect(types()['estim'], 0, reason: 'this Guide is not on the list');
+    comm.permissions.rules.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
+    comm.notifyListeners();
+    expect(types()['estim'], 1);
+    estim.locked = true;
+    comm.notifyListeners();
+    expect(types()['estim'], 0, reason: 'stopped until allowed again');
+    estim.allow();
+    expect(types()['estim'], 1);
+    comm.permissions.rules.rule(RuleClass.hiveSight).ignore |= ignoreToys;
+    comm.notifyListeners();
+    expect(types(), {'vibe': 0, 'estim': 0}, reason: 'Ignore toys');
+    // a recording (no live Guide) and a view with no toy handling have none
+    comm.permissions.rules.rule(RuleClass.hiveSight).ignore = 0;
+    final rec = make(live: false);
+    expect(rec.estimCount, 0);
+    expect(VesselToys(comm, guide, channel, estim: true, toysOff: true).estimCount, 0, reason: 'joined without toys');
+  });
+
+  test('story conditions and words read them', () {
+    final f = VarsFacts(now: DateTime(2026), vibeCount: 2, estimCount: 1);
+    expect(storyFacts(f)['has_estim'], true);
+    expect(storyFacts(f)['vibe_count'], 2);
+    expect(Cond.parse('estim_count >= 1 and has_vibe').holds(storyFacts(f)), true);
+    expect(Cond.parse('has_estim').holds(storyFacts(VarsFacts(now: DateTime(2026)))), false);
+    expect(fillWordsVariables('{{vibe_count}}/{{estim_count}}', f), '2/1');
   });
 
   test('toys_state carries estim, and a recording player (no estim) leaves it out', () async {

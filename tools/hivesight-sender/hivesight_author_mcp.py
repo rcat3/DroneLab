@@ -353,7 +353,7 @@ def reference(o: Options) -> str:
         "Cues that only run the story (set_var, jump, choice) never run again when a jump brings a scene's earlier state up.",
         "- Conditions: `toy_count >= 2 and battery > 20`, `visits.intro == 0`, `not charging`, `name contains \"a\"`; and, or, not "
         "(&&, ||, !), == != < <= > >= contains, parentheses, numbers, \"text\", true false null. Facts: " + ", ".join(storymod.FACT_NAMES)
-        + " (weekday 1 is Monday; battery and toy_level are missing when unknown); the story's own variables; `visits.<scene>` "
+        + " (weekday 1 is Monday; battery and toy_level are missing when unknown; vibe_count / estim_count / has_vibe / has_estim say what the Guide could drive on the wearer's phone now: connected and allowed, estim_count is 0 or 1, and a recording played without \"Use my toys\" has none); the story's own variables; `visits.<scene>` "
         "(how many times it was entered). A missing value fails every comparison except != and == null; text ignores case.",
         "- Variables are declared with their starting values (new_story / set_story `vars`); a name may not be a fact or start with "
         "`visits`. A loop's `count` is how many times the exit is reached before `then`. A call may nest up to 16 deep.",

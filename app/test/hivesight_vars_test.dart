@@ -61,6 +61,8 @@ void main() {
     expect(fill('{{toys[2:1]|none}}'), 'none');
     expect(fill('{{toy_count}}'), '3');
     expect(fill('{{toy_level}}%'), '40%');
+    expect(fill('{{vibe_count}} {{estim_count}}', VarsFacts(now: now, vibeCount: 2, estimCount: 1)), '2 1');
+    expect(fill('{{vibe_count}} {{estim_count}}', VarsFacts(now: now)), '0 0');
     final none = facts(toys: const []);
     expect(fill('{{toys|nothing connected}}', none), 'nothing connected');
     expect(fill('{{toy_count}} {{toy_level|-}}', none), '0 -');
