@@ -110,7 +110,7 @@ Future<String?> joinHiveSight(
   // Off to Android's settings to give it: back here, join again
   if (!await offerHiveSightQuiet(context)) return null;
   // Toys the Guide drives go to our unit under these rules, and stop with the view
-  final toys = VesselToys(comm, keyHex, _channel);
+  final toys = VesselToys(comm, keyHex, _channel, estim: true);
   final facts = VesselFacts(comm, _channel);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {

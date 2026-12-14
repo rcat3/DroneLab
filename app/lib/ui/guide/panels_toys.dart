@@ -7,6 +7,7 @@ import '../../comm/board_protocol.dart' show OthersCommand;
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_toys.dart';
 import '../../comm/patterns.dart' show builtInPatterns;
+import '../../toys/estim_generator.dart' show EstimPreset;
 import '../patterns_page.dart';
 import '../theme.dart';
 import 'guide_widgets.dart';
@@ -191,6 +192,7 @@ class _ToysTabState extends State<ToysTab> {
             ),
           ],
         ],
+        if (v != null && info?.estim != null) ..._estim(v, info!.estim!),
         const SizedBox(height: 10),
         // STOP's always there, whatever else isn't
         FilledButton.icon(
@@ -201,6 +203,81 @@ class _ToysTabState extends State<ToysTab> {
         ),
       ],
     ]);
+  }
+
+  /// Their E-stim box: two levels, a preset and the effect. It only plays what their wearer allows, as a
+  /// share of their own range; when it isn't taking commands the controls stay, off, with the reason.
+  List<Widget> _estim(GuideVessel v, VesselEstimInfo e) {
+    final on = widget.enabled && e.allowed;
+    final name = g.nameOf(v);
+    final presets = [
+      for (final p in g.comm.estimLibrary?.presets ?? const <EstimPreset>[])
+        if (p.mk312Mode != null) p
+    ];
+    Widget level(String label, int value, ValueChanged<int> set) => Row(
+          children: [
+            SizedBox(width: 112, child: Text(label, style: const TextStyle(fontSize: 14))),
+            Expanded(
+              child: Slider(
+                value: value.toDouble(),
+                min: 0,
+                max: 100,
+                divisions: 100,
+                onChanged: on ? (x) => _do(() => set(x.round())) : null,
+              ),
+            ),
+            SizedBox(width: 78, child: Text('$value %', textAlign: TextAlign.right, style: Kc.term(14))),
+          ],
+        );
+    return [
+      gGroup('E-stim'),
+      Text(
+        e.allowed
+            ? "A share of what $name accepts, never a strength: 100 % is the most they set for themselves, and it "
+                'climbs at their own limit. It stops if you go quiet for a few seconds, and when you press STOP.'
+            : switch (e.why) {
+                'ignored' => '$name is ignoring toys in sessions.',
+                'off' => "$name isn't letting anyone use their E-stim.",
+                'not allowed' => "$name hasn't put you on their E-stim list (Permissions → E-stim).",
+                'no box' => "$name's E-stim box isn't connected.",
+                'calibrating' => '$name is setting their E-stim limits just now.',
+                'not calibrated' => "$name hasn't set their E-stim limits yet.",
+                'stopped' => '$name pressed STOP on their E-stim: it stays off until they allow it again.',
+                _ => "$name's E-stim can't be used now.",
+              },
+        style: gSmall,
+      ),
+      level('Level A', t.estimA, (x) => t.setEstim(a: x)),
+      level('Level B', t.estimB, (x) => t.setEstim(b: x)),
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final p in presets)
+            ChoiceChip(
+              showCheckmark: false,
+              label: Text(p.name.toUpperCase()),
+              selected: t.estimPreset == p.mk312Mode,
+              onSelected: on ? (_) => _do(() => t.setEstim(preset: p.mk312Mode)) : null,
+            ),
+        ],
+      ),
+      Row(
+        children: [
+          const SizedBox(width: 112, child: Text('Effect', style: TextStyle(fontSize: 14))),
+          Expanded(
+            child: Slider(
+              value: t.estimEffect.toDouble(),
+              min: 0,
+              max: 255,
+              divisions: 255,
+              onChanged: on ? (x) => _do(() => t.setEstim(effect: x.round())) : null,
+            ),
+          ),
+          SizedBox(width: 78, child: Text('${t.estimEffect}', textAlign: TextAlign.right, style: Kc.term(14))),
+        ],
+      ),
+    ];
   }
 
   Widget _patternChip(ToyPattern p) {

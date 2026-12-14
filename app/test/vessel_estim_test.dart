@@ -1,0 +1,319 @@
+// A Guide driving the wearer's E-stim box in a live HiveSight session (hivesight_vessel_toys.dart): the E-stim
+// class's rules, the box's own calibration and STOP lock-out, the lease the Guide keeps up, and every way it ends.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dronelab/comm/board_protocol.dart';
+import 'package:dronelab/comm/comm_controller.dart';
+import 'package:dronelab/comm/hivesight_guide.dart';
+import 'package:dronelab/comm/hivesight_toys.dart';
+import 'package:dronelab/comm/hivesight_vessel_toys.dart';
+import 'package:dronelab/comm/rules.dart';
+import 'package:dronelab/toys/estim_calibration.dart';
+import 'package:dronelab/toys/estim_generator.dart';
+import 'package:dronelab/toys/phone_estim.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'estim_fakes.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(const MethodChannel('flutter_foreground_task/methods'), (_) async => false);
+
+  final lib = EstimLibrary.parse(File('lib/toys/estim_presets.json').readAsStringSync());
+  const guide = 'aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11';
+  const lease = Duration(milliseconds: 300);
+  const channel = MethodChannel('vessel_estim_test');
+  late CommController comm;
+  late PhoneEstim estim;
+  late VesselToys toys;
+  final states = <Map<String, dynamic>>[];
+  var now = 1000;
+
+  void tick(int ms) {
+    for (var t = 0; t < ms; t += 25) {
+      now += 25;
+      estim.engine?.tick(now);
+    }
+  }
+
+  Map<String, dynamic> lastEstim() => (states.last['estim'] as Map).cast<String, dynamic>();
+
+  /// The box connected and calibrated, the Guide on the list, E-stim set to ask.
+  Future<void> ready() async {
+    estim.calibrate(const EstimCalibration(min: 10, max: 60), const EstimCalibration(min: 10, max: 40));
+    await estim.find(window: const Duration(seconds: 2));
+    tick(500);
+    final r = comm.permissions.rules;
+    r.rule(RuleClass.estim).policy = Policy.ask;
+    r.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
+  }
+
+  VesselToys make({bool live = true}) {
+    final t = VesselToys(comm, guide, channel, estim: live, estimLease: lease);
+    addTearDown(t.dispose);
+    return t;
+  }
+
+  void send(VesselToys t, OthersCommand c) => t.onCommand(base64Encode(c.what));
+  OthersCommand set([int a = 50, int b = 50]) => OthersCommand.setEstim(levelA: a, levelB: b, preset: 0x76);
+
+  setUp(() {
+    now = 1000;
+    states.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'toysState') states.add(jsonDecode(call.arguments as String) as Map<String, dynamic>);
+      return null;
+    });
+    comm = CommController();
+    estim = PhoneEstim(lib, radio: FakeRadio(), clock: () => now)..gather = const Duration(milliseconds: 20);
+    comm.phoneEstim = estim;
+  });
+  tearDown(() => estim.dispose());
+
+  test('what the phone tells the Guide: E-stim, and why not, one reason at a time', () async {
+    toys = make();
+    expect(toys.estimPermission, (false, 'off'));
+    comm.permissions.rules.rule(RuleClass.estim).policy = Policy.ask;
+    expect(toys.estimPermission, (false, 'not allowed'));
+    comm.permissions.rules.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
+    expect(toys.estimPermission, (false, 'no box'));
+    estim.calibrate(const EstimCalibration(min: 10, max: 60), const EstimCalibration(min: 10, max: 40));
+    await estim.find(window: const Duration(seconds: 2));
+    tick(500);
+    expect(toys.estimPermission, (true, ''));
+    estim.stopByWearer();
+    estim.allow();
+    estim.locked = true;
+    expect(toys.estimPermission, (false, 'stopped'));
+    estim.locked = false;
+    comm.permissions.rules.rule(RuleClass.hiveSight).ignore |= ignoreToys;
+    expect(toys.estimPermission, (false, 'ignored'));
+  });
+
+  test('toys_state carries estim, and a recording player (no estim) leaves it out', () async {
+    await ready();
+    toys = make();
+    expect(lastEstim(), {'ready': true, 'allowed': true, 'why': ''});
+    final info = VesselToysInfo.of(states.last)!;
+    expect(info.estimReady, true);
+    expect(VesselToysInfo.of({'host': 'none'})!.estim, isNull);
+    states.clear();
+    make(live: false);
+    expect(states.last.containsKey('estim'), false);
+  });
+
+  test('a set plays through the box, as a share of what the wearer accepts', () async {
+    await ready();
+    toys = make();
+    send(toys, set(100, 100));
+    tick(5000);
+    expect(estim.active, true);
+    expect(estim.engine!.levelA, closeTo(1.0, 0.01));
+  });
+
+  test('a set from someone not on the list, or while not ready, does nothing', () async {
+    await ready();
+    comm.permissions.rules.people.remove(guide);
+    toys = make();
+    send(toys, set());
+    tick(500);
+    expect(estim.active, false);
+    comm.permissions.rules.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
+    send(toys, set());
+    tick(1000);
+    expect(estim.engine!.levelA, greaterThan(0));
+    estim.stopByWearer();
+    tick(500);
+    send(toys, set());
+    tick(1000);
+    expect(estim.engine!.levelA, 0, reason: "the wearer's STOP holds in a session too");
+  });
+
+  test('a recording (no live Guide) cannot drive the box', () async {
+    await ready();
+    toys = make(live: false);
+    send(toys, set());
+    tick(500);
+    expect(estim.active, false);
+  });
+
+  test('the Guide goes quiet: the box stops after the lease, and saying it again keeps it going', () async {
+    await ready();
+    toys = make();
+    send(toys, set());
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    send(toys, set());
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    tick(200);
+    expect(estim.engine!.levelA, greaterThan(0), reason: 'kept up past the first lease');
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    tick(2000);
+    expect(estim.engine!.levelA, 0, reason: 'quiet for longer than the lease');
+    expect(estim.locked, false, reason: 'a lease ending is not the wearer stopping');
+  });
+
+  test('a set to zero ends the lease and stays at zero', () async {
+    await ready();
+    toys = make();
+    send(toys, set());
+    send(toys, set(0, 0));
+    tick(500);
+    expect(estim.engine!.levelA, 0);
+    await Future<void>.delayed(lease + const Duration(milliseconds: 100));
+    send(toys, set(0, 0));
+  });
+
+  test('STOP always applies, from either opcode, even when nothing else is allowed', () async {
+    await ready();
+    toys = make();
+    send(toys, set());
+    tick(1000);
+    comm.permissions.rules.people.remove(guide);
+    send(toys, OthersCommand.stopEstim());
+    tick(500);
+    expect(estim.engine!.levelA, 0);
+    comm.permissions.rules.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
+    send(toys, set());
+    tick(1000);
+    expect(estim.engine!.levelA, greaterThan(0));
+    send(toys, OthersCommand.stopAll());
+    tick(500);
+    expect(estim.engine!.levelA, 0, reason: 'a Vibe STOP stops every class');
+  });
+
+  test('the wearer\'s STOP, losing the permission, the box and the view closing each stop it', () async {
+    await ready();
+    toys = make();
+    send(toys, set());
+    tick(1000);
+    estim.stopByWearer();
+    tick(500);
+    expect(estim.engine!.levelA, 0);
+    expect(lastEstim()['why'], 'stopped');
+    estim.allow();
+    expect(lastEstim()['allowed'], true);
+
+    send(toys, set());
+    tick(1000);
+    expect(estim.engine!.levelA, greaterThan(0));
+    comm.permissions.rules.people.remove(guide);
+    estim.notifyListeners();
+    tick(500);
+    expect(estim.engine!.levelA, 0, reason: 'taken off the list mid-session');
+    expect(lastEstim()['why'], 'not allowed');
+    comm.permissions.rules.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
+    estim.notifyListeners();
+
+    send(toys, set());
+    tick(1000);
+    expect(estim.engine!.levelA, greaterThan(0));
+    toys.stop(); // toysStop: the link to the Guide went, the session ended
+    tick(500);
+    expect(estim.engine!.levelA, 0);
+
+    send(toys, set());
+    tick(1000);
+    toys.dispose(); // the view closed
+    tick(500);
+    expect(estim.engine!.levelA, 0);
+  });
+
+  test("the view closing leaves the wearer's own preset running", () async {
+    await ready();
+    toys = make();
+    estim.engine!
+      ..setPreset(lib.presets.first.id)
+      ..setLevels(0.5, 0.5);
+    tick(2000);
+    expect(estim.active, true);
+    toys.dispose();
+    tick(100);
+    expect(estim.active, true);
+  });
+
+  group("the Guide's side", () {
+    late GuideToys t;
+    final sent = <List<int>>[];
+
+    GuideVessel vessel({required bool allowed, String why = ''}) => GuideVessel('v1', 'Vee', '', null, true, false, const {},
+        toys: VesselToysInfo(ToyHost.none, 0, false, '', VesselEstimInfo(allowed, allowed, why)));
+
+    setUp(() {
+      sent.clear();
+      final g = HiveSightGuide.of(comm);
+      g.vessels = [vessel(allowed: true)];
+      t = g.toys
+        ..send = ((v, what) => sent.add(what))
+        ..estimRefreshEvery = const Duration(milliseconds: 100)
+        ..target = 'v1';
+      addTearDown(t.stop);
+    });
+
+    test('info parses', () {
+      final e = VesselEstimInfo.of({'ready': true, 'allowed': false, 'why': 'stopped'})!;
+      expect((e.ready, e.allowed, e.why), (true, false, 'stopped'));
+    });
+
+    test('a level is sent, and said again while it is above zero, until it is zero', () async {
+      t.setEstim(a: 40);
+      expect(sent, [
+        [0x51, 40, 0, 0x76, 128]
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(sent.length, greaterThanOrEqualTo(3));
+      expect(sent.every((w) => w[0] == 0x51 && w[1] == 40), true);
+      t.setEstim(a: 0);
+      await Future<void>.delayed(const Duration(milliseconds: 400)); // past the drag throttle
+      sent.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(sent, isEmpty, reason: 'nothing said again at zero');
+    });
+
+    test('a held slider sends the first value now and the last one after', () async {
+      t.setEstim(a: 10);
+      t.setEstim(a: 20);
+      t.setEstim(a: 30);
+      expect(sent.length, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      expect(sent.where((w) => w[1] == 30), isNotEmpty);
+      expect(sent.map((w) => w[1]).toSet().contains(20), false);
+    });
+
+    test('nothing is sent while their box is not taking commands, and levels let go when it stops', () async {
+      final g = HiveSightGuide.of(comm);
+      t.setEstim(a: 40);
+      sent.clear();
+      g.vessels = [vessel(allowed: false, why: 'stopped')];
+      t.vesselChanged();
+      expect((t.estimA, t.estimB), (0, 0));
+      g.vessels = [vessel(allowed: true)];
+      t.vesselChanged();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(sent, isEmpty, reason: 'it must not start up again by itself when they allow it');
+      g.vessels = [vessel(allowed: false, why: 'no box')];
+      t.setEstim(a: 50);
+      expect(sent, isEmpty);
+    });
+
+    test('STOP sends both stops, twice, and clears the levels', () async {
+      t.setEstim(a: 40, b: 40);
+      sent.clear();
+      t.stop();
+      expect(sent, [
+        [0x40],
+        [0x50]
+      ]);
+      expect((t.estimA, t.estimB), (0, 0));
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
+      expect(sent, [
+        [0x40],
+        [0x50],
+        [0x40],
+        [0x50]
+      ]);
+    });
+  });
+}
