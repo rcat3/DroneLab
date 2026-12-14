@@ -1,4 +1,4 @@
-// While a HiveSight session's view is open no toy takes anyone's commands: a Vibe set, a pattern part and an E-stim set
+// While a HiveSight session's view is open no toy, screen or speaker takes anyone's commands: a Vibe set, a pattern part and an E-stim set
 // are not done and are logged as in a session (no request for permission); a STOP from HiveMind isn't taken either (the
 // Guide and the wearer's own buttons stop); and once the view closes they work again.
 import 'package:dronelab/comm/board_protocol.dart';
@@ -86,6 +86,19 @@ void main() {
     await sendOne(alice, 2, estim());
     expect(outcomes(), [inSession, inSession, inSession]);
     expect(comm.permissions.requests, isEmpty);
+  });
+
+  test('in a session words, a picture and a sound are not taken either, and a text still is', () async {
+    comm.permissions.rules.rule(RuleClass.display).policy = Policy.anyone;
+    comm.permissions.rules.rule(RuleClass.sounds).policy = Policy.anyone;
+    comm.setVesselView(true);
+    await sendOne(alice, 2, OthersCommand.words('hello'));
+    await sendOne(alice, 2, OthersCommand.showPicture(builtIn: 'cat'));
+    await sendOne(alice, 2, OthersCommand.playSound(List.filled(32, 1)));
+    expect(outcomes(), [inSession, inSession, inSession]);
+    expect(comm.permissions.requests, isEmpty);
+    await sendOne(alice, 2, OthersCommand.sendText('hello').first);
+    expect(outcomes(), hasLength(3));
   });
 
   test('a STOP from HiveMind is not taken in a session either: only the Guide and the wearer stop it', () async {
