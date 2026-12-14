@@ -33,7 +33,9 @@ import 'hivesight_effects.dart';
 import 'hivesight_timeline.dart';
 import 'hivesight_toy_cue.dart';
 
-enum ClipKind { look, visual, words, effect, music, voice, toys }
+/// [estim] is a stretch of the wearer's E-stim box playing one set (levels A and B, a preset, the effect): a `0x51` toys cue
+/// at its start and, at its end, a set of zero (or the set of the clip that has the box then).
+enum ClipKind { look, visual, words, effect, music, voice, toys, estim }
 
 /// How long a step of a toys fade-out is, seconds.
 const toyFadeStep = 0.25;
@@ -489,6 +491,7 @@ class ClipDoc {
       ClipKind.music => n == 1 ? 'Music' : 'Music ${k + 1}',
       ClipKind.voice => n == 1 ? 'Voice' : 'Voice ${k + 1}',
       ClipKind.toys => n == 1 ? 'Toys' : 'Toys ${k + 1}',
+      ClipKind.estim => n == 1 ? 'E-stim' : 'E-stim ${k + 1}',
     };
   }
 
@@ -498,7 +501,7 @@ class ClipDoc {
     final parts = <Map<String, dynamic>>[];
     final others = <Map<String, dynamic>>[];
     double? end;
-    Clip? pic, music, voice;
+    Clip? pic, music, voice, estimOpen;
     final words = <int, Clip>{};
     final owner = List<Clip?>.filled(OthersCommand.vibeChannels, null);
 
@@ -574,6 +577,16 @@ class ClipDoc {
           final c = e['track'] == 'voice' ? voice : music;
           if (c != null) c.subs.add(sub(e, c));
         case 'toys':
+          if (isEstimCue(e)) {
+            // a set (not both levels at zero) opens a stretch that the next set or a stop or zero closes
+            final b = base64Decode('${e['v']}');
+            if (estimOpen != null) {
+              estimOpen.length = _r(t - estimOpen.start);
+              estimOpen = null;
+            }
+            if (b[0] == OthersCommand.estimSet && b.length >= 3 && (b[1] > 0 || b[2] > 0)) estimOpen = add(ClipKind.estim, e);
+            break;
+          }
           if (ToyParts.partOf(e) != null) {
             parts.add(cueOf(e));
             break;
@@ -684,6 +697,7 @@ class ClipDoc {
       ClipKind.music,
       ClipKind.voice,
       ClipKind.toys,
+      ClipKind.estim,
       ClipKind.look,
     ];
     for (final k in order) {
@@ -837,6 +851,7 @@ class ClipDoc {
     int nextGroup() => ++group;
     _effects(of(ClipKind.effect), put, nextGroup);
     _toys(of(ClipKind.toys), put, nextGroup);
+    _estim(of(ClipKind.estim), put);
 
     for (final e in others) {
       put(_t(e), 1, {...e}..remove('t'));
@@ -1036,6 +1051,28 @@ class ClipDoc {
           owner.remove(p.key);
           emit(t, c, {'type': 'set', 'path': p.key, 'value': p.def});
         }
+      }
+    }
+  }
+
+  /// The box: each clip sets it at its start. At its end the box goes to zero (on the wearer's own ramp), or back to the
+  /// clip that still has it, a longer one this one was inside of.
+  void _estim(List<Clip> list, void Function(double, int, Map<String, dynamic>) put) {
+    final zero = {'type': 'toys', 'v': base64Encode([OthersCommand.estimSet, 0, 0, 0, 128])};
+    for (final c in list) {
+      put(c.start, 1, c.cue);
+      final len = c.length;
+      if (len == null) continue;
+      final end = c.start + len;
+      Clip? then;
+      for (final o in list) {
+        if (identical(o, c) || o.start > end + _eps || (o.end != null && o.end! <= end + _eps)) continue;
+        if (then == null || o.start >= then.start) then = o;
+      }
+      if (then == null) {
+        put(end, 1, zero);
+      } else if (then.start < c.start) {
+        put(end, 1, then.cue); // this one was inside it: it has the box again
       }
     }
   }
