@@ -1487,6 +1487,10 @@ class Sender:
                 "allowed": bool(msg.get("allowed")),
                 "why": str(msg.get("why", ""))[:40],
             }
+            est = msg.get("estim")      # their E-stim box, if their app says (not a recording's player)
+            if isinstance(est, dict):
+                info["toys"]["estim"] = {"ready": bool(est.get("ready")), "allowed": bool(est.get("allowed")),
+                                         "why": str(est.get("why", ""))[:40]}
             await self.broadcast(self.summary(), roles={"guide"})
 
     # ------------------------------------------------------------ commands
