@@ -216,7 +216,7 @@ void main() {
     send(toys, set(0, 0));
   });
 
-  test('STOP always applies, from either opcode, even when nothing else is allowed', () async {
+  test('each stop is for its own class, and applies even when nothing else is allowed', () async {
     await ready();
     toys = make();
     send(toys, set());
@@ -231,7 +231,24 @@ void main() {
     expect(estim.engine!.levelA, greaterThan(0));
     send(toys, OthersCommand.stopAll());
     tick(500);
-    expect(estim.engine!.levelA, 0, reason: 'a Vibe STOP stops every class');
+    expect(estim.engine!.levelA, greaterThan(0), reason: "a Vibe stop (a recording's, or the Guide's) leaves the box playing");
+    send(toys, OthersCommand.stopEstim());
+    tick(500);
+    expect(estim.engine!.levelA, 0);
+  });
+
+  test("the wearer's STOP counts, for the recording player to pause on, and also stops the box", () async {
+    await ready();
+    toys = make();
+    send(toys, set());
+    tick(1000);
+    final before = comm.wearerStops;
+    comm.stopEverything();
+    tick(500);
+    expect(comm.wearerStops, before + 1);
+    expect(estim.engine!.levelA, 0);
+    comm.allowCommands();
+    expect(comm.wearerStops, before + 1, reason: 'allowing is not a stop');
   });
 
   test('the wearer\'s STOP, losing the permission, the box and the view closing each stop it', () async {

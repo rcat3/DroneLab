@@ -14,6 +14,9 @@
 /// removed, the session ending and the link to the Guide dropping all stop
 /// them at once as well (hivesight/HiveSightActivity.kt).
 ///
+/// A stop is for its own class: 0x40 stops the Vibe toys and leaves the box, 0x50 stops the box at once and leaves the
+/// toys (a set to zero lets it down on the wearer's own ramp instead). STOP TOYS sends both.
+///
 /// E-stim (0x50 stop, 0x51 set) is only taken when [estim] is on (a live session, or a recording the wearer ticked
 /// "Use my toys" for; the player keeps the lease up there), under
 /// the E-stim class's rules: not off, the Guide on the wearer's list by key, the
@@ -163,9 +166,11 @@ class VesselToys {
     }
     if (what.isEmpty || what.length > OthersCommand.whatMax) return;
     switch (what[0]) {
-      case OthersCommand.vibeStop || OthersCommand.estimStop:
-        // One STOP stops every class, always, whatever's allowed
+      case OthersCommand.vibeStop:
+        // Each class has its own stop (a recording's Vibe stop mustn't take the box with it), always, whatever's allowed.
+        // The ones that stop everything are the wearer's STOP, the Guide's STOP TOYS (it sends both), and the view ending.
         _stopToys();
+      case OthersCommand.estimStop:
         comm.phoneEstim?.stopAll();
         _stopEstim();
       case OthersCommand.estimSet:

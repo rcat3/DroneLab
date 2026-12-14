@@ -290,6 +290,11 @@ class MainActivity : FlutterActivity() {
                 } else {
                     result.error("unsupported", "HiveSight needs Android 11 or newer", null)
                 }
+                // The wearer's STOP: the recording that's playing pauses (the toys have been stopped by the app)
+                "pauseNow" -> {
+                    io.github.rcat3.dronelab.hivesight.HiveSightActivity.pauseNow()
+                    result.success(null)
+                }
                 "supported" -> result.success(Build.VERSION.SDK_INT >= 30)
                 "open" -> if (Build.VERSION.SDK_INT >= 30) {
                     val i = Intent(this, io.github.rcat3.dronelab.hivesight.HiveSightActivity::class.java)

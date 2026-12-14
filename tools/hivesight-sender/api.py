@@ -407,9 +407,9 @@ class ApiService:
             op = base64.b64decode(v)[:1]
         except ValueError:
             return
-        # A STOP of either kind (0x40 toys, 0x50 E-stim) clears what it had. E-stim is never given back on resume:
-        # it only plays while its Guide keeps saying it, and nothing should start a person's box by itself
-        if op in (bytes([0x40]), bytes([0x50])):
+        # A Vibe stop (0x40) clears what the toys had; the box's own stop (0x50) leaves them. E-stim is never given back
+        # on resume: it only plays while its Guide keeps saying it, and nothing should start a person's box by itself
+        if op == bytes([0x40]):
             mine.pop(to, None)
         elif not op or not 0x50 <= op[0] <= 0x5F:
             mine[to] = v

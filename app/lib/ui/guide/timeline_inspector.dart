@@ -869,7 +869,7 @@ class _InspectorState extends State<Inspector> {
       const Text(
         'Plays on the wearer\'s own E-stim box, as a share of what they accept: 100 is the most they set for themselves, '
         'and it climbs at their own limit. It only plays if they ticked "Use my toys" and have you on their E-stim list; '
-        'their STOP always wins. Any STOP in the recording, Vibe\'s too, stops it as well.',
+        'their own STOP always wins, and pauses the recording. A stop of the Vibe toys leaves it alone; it lets down to zero when the clip ends.',
         style: TextStyle(color: Kc.muted, fontSize: 12),
       ),
       const SizedBox(height: 8),
@@ -888,7 +888,7 @@ class _InspectorState extends State<Inspector> {
 
   List<Widget> _toys(Map<String, dynamic> e, String v) {
     final c = ToyCue.parse(v);
-    if (c.kind == ToyKind.stop) return [const Text('Stops every toy.', style: TextStyle(color: Kc.muted))];
+    if (c.kind == ToyKind.stop) return [const Text('Stops the vibrating toys (not the E-stim box).', style: TextStyle(color: Kc.muted))];
     if (c.kind != ToyKind.set) {
       return [Text(c.summary, style: const TextStyle(color: Kc.muted))];
     }
