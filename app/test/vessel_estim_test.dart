@@ -242,6 +242,7 @@ void main() {
     toys = make();
     send(toys, set());
     tick(1000);
+    await comm.hush('test', true); // no tone
     final before = comm.wearerStops;
     comm.stopEverything();
     tick(500);
