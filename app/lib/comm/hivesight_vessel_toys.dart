@@ -38,7 +38,7 @@ import 'rules.dart';
 
 class VesselToys {
   VesselToys(this.comm, this.guideKey, this._channel,
-      {this.estim = false, this.estimLease = const Duration(seconds: estimLeaseSeconds)}) {
+      {this.estim = false, this.toysOff = false, this.estimLease = const Duration(seconds: estimLeaseSeconds)}) {
     comm.addListener(_report);
     comm.phoneToys.addListener(_report);
     _estimBox = comm.phoneEstim?..addListener(_report);
@@ -47,6 +47,9 @@ class VesselToys {
 
   /// Whether the Guide may drive the E-stim box: a live session, not a recording.
   final bool estim;
+
+  /// The wearer chose to join without toys (the join dialog): for this session only, nothing saved.
+  final bool toysOff;
   final Duration estimLease;
   PhoneEstim? _estimBox;
 
@@ -82,8 +85,10 @@ class VesselToys {
   bool get playing => _lease != null || _phonePlaying;
 
   /// Whether the Guide may use our toys, and if not, why.
-  (bool, String) get permission {
-    final r = comm.permissions.rules;
+  (bool, String) get permission => toysOff ? (false, 'ignored') : vibeWhy(comm.permissions.rules, guideKey);
+
+  /// Whether a Guide may use Vibe toys under [r], and if not, why: ignored, off or not allowed.
+  static (bool, String) vibeWhy(HiveRules r, String guideKey) {
     if (r.rule(RuleClass.hiveSight).ignore & ignoreToys != 0) return (false, 'ignored');
     if (r.policy(RuleClass.vibe) == Policy.off) return (false, 'off');
     if (!r.allows(guideKey, RuleClass.vibe)) return (false, 'not allowed');
@@ -92,16 +97,18 @@ class VesselToys {
 
   /// Whether the Guide may drive our E-stim box now, and if not, why: ignored, off, not allowed, no box,
   /// calibrating, not calibrated, or stopped (the wearer's STOP, until they allow it again).
-  (bool, String) get estimPermission {
-    final r = comm.permissions.rules;
+  (bool, String) get estimPermission =>
+      toysOff ? (false, 'ignored') : estimWhy(comm.permissions.rules, guideKey, comm.phoneEstim);
+
+  /// Whether a Guide may drive [box] under [r], and if not, why.
+  static (bool, String) estimWhy(HiveRules r, String guideKey, PhoneEstim? box) {
     if (r.rule(RuleClass.hiveSight).ignore & ignoreToys != 0) return (false, 'ignored');
     if (r.policy(RuleClass.estim) == Policy.off) return (false, 'off');
     if (!r.allows(guideKey, RuleClass.estim)) return (false, 'not allowed');
-    final e = comm.phoneEstim;
-    if (e == null || e.link != EstimLink.connected) return (false, 'no box');
-    if (e.testing) return (false, 'calibrating');
-    if (!e.ready) return (false, 'not calibrated');
-    if (e.locked) return (false, 'stopped');
+    if (box == null || box.link != EstimLink.connected) return (false, 'no box');
+    if (box.testing) return (false, 'calibrating');
+    if (!box.ready) return (false, 'not calibrated');
+    if (box.locked) return (false, 'stopped');
     return (true, '');
   }
 
@@ -222,4 +229,30 @@ class VesselToys {
     comm.phoneToys.removeListener(_report);
     _estimBox?.removeListener(_report);
   }
+}
+
+/// What a Guide could do with the wearer's toys, for the dialog before joining a session: each kind that's
+/// there to use (toys connected, the box connected or E-stim switched on), and why not if it can't be used.
+class JoinToys {
+  /// Null: nothing of that kind to speak of. Otherwise its reason ('' if the Guide could use it).
+  final String? vibe, estim;
+  const JoinToys(this.vibe, this.estim);
+
+  factory JoinToys.of(CommController comm, String guideKey) {
+    final r = comm.permissions.rules;
+    final hasVibe = (comm.board.state == BoardState.connected && comm.myVibeChannels != 0) ||
+        comm.phoneToys.connected.isNotEmpty;
+    final box = comm.phoneEstim;
+    final hasEstim = r.policy(RuleClass.estim) != Policy.off || box?.link == EstimLink.connected;
+    return JoinToys(
+      hasVibe ? VesselToys.vibeWhy(r, guideKey).$2 : null,
+      hasEstim ? VesselToys.estimWhy(r, guideKey, box).$2 : null,
+    );
+  }
+
+  /// Something's there to say.
+  bool get any => vibe != null || estim != null;
+
+  /// The Guide could use at least one.
+  bool get usable => vibe == '' || estim == '';
 }

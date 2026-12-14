@@ -17,6 +17,7 @@ import '../comm/rules.dart' show RuleClass;
 import 'hivesight_code.dart';
 import 'hivesight_guide_page.dart';
 import 'hivesight_page.dart';
+import 'estim_setup_page.dart' show EstimSetupPage;
 import 'permissions_page.dart' show PermissionsPage;
 import 'theme.dart';
 
@@ -109,8 +110,22 @@ Future<String?> joinHiveSight(
   if (!context.mounted) return null;
   // Off to Android's settings to give it: back here, join again
   if (!await offerHiveSightQuiet(context)) return null;
+  if (!context.mounted) return null;
+  // What the Guide could do with our toys, said before it can: use them, don't, or set up E-stim first
+  final choice = await _askToys(context, comm, keyHex, from);
+  if (choice == _ToysChoice.cancel) return null;
+  if (choice == _ToysChoice.setUpEstim) {
+    final e = comm.phoneEstim;
+    if (e != null && context.mounted) {
+      final navigator = Navigator.of(context);
+      beforeOpen?.call();
+      // Back from setting it up, join again
+      navigator.push(MaterialPageRoute<void>(builder: (_) => EstimSetupPage(estim: e, comm: comm)));
+    }
+    return null;
+  }
   // Toys the Guide drives go to our unit under these rules, and stop with the view
-  final toys = VesselToys(comm, keyHex, _channel, estim: true);
+  final toys = VesselToys(comm, keyHex, _channel, estim: true, toysOff: choice == _ToysChoice.without);
   final facts = VesselFacts(comm, _channel);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
@@ -187,6 +202,76 @@ Future<bool> offerHiveSightQuiet(BuildContext context) async {
     return true;
   }
 }
+
+enum _ToysChoice { cancel, with_, without, setUpEstim }
+
+/// What a Guide could do with our toys, said once before the view opens, when there's anything to say: each
+/// kind of toy that's there, whether [from] could use it, and what to change if not. E-stim is never silently
+/// available: if it is, the dialog says why, and that the wearer's own limits and STOP still hold.
+Future<_ToysChoice> _askToys(BuildContext context, CommController comm, String keyHex, String from) async {
+  final t = JoinToys.of(comm, keyHex);
+  if (!t.any || !context.mounted) return _ToysChoice.with_;
+  final setUp = t.estim == 'no box' || t.estim == 'not calibrated' || t.estim == 'calibrating';
+  return await showDialog<_ToysChoice>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Your toys with $from'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (t.vibe != null) ...[
+                  const Text('Vibe toys', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(joinVibeLine(t.vibe!, from), style: TextStyle(color: t.vibe == '' ? Kc.text : Kc.muted)),
+                  const SizedBox(height: 10),
+                ],
+                if (t.estim != null) ...[
+                  const Text('E-stim', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(joinEstimLine(t.estim!, from), style: TextStyle(color: t.estim == '' ? Kc.warn : Kc.muted)),
+                  const SizedBox(height: 10),
+                ],
+                const Text('"Join without toys" leaves them alone for this session only; nothing is saved.',
+                    style: TextStyle(color: Kc.muted)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, _ToysChoice.cancel), child: const Text('Cancel')),
+            if (setUp && comm.phoneEstim != null)
+              TextButton(onPressed: () => Navigator.pop(d, _ToysChoice.setUpEstim), child: const Text('Set up E-stim')),
+            if (t.usable)
+              TextButton(onPressed: () => Navigator.pop(d, _ToysChoice.without), child: const Text('Join without toys')),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, _ToysChoice.with_),
+              child: Text(t.usable ? 'Join with toys' : 'Join'),
+            ),
+          ],
+        ),
+      ) ??
+      _ToysChoice.cancel;
+}
+
+/// What the join dialog says of Vibe toys: [why] is JoinToys.vibe.
+String joinVibeLine(String why, String guide) => switch (why) {
+      '' => '$guide can play your toys.',
+      'ignored' => 'Off: "Ignore toys" is on (Setup → Permissions → HiveSight).',
+      'off' => 'Off: Vibe is set to Nobody (Setup → Permissions → Vibe).',
+      _ => "Off: $guide isn't allowed on Vibe (Setup → Permissions → Vibe).",
+    };
+
+/// What it says of E-stim: [why] is JoinToys.estim.
+String joinEstimLine(String why, String guide) => switch (why) {
+      '' => '$guide is on your E-stim list, so they can run your box. Your own maximum and ramp limit still '
+          'apply, and STOP stops it.',
+      'ignored' => 'Off: "Ignore toys" is on (Setup → Permissions → HiveSight).',
+      'off' => 'Off: E-stim is set to Nobody (Setup → Permissions → E-stim).',
+      'not allowed' => "Off: $guide isn't on your E-stim list (Setup → Permissions → E-stim).",
+      'no box' => "Off: your E-stim box isn't connected.",
+      'calibrating' => "Off: you're setting your E-stim limits.",
+      'not calibrated' => "Off: you haven't set your E-stim limits yet.",
+      _ => 'Off: you pressed STOP on your E-stim, so it stays off until you allow it again.',
+    };
 
 /// Ask whether [from] may guide us.
 Future<bool> _askAllow(BuildContext context, String from, {bool fromCode = false}) async =>
