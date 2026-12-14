@@ -236,7 +236,11 @@ class MumbleClient {
   void _sendUdp(Uint8List plain) {
     final socket = _udp, address = _udpAddress;
     if (socket == null || address == null || !_crypt.ready) return;
-    socket.send(_crypt.encrypt(plain), address, port);
+    try {
+      socket.send(_crypt.encrypt(plain), address, port);
+    } on SocketException {
+      // No route (the network went): the connection going quiet sends the voice back over TCP
+    }
   }
 
   void _onUdp(Uint8List data) {
