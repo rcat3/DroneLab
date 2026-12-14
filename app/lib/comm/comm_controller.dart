@@ -977,7 +977,7 @@ class CommController extends ChangeNotifier {
   /// What we let others control with no unit: our Vibe toys, the phone's own, as the rules say (the
   /// unit says it from its own state). Null for none connected, or Vibe off.
   Capabilities? _phoneCaps() {
-    if (phoneToys.connected.isEmpty) return null;
+    if (inVesselView || phoneToys.connected.isEmpty) return null;
     final how = switch (permissions.rules.policy(RuleClass.vibe)) {
       Policy.off => null,
       Policy.ask => CapOpen.ask,
@@ -1009,9 +1009,10 @@ class CommController extends ChangeNotifier {
   Capabilities? _withEstim(Capabilities? c) =>
       Capabilities.withEstim(c, ready: phoneEstim?.ready ?? false, on: permissions.rules.policy(RuleClass.estim) != Policy.off);
 
-  void _publishCaps() {
-    final c = _withEstim(_baseCaps);
-    if (c == myCaps) return;
+  void _publishCaps({bool force = false}) {
+    // Nothing is offered while a session's view is open: our toys are the Guide's alone
+    final c = inVesselView ? null : _withEstim(_baseCaps);
+    if (c == myCaps && !force) return;
     myCaps = c;
     _capsSentTo.clear();
     final m = mumble;
@@ -2638,7 +2639,7 @@ class CommController extends ChangeNotifier {
   /// Why HiveMind voice is held: 'vessel' (a Vessel's view is open here),
   /// 'guide' (this computer's Guide has a HiveSight session on).
   final Set<String> _hush = {};
-  bool _boardHeld = false;  // the unit's been told (holdMessage), on this connection
+  int _boardHold = 0;       // what the unit's been told (holdMessage: 0 not held, 1 held, 2 held and toys locked), on this connection
   final Set<String> _heldCalls = {};    // calls turned down while held, "person:call id"
 
   /// HiveMind voice held: nothing's played (voices, from the server or
@@ -2670,18 +2671,52 @@ class CommController extends ChangeNotifier {
   /// The unit held while HiveMind voice is, told again when it reconnects.
   Future<void> _syncBoardHold() async {
     if (board.state != BoardState.connected) {
-      _boardHeld = false;
+      _boardHold = 0;
       return;
     }
-    if ((board.status?.version ?? 0) < commVersionHold || _boardHeld == hushed) return;
-    _boardHeld = hushed;
-    await board.send(holdMessage(hushed));
+    final version = board.status?.version ?? 0;
+    if (version < commVersionHold) return;
+    final want = !hushed ? 0 : (inVesselView && version >= commVersionToyLock) ? 2 : 1;
+    if (_boardHold == want) return;
+    _boardHold = want;
+    await board.send(holdMessage(hushed, toysLocked: want == 2));
   }
 
+  /// A unit too old to lock its own toys (before [commVersionToyLock]) still takes Vibe from direct comms in a
+  /// session: the app can only say so.
+  bool get unitToysUnlockable =>
+      inVesselView && board.state == BoardState.connected && (board.status?.version ?? 0) < commVersionToyLock;
+
+  /// A HiveSight session's view is open: no toy of ours takes commands from anyone on HiveMind, whatever the rules
+  /// say, a STOP included (it comes from people with no eyes on the wearer, or for some other channel); only the
+  /// session's Guide (HiveSight toys) and the wearer's own buttons drive and stop them. What others were running stops as it
+  /// opens (not the wearer's STOP: no lock-out, the Guide must be able to play), and nothing is offered to them.
   void setVesselView(bool on) {
     if (on == inVesselView) return;
     inVesselView = on;
+    if (on) {
+      _stopVibes();
+      _stopEstim();
+    }
+    _publishCaps(force: true);
     unawaited(hush('vessel', on));
+    unawaited(_syncBoardHold());
+    notifyListeners();
+  }
+
+  /// Whether a command is a toy's: a set, a pattern's part or a STOP.
+  static bool _playsToys(int op) =>
+      op == OthersCommand.vibeSet ||
+      op == OthersCommand.vibePart ||
+      op == OthersCommand.estimSet ||
+      op == OthersCommand.vibeStop ||
+      op == OthersCommand.estimStop;
+
+  /// A toy command that came while a session's view is open: not done, and said so in the command log (not as a
+  /// request for permission, and no conversation line).
+  void _refuseInSession(bool direct, int scope, String from, Uint8List key, Uint8List what, int? counter) {
+    final heard = (what[0] == OthersCommand.estimSet || what[0] == OthersCommand.estimStop) ? Heard.estim : Heard.vibe;
+    _onHeard(Heard(direct, false, heard, scope, from, key, what, counter));
   }
 
   void _onHeadsetPress() {
@@ -3404,6 +3439,10 @@ class CommController extends ChangeNotifier {
       // A broadcast is for texts (and their reactions): it carries no command
       if (cmd.scope == OthersCommand.scopeEveryone) return;
       if (cmd.scope == OthersCommand.scopeChannel && !_channelTakes(m, cmd, u.name)) return;
+      if (inVesselView && cmd.body.length > at && _playsToys(cmd.body[at])) {
+        _refuseInSession(false, cmd.scope, u.name, cmd.key, Uint8List.sublistView(cmd.body, at), cmd.counter);
+        return;
+      }
       if (cmd.body.length > at && (cmd.body[at] == OthersCommand.estimStop || cmd.body[at] == OthersCommand.estimSet)) {
         _estimCommand(u.name, cmd);
         return;
@@ -3455,6 +3494,10 @@ class CommController extends ChangeNotifier {
 
   /// An e-stim command, from the server or, [direct]ly, passed up by the unit (which has checked its signature).
   void _estimTake(String from, Uint8List key, int counter, int scope, Uint8List what, {required bool direct}) {
+    if (inVesselView && what.isNotEmpty && _playsToys(what[0])) {
+      _refuseInSession(direct, scope, from, key, what, counter);
+      return;
+    }
     final hex = _hexOf(key);
     final done = _estimInbox.take(hex, counter, scope, what, name: from);
     if (done == null) return;
@@ -4924,7 +4967,14 @@ class CommController extends ChangeNotifier {
     // A part of a pattern played on our toys: kept, once it's all here, not
     // said in the conversation (the set that plays it is)
     if (h.what == Heard.vibe && h.data.isNotEmpty && h.data[0] == OthersCommand.vibePart) {
-      if (h.done) patterns.heardPart(Uint8List.sublistView(h.data, 1), h.from);
+      if (h.done) {
+        patterns.heardPart(Uint8List.sublistView(h.data, 1), h.from);
+      } else if (inVesselView) {
+        final who = people.byKey(h.key, h.from);
+        permissions.heard(Capabilities.vibe, h.key, h.from, who.id,
+            done: false, muted: who.muted, direct: h.direct, scope: h.scope, session: true,
+            what: describeCommand(h.data, mine: false));
+      }
       return;
     }
     if (h.what == Heard.textPart) {
@@ -4961,6 +5011,8 @@ class CommController extends ChangeNotifier {
           muted: false,
           direct: h.direct,
           scope: h.scope,
+          session: inVesselView && !h.done && (h.what == Heard.vibe || h.what == Heard.estim) &&
+              h.data.isNotEmpty && _playsToys(h.data[0]),
           what: describeCommand(h.data, mine: false));
     }
     final c = switch (h.scope) {
