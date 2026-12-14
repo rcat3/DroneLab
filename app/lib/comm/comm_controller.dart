@@ -2704,18 +2704,33 @@ class CommController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether a command is a toy's: a set, a pattern's part or a STOP.
+  /// Whether a command is for a toy, the screen or the speaker, and so not taken in a session: a set, a pattern's
+  /// part or a STOP, words, a picture, a sound.
   static bool _playsToys(int op) =>
+      op == OthersCommand.message ||
+      op == OthersCommand.clear ||
+      op == OthersCommand.picture ||
+      op == OthersCommand.sound ||
       op == OthersCommand.vibeSet ||
       op == OthersCommand.vibePart ||
       op == OthersCommand.estimSet ||
       op == OthersCommand.vibeStop ||
       op == OthersCommand.estimStop;
 
+  /// Whether [h] is a toy, Display or Sounds command that wasn't done because a session's view is open.
+  bool _refusedInSession(Heard h) =>
+      inVesselView && !h.done && const [Heard.vibe, Heard.estim, Heard.display, Heard.sound].contains(h.what) &&
+      h.data.isNotEmpty && _playsToys(h.data[0]);
+
   /// A toy command that came while a session's view is open: not done, and said so in the command log (not as a
   /// request for permission, and no conversation line).
   void _refuseInSession(bool direct, int scope, String from, Uint8List key, Uint8List what, int? counter) {
-    final heard = (what[0] == OthersCommand.estimSet || what[0] == OthersCommand.estimStop) ? Heard.estim : Heard.vibe;
+    final heard = switch (what[0]) {
+      OthersCommand.estimSet || OthersCommand.estimStop => Heard.estim,
+      OthersCommand.message || OthersCommand.clear || OthersCommand.picture => Heard.display,
+      OthersCommand.sound => Heard.sound,
+      _ => Heard.vibe,
+    };
     _onHeard(Heard(direct, false, heard, scope, from, key, what, counter));
   }
 
@@ -5011,9 +5026,9 @@ class CommController extends ChangeNotifier {
           muted: false,
           direct: h.direct,
           scope: h.scope,
-          session: inVesselView && !h.done && (h.what == Heard.vibe || h.what == Heard.estim) &&
-              h.data.isNotEmpty && _playsToys(h.data[0]),
+          session: _refusedInSession(h),
           what: describeCommand(h.data, mine: false));
+      if (_refusedInSession(h)) return;     // in the command log only: nothing breaks into a session
     }
     final c = switch (h.scope) {
       OthersCommand.scopeOne => personConversation(who.id),
