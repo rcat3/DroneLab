@@ -1399,7 +1399,7 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final k in const ['toy_count', 'toy_level', 'battery', 'hour', 'minute', 'weekday', 'session_s'])
+                    for (final k in const ['toy_count', 'vibe_count', 'estim_count', 'toy_level', 'battery', 'hour', 'minute', 'weekday', 'session_s'])
                       SizedBox(
                         width: 100,
                         child: StoryField(
@@ -1407,6 +1407,10 @@ class _StoryEditorPageState extends State<StoryEditorPage> {
                           value: _facts[k] == null ? '' : '${_facts[k]}',
                           onChanged: (v) => setState(() {
                             _facts[k] = v.trim().isEmpty ? null : num.tryParse(v.trim());
+                            // has_vibe / has_estim follow their counts, so the two never disagree
+                            if (k == 'vibe_count' || k == 'estim_count') {
+                              _facts['has_${k.substring(0, k.indexOf('_'))}'] = ((_facts[k] as num?) ?? 0) > 0;
+                            }
                             _play = null;
                             _explored = null;
                           }),

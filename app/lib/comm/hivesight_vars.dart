@@ -40,6 +40,8 @@ const wordsVariables = <WordsVariable>[
     '{{toys[0]}} and {{toys[1]}}',
   ),
   WordsVariable('toy_count', 'How many toys are connected', '{{toy_count}} toys'),
+  WordsVariable('vibe_count', 'How many vibrating toys the Guide could use now', '{{vibe_count}} to play with'),
+  WordsVariable('estim_count', 'Whether the E-stim box is ready for the Guide: 1 or 0', '{{estim_count}}'),
   WordsVariable('toy_level', 'How hard their toys are running, 0 to 100', 'Now at {{toy_level}}%'),
   WordsVariable('battery', "Their phone's battery, in percent", '{{battery}}% left'),
   WordsVariable('charging', '"charging" when it is on the charger', '{{charging}}'),
@@ -63,6 +65,9 @@ class VarsFacts {
   final String name, guide, title, author;
   final List<String> toys;
   final int toyLevel, battery;
+
+  /// How many Vibe toys and E-stim boxes (0 or 1) the Guide could drive now: connected and allowed, not just paired.
+  final int vibeCount, estimCount;
   final bool charging;
   final double? elapsed, remaining;
   final double sessionSeconds;
@@ -77,6 +82,8 @@ class VarsFacts {
     this.toys = const [],
     this.toyLevel = -1,
     this.battery = -1,
+    this.vibeCount = 0,
+    this.estimCount = 0,
     this.charging = false,
     this.title = '',
     this.author = '',
@@ -94,6 +101,7 @@ class VarsFacts {
     toys: const ['Lush', 'Hush'],
     toyLevel: 60,
     battery: 72,
+    vibeCount: 2,
     title: 'Your recording',
     author: 'The author',
     elapsed: elapsed,
@@ -189,6 +197,10 @@ String? _value(String v, String? index, String? format, VarsFacts f) {
       return pickWords(f.toys, index);
     case 'toy_count':
       return '${f.toys.length}';
+    case 'vibe_count':
+      return '${f.vibeCount}';
+    case 'estim_count':
+      return '${f.estimCount}';
     case 'toy_level':
       return f.toys.isEmpty || f.toyLevel < 0 ? null : '${f.toyLevel}';
     case 'battery':

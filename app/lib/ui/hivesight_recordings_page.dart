@@ -450,7 +450,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   }
   // Toys go to our unit as this author's, under the Vibe permissions, with the unit's lease
   final toys = withToys ? VesselToys(comm, r.authorHex, _channel) : null;
-  final facts = VesselFacts(comm, _channel);
+  final facts = VesselFacts(comm, _channel, toys);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':

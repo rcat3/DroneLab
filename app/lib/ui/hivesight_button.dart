@@ -126,7 +126,7 @@ Future<String?> joinHiveSight(
   }
   // Toys the Guide drives go to our unit under these rules, and stop with the view
   final toys = VesselToys(comm, keyHex, _channel, estim: true, toysOff: choice == _ToysChoice.without);
-  final facts = VesselFacts(comm, _channel);
+  final facts = VesselFacts(comm, _channel, toys);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':

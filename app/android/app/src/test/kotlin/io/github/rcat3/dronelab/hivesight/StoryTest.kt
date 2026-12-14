@@ -33,6 +33,8 @@ class StoryTest {
     @Test fun conditionsNumbersTextLogic() {
         val v = mapOf("toy_count" to 2, "battery" to 15, "name" to "Alex", "charging" to false)
         assertTrue(holds("toy_count >= 2", v))
+        val w = Vars.storyFacts(Vars.Facts(vibeCount = 0, estimCount = 1))
+        assertTrue(holds("has_estim and estim_count >= 1 and not has_vibe", w))
         assertFalse(holds("toy_count > 2", v))
         assertTrue(holds("toy_count == 2 and battery < 20", v))
         assertTrue(holds("toy_count == 3 or battery < 20", v))

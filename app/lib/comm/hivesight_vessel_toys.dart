@@ -112,6 +112,20 @@ class VesselToys {
     return (true, '');
   }
 
+  /// How many Vibe toys this Guide could drive now: the host's toys when it has channels mapped and the
+  /// rules let this Guide (and not "Ignore toys" or the join dialog's "without toys"), otherwise 0.
+  int get vibeCount {
+    if (!permission.$1) return 0;
+    return switch (host) {
+      ToyHost.unit => comm.myVibeChannels != 0 ? comm.myToys.length : 0,
+      ToyHost.phone => comm.phoneToys.channelsMapped != 0 ? comm.phoneToys.connected.length : 0,
+      ToyHost.none => 0,
+    };
+  }
+
+  /// 1 when this Guide could drive the E-stim box now (a live session, same reasons as [estimPermission]), else 0.
+  int get estimCount => estim && estimPermission.$1 ? 1 : 0;
+
   /// What the Guide sees: our unit's channels, and whether it may use them.
   void _report() {
     if (_disposed) return;
