@@ -102,6 +102,7 @@ class _ToysTabState extends State<ToysTab> {
             child: Text(switch (info.why) {
               'ignored' => '${g.nameOf(v)} is ignoring toys in sessions.',
               'off' => "${g.nameOf(v)} isn't letting anyone use their toys.",
+              'stopped' => '${g.nameOf(v)} pressed STOP: their toys stay off until they allow them again.',
               _ => "${g.nameOf(v)} hasn't allowed you to use their toys (Permissions → Vibe).",
             }, style: gSmall),
           )
