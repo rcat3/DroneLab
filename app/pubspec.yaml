@@ -35,7 +35,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   bluez: ^0.9.0         # Linux: pairing with the board (linux_pairing.dart)
-  dbus: ^0.8.0
+  dbus: ^0.8.1
   ffi: ^2.1.0           # desktop: sound out (native/audio_out.c)
   universal_ble: ^3.3.0
   opus_codec: ^3.0.5
@@ -55,7 +55,7 @@ dependencies:
   cryptography: ^2.9.0
   flutter_secure_storage: ^11.2.0
   qr_flutter: ^4.1.0         # Setup, Display unit: the hotspot's QR code
-  mobile_scanner: ^7.5.0     # Vessel: scanning a Guide's HiveSight code (bundled model, works offline)
+  mobile_scanner: ^7.5.1     # Vessel: scanning a Guide's HiveSight code (bundled model, works offline)
   record: ^7.2.0            # no unit: talking from the phone's microphone (phone_mic.dart)
   file_selector: ^1.1.0      # HiveMind Control: a sound file to send (sound_sheet.dart)
   fvp: ^0.40.0
