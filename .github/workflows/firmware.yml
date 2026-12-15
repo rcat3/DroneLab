@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0          # the tags, for the version
@@ -40,7 +40,7 @@ jobs:
           . "$IDF_PATH/export.sh"
           python -m pip install pillow
           tools/release/build_firmware.sh dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: firmware
           path: dist/DroneLab-firmware-1.75.bin
@@ -49,14 +49,14 @@ jobs:
         if: github.event_name == 'release'
         shell: bash
         run: tools/release/bundle_firmware.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'release'
         with:
           name: app-firmware
           path: |
             app/assets/firmware/firmware.bin
             app/assets/firmware/firmware.json
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: dist/flasher
 
@@ -65,7 +65,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: firmware
       - name: Attach to the release
@@ -88,4 +88,4 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
