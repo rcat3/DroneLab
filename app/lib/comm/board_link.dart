@@ -139,7 +139,9 @@ class BoardLink extends ChangeNotifier {
   Completer<RemoteAnswer>? _answer;
   int _answerId = -1;
   BytesBuilder? _answerBytes;
-  int _answerPieces = 0, _answerSize = 0;   // for saying what came of a slow request
+  int _answerPieces = 0, _answerSize = 0;
+final _answerClock = Stopwatch();
+int _firstPieceMs = -1;   // for saying what came of a slow request
   bool _askingVersion = false;   // the version swap's request is out
 
   bool _wanted = false;     // keep reconnecting
@@ -428,6 +430,7 @@ class BoardLink extends ChangeNotifier {
   void _onAnswerPiece(AnswerPiece p) {
     if (p.id != _answerId || _answer == null) return;
     _answerPieces++;
+    if (_firstPieceMs < 0) _firstPieceMs = _answerClock.elapsedMilliseconds;
     _answerSize += p.data.length;
     if (p.first) _answerBytes = BytesBuilder();
     final b = _answerBytes;
@@ -471,6 +474,8 @@ class BoardLink extends ChangeNotifier {
     _answerPieces = 0;
     _answerSize = 0;
     final clock = Stopwatch()..start();
+    _answerClock..reset()..start();
+    _firstPieceMs = -1;
     final text = Uint8List.fromList(utf8.encode('$method $target\n$body'));
     for (final m in requestMessages(_requestId, text, maxWrite)) {
       await _transport.write(m);
@@ -480,7 +485,7 @@ class BoardLink extends ChangeNotifier {
       final a = await answer.future.timeout(timeout);
       if (clock.elapsedMilliseconds > 1000) {
         debugPrint('board: $method $target answered in ${clock.elapsedMilliseconds} ms '
-            '(sent in $sent, $_answerPieces pieces, $_answerSize bytes, mtu $mtu)');
+            '(sent in $sent, first piece at $_firstPieceMs, $_answerPieces pieces, $_answerSize bytes, mtu $mtu)');
       }
       return a;
     } on TimeoutException {
