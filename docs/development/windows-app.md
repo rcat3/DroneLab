@@ -6,7 +6,7 @@ What's been learned building the app for Windows (the `windows-app` branch), and
 
 - It builds on a GitHub runner (Visual Studio 2022) and in a Windows 10 guest.  A guest needs the *Desktop development with C++* workload **and the ATL component** (the secure storage and notifications plugins include `atlstr.h`), Developer Mode (symbolic links for the plugins), Git and Flutter.
 - Virtual units use loopback TCP, with the port and a token in `unit-N.ep` in `%LOCALAPPDATA%\DroneLab\units` (or `$XDG_RUNTIME_DIR/dronelab-units`).  There's no Windows build of the virtual unit yet.
-- Pairing: Windows doesn't pair when the app first reads something encrypted, as Android does, so `windows_pairing.dart` asks for it through `universal_ble`.  Windows 10 shows that plugin's own small window for the code; Windows 11 shows the system's dialog.  The unit has to be allowing it (Settings, Paired Phones, Pair a phone).
+- Pairing: Windows doesn't pair when the app first reads something encrypted, as Android does.  The unit asks for security the moment a phone connects, and Windows answers with its own pairing: a notification ("Add a device") to tap, then the code to type.  `windows_pairing.dart` only waits for that to finish (`isPaired`).  `UniversalBle.pair` was tried first and fails on Windows 10: it starts a second pairing that collides with the system's, which fails (status 19, "Failed") before the plugin's PIN window is ever asked for, and the link drops after about 2 s, over and over.  The unit has to be allowing it (Settings, Paired Phones, Pair a phone).  Windows 11 untested.
 - Direct comms, voice and the Remote tab work over Bluetooth, slowly (below).
 
 ## Windows and the unit's Bluetooth
