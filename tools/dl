@@ -678,6 +678,25 @@ def cmd_flash(args):
             say("   (is a serial monitor or logger using %s?)" % j.unit["tty"])
 
 
+def cmd_reset(args):
+    """Erase the nvs partition (settings, pairings, bonds), so the unit starts like a new one."""
+    units = pick(find_units(), args, "unit", "u")
+    env = idf_env()
+    for u in units:
+        cmd = ["python", "-m", "esptool", "--chip", "esp32s3", "-p", u["port"], "-b", "460800",
+               "erase_region", "0x9000", "0x6000"]     # nvs, as in the board's partitions.csv
+        if DRY:
+            say("   would run: %s" % " ".join(cmd))
+            continue
+        rc, out = run(cmd, timeout=60, env=env)
+        if rc == 0:
+            say("  %s settings erased; it asks which model it is on next start" % u["id"])
+        else:
+            msg = "reset %s failed" % u["id"]
+            FAILED.append(msg)
+            say("!! " + msg + "\n" + "\n".join("   " + l for l in out.splitlines()[-12:]))
+
+
 def cmd_install(args):
     devices = [d for d in find_devices() if d["hw"]]
     sel = [a for a in args]
@@ -823,6 +842,9 @@ Words
   flash <u1 u2|all>          esptool write_flash of build-s3-175-ptt (what idf.py flash runs, minus
                              its build check) by /dev/serial/by-id path; units flash in parallel
                              with one progress display. Doesn't build: run 'build fw' first.
+  reset <u1 u2|all>          erase the unit's nvs partition (settings, phone pairings, bonds) so
+                             it starts like a new one; the firmware stays.  Flash again after
+                             if you want, not needed.
   install <d1 d2|all|usb|wifi>
                              adb install -r of the right APK for each device's ABI.
                              all: each device once, USB preferred.  usb / wifi: every device
@@ -842,7 +864,7 @@ Options
 Logs: ~/.cache/dronelab-dl/.  Exit status is non-zero if any step failed.
 """
 
-VERBS = {"list": cmd_list, "build": cmd_build, "clean": cmd_clean, "flash": cmd_flash, "install": cmd_install,
+VERBS = {"list": cmd_list, "build": cmd_build, "clean": cmd_clean, "flash": cmd_flash, "reset": cmd_reset, "install": cmd_install,
          "wifi": cmd_wifi, "name": cmd_name}
 
 
