@@ -208,7 +208,7 @@ class BleTransport implements BoardTransport {
         if (paired == null) throw PairingDeclined();
         if (!paired) {
           throw TransportFailure("The board didn't pair. On the board, open Settings, Paired Phones, "
-              'and tap Pair a phone, then type the code it shows');
+              'and tap Pair a phone. On Windows, tap the notification it shows, then type the code');
         }
       }
       mtu = await _askMtu(id, overtaken);

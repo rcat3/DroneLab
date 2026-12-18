@@ -10,14 +10,21 @@ import 'package:flutter/foundation.dart';
 import 'package:universal_ble/universal_ble.dart';
 
 class WindowsPairing {
-  /// Whether [id] is paired now, pairing it if it isn't: false if it didn't.
-  Future<bool> pair(String id) async {
-    try {
-      await UniversalBle.pair(id, timeout: const Duration(seconds: 90));
-      return true;
-    } catch (e) {
-      debugPrint('pairing: $e');
-      return false;
+  /// Whether [id] is paired now, waiting for it if it isn't: false if it
+  /// didn't come. The board asks for security the moment it's connected, and
+  /// Windows answers with its own pairing (a notification to tap, then the
+  /// code to type). A second pairing started from here by UniversalBle.pair
+  /// only collides with that one, and fails with no code asked for.
+  Future<bool> pair(String id, {Duration wait = const Duration(seconds: 90)}) async {
+    final end = DateTime.now().add(wait);
+    while (true) {
+      try {
+        if (await UniversalBle.isPaired(id) ?? false) return true;
+      } catch (e) {
+        debugPrint('pairing: $e');
+      }
+      if (DateTime.now().isAfter(end)) return false;
+      await Future<void>.delayed(const Duration(seconds: 1));
     }
   }
 }
