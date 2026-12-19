@@ -108,6 +108,32 @@ install(TARGETS dronelab_fx RUNTIME DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
 install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../build-host/dronelab-unit.exe"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" OPTIONAL COMPONENT Runtime)
 
+# ffmpeg and ffprobe, in an `ffmpeg` folder beside the app, for HiveSight's videos
+# (lib/comm/media_tools.dart finds them). A GPL build (it has libx264), run as separate programs:
+# the app's own license is not affected, but the folder carries ffmpeg's license and a notice
+# saying where its source is. Fetched once, checked against the hash, and kept in the build folder.
+set(FFMPEG_NAME "ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1")
+set(FFMPEG_URL "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-19-13-21/${FFMPEG_NAME}.zip")
+set(FFMPEG_SHA256 "d0369dcb8b6aa43ca2cc98f3410a4c2d8c239931ebc34127e86d6370a0526838")
+set(FFMPEG_DIR "${CMAKE_BINARY_DIR}/ffmpeg-download")
+if(NOT EXISTS "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffmpeg.exe")
+  file(MAKE_DIRECTORY "${FFMPEG_DIR}")
+  file(DOWNLOAD "${FFMPEG_URL}" "${FFMPEG_DIR}/ffmpeg.zip" EXPECTED_HASH SHA256=${FFMPEG_SHA256}
+    SHOW_PROGRESS STATUS FFMPEG_STATUS)
+  list(GET FFMPEG_STATUS 0 FFMPEG_CODE)
+  if(FFMPEG_CODE EQUAL 0)
+    file(ARCHIVE_EXTRACT INPUT "${FFMPEG_DIR}/ffmpeg.zip" DESTINATION "${FFMPEG_DIR}")
+  else()
+    message(WARNING "ffmpeg wasn't downloaded (${FFMPEG_STATUS}): the app will be built without it")
+    file(REMOVE "${FFMPEG_DIR}/ffmpeg.zip")
+  endif()
+endif()
+if(EXISTS "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffmpeg.exe")
+  install(FILES "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffmpeg.exe" "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffprobe.exe"
+    "${FFMPEG_DIR}/${FFMPEG_NAME}/LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-notice.txt"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/ffmpeg" COMPONENT Runtime)
+endif()
+
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")
 install(DIRECTORY "${NATIVE_ASSETS_DIR}"

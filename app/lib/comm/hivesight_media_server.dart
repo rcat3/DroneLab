@@ -9,8 +9,11 @@
 library;
 
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
+
+import 'package:ffi/ffi.dart';
 
 class MediaServer {
   HttpServer? _server;
@@ -165,7 +168,7 @@ class NotEnoughSpace implements Exception {
 
 /// Free bytes on the volume holding [dir], or null where that can't be told (no `df`).
 Future<int?> freeBytes(Directory dir) async {
-  if (Platform.isWindows) return null;
+  if (Platform.isWindows) return _windowsFreeBytes(dir.path);
   try {
     final r = await Process.run('df', ['-Pk', dir.path]);
     if (r.exitCode != 0) return null;
@@ -175,6 +178,24 @@ Future<int?> freeBytes(Directory dir) async {
     return kb == null ? null : kb * 1024;
   } catch (_) {
     return null;
+  }
+}
+
+/// Free bytes for the user on the volume holding [path], from Windows' GetDiskFreeSpaceExW (null if it fails).
+int? _windowsFreeBytes(String path) {
+  final k32 = DynamicLibrary.open('kernel32.dll');
+  final fn = k32.lookupFunction<
+      Int32 Function(Pointer<Utf16>, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>),
+      int Function(Pointer<Utf16>, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>)>('GetDiskFreeSpaceExW');
+  final p = path.toNativeUtf16();
+  final free = calloc<Uint64>();
+  try {
+    return fn(p, free, nullptr, nullptr) == 0 ? null : free.value;
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(p);
+    calloc.free(free);
   }
 }
 

@@ -499,7 +499,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     final certFile = File('${dir.path}/guide-cert.pem'), keyFile = File('${dir.path}/guide-key.pem');
     await certFile.writeAsBytes(cert.certificatePem);
     await keyFile.writeAsBytes(cert.privateKeyPem);
-    await Process.run('chmod', ['600', keyFile.path]);
+    if (!Platform.isWindows) await Process.run('chmod', ['600', keyFile.path]);
     _stopping = false;
     try {
       final p = await Process.start(python, [

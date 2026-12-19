@@ -6,6 +6,9 @@ Unpack the zip and run `dronelab.exe`. Keep the folder together: the
 It needs 64-bit Windows 10 or 11 with Bluetooth LE (Bluetooth 5 gives much
 faster screens and transfers than 4.0). The Visual C++ runtime is in the folder.
 
+The `ffmpeg` folder beside it holds ffmpeg and ffprobe (a GPL build, with its license and
+where to get its source), which HiveSight uses to look at, cut and play videos. Keep it too.
+
 It talks to real units over Bluetooth. There's no virtual unit on Windows yet.
 
 To pair a unit, open Settings, Paired Phones, Pair a phone on it, then choose
@@ -36,7 +39,9 @@ Everything runs on the Windows PC; no Linux machine is needed.
 4. Run `build\windows\x64\runner\Release\dronelab.exe`. Keep that folder together. To
    give the app to someone else, zip the folder and add `msvcp140.dll`, `vcruntime140.dll` and
    `vcruntime140_1.dll` from Visual Studio's `VC\Redist\MSVC\<version>\x64\Microsoft.VC143.CRT`
-   (the CI zip does this).
+   (the CI zip does this). The build downloads ffmpeg once (pinned, checked by hash; about 110 MB
+   packed) into the build folder and puts it in `ffmpeg\`; without a network the app is built without it,
+   and HiveSight's video tools then look for ffmpeg on the `Path`.
 
 Without a build machine, the *Windows app* workflow on GitHub (Actions, Run workflow) builds
 the zip and attaches it to the run.

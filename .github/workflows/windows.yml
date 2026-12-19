@@ -79,6 +79,8 @@ jobs:
           test -f $rel/dronelab.exe
           test -f $rel/dronelab_audio.dll
           test -f $rel/dronelab_fx.dll
+          test -f $rel/ffmpeg/ffmpeg.exe
+          test -f $rel/ffmpeg/ffprobe.exe
       - name: Zip
         run: |
           mkdir DroneLab
