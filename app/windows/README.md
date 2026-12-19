@@ -3,12 +3,14 @@
 Unpack the zip and run `dronelab.exe`. Keep the folder together: the
 `.dll` files and `data` folder beside it are part of the app.
 
-It needs 64-bit Windows 10 or 11 with Bluetooth LE, and the Microsoft
-Visual C++ Redistributable (most computers have it; if the app doesn't start,
-install the "VC++ Redistributable x64" from Microsoft).
+It needs 64-bit Windows 10 or 11 with Bluetooth LE (Bluetooth 5 gives much
+faster screens and transfers than 4.0). The Visual C++ runtime is in the folder.
 
-This is a first build: it talks to real units over Bluetooth. There's no
-virtual unit on Windows yet.
+It talks to real units over Bluetooth. There's no virtual unit on Windows yet.
+
+To pair a unit, open Settings, Paired Phones, Pair a phone on it, then choose
+it in the app. Windows shows an "Add a device" notification: click it and type
+the code the unit shows.
 
 ## Building
 
