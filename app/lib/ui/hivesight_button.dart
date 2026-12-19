@@ -15,6 +15,7 @@ import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'hivesight_code.dart';
+import 'guide/recordings_manager.dart' show RecordingsManagerPage;
 import 'hivesight_guide_page.dart';
 import 'hivesight_page.dart';
 import 'estim_setup_page.dart' show EstimSetupPage;
@@ -342,6 +343,20 @@ class _HiveSightButtonState extends State<HiveSightButton> {
                 navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightGuidePage(comm: widget.comm)));
               },
               child: const Text('HiveSight Guide'),
+            ),
+          );
+        }
+        // Windows has no live Guide yet, but its recordings can be opened, edited and trimmed
+        if (Platform.isWindows) {
+          return Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: OutlinedButton(
+              onPressed: () {
+                final navigator = Navigator.of(context);
+                widget.before?.call();
+                navigator.push(MaterialPageRoute<void>(builder: (_) => RecordingsManagerPage(g: HiveSightGuide.of(widget.comm))));
+              },
+              child: const Text('HiveSight Recordings'),
             ),
           );
         }

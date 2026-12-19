@@ -3,10 +3,12 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 
+import 'windows_file_dialog.dart';
+
 /// The files the user picks, as paths to read them from; empty if none. On Android the system's file
 /// picker hands each over as a copy in the cache, made in pieces (the file_selector plugin holds a whole
 /// file in memory, so recordings and videos of a few hundred MB crash it); the copies are the caller's to
-/// delete when it has done with them. Elsewhere [groups] filter the dialog. Throws a [PlatformException]
+/// delete when it has done with them. On Windows the dialog is the system's, run in a PowerShell of its own (windows_file_dialog.dart). Elsewhere [groups] filter the dialog. Throws a [PlatformException]
 /// if a file can't be read.
 ///
 /// On Android [onCopy] hears how far the copy of each file has got (its name, bytes copied, and its size, or -1
@@ -32,6 +34,7 @@ Future<List<String>> pickBigFiles({
       channel.setMethodCallHandler(null);
     }
   }
+  if (Platform.isWindows) return windowsPickFiles(multiple: multiple, groups: groups);
   if (!multiple) {
     final f = await openFile(acceptedTypeGroups: groups, initialDirectory: initialDirectory);
     return [if (f != null) f.path];
