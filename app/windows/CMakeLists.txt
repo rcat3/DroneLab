@@ -128,6 +128,9 @@ if(NOT EXISTS "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffmpeg.exe")
     file(REMOVE "${FFMPEG_DIR}/ffmpeg.zip")
   endif()
 endif()
+# The editor's built-in videos (logos turning); on Linux they sit beside the Guide's sender
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/hivesight-sender/builtin"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
 if(EXISTS "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffmpeg.exe")
   install(FILES "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffmpeg.exe" "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffprobe.exe"
     "${FFMPEG_DIR}/${FFMPEG_NAME}/LICENSE.txt" "${CMAKE_CURRENT_SOURCE_DIR}/ffmpeg-notice.txt"
