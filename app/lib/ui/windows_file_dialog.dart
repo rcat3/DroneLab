@@ -7,7 +7,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart' show XTypeGroup;
+import 'package:file_selector/file_selector.dart' show XFile, XTypeGroup, getSaveLocation, openFile;
 
 const _script = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -19,9 +19,16 @@ $owner.StartPosition = 'CenterScreen'
 $owner.Size = New-Object System.Drawing.Size(1, 1)
 $owner.Opacity = 0
 $owner.Show()
-$d = New-Object System.Windows.Forms.OpenFileDialog
+if ($env:DL_SAVE -eq '1') {
+  $d = New-Object System.Windows.Forms.SaveFileDialog
+  $d.FileName = $env:DL_NAME
+  $d.OverwritePrompt = $true
+} else {
+  $d = New-Object System.Windows.Forms.OpenFileDialog
+  $d.Multiselect = ($env:DL_MULTI -eq '1')
+}
 $d.Filter = $env:DL_FILTER
-$d.Multiselect = ($env:DL_MULTI -eq '1')
+if ($env:DL_DIR) { $d.InitialDirectory = $env:DL_DIR }
 if ($d.ShowDialog($owner) -eq 'OK') { $d.FileNames | ForEach-Object { $_ } }
 $owner.Close()
 ''';
@@ -39,12 +46,58 @@ String _filter(List<XTypeGroup> groups) {
 }
 
 /// The files picked, or none if the dialog is cancelled. Throws a [FileSystemException] if PowerShell can't run it.
-Future<List<String>> windowsPickFiles({required bool multiple, List<XTypeGroup> groups = const []}) async {
+Future<List<String>> windowsPickFiles({required bool multiple, List<XTypeGroup> groups = const []}) =>
+    _run(groups: groups, multiple: multiple);
+
+/// Where the user wants to save [suggestedName], or null if cancelled.
+Future<String?> windowsSaveFile({required String suggestedName, List<XTypeGroup> groups = const [], String? directory}) async {
+  final r = await _run(groups: groups, multiple: false, save: true, name: suggestedName, directory: directory);
+  return r.isEmpty ? null : r.first;
+}
+
+/// The one file to open, as an [XFile], or null if cancelled; the plugin's dialog elsewhere. For small files
+/// (it is read whole).
+Future<XFile?> openFileSafe({List<XTypeGroup> groups = const []}) async {
+  if (!Platform.isWindows) return openFile(acceptedTypeGroups: groups);
+  final r = await windowsPickFiles(multiple: false, groups: groups);
+  return r.isEmpty ? null : XFile(r.first);
+}
+
+/// The path to save to, or null if cancelled; the plugin's dialog elsewhere.
+Future<String?> saveLocationSafe({
+  required String suggestedName,
+  List<XTypeGroup> groups = const [],
+  String? directory,
+  String? confirmButtonText,
+}) async {
+  if (Platform.isWindows) return windowsSaveFile(suggestedName: suggestedName, groups: groups, directory: directory);
+  final w = await getSaveLocation(
+    suggestedName: suggestedName,
+    acceptedTypeGroups: groups,
+    initialDirectory: directory,
+    confirmButtonText: confirmButtonText,
+  );
+  return w?.path;
+}
+
+Future<List<String>> _run({
+  required List<XTypeGroup> groups,
+  required bool multiple,
+  bool save = false,
+  String name = '',
+  String? directory,
+}) async {
   final encoded = base64.encode(utf16le(_script));
   final r = await Process.run(
     'powershell.exe',
     ['-STA', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
-    environment: {'DL_FILTER': _filter(groups), 'DL_MULTI': multiple ? '1' : '0'},
+    environment: {
+      'DL_FILTER': _filter(groups),
+      'DL_MULTI': multiple ? '1' : '0',
+      'DL_SAVE': save ? '1' : '0',
+      'DL_NAME': name,
+      'DL_DIR': directory ?? '',
+    },
     stdoutEncoding: utf8,
   );
   if (r.exitCode != 0) {
