@@ -83,6 +83,14 @@ jobs:
         run: |
           mkdir DroneLab
           cp -r app/build/windows/x64/runner/Release/. DroneLab/
+          # The Visual C++ runtime beside the exe, so it starts on a computer
+          # that hasn't got the redistributable.
+          crt=$(find "/c/Program Files/Microsoft Visual Studio/2022" -type d -path "*/VC/Redist/MSVC/*/x64/Microsoft.VC14*.CRT" | sort | tail -n 1)
+          test -n "$crt"
+          for f in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+            test -f "$crt/$f"
+            cp "$crt/$f" DroneLab/
+          done
           cp app/windows/README.md DroneLab/
           powershell -NoProfile -Command "Compress-Archive -Path DroneLab -DestinationPath DroneLab-windows-x64.zip"
       - uses: actions/upload-artifact@v4

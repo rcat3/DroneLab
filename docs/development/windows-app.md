@@ -6,7 +6,7 @@ What's been learned building the app for Windows (the `windows-app` branch), and
 
 - It builds on a GitHub runner (Visual Studio 2022) and in a Windows 10 guest.  A guest needs the *Desktop development with C++* workload **and the ATL component** (the secure storage and notifications plugins include `atlstr.h`), Developer Mode (symbolic links for the plugins), Git and Flutter.
 - Virtual units use loopback TCP, with the port and a token in `unit-N.ep` in `%LOCALAPPDATA%\DroneLab\units` (or `$XDG_RUNTIME_DIR/dronelab-units`).  There's no Windows build of the virtual unit yet.
-- Pairing: Windows doesn't pair when the app first reads something encrypted, as Android does.  The unit asks for security the moment a phone connects, and Windows answers with its own pairing: a notification ("Add a device") to tap, then the code to type.  `windows_pairing.dart` only waits for that to finish (`isPaired`).  `UniversalBle.pair` was tried first and fails on Windows 10: it starts a second pairing that collides with the system's, which fails (status 19, "Failed") before the plugin's PIN window is ever asked for, and the link drops after about 2 s, over and over.  The unit has to be allowing it (Settings, Paired Phones, Pair a phone).  Windows 11 untested.
+- Pairing: Windows doesn't pair when the app first reads something encrypted, as Android does.  The unit asks for security the moment a phone connects, and Windows answers with its own pairing: a notification ("Add a device") to tap, then the code to type.  `windows_pairing.dart` only waits for that to finish (`isPaired`).  `UniversalBle.pair` was tried first and fails on Windows 10: it starts a second pairing that collides with the system's, which fails (status 19, "Failed") before the plugin's PIN window is ever asked for, and the link drops after about 2 s, over and over.  The unit has to be allowing it (Settings, Paired Phones, Pair a phone).  Windows 11 does the same: `UniversalBle.pair` returns "Failed" there too, while the system's own notification pairs it.
 - Direct comms, voice and the Remote tab work over Bluetooth, slowly (below).
 
 ## Windows and the unit's Bluetooth
@@ -22,7 +22,7 @@ In the Windows 10 guest the Remote screen took 20 s or more a piece and the link
 
 The unit's `rcat_hal_ble_peer_responsive()` (15 ms interval, none skipped, while the app asks for things) came from the slow runs and is still in.  The app logs a board request that takes over a second, with when the first piece came, how many pieces and bytes (`board_link.dart`).
 
-Open: after the first pairing the app showed the board as connected, but its requests never reached the unit (a stuck loading spinner, nothing in the unit's log) until the app was restarted.  It doesn't notice that link is dead.
+Open: after the first pairing the app showed the board as connected, but its requests never reached the unit (a stuck loading spinner, nothing in the unit's log) until the app was restarted.  The app now connects again when a Windows link has said nothing for 30 s (`_checkSilence` in `board_link.dart`); the failure hasn't come back since, so that's untested.
 
 ## Testing in a VirtualBox guest
 
@@ -44,4 +44,4 @@ Order: finish the app (Bluetooth first), then editing and export with ffmpeg bun
 
 ## Not done
 
-The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`, the Visual C++ runtime in the zip, a `tools/dl` target, and the Windows build in the release workflow.
+The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`, and a `tools/dl` target.  The zip carries the Visual C++ runtime DLLs, and `firmware.yml` builds the Windows app for each release (both untested until the next release).
