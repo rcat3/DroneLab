@@ -16,14 +16,13 @@ Both of these were in `hal_ble.c`, and Android never hit them.  NimBLE tells the
 - **Feature read refused.**  Windows answers the controller's read of its features with 0x1A (unsupported remote feature), and NimBLE reports that as the connection's status.  The unit took it for a failed connection, so it never knew the phone was there, and the pairing code was made but not shown, as the screen only shows one while a phone is connected.  A connection with that status is now accepted if the handle is live.
 - **MTU reset.**  Windows asks for its MTU at once, so it's agreed before the connect event, which put it back to 23.  Answers went out 17 bytes at a time.  The connect event now reads the current MTU.
 
-## Open: the link is slow and drops
+## The link's speed: the adapter
 
-On the same unit the Linux app takes under a second a request and about 4 s for the Remote screen, on Windows a request is about 1 s and the screen takes 20 s or more, and the link drops.
+In the Windows 10 guest the Remote screen took 20 s or more a piece and the link dropped.  The unit answers at once (the first piece at about 75 ms) and then the rest arrive about one notification every 43 ms, a steady 6 KB/s: the link, not the unit or the request.  The guest's adapter was a Broadcom BCM20702, Bluetooth 4.0, which has no longer link-layer packets and no 2M PHY, so each 249-byte notification goes as about ten small packets.  On a Windows 11 laptop with its own Intel adapter the Remote screen updates in about 4 s, as on Linux with a Bluetooth 5.4 adapter.  So use a 5.x adapter for any speed test.
 
-- `NimBLE: ble_att_svr_pkt rc=6` shows in the unit's log soon after connecting: `ble_hs_mbuf_l2cap_pkt()` couldn't get a buffer for an ATT reply, so the stack answers *insufficient resources*.  About 30 s later the log has `Phone disconnected (reason 531)`: Windows gives up on the link, which fits the 30 s ATT transaction timeout.  The app's own connect then often takes a minute (`Future not completed`, and `ConnectAsync ... Catastrophic failure`).
-- 88 buffers are free at connect.  The pools are two (64 of 256 bytes, 24 of 320), and a request takes its buffer from one, so the total isn't the number to watch: a first attempt to hold notifications back when the total ran low never fired.  Logging each pool's free count once a second during a transfer is the next step.
-- The unit asks for an event every 15 to 30 ms with 4 skipped.  Windows takes the longest, 30 ms, and the skipped events show as about 150 ms for each answer piece.  `rcat_hal_ble_peer_responsive()` asks for 15 ms and none skipped while the app is asking for things (not its routine `/api/state` and `/api/comm`), and relaxes after 10 s; the Remote screen's pieces went from 5 s to 2 s.  It costs radio time while the app's in use, and hasn't been measured on the battery.
-- The app logs a board request that takes over a second or gets no answer, with how many pieces and bytes came (`board_link.dart`).  That's how the numbers above were found.
+The unit's `rcat_hal_ble_peer_responsive()` (15 ms interval, none skipped, while the app asks for things) came from the slow runs and is still in.  The app logs a board request that takes over a second, with when the first piece came, how many pieces and bytes (`board_link.dart`).
+
+Open: after the first pairing the app showed the board as connected, but its requests never reached the unit (a stuck loading spinner, nothing in the unit's log) until the app was restarted.  It doesn't notice that link is dead.
 
 ## Testing in a VirtualBox guest
 
