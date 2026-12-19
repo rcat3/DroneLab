@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
+import 'windows_file_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../comm/board_protocol.dart' show OthersCommand, soundMaxMs;
@@ -50,7 +51,7 @@ Future<void> showSoundSheet(BuildContext context, CommController comm, Conversat
             );
             final XFile? got;
             try {
-              got = await openFile(acceptedTypeGroups: [sounds]);
+              got = await openFileSafe(groups: [sounds]);
             } catch (e) {
               setState(() => problem = "Couldn't open a file: $e");
               return;

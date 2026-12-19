@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
+import 'windows_file_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -136,12 +137,12 @@ class _ScreenshotsPageState extends State<ScreenshotsPage> {
         return;
       }
       if (_desktop) {
-        final where = await getSaveLocation(
+        final where = await saveLocationSafe(
           suggestedName: name,
-          acceptedTypeGroups: const [XTypeGroup(label: 'PNG picture', extensions: ['png'])],
+          groups: const [XTypeGroup(label: 'PNG picture', extensions: ['png'])],
         );
         if (where == null) return;
-        final path = where.path.toLowerCase().endsWith('.png') ? where.path : '${where.path}.png';
+        final path = where.toLowerCase().endsWith('.png') ? where : '$where.png';
         await File(path).writeAsBytes(bytes);
         _say('Saved ${path.split(Platform.pathSeparator).last}');
       } else {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'windows_file_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -334,13 +335,13 @@ class _SealTestPageState extends State<SealTestPage> {
   }
 
   Future<void> _saveAs(String text, String name) async {
-    final where = await getSaveLocation(
+    final where = await saveLocationSafe(
       suggestedName: name,
-      acceptedTypeGroups: const [XTypeGroup(label: 'Text', extensions: ['txt'])],
+      groups: const [XTypeGroup(label: 'Text', extensions: ['txt'])],
     );
     if (where == null) return;
-    await File(where.path).writeAsString(text);
-    if (mounted) _say('Saved ${where.path.split(Platform.pathSeparator).last}');
+    await File(where).writeAsString(text);
+    if (mounted) _say('Saved ${where.split(Platform.pathSeparator).last}');
   }
 
   // ----- Page -----
