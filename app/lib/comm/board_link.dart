@@ -258,6 +258,7 @@ int _firstPieceMs = -1;   // for saying what came of a slow request
       if (overtaken()) return;
       _linked();
       state = BoardState.connected;
+      _lastHeard = DateTime.now();
       _watchSignal();
       notifyListeners();
     } on PairingDeclined {
@@ -299,6 +300,22 @@ int _firstPieceMs = -1;   // for saying what came of a slow request
   final signal = ValueNotifier<int?>(null);
   Timer? _signalTimer;
 
+  /// When the board last said anything. The board sends its status every
+  /// 5 s while a phone is connected, so a link that's said nothing for much
+  /// longer is dead even if the system still calls it connected: on Windows
+  /// it was, right after pairing, and every request went nowhere until the
+  /// app was restarted. Only Windows is watched so far.
+  DateTime _lastHeard = DateTime.now();
+  static const _silenceLimit = Duration(seconds: 30);
+
+  void _checkSilence() {
+    if (state != BoardState.connected || local || defaultTargetPlatform != TargetPlatform.windows) return;
+    if (DateTime.now().difference(_lastHeard) > _silenceLimit) {
+      debugPrint('board: nothing heard for ${_silenceLimit.inSeconds} s, connecting again');
+      _lost('The board stopped answering');
+    }
+  }
+
   void _watchSignal() {
     _signalTimer?.cancel();
     if (local) return;
@@ -308,7 +325,10 @@ int _firstPieceMs = -1;   // for saying what came of a slow request
     }
 
     read();
-    _signalTimer = Timer.periodic(const Duration(seconds: 5), (_) => read());
+    _signalTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _checkSilence();
+      read();
+    });
   }
 
   void _stopSignal() {
@@ -344,6 +364,7 @@ int _firstPieceMs = -1;   // for saying what came of a slow request
   }
 
   void _onValue(Uint8List data) {
+    _lastHeard = DateTime.now();
     final msg = parseBoardMessage(data);
     if (msg is BoardSound) {
       _sounds.add(msg);
