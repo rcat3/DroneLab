@@ -6,6 +6,7 @@
   tools/dl clean fw app desktop        clean build outputs (or: clean all)
   tools/dl flash u1 u3                 flash display units over USB, in parallel (or: flash all)
   tools/dl install d1 d2               install the app on Android devices (or: all, usb, wifi)
+  tools/dl build win install win       build the Windows app on a Windows PC over ssh, then restart it there
   tools/dl wifi                        find wireless-debugging devices; wifi connect | pair | disconnect
   tools/dl name u3 low-profile         give an alias a label
 
@@ -413,14 +414,99 @@ def build_desktop():
     say("   bundle: %s" % os.path.join(APP, "build/linux/x64/release/bundle"))
 
 
+# ---- Windows: built on a Windows PC over ssh (Flutter can't build for Windows from Linux).
+# Setup and assumptions: docs/development/windows-app.md, "Driving a Windows PC from Linux".
+
+def win_conf():
+    host = os.environ.get("DL_WIN_HOST")
+    if not host:
+        raise Fail("no Windows PC: set DL_WIN_HOST=user@address (and DL_WIN_KEY=~/.ssh/key); "
+                   "see docs/development/windows-app.md")
+    key = os.path.expanduser(os.environ.get("DL_WIN_KEY", ""))
+    opts = ["-o", "ConnectTimeout=10", "-o", "BatchMode=yes"]
+    if key:
+        opts += ["-i", key, "-o", "IdentitiesOnly=yes"]
+    return {"host": host, "opts": opts,
+            "dir": os.environ.get("DL_WIN_DIR", r"C:\src\DroneLab"),
+            "flutter": os.environ.get("DL_WIN_FLUTTER", r"C:\flutter\bin\flutter.bat"),
+            "task": os.environ.get("DL_WIN_TASK", "dl-run"),
+            "log": os.environ.get("DL_WIN_LOG", r"C:\setup\app.out")}
+
+
+def win_cmd(c, ps):
+    # the far side's shell is PowerShell; pass the exit status of the last program through
+    return ["ssh", *c["opts"], c["host"], ps + "; exit $LASTEXITCODE"]
+
+
+def win_stop_app(c):
+    rc, out = run(win_cmd(c, "Get-Process dronelab -ErrorAction SilentlyContinue | "
+                             "Stop-Process -Force; Start-Sleep 1; $global:LASTEXITCODE = 0"), timeout=60)
+    if rc != 0:
+        raise Fail("couldn't reach %s over ssh: %s" % (c["host"], out.strip().splitlines()[-1] if out.strip() else rc))
+
+
+def build_win():
+    c = win_conf()
+    # copy the tracked and new files (not deleted ones, not ignored ones) of app/ and core/;
+    # third_party submodules are fetched once on the PC (git submodule update --init third_party/miniaudio)
+    rc, out = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "app", "core"],
+                  cwd=REPO)
+    if rc != 0:
+        raise Fail("git ls-files failed")
+    files = [f for f in out.split("\0") if f and os.path.isfile(os.path.join(REPO, f))]
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    lst, tarf = os.path.join(CACHE_DIR, "win-files.lst"), os.path.join(CACHE_DIR, "win-src.tar")
+    step("copy %d files to %s" % (len(files), c["host"]))
+    if DRY:
+        say("   would run: tar the files, scp to %s:C:/setup/src.tar, extract in %s" % (c["host"], c["dir"]))
+    else:
+        with open(lst, "w") as f:
+            f.write("\0".join(files) + "\0")
+        rc, out = run(["tar", "--null", "-T", lst, "-cf", tarf], cwd=REPO, timeout=300)
+        if rc != 0:
+            raise Fail("tar failed: " + out)
+        rc, out = run(["scp", *c["opts"], tarf, c["host"] + ":C:/setup/src.tar"], timeout=600)
+        if rc != 0:
+            raise Fail("copy to %s failed: %s" % (c["host"], out.strip()))
+        win_stop_app(c)   # a running exe can't be replaced by the build
+        rc, out = run(win_cmd(c, "tar -xf C:\\setup\\src.tar -C " + c["dir"]), timeout=300)
+        if rc != 0:
+            raise Fail("unpacking on the PC failed: " + out.strip())
+        say("   ok")
+    long_run("windows app (release, built on %s)" % c["host"],
+             win_cmd(c, "cd %s\\app; & %s build windows --release" % (c["dir"], c["flutter"])))
+    say("   exe: %s\\app\\build\\windows\\x64\\runner\\Release\\dronelab.exe" % c["dir"])
+
+
+def install_win():
+    c = win_conf()
+    step("restart the Windows app on %s" % c["host"])
+    if DRY:
+        say("   would run: stop dronelab.exe, then schtasks /run /tn %s" % c["task"])
+        return
+    win_stop_app(c)
+    rc, out = run(win_cmd(c, "schtasks /run /tn %s" % c["task"]), timeout=60)
+    if rc != 0:
+        raise Fail("task %s didn't start: %s (see docs/development/windows-app.md)" % (c["task"], out.strip()))
+    time.sleep(4)
+    rc, out = run(win_cmd(c, "(Get-Process dronelab -ErrorAction SilentlyContinue | Measure-Object).Count; "
+                             "$global:LASTEXITCODE = 0"), timeout=30)
+    if out.strip().splitlines()[-1:] == ["0"] or rc != 0:
+        rc2, tail = run(win_cmd(c, "Get-Content %s -Tail 10" % c["log"]), timeout=30)
+        say(tail)
+        raise Fail("the Windows app isn't running after the restart")
+    say("   running")
+
+
 BUILDS = {"fw": ("fw", build_fw), "firmware": ("fw", build_fw),
           "app": ("app", build_app), "apk": ("app", build_app), "android": ("app", build_app),
-          "desktop": ("desktop", build_desktop), "linux": ("desktop", build_desktop)}
+          "desktop": ("desktop", build_desktop), "linux": ("desktop", build_desktop),
+          "win": ("win", build_win), "windows": ("win", build_win)}
 
 
 def cmd_build(args):
     if not args:
-        raise Fail("build what? fw, app, desktop or all")
+        raise Fail("build what? fw, app, desktop, win or all")
     todo = []
     for a in args:
         if a == "all":
@@ -428,11 +514,11 @@ def cmd_build(args):
         elif a in BUILDS:
             names = [BUILDS[a][0]]
         else:
-            raise Fail("don't know how to build '%s' (fw, app, desktop, all)" % a)
+            raise Fail("don't know how to build '%s' (fw, app, desktop, win, all)" % a)
         for n in names:
             if n not in todo:
                 todo.append(n)
-    fns = {"fw": build_fw, "app": build_app, "desktop": build_desktop}
+    fns = {"fw": build_fw, "app": build_app, "desktop": build_desktop, "win": build_win}
     errors = []
     for n in todo:
         try:
@@ -481,6 +567,8 @@ def cmd_clean(args):
             names = [BUILDS[a][0]]
         else:
             raise Fail("don't know how to clean '%s' (fw, app, desktop, all)" % a)
+        if "win" in names:
+            raise Fail("clean doesn't do the Windows PC; run flutter clean there")
         for n in names:
             if n not in todo:
                 todo.append(n)
@@ -698,6 +786,11 @@ def cmd_reset(args):
 
 
 def cmd_install(args):
+    if "win" in args or "windows" in args:
+        args = [a for a in args if a not in ("win", "windows")]
+        install_win()
+        if not args:
+            return
     devices = [d for d in find_devices() if d["hw"]]
     sel = [a for a in args]
     # usb / wifi pick by transport; otherwise by alias
@@ -849,6 +942,11 @@ Words
                              adb install -r of the right APK for each device's ABI.
                              all: each device once, USB preferred.  usb / wifi: every device
                              on that transport.  Keeps the app's settings.
+  build win                  copy app/ and core/ to a Windows PC over ssh and run flutter build
+                             windows there (stops the app first).  install win restarts it there.
+                             Needs DL_WIN_HOST=user@address, DL_WIN_KEY (ssh key), optionally
+                             DL_WIN_DIR, DL_WIN_FLUTTER, DL_WIN_TASK, DL_WIN_LOG; the one-time
+                             setup is in docs/development/windows-app.md.  Not part of 'all'.
   wifi [scan]                list wireless-debugging devices found by mDNS
   wifi connect [IP:PORT]     connect all found (paired) ones, or one address
   wifi pair IP:PORT CODE     first-time pairing

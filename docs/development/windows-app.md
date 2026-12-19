@@ -42,6 +42,46 @@ Far more people have Windows than Linux, so the HiveSight side is worth getting 
 
 Order: finish the app (Bluetooth first), then editing and export with ffmpeg bundled, then the live Guide as a project of its own.
 
+## Driving a Windows PC from Linux
+
+Flutter can't build for Windows from Linux, so `tools/dl build win` copies the working tree to a
+Windows PC over ssh and builds there; `tools/dl install win` restarts the app there. It is for the
+edit-and-try loop on a real PC. Anyone building only for Windows should follow
+[the build steps](../../app/windows/README.md) on the PC instead.
+
+What it assumes, and the one-time setup on the PC:
+
+- Windows 10 or 11 with the build tools from the README (Git, Visual Studio C++ workload, Flutter),
+  a checkout at `C:\src\DroneLab` with `git submodule update --init third_party/miniaudio` run
+  once, and Developer Mode on. `tar` is in Windows already.
+- OpenSSH server running, with your Linux key in `C:\ProgramData\ssh\administrators_authorized_keys`
+  (administrator account) or `%USERPROFILE%\.ssh\authorized_keys`. The remote shell is PowerShell.
+  Log in with the plain `user@address` form: `PCNAME\user` is refused.
+- A folder `C:\setup` for the copied tarball and the app's output, and a scheduled task, run as
+  your user *only when logged on*, that starts the app. Windows doesn't show a GUI program started
+  over ssh (it lands in session 0), so the restart goes through the task:
+
+      C:\setup\run-app.cmd:
+        @echo off
+        cd /d C:\src\DroneLab\app\build\windows\x64\runner\Release
+        dronelab.exe > C:\setup\app.out 2>&1
+
+      schtasks /create /tn dl-run /tr C:\setup\run-app.cmd /sc once /st 00:00 /it
+
+  Someone has to be signed in at the PC for the app to appear.
+- Sleep off while on AC (`powercfg /change standby-timeout-ac 0`), or the PC drops the ssh session.
+
+On Linux, set `DL_WIN_HOST=user@address` and `DL_WIN_KEY=~/.ssh/key`; `DL_WIN_DIR`,
+`DL_WIN_FLUTTER`, `DL_WIN_TASK` and `DL_WIN_LOG` override the paths above. What the commands do:
+
+- `build win` tars the tracked and new files of `app/` and `core/` (files deleted on Linux stay on
+  the PC), copies and unpacks them, stops a running `dronelab.exe` (the build can't replace a
+  running one), and runs `flutter build windows --release`. A rebuild takes about 80 s, a first one
+  about 7 minutes. It isn't part of `build all`.
+- `install win` stops the app if it's running, starts the `dl-run` task, and reports whether it's
+  running; if not, it prints the end of `app.out`.
+- `clean win` isn't supported: run `flutter clean` on the PC.
+
 ## Not done
 
-The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`, and a `tools/dl` target.  The zip carries the Visual C++ runtime DLLs, and `firmware.yml` builds the Windows app for each release (both untested until the next release).
+The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`.  The zip carries the Visual C++ runtime DLLs (the CI step found them and passed), and `firmware.yml` builds the Windows app for each release (untested until the next release).
