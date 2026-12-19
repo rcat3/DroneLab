@@ -1,0 +1,276 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' as hash;
+import 'package:dronelab/comm/identity.dart';
+import 'package:dronelab/comm/sender/dart_sender.dart';
+import 'package:dronelab/comm/sender/rtp.dart';
+import 'package:dronelab/comm/sender/sender_settings.dart';
+import 'package:dronelab/comm/sender/studio.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// The Dart sender (Windows's), checked from the outside with the two kinds of client it serves.
+/// The effects library is the one tools/hivesight-sender/build_fx.sh makes (Linux), or DL_FX_LIB (the app's
+/// dronelab_fx.dll, on Windows); without it the voice checks are skipped.
+final fxPath = Platform.environment['DL_FX_LIB'] ?? '../tools/hivesight-sender/build/libdronelab_fx.so';
+
+class _Client {
+  final WebSocket ws;
+  final List<Map<String, dynamic>> got = [];
+  final _more = StreamController<void>.broadcast();
+  int? closeCode;
+  _Client(this.ws) {
+    ws.listen(
+      (d) {
+        if (d is String) got.add(jsonDecode(d) as Map<String, dynamic>);
+        _more.add(null);
+      },
+      onDone: () {
+        closeCode = ws.closeCode;
+        _more.add(null);
+      },
+    );
+  }
+
+  void say(Map<String, Object?> m) => ws.add(jsonEncode(m));
+
+  Future<Map<String, dynamic>> next(String type, {int from = 0}) async {
+    final end = DateTime.now().add(const Duration(seconds: 5));
+    while (true) {
+      for (var i = from; i < got.length; i++) {
+        if (got[i]['type'] == type) return got[i];
+      }
+      if (DateTime.now().isAfter(end)) fail('no $type; got ${got.map((g) => g['type']).toList()}');
+      await _more.stream.first.timeout(const Duration(milliseconds: 600), onTimeout: () {});
+    }
+  }
+
+  Future<int?> closed() async {
+    final end = DateTime.now().add(const Duration(seconds: 5));
+    while (closeCode == null && DateTime.now().isBefore(end)) {
+      await _more.stream.first.timeout(const Duration(milliseconds: 300), onTimeout: () {});
+    }
+    return closeCode;
+  }
+}
+
+void main() {
+  late SenderDefaults defaults;
+  late Identity me;
+  late String token;
+  final haveFx = File(fxPath).existsSync();
+
+  setUpAll(() async {
+    defaults = SenderDefaults.parse(File('assets/hivesight/sender_defaults.json').readAsStringSync());
+    me = await Identity.fromSeed(List.filled(32, 9));
+  });
+
+  Future<DartSender> startSender({String mic = '@tone', bool audio = true}) async {
+    token = 'session-token-0123456789';
+    final s = DartSender(
+      certPem: me.hiveSightCertificate.certificatePem,
+      keyPem: me.hiveSightCertificate.privateKeyPem,
+      guideToken: 'guide-token',
+      defaults: defaults,
+      vesselPort: 0,
+      config: SenderConfig(audio: audio, mic: mic),
+      makeStudio: () => Studio.open(fxPath),
+    );
+    await s.start(session: (token: token, expires: DateTime.now().add(const Duration(hours: 1))));
+    return s;
+  }
+
+  Future<_Client> guide(DartSender s, {String token = 'guide-token'}) async {
+    final c = _Client(await WebSocket.connect('ws://127.0.0.1:${s.guidePort}/ws'));
+    c.say({'type': 'hello', 'role': 'guide', 'token': token});
+    return c;
+  }
+
+  Future<_Client> vessel(DartSender s, {String? tok, int audioPort = 5006, String name = 'Pup'}) async {
+    final client = HttpClient(context: SecurityContext())
+      ..badCertificateCallback = (cert, host, port) =>
+          hash.sha256.convert(cert.der).toString() == me.hiveSightCertificate.fingerprint;
+    final ws = await WebSocket.connect('wss://127.0.0.1:${s.boundVesselPort}/ws', customClient: client);
+    final c = _Client(ws);
+    c.say({
+      'type': 'hello',
+      'role': 'vessel',
+      'token': tok ?? token,
+      'name': name,
+      'key': 'ab' * 32,
+      'sig': 'cd' * 64,
+      'allow': {'light_pulse': true},
+      'audio_port': audioPort,
+      'view': {'zoom': 1.25},
+    });
+    return c;
+  }
+
+  test('settings: set coerces to the type that is there, and a bad path is skipped', () {
+    final t = defaults.freshTree();
+    expect(setPath(t, 'voice.gain_db', '6'), 6.0);
+    expect(setPath(t, 'voice.denoise', 1), true);
+    expect(setPath(t, 'spiral.arms', 4.6), 5);
+    expect(() => setPath(t, 'spiral.nope', 1), throwsArgumentError);
+    expect(() => setPath(t, 'nope.x', 1), throwsArgumentError);
+    final r = setMany(t, {'fx.fade': 0.5, 'fx.nope': 1, 'view.zoom': 'x'});
+    expect(r.done, {'fx.fade': 0.5});
+    expect(r.skipped, ['fx.nope', 'view.zoom']);
+    // a preset: the effects it doesn't mention are the defaults, the mic's own settings aren't touched
+    final deep = presetValues(defaults.presets['deep']!, defaults.voice, defaults.voiceMicKeys);
+    expect(deep['pitch'], 0.78);
+    expect(deep.containsKey('gain_db'), isFalse);
+    expect(deep['ring_mix'], defaults.voice['ring_mix']);
+    // the tree is not shared
+    expect(defaults.freshTree()['voice']['gain_db'], defaults.voice['gain_db']);
+  });
+
+  test('the Guide and the Vessels: hellos, state, settings, words, toys, kick, end', () async {
+    final s = await startSender(audio: false); // no voice here: nothing opens the microphone in a test
+    addTearDown(s.stop);
+
+    final bad = await guide(s, token: 'wrong');
+    expect(await bad.closed(), 4001);
+
+    final g = await guide(s);
+    final st = await g.next('state');
+    expect((st['state'] as Map)['voice'], isA<Map>());
+    final pv = await g.next('preset_values');
+    expect((pv['presets'] as Map).containsKey('deep'), isTrue);
+    expect(((pv['defaults'] as Map)['voice'] as Map)['gain_db'], 12.0);
+    final first = await g.next('clients');
+    expect(first['session'], {'on': true, 'expires': isA<num>()});
+
+    final wrong = await vessel(s, tok: 'not-the-session-token!!');
+    expect(await wrong.closed(), 4001);
+
+    // a word before the Vessel comes is given to it when it joins
+    g.say({'type': 'words', 'layer': 2, 'text': 'good', 'size': 0.1});
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    final v = await vessel(s);
+    final vs = await v.next('state');
+    expect(((vs['state'] as Map)['view'] as Map)['zoom'], 1.25, reason: "the phone's calibration is adopted");
+    final late = await v.next('words');
+    expect(late['text'], 'good');
+
+    // the Guide sees them, with the signature the page checks
+    var seen = <String, dynamic>{};
+    for (var i = 0; i < 20 && seen.isEmpty; i++) {
+      final c = g.got.lastWhere((m) => m['type'] == 'clients');
+      final vessels = (c['clients'] as List).where((x) => (x as Map)['role'] == 'vessel');
+      if (vessels.isNotEmpty) seen = Map<String, dynamic>.from(vessels.first as Map);
+      if (seen.isEmpty) await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect(seen['name'], 'Pup');
+    expect(seen['key'], 'ab' * 32);
+    expect(seen['sig'], 'cd' * 64);
+    expect((seen['allow'] as Map)['light_pulse'], true);
+
+    // settings reach everyone, and a Vessel can't change them
+    final before = v.got.length;
+    g.say({'type': 'set', 'path': 'spiral.amount', 'value': 0.5});
+    final set = await v.next('set', from: before);
+    expect(set['path'], 'spiral.amount');
+    expect(set['value'], 0.5);
+    v.say({'type': 'set', 'path': 'spiral.amount', 'value': 1.0});
+    g.say({'type': 'set_many', 'values': {'fx.fade': 0.25, 'nope.x': 1}});
+    final all = await v.next('state', from: before);
+    expect(((all['state'] as Map)['fx'] as Map)['fade'], 0.25);
+    expect(((all['state'] as Map)['spiral'] as Map)['amount'], 0.5, reason: 'the Vessel was ignored');
+
+    // words, appended words, cleared words; toys to one Vessel only
+    final b2 = v.got.length;
+    g.say({'type': 'words_append', 'layer': 2, 'text': 'pup', 'pause': 1});
+    expect((await v.next('words_append', from: b2))['text'], 'pup');
+    g.say({'type': 'words_clear', 'layers': [2], 'fade': 0.5});
+    expect((await v.next('words_clear', from: b2))['layers'], [2]);
+    g.say({'type': 'toys', 'to': 'nobody', 'v': 'AAAA'});
+    g.say({'type': 'toys', 'to': seen['id'], 'v': 'AQID'});
+    expect((await v.next('toys', from: b2))['v'], 'AQID');
+    v.say({'type': 'toys_state', 'host': 'unit', 'mapped': 3, 'allowed': true, 'why': ''});
+    v.say({'type': 'ping', 't': 7});
+    expect((await v.next('pong'))['t'], 7);
+
+    // a ramp walks a setting to its end
+    g.say({'type': 'ramp', 'path': 'mix.master', 'to': 0.2, 's': 0.2});
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final ends = v.got.where((m) => m['type'] == 'set' && m['path'] == 'mix.master').toList();
+    expect(ends.length, greaterThan(1));
+    expect(ends.last['value'], 0.2);
+
+    // a command it can't do yet says so
+    g.say({'type': 'take', 'spec': {'kind': 'black'}});
+    expect((await g.next('notice'))['text'], contains('take'));
+
+    // removing a Vessel, and ending the session
+    g.say({'type': 'kick', 'id': seen['id']});
+    expect(await v.closed(), 4002);
+    final v2 = await vessel(s);
+    await v2.next('state');
+    g.say({'type': 'session_end'});
+    expect(await v2.closed(), 4001);
+    final late2 = await vessel(s);
+    expect(await late2.closed(), 4001, reason: 'no session, no joining');
+    await g.ws.close();
+  });
+
+  test('the voice goes out as L16 RTP in 5 ms packets, through the effects', () async {
+    final rx = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final packets = <Uint8List>[];
+    rx.listen((e) {
+      final d = rx.receive();
+      if (d != null) packets.add(d.data);
+    });
+    final s = await startSender();
+    addTearDown(() async {
+      await s.stop();
+      rx.close();
+    });
+    final v = await vessel(s, audioPort: rx.port);
+    await v.next('state');
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(packets.length, greaterThan(100), reason: '200 a second, some lost to timers');
+    final p = packets.first;
+    expect(p.length, 12 + 240 * 2 * 2);
+    expect(p[0], 0x80);
+    expect(p[1] & 0x7F, 97);
+    final b = ByteData.sublistView(p);
+    final b2 = ByteData.sublistView(packets[1]);
+    expect((b2.getUint16(2) - b.getUint16(2)) & 0xFFFF, 1);
+    expect((b2.getUint32(4) - b.getUint32(4)) & 0xFFFFFFFF, 240);
+    expect(b2.getUint32(8), b.getUint32(8));
+    var peak = 0;
+    for (final q in packets.skip(20)) {
+      final d = ByteData.sublistView(q);
+      for (var i = 12; i < q.length; i += 2) {
+        peak = peak > d.getInt16(i).abs() ? peak : d.getInt16(i).abs();
+      }
+    }
+    expect(peak, greaterThan(500), reason: 'the tone came through');
+
+    // muting it silences it (the chain's gate), and the Guide's meter moves
+    final g = await guide(s);
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    final c = g.got.lastWhere((m) => m['type'] == 'clients');
+    expect(c['mic_db'], greaterThan(-100));
+    // the Vessel going stops the packets
+    await v.ws.close();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    final n = packets.length;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(packets.length, n);
+  }, skip: haveFx ? false : 'build tools/hivesight-sender/build_fx.sh first');
+
+  test('RTP packets carry the header and the samples big-endian', () {
+    final r = RtpL16Stream(97);
+    final a = r.packet(Int16List.fromList([1, -2, 3, -4]));
+    final b = r.packet(Int16List.fromList([0, 0]));
+    final d = ByteData.sublistView(a);
+    expect(a.length, 12 + 8);
+    expect(d.getInt16(12), 1);
+    expect(d.getInt16(14), -2);
+    expect(ByteData.sublistView(b).getUint32(4) - d.getUint32(4), 2);
+  });
+}

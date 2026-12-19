@@ -18,6 +18,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_profile.dart';
@@ -31,6 +32,9 @@ import 'hivesight_recording_writer.dart';
 import 'hivesight_toys.dart';
 import 'hivesight_words.dart';
 import 'identity.dart';
+import 'sender/dart_sender.dart';
+import 'sender/sender_settings.dart';
+import 'sender/studio.dart';
 
 /// How the sender's camera, microphone and media are set up: given to it
 /// when it starts.
@@ -222,8 +226,12 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// package them (a conda or venv python3 on the PATH usually hasn't).
   static const python = '/usr/bin/python3';
 
-  /// Only on Linux for now: the sender's GStreamer pipelines are Linux's.
-  static bool get supported => Platform.isLinux && script != null;
+  /// Linux runs the Python sender (GStreamer pipelines); Windows runs the Dart one (comm/sender/), which
+  /// doesn't make the picture yet. Elsewhere there's no Guide.
+  static bool get supported => (Platform.isLinux && script != null) || usesDartSender;
+
+  /// The sender is in this app (comm/sender/dart_sender.dart), not Python's: Windows.
+  static bool get usesDartSender => Platform.isWindows;
 
   /// The microphone choice that means the display unit's (the sender's
   /// voice_input.UNIT_SOURCE).
@@ -269,6 +277,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   List<({String name, String label})> mics = const [];
 
   Process? _process;
+  DartSender? _dart;
   bool _stopping = false;
   int _guidePort = 0;
 
@@ -430,6 +439,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   /// The cameras and microphones, as the sender finds them.
   Future<void> listDevices() async {
+    if (usesDartSender) return _listDartDevices();
     final s = script;
     if (s == null) return;
     try {
@@ -475,6 +485,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   Future<void> start() async {
     if (state == SenderState.running || state == SenderState.starting) return;
+    if (usesDartSender) return _startDart();
     final s = script, me = comm.identity;
     if (s == null || me == null) {
       _fail(s == null ? "The HiveSight sender isn't in this build of the app" : 'This computer has no identity yet');
@@ -583,6 +594,8 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// Stop it, and end the session unless [keepSession] (a restart: its
   /// Vessels come back on their own, with the same invitation).
   Future<void> stop({bool keepSession = false}) async {
+    final d = _dart;
+    if (d != null) return _stopDart(d, keepSession);
     final p = _process;
     if (p == null) {
       state = SenderState.stopped;
@@ -607,6 +620,90 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
       },
     );
     if (done == -1) await p.exitCode;
+  }
+
+
+  // ----- The Dart sender (Windows) -----
+
+  /// The microphones as the `record` package finds them; no cameras yet (the Dart sender has no picture).
+  Future<void> _listDartDevices() async {
+    final rec = AudioRecorder();
+    try {
+      mics = [for (final d in await rec.listInputDevices()) (name: d.id, label: d.label)];
+    } catch (_) {
+      mics = const [];
+    } finally {
+      await rec.dispose();
+    }
+    cameras = const [];
+    notifyListeners();
+  }
+
+  Future<void> _startDart() async {
+    final me = comm.identity;
+    if (me == null) {
+      _fail('This computer has no identity yet');
+      return;
+    }
+    await _load();
+    state = SenderState.starting;
+    problem = null;
+    output.clear();
+    missing = const [];
+    setupChecked = true;
+    notifyListeners();
+    final dir = Directory('${(await AppProfile.files()).path}/hivesight');
+    await dir.create(recursive: true);
+    final cert = me.hiveSightCertificate;
+    _stopping = false;
+    try {
+      final d = DartSender(
+        certPem: cert.certificatePem,
+        keyPem: cert.privateKeyPem,
+        guideToken: _guideToken,
+        defaults: await SenderDefaults.load(),
+        makeStudio: Studio.open,
+        vesselPort: vesselPort,
+        config: SenderConfig(audio: options.audio, mic: options.mic),
+        scenesPath: '${dir.path}/scenes.json',
+        log: _say,
+      );
+      final ss = session;
+      await d.start(session: ss == null ? null : (token: ss.token, expires: ss.expires));
+      _dart = d;
+      _guidePort = d.guidePort;
+      addrs = await DartSender.localAddresses();
+      state = SenderState.running;
+      notifyListeners();
+      _connect();
+      _unitTimer?.cancel();
+      _unitTimer = Timer.periodic(const Duration(seconds: 1), (_) => _reconcileUnit());
+      _addrTimer?.cancel();
+      _addrTimer = Timer.periodic(const Duration(seconds: 5), (_) => refreshAddrs());
+    } on SocketException catch (e) {
+      _fail(
+        "Couldn't listen for Vessels on port $vesselPort (is another copy of the Guide running?): "
+        '${e.osError?.message ?? e.message}',
+      );
+    } catch (e) {
+      _fail("Couldn't start the sender: $e");
+    }
+  }
+
+  Future<void> _stopDart(DartSender d, bool keepSession) async {
+    _stopping = true;
+    _unitTimer?.cancel();
+    _unitTimer = null;
+    _addrTimer?.cancel();
+    _addrTimer = null;
+    await comm.stopUnitVoice();
+    await comm.hush('guide', false);
+    if (!keepSession) await endSession();
+    _closeLink();
+    await d.stop();
+    _dart = null;
+    state = SenderState.stopped;
+    notifyListeners();
   }
 
   Future<void> restart() async {

@@ -1,0 +1,746 @@
+/// The HiveSight sender in Dart: what the Guide page (hivesight_guide.dart) talks to on computers where
+/// tools/hivesight-sender (Python and GStreamer) isn't an option, which is Windows. It speaks the same two
+/// WebSocket protocols as that sender, so the Guide page and the Vessels' phones don't know the difference:
+///
+///  * the Guide page, on 127.0.0.1, with the guide token in its hello;
+///  * Vessels, over TLS (wss://) with the certificate made from the Guide's identity, pinned by the Vessel
+///    from its invitation, and the session's token in their hello (the Guide page checks who they say they are
+///    from the signature the hello carries).
+///
+/// The Guide's voice goes out as RTP (voice_out.dart); the picture isn't made here yet (the Vessels see the
+/// settings, words and toys, and hear the voice). A command this doesn't do yet gets a notice, not silence.
+/// Everything is the main isolate's: the voice's timing comes from the microphone's own chunks.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'rtp.dart';
+import 'sender_settings.dart';
+import 'studio.dart';
+import 'voice_out.dart';
+
+const vesselVideoPort = 5004, vesselAudioPort = 5006, vesselMediaPort = 5008;
+const wordLayers = 8;
+
+/// What the Guide page tells the sender to use, as hivesight_guide.dart's SenderOptions has it.
+class SenderConfig {
+  final bool audio;
+  final String mic; // '' the default, '@unit' the display unit's, '@tone' a test tone, else a device
+  const SenderConfig({this.audio = true, this.mic = ''});
+}
+
+class _Client {
+  final WebSocket ws;
+  final String id, addr, site;
+  String? role;
+  String name = '', key = '', sig = '';
+  Map<String, bool> allow = {};
+  Map<String, dynamic>? stats, toys;
+  ({String host, int video, int audio, int media})? dest;
+  _Client(this.ws, this.id, this.addr, this.site);
+}
+
+class DartSender {
+  final List<int> certPem, keyPem;
+  final String guideToken;
+  final int vesselPort;
+  final SenderDefaults defaults;
+
+  /// A studio chain, made when the voice first runs (tests pass their own).
+  final Studio Function() makeStudio;
+  final void Function(String line)? log;
+
+  DartSender({
+    required this.certPem,
+    required this.keyPem,
+    required this.guideToken,
+    required this.defaults,
+    required this.makeStudio,
+    this.vesselPort = 8443,
+    this.config = const SenderConfig(),
+    this.scenesPath,
+    this.log,
+  });
+
+  SenderConfig config;
+  final String? scenesPath;
+
+  HttpServer? _guideServer, _vesselServer;
+  final Map<WebSocket, _Client> _clients = {};
+  late Map<String, dynamic> state = defaults.freshTree();
+  final Map<int, Map<String, dynamic>> _wordCues = {};
+  final Map<String, Map<String, dynamic>> _scenes = {};
+  String? _sessionToken;
+  double _sessionExpires = 0;
+  Timer? _statusTimer;
+
+  Studio? _studio;
+  String? _voiceProblem;
+  final UdpFan _audio = UdpFan(), _media = UdpFan(), _video = UdpFan();
+  VoiceOut? _voice;
+  UnitSource? _unit;
+  bool _live = false;
+  bool _stopped = false;
+
+  /// The ports it listens on, once started.
+  int guidePort = 0;
+  int get boundVesselPort => _vesselServer?.port ?? 0;
+
+  int get vesselCount => _clients.values.where((c) => c.role == 'vessel').length;
+  int get voicePackets => _voice?.packets ?? 0;
+
+  void _log(String s) => log?.call(s);
+
+  // ----- Starting and stopping -----
+
+  /// Listen. [session] is one that's already on (a restart: its Vessels come straight back).
+  Future<void> start({({String token, DateTime expires})? session}) async {
+    if (session != null) {
+      _sessionToken = session.token;
+      _sessionExpires = session.expires.millisecondsSinceEpoch / 1000;
+    }
+    await _loadScenes();
+    final ctx = SecurityContext()
+      ..useCertificateChainBytes(certPem)
+      ..usePrivateKeyBytes(keyPem);
+    _guideServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    guidePort = _guideServer!.port;
+    _vesselServer = await HttpServer.bindSecure(InternetAddress.anyIPv4, vesselPort, ctx);
+    _serve(_guideServer!, 'guide');
+    _serve(_vesselServer!, 'vessel');
+    await _audio.open();
+    await _media.open();
+    await _video.open();
+    _setLive(_sessionToken != null);
+    _statusTimer = Timer.periodic(const Duration(milliseconds: 500), (_) => _tick());
+    _log('Guide page on 127.0.0.1:$guidePort; Vessels on wss://*:${_vesselServer!.port}/ws');
+  }
+
+  /// Stop: the Vessels are let go with "going away", so they try again (a restart that keeps the session).
+  Future<void> stop() async {
+    if (_stopped) return;
+    _stopped = true;
+    _statusTimer?.cancel();
+    await _dropVessels(1001, 'the sender is restarting');
+    for (final c in _clients.values.toList()) {
+      await c.ws.close(1001, 'the sender is stopping');
+    }
+    await _guideServer?.close(force: true);
+    await _vesselServer?.close(force: true);
+    await _voice?.stop();
+    _studio?.dispose();
+    _studio = null;
+    _audio.close();
+    _media.close();
+    _video.close();
+  }
+
+  void _serve(HttpServer server, String site) {
+    server.listen(
+      (req) async {
+        if (req.uri.path != '/ws' || !WebSocketTransformer.isUpgradeRequest(req)) {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+          return;
+        }
+        try {
+          final ws = await WebSocketTransformer.upgrade(req);
+          ws.pingInterval = const Duration(seconds: 5);
+          _onConnect(ws, site, req.connectionInfo?.remoteAddress.address ?? '?', req.connectionInfo?.remotePort ?? 0);
+        } catch (_) {}
+      },
+      onError: (Object _) {}, // a client that can't finish the TLS handshake
+      cancelOnError: false,
+    );
+  }
+
+  // ----- Clients -----
+
+  void _onConnect(WebSocket ws, String site, String addr, int port) {
+    final c = _Client(ws, '$addr:$port', addr, site);
+    _clients[ws] = c;
+    _log('client connected from ${c.id} ($site port)');
+    // A client that hasn't said who it is within a few seconds goes
+    Timer(const Duration(seconds: 5), () {
+      if (c.role == null && ws.closeCode == null) ws.close(4001, 'not invited');
+    });
+    ws.listen(
+      (data) {
+        if (data is String) {
+          try {
+            _onMessage(c, jsonDecode(data));
+          } catch (e) {
+            _log('error handling a message from ${c.id}: $e');
+          }
+        } else if (data is List<int> && c.role == 'guide' && data.isNotEmpty && data[0] == 0x01) {
+          _unit?.add(Uint8List.fromList(data.sublist(1)));
+        } else if (data is List<int> && c.role == 'vessel') {
+          _relayPreview(data);
+        }
+      },
+      onDone: () => _onGone(c),
+      onError: (Object _) => _onGone(c),
+      cancelOnError: true,
+    );
+  }
+
+  void _relayPreview(List<int> data) {
+    for (final g in _clients.values) {
+      if (g.role == 'guide') g.ws.add(data);
+    }
+  }
+
+  void _onGone(_Client c) {
+    if (_clients.remove(c.ws) == null) return;
+    if (c.role == 'guide' && !_clients.values.any((x) => x.role == 'guide')) {
+      for (final k in ['video', 'audio']) {
+        final pv = state['preview'] as Map<String, dynamic>;
+        if (pv[k] == true) _handleSet('preview.$k', false);
+      }
+    }
+    final d = c.dest;
+    if (d != null && !_clients.values.any((x) => x.dest == d)) _removeDestination(d);
+    _log('client ${c.id} (${c.role}) disconnected');
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  void _send(_Client c, Object msg) {
+    if (c.ws.closeCode == null) c.ws.add(msg is String ? msg : jsonEncode(msg));
+  }
+
+  void _broadcast(Object msg, {Set<String>? roles, _Client? except}) {
+    final data = jsonEncode(msg);
+    for (final c in _clients.values.toList()) {
+      if (identical(c, except) || c.role == null || (roles != null && !roles.contains(c.role))) continue;
+      if (c.ws.closeCode == null) c.ws.add(data);
+    }
+  }
+
+  // ----- Messages -----
+
+  static const _vesselMessages = {'hello', 'ping', 'stats', 'keyframe', 'left', 'toys_state'};
+
+  bool _sessionValid(Object? token) =>
+      _sessionToken != null &&
+      token is String &&
+      _constantEq(token, _sessionToken!) &&
+      DateTime.now().millisecondsSinceEpoch / 1000 < _sessionExpires;
+
+  static bool _constantEq(String a, String b) {
+    if (a.length != b.length) return false;
+    var d = 0;
+    for (var i = 0; i < a.length; i++) {
+      d |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return d == 0;
+  }
+
+  void _onMessage(_Client c, Object? raw) {
+    if (raw is! Map) return;
+    final msg = Map<String, dynamic>.from(raw);
+    final t = msg['type'];
+    if (c.role == null && t != 'hello') return;
+    if (c.role == 'vessel' && !_vesselMessages.contains(t)) {
+      _log('vessel ${c.id} sent $t; ignored');
+      return;
+    }
+    if (c.role == 'guide' && _commands.containsKey(t)) {
+      _commands[t]!(msg);
+      return;
+    }
+    switch (t) {
+      case 'hello':
+        _hello(c, msg);
+      case 'keyframe':
+        break; // no picture yet
+      case 'left':
+        // the Vessel used the exit gesture; its socket closes next
+        _broadcast({'type': 'vessel_left', 'id': c.id}, roles: {'guide'});
+      case 'ping':
+        _send(c, {'type': 'pong', 't': msg['t']});
+      case 'stats':
+        final s = msg['stats'];
+        c.stats = s is Map ? Map<String, dynamic>.from(s) : null;
+      case 'toys_state':
+        _toysState(c, msg);
+      default:
+        if (c.role == 'guide') _send(c, {'type': 'notice', 'text': "The sender here can't do '$t' yet."});
+    }
+  }
+
+  String _clip(Object? v, int n) {
+    final s = '${v ?? ''}';
+    return s.length <= n ? s : s.substring(0, n);
+  }
+
+  void _hello(_Client c, Map<String, dynamic> msg) {
+    if (c.role != null) return;
+    final want = msg['role'];
+    if (want == 'guide' &&
+        c.site == 'guide' &&
+        guideToken.isNotEmpty &&
+        _constantEq('${msg['token'] ?? ''}', guideToken)) {
+      c.role = 'guide';
+    } else if (want == 'vessel' && c.site == 'vessel' && _sessionValid(msg['token'])) {
+      c.role = 'vessel';
+    } else {
+      _log('refused ${c.id}: not invited');
+      c.ws.close(4001, 'not invited');
+      return;
+    }
+    c.name = _clip(msg['name'], 64);
+    if (c.role == 'vessel') {
+      // Who they say they are, signed: the Guide page checks it
+      c.key = _clip(msg['key'], 64);
+      c.sig = _clip(msg['sig'], 128);
+      final allow = msg['allow'];
+      c.allow = {if (allow is Map) for (final e in allow.entries) '${e.key}': e.value == true};
+      int port(String k, int d) => msg[k] is num ? (msg[k] as num).toInt() : d;
+      final dest = (
+        host: c.addr,
+        video: port('video_port', vesselVideoPort),
+        audio: port('audio_port', vesselAudioPort),
+        media: port('media_port', vesselMediaPort),
+      );
+      c.dest = dest;
+      // The phone owns its calibration; adopt what it remembers
+      final view = msg['view'];
+      if (view is Map) {
+        for (final e in view.entries) {
+          if ((state['view'] as Map).containsKey(e.key)) {
+            try {
+              setPath(state, 'view.${e.key}', e.value);
+            } catch (_) {}
+          }
+        }
+      }
+      _addDestination(dest);
+    }
+    _send(c, {'type': 'state', 'state': state});
+    if (c.role == 'guide') {
+      // What each built-in preset comes to, and every setting's default, for the Guide's reset buttons
+      _send(c, {'type': 'preset_values', 'presets': defaults.resolvedPresets, 'defaults': defaults.tree});
+    } else {
+      for (final w in _wordCues.values) {
+        _send(c, w);
+      }
+    }
+    _broadcast({'type': 'state', 'state': state}, except: c);
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  void _toysState(_Client c, Map<String, dynamic> msg) {
+    final host = '${msg['host'] ?? 'none'}';
+    final toys = <String, dynamic>{
+      'host': host == 'unit' || host == 'phone' ? host : 'none',
+      'mapped': ((msg['mapped'] as num?)?.toInt() ?? 0) & 0x3F,
+      'allowed': msg['allowed'] == true,
+      'why': _clip(msg['why'], 40),
+    };
+    final est = msg['estim'];
+    if (est is Map) {
+      toys['estim'] = {'ready': est['ready'] == true, 'allowed': est['allowed'] == true, 'why': _clip(est['why'], 40)};
+    }
+    c.toys = toys;
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  // ----- Destinations -----
+
+  void _addDestination(({String host, int video, int audio, int media}) d) {
+    _video.add(d.host, d.video);
+    _audio.add(d.host, d.audio);
+    _media.add(d.host, d.media);
+    _log('streaming to ${d.host} (video ${d.video}, voice ${d.audio}, media audio ${d.media})');
+  }
+
+  void _removeDestination(({String host, int video, int audio, int media}) d) {
+    _video.remove(d.host, d.video);
+    _audio.remove(d.host, d.audio);
+    _media.remove(d.host, d.media);
+    _log('stopped streaming to ${d.host}');
+  }
+
+  // ----- Commands the Guide page sends -----
+
+  late final Map<String, void Function(Map<String, dynamic>)> _commands = {
+    'set': (m) => _cmdSet(m),
+    'set_many': (m) => _handleSetMany(m['values']),
+    'ramp': (m) => _cmdRamp(m),
+    'words': (m) => _cmdWords(m),
+    'words_append': (m) => _cmdWordsAppend(m),
+    'words_clear': (m) => _cmdWordsClear(m),
+    'toys': (m) => _cmdToys(m),
+    'session': (m) => _cmdSession(m),
+    'session_end': (m) => endSession(),
+    'kick': (m) => _cmdKick(m),
+    'capture': (m) => _cmdCapture(m),
+    'keyframe': (m) {},
+    'scene_save': (m) => _cmdSceneSave(m),
+    'scene_load': (m) => _cmdSceneLoad(m),
+    'scene_delete': (m) => _cmdSceneDelete(m),
+  };
+
+  void _notifyGuides(String text) => _broadcast({'type': 'notice', 'text': text}, roles: {'guide'});
+
+  void _cmdSet(Map<String, dynamic> m) {
+    final path = m['path'];
+    if (path is! String) return;
+    _stopRamp(path);
+    _handleSet(path, m['value']);
+  }
+
+  void _handleSet(String path, Object? value) {
+    Object v;
+    try {
+      v = setPath(state, path, value);
+    } catch (e) {
+      _log('bad set $path=$value ($e)');
+      return;
+    }
+    if (path == 'voice.preset') {
+      _applyPresetValues('$v');
+      _applyVoice();
+      _broadcast({'type': 'state', 'state': state});
+      return;
+    }
+    _sideEffects([path]);
+    _broadcast({'type': 'set', 'path': path, 'value': v});
+  }
+
+  void _handleSetMany(Object? values) {
+    if (values is Map) {
+      for (final p in values.keys) {
+        _stopRamp('$p');
+      }
+    }
+    final r = setMany(state, values);
+    if (r.skipped.isNotEmpty) _log('set_many skipped ${r.skipped.take(8).join(', ')}');
+    if (r.done.isEmpty) return;
+    _sideEffects(r.done.keys.toList());
+    _broadcast({'type': 'state', 'state': state});
+  }
+
+  void _sideEffects(List<String> paths) {
+    if (paths.any((p) => p.startsWith('voice.'))) _applyVoice();
+  }
+
+  void _applyPresetValues(String name) {
+    final p = defaults.presets[name];
+    if (p == null) return;
+    (state['voice'] as Map<String, dynamic>)
+      ..addAll(presetValues(p, defaults.voice, defaults.voiceMicKeys))
+      ..['preset'] = name;
+  }
+
+  void _applyVoice() => _studio?.setAll(state['voice'] as Map<String, dynamic>);
+
+  // A ramp: a setting stepped from where it is to where it's going, 20 times a second, as sets.
+  static const _rampStep = Duration(milliseconds: 50);
+  static const _rampMax = 16;
+  final Map<String, Timer> _ramps = {};
+
+  void _stopRamp(String path) => _ramps.remove(path)?.cancel();
+
+  void _cancelRamps() {
+    for (final t in _ramps.values) {
+      t.cancel();
+    }
+    _ramps.clear();
+  }
+
+  void _cmdRamp(Map<String, dynamic> m) {
+    final path = m['path'];
+    final to = m['to'], secs = m['s'];
+    if (path is! String || to is! num || secs is! num) return;
+    Object? now;
+    try {
+      now = getPath(state, path);
+    } catch (_) {
+      _notifyGuides("ramp: there's no setting $path");
+      return;
+    }
+    if (now is! num) {
+      _notifyGuides("ramp: $path isn't a number");
+      return;
+    }
+    if (!_ramps.containsKey(path) && _ramps.length >= _rampMax) {
+      _notifyGuides('ramp: $_rampMax ramps are going already');
+      return;
+    }
+    _stopRamp(path);
+    final start = now.toDouble(), end = to.toDouble(), len = math.max(0.05, secs.toDouble());
+    final clock = Stopwatch()..start();
+    _ramps[path] = Timer.periodic(_rampStep, (t) {
+      final k = math.min(1.0, clock.elapsedMicroseconds / 1e6 / len);
+      _handleSet(path, k >= 1.0 ? end : start + (end - start) * k);
+      if (k >= 1.0) {
+        t.cancel();
+        _ramps.remove(path);
+      }
+    });
+  }
+
+  void _cmdWords(Map<String, dynamic> m) {
+    // Words for a Vessel's view, one of the layers: relayed as they are (the Vessel checks them) and kept for
+    // Vessels who join later
+    final layer = m['layer'];
+    if (layer is int && layer >= 0 && layer < wordLayers && jsonEncode(m).length <= 4096) {
+      _wordCues[layer] = m;
+      _broadcast(m, roles: {'vessel'});
+    }
+  }
+
+  void _cmdWordsAppend(Map<String, dynamic> m) {
+    final layer = m['layer'], text = m['text'];
+    if (layer is! int || layer < 0 || layer >= wordLayers || text is! String || text.isEmpty || text.length > 600) return;
+    final pause = m['pause'];
+    final newline = m['newline'] != false;
+    final more = {
+      'type': 'words_append',
+      'layer': layer,
+      'text': text,
+      'pause': pause is num ? pause.toDouble().clamp(0.0, 600.0) : 2.0,
+      'newline': newline,
+    };
+    final kept = _wordCues[layer];
+    if (kept != null) {
+      final all = '${kept['text'] ?? ''}${newline ? '\n' : ''}$text';
+      _wordCues[layer] = {...kept, 'text': all.length > 600 ? all.substring(0, 600) : all};
+    }
+    _broadcast(more, roles: {'vessel'});
+  }
+
+  void _cmdWordsClear(Map<String, dynamic> m) {
+    final given = m['layers'];
+    final layers = given is List
+        ? [
+            for (final n in given)
+              if (n is int && n >= 0 && n < wordLayers) n,
+          ]
+        : [for (var i = 0; i < wordLayers; i++) i];
+    for (final n in layers) {
+      _wordCues.remove(n);
+    }
+    _broadcast({'type': 'words_clear', 'layers': layers, 'fade': m['fade'] ?? 1.0}, roles: {'vessel'});
+  }
+
+  void _cmdToys(Map<String, dynamic> m) {
+    // Toy commands for one Vessel: relayed to it alone, which checks them against its own permissions before its
+    // unit gets them. Nothing is kept for late joiners.
+    final v = m['v'];
+    if (v is! String || v.length > 400) return;
+    for (final c in _clients.values) {
+      if (c.role == 'vessel' && c.id == m['to']) _send(c, {'type': 'toys', 'v': v});
+    }
+  }
+
+  void _cmdSession(Map<String, dynamic> m) {
+    final token = m['token'], expires = m['expires'];
+    final now = DateTime.now().millisecondsSinceEpoch / 1000;
+    if (token is! String || token.length < 16 || expires is! num || expires <= now) {
+      _notifyGuides('bad session');
+      return;
+    }
+    if (token != _sessionToken) {
+      endSession(); // a different session: the old one's Vessels go
+    }
+    _sessionToken = token;
+    _sessionExpires = expires.toDouble();
+    _log('session open');
+    _setLive(true);
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  /// No session any more: every Vessel is dropped, and can't come back with that invitation.
+  Future<void> endSession() async {
+    if (_sessionToken != null) _log('session ended');
+    _sessionToken = null;
+    _sessionExpires = 0;
+    await _dropVessels(4001, 'the session has ended');
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  /// Everything running for the Vessels stops and they're disconnected. With 4001 they give up for good; with any
+  /// other code they keep trying to come back (the sender restarting, with the session still on).
+  Future<void> _dropVessels(int code, String why) async {
+    _cancelRamps();
+    _wordCues.clear();
+    _setLive(false);
+    for (final c in _clients.values.toList()) {
+      if (c.role == 'vessel') await c.ws.close(code, why);
+    }
+  }
+
+  void _cmdKick(Map<String, dynamic> m) {
+    for (final c in _clients.values.toList()) {
+      if (c.role == 'vessel' && c.id == m['id']) c.ws.close(4002, 'removed by the Guide');
+    }
+  }
+
+  void _cmdCapture(Map<String, dynamic> m) {
+    // The camera and mode aren't used yet; the microphone is
+    final mic = m['mic'];
+    if (mic is String && mic != config.mic) {
+      config = SenderConfig(audio: config.audio, mic: mic);
+      if (_live) unawaited(_startVoice());
+    }
+  }
+
+  // ----- Scenes -----
+
+  Future<void> _loadScenes() async {
+    final p = scenesPath;
+    if (p == null || !File(p).existsSync()) return;
+    try {
+      final j = jsonDecode(await File(p).readAsString()) as Map<String, dynamic>;
+      for (final e in j.entries) {
+        _scenes[e.key] = Map<String, dynamic>.from(e.value as Map);
+      }
+    } catch (_) {}
+  }
+
+  void _saveScenes() {
+    final p = scenesPath;
+    if (p != null) File(p).writeAsStringSync(const JsonEncoder.withIndent('  ').convert(_scenes));
+  }
+
+  void _cmdSceneSave(Map<String, dynamic> m) {
+    final name = m['name'];
+    if (name is! String || name.isEmpty) return;
+    _scenes[name] = {
+      for (final s in defaults.sceneSections) s: deepCopy(state[s]),
+    };
+    _saveScenes();
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  void _cmdSceneLoad(Map<String, dynamic> m) {
+    final scene = _scenes[m['name']];
+    if (scene == null) return;
+    for (final e in scene.entries) {
+      if (state[e.key] is Map && e.value is Map) (state[e.key] as Map<String, dynamic>).addAll(Map<String, dynamic>.from(e.value as Map));
+    }
+    _applyVoice();
+    _broadcast({'type': 'state', 'state': state});
+  }
+
+  void _cmdSceneDelete(Map<String, dynamic> m) {
+    if (_scenes.remove(m['name']) != null) {
+      _saveScenes();
+      _broadcast(_summary(), roles: {'guide'});
+    }
+  }
+
+  // ----- The voice -----
+
+  /// Run the voice (and later the camera) while a session is on, and let it go when it isn't.
+  void _setLive(bool on) {
+    if (on == _live) return;
+    _live = on;
+    if (on) {
+      unawaited(_startVoice());
+    } else {
+      unawaited(_voice?.use(null));
+      _unit = null;
+    }
+  }
+
+  Future<void> _startVoice() async {
+    if (!config.audio) {
+      await _voice?.use(null);
+      return;
+    }
+    try {
+      _studio ??= makeStudio();
+      _voiceProblem = null;
+    } on StudioMissing catch (e) {
+      _voiceProblem = e.why;
+      return;
+    }
+    _applyVoice();
+    final v = _voice ??= VoiceOut(_studio!, _audio);
+    final mic = config.mic;
+    VoiceSource src;
+    if (mic == '@unit') {
+      src = _unit = UnitSource();
+    } else if (mic == '@tone') {
+      src = ToneSource();
+    } else {
+      src = MicSource(mic);
+    }
+    if (src is! UnitSource) _unit = null;
+    await v.use(src);
+  }
+
+  // ----- What the Guide page is told -----
+
+  Map<String, dynamic> _voiceMeters() {
+    final s = _studio;
+    if (s == null || !_live || !config.audio) {
+      return {'mic_db': -100.0, 'out_db': -100.0, 'gate_open': false, 'voice_problem': _voiceProblem ?? _micProblem ?? ''};
+    }
+    final m = s.meter();
+    double r(double v) => (v * 10).round() / 10;
+    return {
+      'mic_db': r(m.mic),
+      'out_db': r(m.out),
+      'gate_open': m.gate,
+      'voice_problem': _micProblem ?? '',
+      if (config.mic == '@unit' && _unit != null)
+        'unit_voice': {'receiving': _unit!.receiving, 'buffer_ms': _unit!.bufferMs, 'underruns': _unit!.underruns},
+    };
+  }
+
+  String? get _micProblem => _voice?.problem;
+
+  Map<String, dynamic> _summary() => {
+    'type': 'clients',
+    'clients': [
+      for (final c in _clients.values)
+        if (c.role != null)
+          {
+            'id': c.id,
+            'role': c.role,
+            'name': c.name,
+            'addr': c.addr,
+            'key': c.key,
+            'sig': c.sig,
+            'allow': c.allow,
+            'stats': c.stats,
+            'toys': c.toys,
+          },
+    ],
+    'session': {'on': _sessionToken != null, 'expires': _sessionExpires},
+    'recording': {'on': false, 'elapsed': 0},
+    'api': {'mode': 'off'},
+    'scenes': _scenes.keys.toList()..sort(),
+    'presets': defaults.presets.keys.toList(),
+    ..._voiceMeters(),
+    'media': {'dir': '', 'files': [], 'position': 0, 'duration': 0, 'has_audio': false, 'images': []},
+    'switch': {'queue': [], 'cue': null, 'cue_duration': 0, 'kinds': [], 'builtins': []},
+    'music': {'dir': '', 'files': [], 'queue': [], 'level_db': -100.0},
+  };
+
+  void _tick() {
+    if (_sessionToken != null && DateTime.now().millisecondsSinceEpoch / 1000 >= _sessionExpires) endSession();
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  /// This computer's addresses on the LAN, as Vessels may need them: no loopback, link-local or Docker.
+  static Future<List<String>> localAddresses() async {
+    final out = <String>[];
+    for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+      if (i.name.startsWith('docker') || i.name.startsWith('br-') || i.name.startsWith('veth')) continue;
+      for (final a in i.addresses) {
+        if (!a.isLoopback && !a.isLinkLocal) out.add(a.address);
+      }
+    }
+    out.sort();
+    return out;
+  }
+}
