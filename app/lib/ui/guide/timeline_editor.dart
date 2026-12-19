@@ -1273,8 +1273,14 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   /// The sender's built-in videos (logos turning), found beside the Guide's sender.
   static List<({String label, String path})> builtInVideos() {
     final script = HiveSightGuide.script;
-    if (script == null) return const [];
-    final dir = Directory('${File(script).parent.path}${Platform.pathSeparator}builtin');
+    // On Windows there is no Guide sender: the videos are in a folder beside the app
+    final base = script != null
+        ? File(script).parent.path
+        : Platform.isWindows
+            ? File(Platform.resolvedExecutable).parent.path
+            : null;
+    if (base == null) return const [];
+    final dir = Directory('$base${Platform.pathSeparator}builtin');
     if (!dir.existsSync()) return const [];
     const labels = {'katcorp': 'KatCorp logo', 'dronelab': 'DroneLab logo', 'katmark': 'KatCorp mark'};
     final out = [

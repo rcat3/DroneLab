@@ -81,6 +81,7 @@ jobs:
           test -f $rel/dronelab_fx.dll
           test -f $rel/ffmpeg/ffmpeg.exe
           test -f $rel/ffmpeg/ffprobe.exe
+          test -f $rel/builtin/katcorp.mp4
       - name: Zip
         run: |
           mkdir DroneLab
