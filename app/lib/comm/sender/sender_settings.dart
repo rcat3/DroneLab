@@ -15,7 +15,10 @@ class SenderDefaults {
   final Map<String, Map<String, dynamic>> presets;
   final Set<String> voiceMicKeys;
   final List<String> sceneSections;
-  const SenderDefaults(this.tree, this.presets, this.voiceMicKeys, this.sceneSections);
+
+  /// The Python sender's commands with their fields and scopes (what the Guide API checks cues against).
+  final List<Map<String, dynamic>> commands;
+  const SenderDefaults(this.tree, this.presets, this.voiceMicKeys, this.sceneSections, [this.commands = const []]);
 
   static SenderDefaults parse(String json) {
     final j = jsonDecode(json) as Map<String, dynamic>;
@@ -24,6 +27,7 @@ class SenderDefaults {
       {for (final e in (j['presets'] as Map).entries) e.key as String: Map<String, dynamic>.from(e.value as Map)},
       {for (final k in j['voice_mic_keys'] as List) k as String},
       [for (final s in j['scene_sections'] as List) s as String],
+      [for (final c in j['commands'] as List? ?? const []) Map<String, dynamic>.from(c as Map)],
     );
   }
 

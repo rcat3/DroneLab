@@ -688,6 +688,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
                 layout: options.layout),
             builtinDir: '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}builtin'),
         scenesPath: '${dir.path}/scenes.json',
+        apiTokensPath: '${dir.path}/api-tokens.json',
         log: _say,
       );
       final ss = session;
