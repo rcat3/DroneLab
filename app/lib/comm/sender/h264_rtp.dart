@@ -57,7 +57,8 @@ class AnnexBPictures {
       _nal(_trimmed(_pending, 3, _pending.length));
       _pending = Uint8List(0);
     }
-    _endPicture();
+    // The parameter sets are written before the first picture's slices: that gap is not the end of anything
+    if (_pictureHasSlice) _endPicture();
   }
 
   Uint8List _trimmed(Uint8List d, int from, int to) {

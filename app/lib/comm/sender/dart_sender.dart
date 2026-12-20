@@ -688,6 +688,7 @@ class DartSender {
         }
       },
       log: _log,
+      stats: () => 'sent ${_video.sent} packets, ${_video.deferred} times the socket was full, ${_video.dropped} dropped',
     );
     await p.start();
     if (p.problem.isNotEmpty) {
