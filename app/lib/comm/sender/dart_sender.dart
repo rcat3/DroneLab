@@ -15,6 +15,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -1196,34 +1197,34 @@ class DartSender {
     'music': {'dir': '', 'files': [], 'queue': [], 'level_db': -100.0},
   };
 
-  static const _imageExts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'};
   List<String> _imageList = const [];
+  String _imageDir = '';
   DateTime _imagesAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _scanning = false;
 
-  /// The pictures in the media folder (relative names, sorted without regard to case), looked for at most every
-  /// few seconds: the summary goes out every second.
+  /// The pictures in the media folder (relative names, sorted without regard to case). The folder is looked
+  /// through in another isolate, at most every 10 s: a big one (a Pictures folder) would hold up the picture and
+  /// the sound for as long as that takes if it were done here.
   List<String> _images() {
     final dir = config.mediaDir;
     if (dir == null) return const [];
-    final now = DateTime.now();
-    if (now.difference(_imagesAt).inSeconds < 5) return _imageList;
-    _imagesAt = now;
-    final d = Directory(dir);
-    if (!d.existsSync()) return _imageList = const [];
-    final base = d.path.endsWith(Platform.pathSeparator) ? d.path : '${d.path}${Platform.pathSeparator}';
-    final out = <String>[];
-    try {
-      for (final e in d.listSync(recursive: true, followLinks: false)) {
-        if (e is! File || !e.path.startsWith(base)) continue;
-        final rel = e.path.substring(base.length);
-        final name = rel.split(RegExp(r'[\\/]')).last;
-        final dot = name.lastIndexOf('.');
-        if (name.startsWith('.') || dot < 0 || !_imageExts.contains(name.substring(dot).toLowerCase())) continue;
-        out.add(rel.replaceAll('\\', '/'));
-      }
-    } on FileSystemException catch (_) {}
-    out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    return _imageList = out;
+    if (dir != _imageDir) {
+      _imageDir = dir;
+      _imageList = const [];
+      _imagesAt = DateTime.fromMillisecondsSinceEpoch(0);
+    }
+    if (!_scanning && DateTime.now().difference(_imagesAt).inSeconds >= 10) {
+      _scanning = true;
+      final t = Stopwatch()..start();
+      Isolate.run(() => scanImages(dir)).then((list) {
+        _imageList = list;
+        _log('${list.length} pictures in the media folder ($dir), looked through in ${t.elapsedMilliseconds} ms');
+      }, onError: (Object e) => _log("can't look through the media folder: $e")).whenComplete(() {
+        _scanning = false;
+        _imagesAt = DateTime.now();
+      });
+    }
+    return _imageList;
   }
 
   void _tick() {
@@ -1243,4 +1244,26 @@ class DartSender {
     out.sort();
     return out;
   }
+}
+
+const _imageExts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'};
+
+/// The pictures under [dir] as names relative to it, sorted without regard to case.
+List<String> scanImages(String dir) {
+  final d = Directory(dir);
+  if (!d.existsSync()) return const [];
+  final base = d.path.endsWith(Platform.pathSeparator) ? d.path : '${d.path}${Platform.pathSeparator}';
+  final out = <String>[];
+  try {
+    for (final e in d.listSync(recursive: true, followLinks: false)) {
+      if (e is! File || !e.path.startsWith(base)) continue;
+      final rel = e.path.substring(base.length);
+      final name = rel.split(RegExp(r'[\\/]')).last;
+      final dot = name.lastIndexOf('.');
+      if (name.startsWith('.') || dot < 0 || !_imageExts.contains(name.substring(dot).toLowerCase())) continue;
+      out.add(rel.replaceAll('\\', '/'));
+    }
+  } on FileSystemException catch (_) {}
+  out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  return out;
 }
