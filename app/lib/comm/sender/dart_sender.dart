@@ -808,14 +808,22 @@ class DartSender {
   /// Look at what's cued, or failing that what's first in the queue: its small moving picture goes to the Guides.
   /// The camera isn't looked at (it may be what's on air, and only one reader can have it).
   Future<void> _updatePreview() async {
+    final spec = _cueSpec ?? (_queue.isEmpty ? null : _queue.first);
+    // The same one is already being looked at (something further down the queue changed): nothing to redo
+    if (_preview != null && jsonEncode(spec) == _previewSpec) {
+      _broadcast(_summary(), roles: {'guide'});
+      return;
+    }
     final gen = ++_previewGen;
     _preview?.stop();
     _preview = null;
-    final spec = _cueSpec ?? (_queue.isEmpty ? null : _queue.first);
     _cueDuration = 0;
     // What was being looked at is cleared at once, so a stale picture never stays up for what's now next
     if (jsonEncode(spec) != _previewSpec) _sendPreview(null);
     _previewSpec = jsonEncode(spec);
+    // Several changes in quick succession (a run of pictures queued) are one look, at where they end
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (gen != _previewGen) return;
     if (spec == null || spec['kind'] == 'camera' || _program == null) {
       _sendPreview(null);
       _broadcast(_summary(), roles: {'guide'});
