@@ -811,6 +811,8 @@ class DartSender {
             onError: _sourceError);
       case 'file':
         return _fileSource(spec);
+      case 'image':
+        return _imageSource(spec);
       case 'camera':
         return await _cameraSource();
       default:
@@ -853,19 +855,38 @@ class DartSender {
     _notifyGuides('Source problem: ${why.split('\n').last}');
   }
 
+  /// A file the Guide named: anywhere if it's a trusted full path, otherwise in the media folder.
+  File? _findMedia(Map<String, dynamic> spec) {
+    final name = '${spec['file'] ?? ''}';
+    if (spec['trusted'] == true && File(name).existsSync()) return File(name);
+    if (config.mediaDir != null && !name.contains('..')) {
+      final c = File('${config.mediaDir}${Platform.pathSeparator}$name');
+      if (c.existsSync()) return c;
+    }
+    _notifyGuides('Not found in the media folder: $name');
+    return null;
+  }
+
+  Future<FrameSource?> _imageSource(Map<String, dynamic> spec) async {
+    final f = _findMedia(spec);
+    if (f == null) return null;
+    // As the Python sender does without a 360 picture: auto is the same picture in both eyes, the half layouts
+    // and 360 ones are read as their full-size kin. (Zoom, position and fit aren't applied here yet.)
+    final want = '${(state['image'] as Map)['layout']}';
+    final layout = switch (want) {
+      'sbs' || 'hsbs' || 'eqsbs' || 'eq180sbs' => 'sbs',
+      'tb' || 'htb' || 'eqtb' || 'eq180tb' => 'tb',
+      _ => 'mono',
+    };
+    return ImageFrames(_ffmpeg, f.path, layout, onError: (why) {
+      _sourceError("Can't show ${spec['file']}: $why");
+    });
+  }
+
   Future<FrameSource?> _fileSource(Map<String, dynamic> spec) async {
     final name = '${spec['file'] ?? ''}';
-    File? f;
-    if (spec['trusted'] == true && File(name).existsSync()) {
-      f = File(name);
-    } else if (config.mediaDir != null && !name.contains('..')) {
-      final c = File('${config.mediaDir}${Platform.pathSeparator}$name');
-      if (c.existsSync()) f = c;
-    }
-    if (f == null) {
-      _notifyGuides('Not found in the media folder: $name');
-      return null;
-    }
+    final f = _findMedia(spec);
+    if (f == null) return null;
     // How big it is, to lay it out
     var w = 0, h = 0;
     try {
@@ -970,7 +991,7 @@ class DartSender {
     'scenes': _scenes.keys.toList()..sort(),
     'presets': defaults.presets.keys.toList(),
     ..._voiceMeters(),
-    'media': {'dir': '', 'files': [], 'position': 0, 'duration': 0, 'has_audio': false, 'images': []},
+    'media': {'dir': config.mediaDir ?? '', 'files': [], 'position': 0, 'duration': 0, 'has_audio': false, 'images': _images()},
     'switch': {
       'builtins': [for (final e in _builtins.entries) {'id': e.key, 'label': e.value.$1}],
       'queue': [],
@@ -986,6 +1007,36 @@ class DartSender {
     },
     'music': {'dir': '', 'files': [], 'queue': [], 'level_db': -100.0},
   };
+
+  static const _imageExts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'};
+  List<String> _imageList = const [];
+  DateTime _imagesAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// The pictures in the media folder (relative names, sorted without regard to case), looked for at most every
+  /// few seconds: the summary goes out every second.
+  List<String> _images() {
+    final dir = config.mediaDir;
+    if (dir == null) return const [];
+    final now = DateTime.now();
+    if (now.difference(_imagesAt).inSeconds < 5) return _imageList;
+    _imagesAt = now;
+    final d = Directory(dir);
+    if (!d.existsSync()) return _imageList = const [];
+    final base = d.path.endsWith(Platform.pathSeparator) ? d.path : '${d.path}${Platform.pathSeparator}';
+    final out = <String>[];
+    try {
+      for (final e in d.listSync(recursive: true, followLinks: false)) {
+        if (e is! File || !e.path.startsWith(base)) continue;
+        final rel = e.path.substring(base.length);
+        final name = rel.split(RegExp(r'[\\/]')).last;
+        final dot = name.lastIndexOf('.');
+        if (name.startsWith('.') || dot < 0 || !_imageExts.contains(name.substring(dot).toLowerCase())) continue;
+        out.add(rel.replaceAll('\\', '/'));
+      }
+    } on FileSystemException catch (_) {}
+    out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return _imageList = out;
+  }
 
   void _tick() {
     if (_sessionToken != null && DateTime.now().millisecondsSinceEpoch / 1000 >= _sessionExpires) endSession();

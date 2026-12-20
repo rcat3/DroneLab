@@ -137,6 +137,60 @@ class FfmpegFrames implements FrameSource {
   }
 }
 
+/// A still picture: ffmpeg decodes and lays it out once, and that one frame is held. Held, so the mixer can fade
+/// and dissolve it like any other source, and nothing keeps running while it's on air.
+class ImageFrames implements FrameSource {
+  ImageFrames(this.ffmpeg, this.path, this.layout, {this.onError});
+
+  final String ffmpeg;
+  final String path, layout;
+  final void Function(String why)? onError;
+
+  Uint8List? _frame;
+  Process? _p;
+  bool _stopped = false;
+
+  @override
+  bool get exclusive => false;
+  @override
+  Uint8List? get frame => _frame;
+  @override
+  int get generation => _frame == null ? 0 : 1;
+
+  /// Waits for the decode, so a take of it goes on air with its picture; a picture that can't be read is reported
+  /// and left without a frame (it never goes on air).
+  @override
+  Future<void> start() async {
+    final p = _p = await Process.start(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error', '-nostdin',
+      '-i', path,
+      '-filter_complex', layoutFilter(layout),
+      '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
+    ]);
+    final err = StringBuffer();
+    p.stderr.transform(utf8.decoder).listen((s) {
+      if (err.length < 2000) err.write(s);
+    });
+    final out = BytesBuilder(copy: false);
+    await p.stdout.forEach(out.add);
+    await p.exitCode;
+    _p = null;
+    if (_stopped) return;
+    if (out.length >= frameBytes) {
+      _frame = Uint8List.sublistView(out.takeBytes(), 0, frameBytes);
+    } else {
+      onError?.call(err.isEmpty ? "can't read the picture" : err.toString().trim());
+    }
+  }
+
+  @override
+  void stop() {
+    _stopped = true;
+    _p?.kill();
+    _p = null;
+  }
+}
+
 /// The filter graphs that make a 2560x720 picture from a source of each layout (the inputs' own, in file order).
 String layoutFilter(String layout) {
   const eye = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black';
