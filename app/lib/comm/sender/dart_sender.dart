@@ -30,6 +30,7 @@ import 'music_player.dart';
 import 'stereo_calibration.dart';
 import 'video_out.dart';
 import 'voice_out.dart';
+import 'recording_session.dart';
 
 const vesselVideoPort = 5004, vesselAudioPort = 5006, vesselMediaPort = 5008;
 const wordLayers = 8;
@@ -170,6 +171,7 @@ class DartSender {
     await _guideServer?.close(force: true);
     await _vesselServer?.close(force: true);
     await _voice?.stop();
+    await _recording.dispose();
     await _program?.stop();
     _program = null;
     _music.shutdown();
@@ -300,6 +302,7 @@ class DartSender {
     }
     if (c.role == 'guide' && _commands.containsKey(t)) {
       _commands[t]!(msg);
+      if (_recording.recorder.on) _recording.recorder.tap(msg);
       return;
     }
     switch (t) {
@@ -459,6 +462,9 @@ class DartSender {
     'scene_save': (m) => _cmdSceneSave(m),
     'scene_load': (m) => _cmdSceneLoad(m),
     'scene_delete': (m) => _cmdSceneDelete(m),
+    'record_start': (_) => unawaited(_recordStart()),
+    'record_stop': (_) => unawaited(_recording.finish()),
+    'record_save': (m) => unawaited(_recording.save(m)),
   };
 
   void _notifyGuides(String text) => _broadcast({'type': 'notice', 'text': text}, roles: {'guide'});
@@ -933,6 +939,7 @@ class DartSender {
     _playOn(src);
     _log('on air: ${jsonEncode(spec)}');
     _onAir = spec;
+    _recording.recorder.picture(_pictureOf(spec, src));
     _onAirCamera = spec['kind'] == 'camera' ? config.camera : null;
     if (_same(_cueSpec, spec)) {
       _cueSpec = null;
@@ -1116,6 +1123,71 @@ class DartSender {
   /// The video's own sound: half a second at most in hand, and no wait to start (its ffmpeg is already in real time).
   late final MixTrack _videoTrack = _mixer.track('video', capacityFrames: mixRate ~/ 2, prefillFrames: mixBlockFrames);
 
+  // ----- Recording -----
+
+  late final RecordingSession _recording = RecordingSession(
+    state: state,
+    wordCues: _wordCues,
+    ffmpeg: () => _ffmpeg,
+    broadcast: (m) => _broadcast(m, roles: {'guide'}),
+    log: _log,
+  );
+
+  Future<void> _recordStart() async {
+    if (_recording.recorder.on || _recording.busy) return;
+    Map<String, dynamic>? onAir = _onAirDesc;
+    final playing = _playing;
+    if (onAir != null && onAir['kind'] == 'file' && onAir['loop'] != true && playing != null) {
+      // A video that's been playing starts the recording where it's got to
+      onAir = {...onAir, 'from_s': double.parse(playing.position.toStringAsFixed(2))};
+    }
+    final cur = _music.current;
+    await _recording.start(
+      onAir: onAir,
+      music: cur == null || cur.leaving
+          ? null
+          : {'path': cur.path, 'from_s': double.parse(cur.position.toStringAsFixed(2)), 'gain': (state['music'] as Map)['vol'] ?? 0.8},
+      videoPaused: (state['media'] as Map)['paused'] == true,
+    );
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  Map<String, dynamic>? _onAirDesc;
+
+  /// What [src], the source made from [spec], is as a recording says it: a file or still (with where it is, kept by
+  /// its path), a colour, or black. The camera and the test pattern aren't kept yet, so they're black there.
+  Map<String, dynamic> _pictureOf(Map<String, dynamic> spec, FrameSource src) {
+    final Map<String, dynamic> d;
+    if (src is MediaFileFrames) {
+      d = {'kind': 'file', 'path': src.path, 'layout': src.layout, 'from_s': double.parse(src.startAt.toStringAsFixed(2))};
+    } else if (src is ImageFrames && spec['kind'] == 'image') {
+      final im = state['image'] as Map;
+      d = {
+        'kind': 'image',
+        'path': src.path,
+        'layout': src.layout,
+        'fit': im['fit'],
+        'zoom': im['zoom'],
+        'x': im['x'],
+        'y': im['y'],
+      };
+    } else if (spec['kind'] == 'color') {
+      d = {'kind': 'color', 'rgb': ((state['color'] as Map)['rgb'] as num).toInt()};
+    } else if (spec['kind'] == 'builtin' && _builtins['${spec['id']}']?.$2 != null && config.builtinDir != null) {
+      d = {
+        'kind': 'file',
+        'path': '${config.builtinDir}${Platform.pathSeparator}${_builtins['${spec['id']}']!.$2}',
+        'layout': 'sbs',
+        'from_s': 0.0,
+        'loop': true,
+      };
+    } else {
+      d = {'kind': 'black'};
+    }
+    _onAirDesc = d;
+    return d;
+  }
+
   late final MusicPlayer _music = MusicPlayer(
     mixer: _mixer,
     ffmpeg: () => _ffmpeg,
@@ -1123,6 +1195,7 @@ class DartSender {
     settings: () => state['music'] as Map<String, dynamic>,
     notify: _notifyGuides,
     duration: _duration,
+    onEvent: (e) => _recording.recorder.musicEvent(e),
   );
 
   String _musicFolder() => _folderOr(config.musicDir, 'Music');
@@ -1198,7 +1271,7 @@ class DartSender {
       return;
     }
     _applyVoice();
-    final v = _voice ??= VoiceOut(_studio!, _audio);
+    final v = _voice ??= VoiceOut(_studio!, _audio)..onBlock = _recording.onVoice;
     final mic = config.mic;
     VoiceSource src;
     if (mic == '@unit') {
@@ -1251,7 +1324,7 @@ class DartSender {
           },
     ],
     'session': {'on': _sessionToken != null, 'expires': _sessionExpires},
-    'recording': {'on': false, 'elapsed': 0},
+    'recording': _recording.recorder.status(),
     'api': {'mode': 'off'},
     'scenes': _scenes.keys.toList()..sort(),
     'presets': defaults.presets.keys.toList(),
