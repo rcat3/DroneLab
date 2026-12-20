@@ -24,6 +24,7 @@ import 'rtp.dart';
 import 'sender_settings.dart';
 import 'studio.dart';
 import 'camera.dart';
+import 'guide_api.dart';
 import 'media_mixer.dart';
 import 'media_player.dart';
 import 'music_player.dart';
@@ -99,11 +100,17 @@ class DartSender {
     this.vesselPort = 8443,
     this.config = const SenderConfig(),
     this.scenesPath,
+    this.apiTokensPath,
+    this.apiPort = 8765,
     this.log,
   });
 
   SenderConfig config;
   final String? scenesPath;
+
+  /// Where the Guide API's tokens are kept (null: not kept), and the port it listens on in This computer mode.
+  final String? apiTokensPath;
+  final int apiPort;
 
   HttpServer? _guideServer, _vesselServer;
   final Map<WebSocket, _Client> _clients = {};
@@ -170,6 +177,7 @@ class DartSender {
     }
     await _guideServer?.close(force: true);
     await _vesselServer?.close(force: true);
+    await api.stop();
     await _voice?.stop();
     await _recording.dispose();
     await _program?.stop();
@@ -465,7 +473,58 @@ class DartSender {
     'record_start': (_) => unawaited(_recordStart()),
     'record_stop': (_) => unawaited(_recording.finish()),
     'record_save': (m) => unawaited(_recording.save(m)),
+    'api_mode': (m) => unawaited(api.setMode('${m['mode']}')),
+    'api_token_create': (m) => _cmdApiTokenCreate(m),
+    'api_token_revoke': (m) => unawaited(api.revoke('${m['id']}')),
+    'api_disconnect': (m) {}, // nothing is connected: no WebSocket here yet
+    'api_resume': (m) {},
+    'api_discard': (m) {},
   };
+
+  // ----- The Guide API -----
+
+  late final GuideApi api = GuideApi(
+    host: _ApiHost(this),
+    commands: defaults.commands,
+    tokens: TokenStore(apiTokensPath),
+    port: apiPort,
+    certPem: certPem,
+  );
+
+  /// Who the command being run is for ('gui' for the Guide page, 'api:name' for a script), for what it starts that lasts.
+  String _origin = 'gui';
+
+  void _cmdApiTokenCreate(Map<String, dynamic> m) {
+    try {
+      final scopes = m['scopes'];
+      final days = m['days'];
+      final (token, rec) = api.createToken('${m['name'] ?? ''}', scopes is List ? scopes : null, days is num ? days : null);
+      _broadcast({'type': 'api_token', 'id': rec['id'], 'name': rec['name'], 'token': token}, roles: {'guide'});
+    } on ArgumentError catch (e) {
+      _notifyGuides('${e.message}');
+    }
+  }
+
+  /// A cue from a script, checked: the same handler the Guide page's command has, recorded as a script's.
+  void _runForApi(Map<String, dynamic> f, CueOrigin origin) {
+    final h = _commands['${f['type']}'];
+    if (h == null) throw CueError("the sender here can't do '${f['type']}' yet");
+    _origin = origin.label;
+    try {
+      h(f);
+    } finally {
+      _origin = 'gui';
+    }
+    if (_recording.recorder.on) _recording.recorder.tap(f, fromGuide: false);
+  }
+
+  /// Stops the ramps [label] (a name like api:x, or a kind like api) began.
+  void _cancelRampsOf(String label) {
+    for (final path in _ramps.keys.toList()) {
+      final o = _rampOrigins[path] ?? 'gui';
+      if (o == label || o.split(':').first == label) _stopRamp(path);
+    }
+  }
 
   void _notifyGuides(String text) => _broadcast({'type': 'notice', 'text': text}, roles: {'guide'});
 
@@ -526,14 +585,19 @@ class DartSender {
   static const _rampStep = Duration(milliseconds: 50);
   static const _rampMax = 16;
   final Map<String, Timer> _ramps = {};
+  final Map<String, String> _rampOrigins = {};
 
-  void _stopRamp(String path) => _ramps.remove(path)?.cancel();
+  void _stopRamp(String path) {
+    _ramps.remove(path)?.cancel();
+    _rampOrigins.remove(path);
+  }
 
   void _cancelRamps() {
     for (final t in _ramps.values) {
       t.cancel();
     }
     _ramps.clear();
+    _rampOrigins.clear();
   }
 
   void _cmdRamp(Map<String, dynamic> m) {
@@ -558,6 +622,7 @@ class DartSender {
     _stopRamp(path);
     final start = now.toDouble(), end = to.toDouble(), len = math.max(0.05, secs.toDouble());
     final clock = Stopwatch()..start();
+    _rampOrigins[path] = _origin;
     _ramps[path] = Timer.periodic(_rampStep, (t) {
       final k = math.min(1.0, clock.elapsedMicroseconds / 1e6 / len);
       _handleSet(path, k >= 1.0 ? end : start + (end - start) * k);
@@ -644,6 +709,7 @@ class DartSender {
     if (_sessionToken != null) _log('session ended');
     _sessionToken = null;
     _sessionExpires = 0;
+    api.resetClock();
     await _dropVessels(4001, 'the session has ended');
     _broadcast(_summary(), roles: {'guide'});
   }
@@ -1325,7 +1391,7 @@ class DartSender {
     ],
     'session': {'on': _sessionToken != null, 'expires': _sessionExpires},
     'recording': _recording.recorder.status(),
-    'api': {'mode': 'off'},
+    'api': api.summary(),
     'scenes': _scenes.keys.toList()..sort(),
     'presets': defaults.presets.keys.toList(),
     ..._voiceMeters(),
@@ -1426,4 +1492,30 @@ List<String> scanImages(String dir) {
   } on FileSystemException catch (_) {}
   out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
   return out;
+}
+
+/// The sender as the Guide API sees it.
+class _ApiHost implements ApiHost {
+  _ApiHost(this.s);
+  final DartSender s;
+
+  @override
+  Map<String, dynamic> get state => s.state;
+  @override
+  bool get sessionOn => s._sessionToken != null;
+  @override
+  List<Map<String, dynamic>> get vessels => [
+    for (final c in s._clients.values)
+      if (c.role == 'vessel') {'id': c.id, 'name': c.name, 'toys': c.toys},
+  ];
+  @override
+  Map<String, dynamic>? get onAir => s._onAirDesc;
+  @override
+  FutureOr<void> run(Map<String, dynamic> fields, CueOrigin origin) {
+    s._runForApi(fields, origin);
+  }
+  @override
+  void changed() => s._broadcast(s._summary(), roles: {'guide'});
+  @override
+  void cancelRamps(String label) => s._cancelRampsOf(label);
 }

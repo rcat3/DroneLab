@@ -206,8 +206,8 @@ void main() {
     expect(ends.last['value'], 0.2);
 
     // a command it can't do yet says so
-    g.say({'type': 'queue_add', 'spec': {'kind': 'black'}});
-    expect((await g.next('notice'))['text'], contains('queue_add'));
+    g.say({'type': 'resume_clear', 'file': 'x.mp4'});
+    expect((await g.next('notice'))['text'], contains('resume_clear'));
 
     // a cue is kept and shown back (the Guide drops its own if the sender doesn't hold it)
     g.say({'type': 'cue', 'spec': {'kind': 'color', 'rgb': 255}});

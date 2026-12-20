@@ -530,5 +530,718 @@
   "fx",
   "spiral",
   "photic"
+ ],
+ "commands": [
+  {
+   "name": "api_discard",
+   "doc": "Leave a dropped script's session as it is.",
+   "cue": false,
+   "params": {
+    "id": {
+     "type": "string",
+     "required": true,
+     "max_len": 32
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "api_disconnect",
+   "doc": "Send a script away (its token stays).",
+   "cue": false,
+   "params": {
+    "id": {
+     "type": "string",
+     "required": true,
+     "max_len": 32
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "api_mode",
+   "doc": "Scripts: off, this computer, or the network.",
+   "cue": false,
+   "params": {
+    "mode": {
+     "type": "string",
+     "required": true,
+     "enum": [
+      "off",
+      "local",
+      "network"
+     ]
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "api_resume",
+   "doc": "Fade a dropped script's session back up.",
+   "cue": false,
+   "params": {
+    "id": {
+     "type": "string",
+     "required": true,
+     "max_len": 32
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "api_token_create",
+   "doc": "Make a token for a script; the Guide page is sent it once.",
+   "cue": false,
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true,
+     "max_len": 40
+    },
+    "scopes": {
+     "type": "array",
+     "required": false
+    },
+    "days": {
+     "type": "number",
+     "required": false,
+     "nullable": true,
+     "doc": "days until it stops working (default: never)",
+     "min": 1,
+     "max": 3650
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "api_token_revoke",
+   "doc": "Delete a token and send its client away.",
+   "cue": false,
+   "params": {
+    "id": {
+     "type": "string",
+     "required": true,
+     "max_len": 32
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "capture",
+   "doc": "Choose the camera or capture device.",
+   "cue": false,
+   "params": {},
+   "extra": true,
+   "scopes": []
+  },
+  {
+   "name": "cue",
+   "doc": "Choose the next source (the preview).",
+   "cue": false,
+   "params": {
+    "spec": {
+     "type": "object",
+     "required": false,
+     "nullable": true,
+     "doc": "what to put on air: {kind: file|image|color|camera|black|builtin, file, rgb, start...}; null clears the cue"
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "keyframe",
+   "doc": "Ask the encoder for a keyframe.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "kick",
+   "doc": "Remove a Vessel.",
+   "cue": false,
+   "params": {
+    "id": {
+     "type": "string",
+     "required": true,
+     "doc": "the Vessel's id"
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "media_camera",
+   "doc": "Put the camera on air.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": [
+    "camera"
+   ]
+  },
+  {
+   "name": "media_play",
+   "doc": "Play a video.",
+   "cue": false,
+   "params": {
+    "file": {
+     "type": "string",
+     "required": true
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "media_seek",
+   "doc": "Seek the video on air.",
+   "cue": true,
+   "params": {
+    "pos": {
+     "type": "number",
+     "required": false,
+     "doc": "seconds",
+     "min": 0
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "music_add",
+   "doc": "Queue a music file.",
+   "cue": false,
+   "params": {
+    "file": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_clear",
+   "doc": "Clear the music queue.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_move",
+   "doc": "Reorder the music.",
+   "cue": false,
+   "params": {
+    "from": {
+     "type": "int",
+     "required": false,
+     "min": 0
+    },
+    "to": {
+     "type": "int",
+     "required": false,
+     "min": 0
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_next",
+   "doc": "Next track.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_pause",
+   "doc": "Pause or resume the music.",
+   "cue": true,
+   "params": {
+    "paused": {
+     "type": "bool",
+     "required": false
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_play",
+   "doc": "Play a music file.",
+   "cue": false,
+   "params": {
+    "file": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_remove",
+   "doc": "Unqueue a track.",
+   "cue": false,
+   "params": {
+    "index": {
+     "type": "int",
+     "required": false,
+     "min": 0
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_seek",
+   "doc": "Seek the music.",
+   "cue": true,
+   "params": {
+    "pos": {
+     "type": "number",
+     "required": false,
+     "doc": "seconds",
+     "min": 0
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "music_stop",
+   "doc": "Stop the music.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": [
+    "music"
+   ]
+  },
+  {
+   "name": "next",
+   "doc": "Put the next queued source on air.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "queue_add",
+   "doc": "Add a source to the queue.",
+   "cue": false,
+   "params": {
+    "spec": {
+     "type": "object",
+     "required": false,
+     "nullable": true,
+     "doc": "what to put on air: {kind: file|image|color|camera|black|builtin, file, rgb, start...}; null clears the cue"
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "queue_clear",
+   "doc": "Empty the queue.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "queue_move",
+   "doc": "Reorder the queue.",
+   "cue": false,
+   "params": {
+    "from": {
+     "type": "int",
+     "required": false,
+     "min": 0
+    },
+    "to": {
+     "type": "int",
+     "required": false,
+     "min": 0
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "queue_remove",
+   "doc": "Remove a queued source.",
+   "cue": false,
+   "params": {
+    "index": {
+     "type": "int",
+     "required": false,
+     "min": 0
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "ramp",
+   "doc": "Glide a number setting from where it is to a value, over some seconds (a new set or ramp of it takes over).",
+   "cue": true,
+   "params": {
+    "path": {
+     "type": "string",
+     "required": true,
+     "doc": "a number setting, as section.key",
+     "max_len": 64
+    },
+    "to": {
+     "type": "number",
+     "required": true,
+     "doc": "where it ends up"
+    },
+    "s": {
+     "type": "number",
+     "required": true,
+     "doc": "seconds it takes",
+     "min": 0.05,
+     "max": 3600
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "settings",
+    "light_pulse"
+   ]
+  },
+  {
+   "name": "record_save",
+   "doc": "Write the recording just stopped to a file, with the manifest the Guide page signed.",
+   "cue": false,
+   "params": {
+    "path": {
+     "type": "string",
+     "required": true
+    },
+    "manifest": {
+     "type": "string",
+     "required": true,
+     "doc": "base64"
+    },
+    "sig": {
+     "type": "string",
+     "required": true
+    },
+    "timeline": {
+     "type": "string",
+     "required": true
+    },
+    "trim": {
+     "type": "bool",
+     "required": false
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "record_start",
+   "doc": "Start recording what the Guide does.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "record_stop",
+   "doc": "Stop recording: the timeline goes to the Guide page.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "resume_clear",
+   "doc": "A video starts from the beginning next time.",
+   "cue": false,
+   "params": {
+    "file": {
+     "type": "string",
+     "required": false
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "scene_delete",
+   "doc": "Forget a scene.",
+   "cue": false,
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true,
+     "max_len": 64
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "scene_load",
+   "doc": "Apply a scene.",
+   "cue": false,
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true,
+     "max_len": 64
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "scene_save",
+   "doc": "Keep the current settings as a scene.",
+   "cue": false,
+   "params": {
+    "name": {
+     "type": "string",
+     "required": true,
+     "max_len": 64
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "session",
+   "doc": "Open a session.",
+   "cue": false,
+   "params": {
+    "token": {
+     "type": "string",
+     "required": true
+    },
+    "expires": {
+     "type": "number",
+     "required": true
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "session_end",
+   "doc": "End the session.",
+   "cue": false,
+   "params": {},
+   "extra": false,
+   "scopes": []
+  },
+  {
+   "name": "set",
+   "doc": "Change one setting.",
+   "cue": true,
+   "params": {
+    "path": {
+     "type": "string",
+     "required": true,
+     "doc": "the setting, as section.key (see the state tree)",
+     "max_len": 64
+    },
+    "value": {
+     "type": "any",
+     "required": true,
+     "doc": "its new value"
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "settings",
+    "light_pulse"
+   ]
+  },
+  {
+   "name": "set_many",
+   "doc": "Change several settings at once.",
+   "cue": true,
+   "params": {
+    "values": {
+     "type": "object",
+     "required": true,
+     "doc": "{section.key: value, ...}"
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "settings",
+    "light_pulse"
+   ]
+  },
+  {
+   "name": "take",
+   "doc": "Put a source on air.",
+   "cue": false,
+   "params": {
+    "spec": {
+     "type": "object",
+     "required": false,
+     "nullable": true,
+     "doc": "what to put on air: {kind: file|image|color|camera|black|builtin, file, rgb, start...}; null clears the cue"
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "picture"
+   ]
+  },
+  {
+   "name": "toys",
+   "doc": "Send a toy command to one Vessel.",
+   "cue": true,
+   "params": {
+    "to": {
+     "type": "string",
+     "required": false,
+     "doc": "the Vessel's id"
+    },
+    "v": {
+     "type": "string",
+     "required": true,
+     "doc": "an others.h Vibe command, base64",
+     "max_len": 400
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "toys"
+   ]
+  },
+  {
+   "name": "words",
+   "doc": "Show words in the Vessels' view. More fields (font, size, color, mode, fade...) are passed on.",
+   "cue": true,
+   "params": {
+    "layer": {
+     "type": "int",
+     "required": true,
+     "doc": "which of the layers to show on",
+     "min": 0,
+     "max": 7
+    },
+    "text": {
+     "type": "string",
+     "required": false,
+     "doc": "what to say"
+    }
+   },
+   "extra": true,
+   "scopes": [
+    "words"
+   ]
+  },
+  {
+   "name": "words_append",
+   "doc": "Type more onto a layer's phrase.",
+   "cue": true,
+   "params": {
+    "layer": {
+     "type": "int",
+     "required": true,
+     "doc": "the layer to type more on",
+     "min": 0,
+     "max": 7
+    },
+    "text": {
+     "type": "string",
+     "required": true,
+     "doc": "the text to add",
+     "max_len": 600
+    },
+    "pause": {
+     "type": "number",
+     "required": false,
+     "doc": "seconds to wait before it goes on",
+     "min": 0,
+     "max": 600
+    },
+    "newline": {
+     "type": "bool",
+     "required": false,
+     "doc": "start a new line (default) or carry on the same one"
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "words"
+   ]
+  },
+  {
+   "name": "words_clear",
+   "doc": "Clear words.",
+   "cue": true,
+   "params": {
+    "layers": {
+     "type": "array",
+     "required": false,
+     "doc": "layers to clear (default all)"
+    },
+    "fade": {
+     "type": "number",
+     "required": false,
+     "doc": "seconds to fade out",
+     "min": 0,
+     "max": 120
+    }
+   },
+   "extra": false,
+   "scopes": [
+    "words"
+   ]
+  }
  ]
 }
