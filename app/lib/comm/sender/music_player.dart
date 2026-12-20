@@ -124,9 +124,13 @@ class MusicPlayer {
     required this.settings,
     required this.notify,
     required this.duration,
+    this.onEvent,
   });
 
   final MediaMixer mixer;
+
+  /// What the player does, for a recording: {event: play, path, from_s, gain, fade_s} or {event: stop, fade_s}.
+  final void Function(Map<String, dynamic> event)? onEvent;
   final String Function() ffmpeg;
 
   /// The music folder (may change).
@@ -193,6 +197,7 @@ class MusicPlayer {
     final p = PlayingTrack(name, f.path, track)..track.master = _vol();
     final old = current;
     current = p;
+    onEvent?.call({'event': 'play', 'path': f.path, 'from_s': 0.0, 'gain': _vol(), 'fade_s': xf});
     if (old != null && xf > 0) {
       track.gain = 0;
       track.fadeTo(1, xf);
@@ -244,7 +249,10 @@ class MusicPlayer {
   void stop() {
     final old = current;
     current = null;
-    if (old != null) _leave(old, math.min(_xfade(), 1.5));
+    if (old != null) {
+      _leave(old, math.min(_xfade(), 1.5));
+      onEvent?.call({'event': 'stop', 'fade_s': math.min(_xfade(), 1.5)});
+    }
   }
 
   void shutdown() {

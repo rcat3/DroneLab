@@ -202,6 +202,9 @@ class VoiceOut {
   /// Packets sent, for the tests and the status.
   int packets = 0;
 
+  /// Hears each block as it goes out (stereo float, interleaved), for a recording.
+  void Function(Float32List block)? onBlock;
+
   /// Why the source couldn't open, or null.
   String? get problem => _source is MicSource ? (_source as MicSource).problem : null;
 
@@ -243,5 +246,6 @@ class VoiceOut {
     }
     fan.send(_rtp.packet(s));
     packets++;
+    onBlock?.call(y);
   }
 }
