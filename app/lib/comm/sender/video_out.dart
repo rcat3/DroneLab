@@ -217,6 +217,12 @@ class SourcePreview {
       '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '5', '-i', 'pipe:0',
       '-vf', 'scale=640:180,format=yuvj420p', '-q:v', '6', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
     ]);
+    // Stopped while it was starting (the next look came before this one was running): it must not go on
+    if (_stopped) {
+      p.kill();
+      _p = null;
+      return;
+    }
     p.stdout.listen(_onData);
     p.stderr.drain<void>();
     p.stdin.done.catchError((Object _) {});
@@ -242,6 +248,7 @@ class SourcePreview {
 
   /// Splits the JPEGs apart: each starts FF D8 and ends FF D9.
   void _onData(List<int> c) {
+    if (_stopped) return;
     _buf.add(c);
     final all = _buf.takeBytes();
     var start = 0;
