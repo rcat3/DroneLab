@@ -310,7 +310,7 @@ final List<EncoderChoice> encoderChoices = [
   // The graphics chip's encoder: a laptop's cores are left for decoding and mixing, and it holds its quality
   EncoderChoice('h264_qsv', (k) => [
         'h264_qsv', '-preset', 'medium', '-look_ahead', '0', '-async_depth', '1', '-bf', '0', '-g', '$progFps',
-        '-b:v', '${k}k', '-maxrate', '${k}k', '-bufsize', '${k ~/ 2}k', '-profile:v', 'high', '-pix_fmt', 'nv12',
+        '-b:v', '${k}k', '-maxrate', '${k}k', '-bufsize', '${k ~/ 4}k', '-profile:v', 'high', '-pix_fmt', 'nv12',
       ]),
   EncoderChoice('libx264', (k) => [
         'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-bf', '0', '-g', '$progFps',
