@@ -634,7 +634,7 @@ class DartSender {
     if (cam != config.camera) {
       config = config.copyWith(camera: cam);
       // On air, the camera is taken again with its new mode
-      if (_onAir?['kind'] == 'camera') unawaited(_takeSpec(_onAir!));
+      if (_onAir?['kind'] == 'camera') unawaited(_takeSpec(_onAir!, cut: true));
     }
   }
 
@@ -726,7 +726,7 @@ class DartSender {
       return;
     }
     _videoProblem = null;
-    await _takeSpec(_onAir ?? const {'kind': 'black'});
+    await _takeSpec(_onAir ?? const {'kind': 'black'}, cut: true);
   }
 
   Map<String, dynamic>? _onAir;
@@ -757,8 +757,9 @@ class DartSender {
     await _takeSpec(Map<String, dynamic>.from(spec));
   }
 
-  /// Put a picture on air: a cut, whatever the effect set says (changeovers need the mixer, not yet here).
-  Future<void> _takeSpec(Map<String, dynamic> spec) async {
+  /// Put a picture on air by the changeover set (switch.effect and switch.secs), or a cut if [cut] (restarts) or
+  /// there's no mixer (the library isn't beside the app).
+  Future<void> _takeSpec(Map<String, dynamic> spec, {bool cut = false}) async {
     final p = _program;
     if (p == null) {
       _notifyGuides(_videoProblem ?? 'The picture is off until a session is open');
@@ -772,7 +773,10 @@ class DartSender {
       src?.stop();
       return;
     }
-    await p.take(src);
+    final sw = state['switch'];
+    final effect = cut || sw is! Map ? 'cut' : '${sw['effect']}';
+    final secs = cut || sw is! Map ? 0.0 : (sw['secs'] as num?)?.toDouble() ?? 0.0;
+    await p.take(src, effect: effect, secs: secs);
     _log('on air: ${jsonEncode(spec)}');
     _onAir = spec;
     _onAirCamera = spec['kind'] == 'camera' ? config.camera : null;
