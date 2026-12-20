@@ -830,8 +830,11 @@ class DartSender {
       _notifyGuides('No camera is chosen: pick one in Picture settings');
       return null;
     }
-    final cal = StereoCalibration.load(config.calibrationDir, await cap.usbId(_ffmpeg, cam.device));
-    if (cal != null) {
+    final usb = await cap.usbId(_ffmpeg, cam.device);
+    final cal = StereoCalibration.load(config.calibrationDir, usb);
+    if (cal == null) {
+      _log('no camera calibration for ${usb ?? 'this camera'} in ${config.calibrationDir}');
+    } else {
       final w = cam.layout == 'sbs' ? cal.windows(cam.width, cam.height) : null;
       _log(w == null
           ? 'camera calibration ${cal.file} is not used (for ${cal.frameW}x${cal.frameH}, not ${cam.width}x${cam.height}, or nothing to correct)'
