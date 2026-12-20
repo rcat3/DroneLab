@@ -394,6 +394,7 @@ class DartSender {
     'toys': (m) => _cmdToys(m),
     'session': (m) => _cmdSession(m),
     'session_end': (m) => endSession(),
+    'cue': (m) => _cmdCue(m),
     'take': (m) => unawaited(_cmdTake(m)),
     'kick': (m) => _cmdKick(m),
     'capture': (m) => _cmdCapture(m),
@@ -702,6 +703,18 @@ class DartSender {
 
   Map<String, dynamic>? _onAir;
 
+  /// What the Guide has picked to go on next (it shows it, and its Take button works on it).
+  Map<String, dynamic>? _cueSpec;
+
+  void _cmdCue(Map<String, dynamic> m) {
+    final spec = m['spec'];
+    _cueSpec = spec is Map ? Map<String, dynamic>.from(spec) : null;
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  static bool _same(Map<String, dynamic>? a, Map<String, dynamic>? b) =>
+      a != null && b != null && a['kind'] == b['kind'] && a['file'] == b['file'] && a['rgb'] == b['rgb'] && a['id'] == b['id'];
+
   static const _builtins = {
     'test': ('Test pattern', null),
     'katcorp': ('KatCorp logo', 'katcorp.mp4'),
@@ -729,7 +742,13 @@ class DartSender {
       return;
     }
     await p.take(src);
+    _log('on air: ${jsonEncode(spec)}');
     _onAir = spec;
+    if (_same(_cueSpec, spec)) _cueSpec = null;
+    // The Guide reads what's on air from these
+    final kind = '${spec['kind']}';
+    _handleSet('media.source', kind == 'black' ? 'black' : kind);
+    _handleSet('media.file', kind == 'builtin' ? '${spec['id']}' : kind == 'file' || kind == 'image' ? '${spec['file']}' : '');
     _broadcast(_summary(), roles: {'guide'});
   }
 
@@ -762,7 +781,10 @@ class DartSender {
     }
   }
 
-  void _sourceError(String why) => _notifyGuides('Source problem: ${why.split('\n').last}');
+  void _sourceError(String why) {
+    _log('source problem: $why');
+    _notifyGuides('Source problem: ${why.split('\n').last}');
+  }
 
   Future<FrameSource?> _fileSource(Map<String, dynamic> spec) async {
     final name = '${spec['file'] ?? ''}';
@@ -885,7 +907,7 @@ class DartSender {
     'switch': {
       'builtins': [for (final e in _builtins.entries) {'id': e.key, 'label': e.value.$1}],
       'queue': [],
-      'cue': null,
+      'cue': _cueSpec,
       'cue_duration': 0,
       'kinds': [],
       // The same changeovers as switcher.py's, for the Guide's menu
