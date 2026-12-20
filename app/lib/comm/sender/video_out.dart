@@ -140,7 +140,10 @@ class FfmpegFrames implements FrameSource {
 /// A still picture: ffmpeg decodes and lays it out once, and that one frame is held. Held, so the mixer can fade
 /// and dissolve it like any other source, and nothing keeps running while it's on air.
 class ImageFrames implements FrameSource {
-  ImageFrames(this.ffmpeg, this.path, this.layout, {this.onError});
+  ImageFrames(this.ffmpeg, this.path, this.layout, {this.onError, this.at = 0});
+
+  /// For a video: the second whose picture it is.
+  final double at;
 
   final String ffmpeg;
   final String path, layout;
@@ -163,6 +166,7 @@ class ImageFrames implements FrameSource {
   Future<void> start() async {
     final p = _p = await Process.start(ffmpeg, [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
+      if (at > 0) ...['-ss', at.toStringAsFixed(3)],
       '-i', path,
       '-filter_complex', layoutFilter(layout),
       '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
@@ -296,11 +300,30 @@ class EncoderChoice {
 }
 
 final List<EncoderChoice> encoderChoices = [
+  // The graphics chip's encoder: a laptop's cores are left for decoding and mixing, and it holds its quality
+  EncoderChoice('h264_qsv', (k) => [
+        'h264_qsv', '-preset', 'medium', '-look_ahead', '0', '-async_depth', '1', '-bf', '0', '-g', '$progFps',
+        '-b:v', '${k}k', '-maxrate', '${k}k', '-bufsize', '${k ~/ 2}k', '-profile:v', 'high', '-pix_fmt', 'nv12',
+      ]),
   EncoderChoice('libx264', (k) => [
         'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-bf', '0', '-g', '$progFps',
-        '-b:v', '${k}k', '-maxrate', '${k}k', '-bufsize', '${k * 200 ~/ 1000}k', '-pix_fmt', 'yuv420p',
+        '-b:v', '${k}k', '-maxrate', '${k}k', '-bufsize', '${k * 300 ~/ 1000}k', '-pix_fmt', 'yuv420p',
       ]),
 ];
+
+/// The first of [encoderChoices] that makes a few frames of this size without an error.
+Future<EncoderChoice> pickEncoder(String ffmpeg, int kbps) async {
+  for (final c in encoderChoices.take(encoderChoices.length - 1)) {
+    try {
+      final r = await Process.run(ffmpeg, [
+        '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=gray:size=${progW}x$progH:rate=$progFps',
+        '-frames:v', '5', '-c:v', ...c.args(kbps), '-f', 'null', '-',
+      ]);
+      if (r.exitCode == 0) return c;
+    } catch (_) {}
+  }
+  return encoderChoices.last;
+}
 
 /// The program: the source on air, the clock, the encoder and the packets.
 class VideoProgram {
@@ -349,8 +372,9 @@ class VideoProgram {
   Future<void> start() async {
     if (_running) return;
     _running = true;
-    final choice = encoderChoices.first;
+    final choice = await pickEncoder(ffmpeg, kbps);
     encoderName = choice.name;
+    log?.call('picture encoder: ${choice.name}');
     try {
       _enc = await Process.start(ffmpeg, [
         '-hide_banner', '-loglevel', 'error',
