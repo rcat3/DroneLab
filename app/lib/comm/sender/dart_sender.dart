@@ -23,6 +23,7 @@ import 'rtp.dart';
 import 'sender_settings.dart';
 import 'studio.dart';
 import 'camera.dart';
+import 'stereo_calibration.dart';
 import 'video_out.dart';
 import 'voice_out.dart';
 
@@ -38,6 +39,7 @@ class SenderConfig {
   final String? builtinDir; // the built-in videos (the logos), if they're on this machine
   final String? mediaDir; // where the Guide's file names are found
   final CameraSetup camera;
+  final String? calibrationDir; // where cameras' calibration files are
   const SenderConfig(
       {this.audio = true,
       this.mic = '',
@@ -45,7 +47,8 @@ class SenderConfig {
       this.ffmpeg,
       this.builtinDir,
       this.mediaDir,
-      this.camera = const CameraSetup()});
+      this.camera = const CameraSetup(),
+      this.calibrationDir});
 
   SenderConfig copyWith({String? mic, CameraSetup? camera}) => SenderConfig(
       audio: audio,
@@ -54,7 +57,8 @@ class SenderConfig {
       ffmpeg: ffmpeg,
       builtinDir: builtinDir,
       mediaDir: mediaDir,
-      camera: camera ?? this.camera);
+      camera: camera ?? this.camera,
+      calibrationDir: calibrationDir);
 }
 
 class _Client {
@@ -804,7 +808,7 @@ class DartSender {
       case 'file':
         return _fileSource(spec);
       case 'camera':
-        return _cameraSource();
+        return await _cameraSource();
       default:
         _notifyGuides("The sender here can't show a '$kind' yet.");
         return null;
@@ -816,7 +820,7 @@ class DartSender {
   /// The cameras this computer has, with their modes (none where there's no capture adapter).
   Future<List<CameraInfo>> listCameras() async => _capture == null ? const [] : _capture.list(_ffmpeg);
 
-  FrameSource? _cameraSource() {
+  Future<FrameSource?> _cameraSource() async {
     final cap = _capture, cam = config.camera;
     if (cap == null) {
       _notifyGuides("The sender here can't use a camera yet.");
@@ -826,7 +830,15 @@ class DartSender {
       _notifyGuides('No camera is chosen: pick one in Picture settings');
       return null;
     }
-    return cameraFrames(_ffmpeg, cap, cam, onError: _sourceError);
+    final cal = StereoCalibration.load(config.calibrationDir, await cap.usbId(_ffmpeg, cam.device));
+    if (cal != null) {
+      final w = cam.layout == 'sbs' ? cal.windows(cam.width, cam.height) : null;
+      _log(w == null
+          ? 'camera calibration ${cal.file} is not used (for ${cal.frameW}x${cal.frameH}, not ${cam.width}x${cam.height}, or nothing to correct)'
+          : 'camera calibration ${cal.file}: left eye moved ${cal.left[0].toStringAsFixed(1)}, ${cal.left[1].toStringAsFixed(1)}, '
+              'right ${cal.right[0].toStringAsFixed(1)}, ${cal.right[1].toStringAsFixed(1)} pixels');
+    }
+    return cameraFrames(_ffmpeg, cap, cam, calibration: cal, onError: _sourceError);
   }
 
   void _sourceError(String why) {
