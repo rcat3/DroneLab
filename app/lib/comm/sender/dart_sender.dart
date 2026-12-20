@@ -41,7 +41,7 @@ class SenderConfig {
   final bool video; // false: no picture (tests that only look at the control side)
   final String? ffmpeg; // null: the bundled one, else the PATH's
   final String? builtinDir; // the built-in videos (the logos), if they're on this machine
-  final String? mediaDir; // where the Guide's file names are found
+  final String? mediaDir; // where the Guide's file names are found (null: the user's Videos folder)
   final String? musicDir; // the same, for music (null: the user's Music folder)
   final CameraSetup camera;
   final String? calibrationDir; // where cameras' calibration files are
@@ -56,13 +56,13 @@ class SenderConfig {
       this.camera = const CameraSetup(),
       this.calibrationDir});
 
-  SenderConfig copyWith({String? mic, CameraSetup? camera, String? musicDir}) => SenderConfig(
+  SenderConfig copyWith({String? mic, CameraSetup? camera, String? musicDir, String? mediaDir}) => SenderConfig(
       audio: audio,
       mic: mic ?? this.mic,
       video: video,
       ffmpeg: ffmpeg,
       builtinDir: builtinDir,
-      mediaDir: mediaDir,
+      mediaDir: mediaDir ?? this.mediaDir,
       musicDir: musicDir ?? this.musicDir,
       camera: camera ?? this.camera,
       calibrationDir: calibrationDir);
@@ -665,6 +665,11 @@ class DartSender {
       config = config.copyWith(mic: mic);
       if (_live) unawaited(_startVoice());
     }
+    final vd = m['media_dir'];
+    if (vd is String && vd != (config.mediaDir ?? '')) {
+      config = config.copyWith(mediaDir: vd);
+      _imagesAt = DateTime.fromMillisecondsSinceEpoch(0);
+    }
     final md = m['music_dir'];
     if (md is String && md != (config.musicDir ?? '')) config = config.copyWith(musicDir: md);
     final cam = CameraSetup.fromMessage(m, config.camera);
@@ -1014,8 +1019,8 @@ class DartSender {
     if ((spec['trusted'] == true || RegExp(r'^([a-zA-Z]:[\\/]|[\\/])').hasMatch(name)) && File(name).existsSync()) {
       return File(name);
     }
-    if (config.mediaDir != null && !name.contains('..')) {
-      final c = File('${config.mediaDir}${Platform.pathSeparator}$name');
+    if (!name.contains('..')) {
+      final c = File('${_mediaFolder()}${Platform.pathSeparator}$name');
       if (c.existsSync()) return c;
     }
     if (!quiet) _notifyGuides('Not found in the media folder: $name');
@@ -1120,11 +1125,15 @@ class DartSender {
     duration: _duration,
   );
 
-  String _musicFolder() {
-    final d = config.musicDir;
-    if (d != null && d.isNotEmpty) return d;
+  String _musicFolder() => _folderOr(config.musicDir, 'Music');
+
+  String _mediaFolder() => _folderOr(config.mediaDir, 'Videos');
+
+  /// The folder the Guide chose, else [fallback] in the user's home.
+  String _folderOr(String? chosen, String fallback) {
+    if (chosen != null && chosen.isNotEmpty) return chosen;
     final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '';
-    return '$home${Platform.pathSeparator}Music';
+    return '$home${Platform.pathSeparator}$fallback';
   }
 
   void _cmdMusic(Map<String, dynamic> m, String key, void Function(String) act) {
@@ -1248,7 +1257,7 @@ class DartSender {
     'presets': defaults.presets.keys.toList(),
     ..._voiceMeters(),
     'media': {
-      'dir': config.mediaDir ?? '',
+      'dir': _mediaFolder(),
       'files': [],
       'position': _playing?.position ?? 0,
       'duration': _playing?.duration ?? 0,
@@ -1280,8 +1289,7 @@ class DartSender {
   /// through in another isolate, at most every 10 s: a big one (a Pictures folder) would hold up the picture and
   /// the sound for as long as that takes if it were done here.
   List<String> _images() {
-    final dir = config.mediaDir;
-    if (dir == null) return const [];
+    final dir = _mediaFolder();
     if (dir != _imageDir) {
       _imageDir = dir;
       _imageList = const [];
