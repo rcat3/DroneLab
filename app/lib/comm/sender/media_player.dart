@@ -97,6 +97,8 @@ class MediaFileFrames implements FrameSource {
     final delay = videoDelayMs > 0 ? ',setpts=PTS+${(videoDelayMs / 1000).toStringAsFixed(3)}/TB' : '';
     final args = [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
+      // Decoded by the graphics chip where it can (ffmpeg goes on in software where it can't)
+      '-hwaccel', 'auto',
       '-re',
       if (loop) ...['-stream_loop', '-1'],
       if (from > 0) ...['-ss', from.toStringAsFixed(3)],
@@ -107,7 +109,13 @@ class MediaFileFrames implements FrameSource {
         '-map', '0:a:0', '-vn', '-ac', '2', '-ar', '48000', '-f', 's16le', 'tcp://127.0.0.1:${_server!.port}',
       ],
     ];
-    final p = _p = await Process.start(ffmpeg, args);
+    final p = await Process.start(ffmpeg, args);
+    // Stopped, paused or sought again while it was starting: this one is out of date
+    if (run != _run || _stopped) {
+      p.kill();
+      return;
+    }
+    _p = p;
     p.stdout.listen((c) {
       if (run == _run) _onData(c);
     }, onDone: () {
