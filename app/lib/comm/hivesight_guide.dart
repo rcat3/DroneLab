@@ -1006,6 +1006,8 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         notifyListeners();
       case 'record_saved':
         final why = (m['error'] as String?) ?? '';
+        preparing = null; // the writing's progress is over
+        notifyListeners();
         _saving?.complete(why.isEmpty ? null : why);
         _saving = null;
       case 'api_token':
