@@ -23,6 +23,7 @@ import 'rtp.dart';
 import 'sender_settings.dart';
 import 'studio.dart';
 import 'camera.dart';
+import 'media_player.dart';
 import 'stereo_calibration.dart';
 import 'video_out.dart';
 import 'voice_out.dart';
@@ -429,6 +430,10 @@ class DartSender {
       _queue.clear();
       unawaited(_updatePreview());
     },
+    'media_play': (m) {
+      if (m['file'] is String) unawaited(_takeSpec({'kind': 'file', 'file': m['file']}));
+    },
+    'media_seek': (m) => unawaited(_cmdMediaSeek(m)),
     'media_camera': (_) => unawaited(_takeSpec({'kind': 'camera'})),
     'take': (m) => unawaited(_cmdTake(m)),
     'kick': (m) => _cmdKick(m),
@@ -462,6 +467,7 @@ class DartSender {
       _broadcast({'type': 'state', 'state': state});
       return;
     }
+    if (path == 'media.paused') unawaited(_playing?.setPaused(v == true) ?? Future<void>.value());
     _sideEffects([path]);
     _broadcast({'type': 'set', 'path': path, 'value': v});
   }
@@ -810,7 +816,7 @@ class DartSender {
       _broadcast(_summary(), roles: {'guide'});
       return;
     }
-    final src = await _makeSource(spec);
+    final src = await _makeSource(spec, preview: true);
     if (src == null || gen != _previewGen) {
       src?.stop();
       if (src == null && gen == _previewGen) _sendPreview(null);
@@ -818,6 +824,11 @@ class DartSender {
     }
     final f = spec['kind'] == 'file' ? _findMedia(spec, quiet: true) : null;
     if (f != null) _cueDuration = await _duration(f.path);
+    if (gen != _previewGen) {
+      src.stop();
+      return;
+    }
+    await src.start();
     if (gen != _previewGen) {
       src.stop();
       return;
@@ -883,6 +894,7 @@ class DartSender {
     final effect = cut || sw is! Map ? 'cut' : '${sw['effect']}';
     final secs = cut || sw is! Map ? 0.0 : (sw['secs'] as num?)?.toDouble() ?? 0.0;
     await p.take(src, effect: effect, secs: secs);
+    _playOn(src);
     _log('on air: ${jsonEncode(spec)}');
     _onAir = spec;
     _onAirCamera = spec['kind'] == 'camera' ? config.camera : null;
@@ -897,7 +909,7 @@ class DartSender {
     _broadcast(_summary(), roles: {'guide'});
   }
 
-  Future<FrameSource?> _makeSource(Map<String, dynamic> spec) async {
+  Future<FrameSource?> _makeSource(Map<String, dynamic> spec, {bool preview = false}) async {
     final kind = spec['kind'];
     switch (kind) {
       case 'black':
@@ -919,7 +931,7 @@ class DartSender {
         return FfmpegFrames(_ffmpeg, ['-re', '-stream_loop', '-1', '-i', f.path], layoutFilter('sbs'),
             onError: _sourceError);
       case 'file':
-        return _fileSource(spec);
+        return _fileSource(spec, preview: preview);
       case 'image':
         return _imageSource(spec);
       case 'camera':
@@ -995,7 +1007,7 @@ class DartSender {
     });
   }
 
-  Future<FrameSource?> _fileSource(Map<String, dynamic> spec) async {
+  Future<FrameSource?> _fileSource(Map<String, dynamic> spec, {bool preview = false}) async {
     final name = '${spec['file'] ?? ''}';
     final f = _findMedia(spec);
     if (f == null) return null;
@@ -1020,27 +1032,66 @@ class DartSender {
     final start = spec['start'] is num ? (spec['start'] as num).toDouble() : 0.0;
     // At the end: loop, hold the last picture (the default), go on to the next queued, or back to the camera
     final atEnd = '${media['at_end']}';
-    FfmpegFrames? me;
-    me = FfmpegFrames(
+    final duration = await _duration(f.path);
+    var audio = false;
+    if (!preview) {
+      try {
+        final r = await Process.run(mediaTool('ffprobe'),
+            ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', f.path]);
+        audio = '${r.stdout}'.trim().isNotEmpty;
+      } catch (_) {}
+    }
+    MediaFileFrames? me;
+    me = MediaFileFrames(
       _ffmpeg,
-      [
-        '-re',
-        if (media['at_end'] == 'loop') ...['-stream_loop', '-1'],
-        if (start > 0) ...['-ss', start.toStringAsFixed(2)],
-        '-i',
-        f.path,
-      ],
-      layoutFilter(layout),
+      f.path,
+      layout,
+      duration: duration,
+      hasAudio: audio,
+      loop: !preview && atEnd == 'loop',
+      startAt: start,
+      videoDelayMs: audio ? ((media['av_offset_ms'] as num?)?.toInt() ?? 0) : 0,
       onError: _sourceError,
-      onEnd: atEnd == 'next' || atEnd == 'camera'
-          ? () {
-              // Only the video that's on air going on matters (not a cue's preview, or one already replaced)
-              if (_onAir?['kind'] != 'file' || _onAir?['file'] != spec['file'] || _program?.onAirSource != me) return;
+      onEnd: preview || (atEnd != 'next' && atEnd != 'camera')
+          ? null
+          : () {
+              // Only the video that's on air going on matters (not one already replaced)
+              if (_onAir?['kind'] != 'file' || _program?.onAirSource != me) return;
               unawaited(atEnd == 'next' ? _takeNext() : _takeSpec({'kind': 'camera'}));
-            }
-          : null,
+            },
     );
     return me;
+  }
+
+  // ----- A video's play controls and sound -----
+
+  final RtpL16Stream _mediaRtp = RtpL16Stream(98);
+  MediaFileFrames? _playing;
+
+  /// [src] is the video on air from now: its sound goes out, and the Guide's controls act on it.
+  void _playOn(FrameSource src) {
+    _playing?.onAudio = null;
+    final m = src is MediaFileFrames ? src : null;
+    _playing = m;
+    m?.onAudio = _sendMediaAudio;
+    final media = state['media'] as Map;
+    if (media['paused'] != false) _handleSet('media.paused', false);
+  }
+
+  void _sendMediaAudio(Int16List stereo) {
+    final vol = ((state['voice'] as Map)['media_vol'] as num?)?.toDouble() ?? 1.0;
+    if (vol != 1.0) {
+      for (var i = 0; i < stereo.length; i++) {
+        stereo[i] = (stereo[i] * vol).round().clamp(-32768, 32767);
+      }
+    }
+    _media.send(_mediaRtp.packet(stereo));
+  }
+
+  Future<void> _cmdMediaSeek(Map<String, dynamic> m) async {
+    final pos = (m['pos'] as num?)?.toDouble() ?? 0;
+    await _playing?.seek(pos);
+    _broadcast(_summary(), roles: {'guide'});
   }
 
   Future<void> _startVoice() async {
@@ -1114,7 +1165,14 @@ class DartSender {
     'scenes': _scenes.keys.toList()..sort(),
     'presets': defaults.presets.keys.toList(),
     ..._voiceMeters(),
-    'media': {'dir': config.mediaDir ?? '', 'files': [], 'position': 0, 'duration': 0, 'has_audio': false, 'images': _images()},
+    'media': {
+      'dir': config.mediaDir ?? '',
+      'files': [],
+      'position': _playing?.position ?? 0,
+      'duration': _playing?.duration ?? 0,
+      'has_audio': _playing?.hasAudio ?? false,
+      'images': _images(),
+    },
     'switch': {
       'builtins': [for (final e in _builtins.entries) {'id': e.key, 'label': e.value.$1}],
       'queue': _queue,
