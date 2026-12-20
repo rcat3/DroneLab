@@ -1148,7 +1148,7 @@ class DartSender {
     if (!_musicScanning && DateTime.now().difference(_musicAt).inSeconds >= 30) {
       _musicScanning = true;
       final t = Stopwatch()..start();
-      Isolate.run(() => scanAudio(dir)).then((list) {
+      _scanAudioAway(dir).then((list) {
         _musicList = list;
         _log('${list.length} music files in $dir, looked through in ${t.elapsedMilliseconds} ms');
       }, onError: (Object e) => _log("can't look through the music folder: $e")).whenComplete(() {
@@ -1319,6 +1319,9 @@ class DartSender {
     return out;
   }
 }
+
+/// Outside the class, so the isolate's closure doesn't take the sender (and its timers) with it.
+Future<List<String>> _scanAudioAway(String dir) => Isolate.run(() => scanAudio(dir));
 
 const _imageExts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'};
 
