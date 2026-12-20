@@ -18,9 +18,11 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import '../media_tools.dart';
 import 'rtp.dart';
 import 'sender_settings.dart';
 import 'studio.dart';
+import 'video_out.dart';
 import 'voice_out.dart';
 
 const vesselVideoPort = 5004, vesselAudioPort = 5006, vesselMediaPort = 5008;
@@ -30,7 +32,11 @@ const wordLayers = 8;
 class SenderConfig {
   final bool audio;
   final String mic; // '' the default, '@unit' the display unit's, '@tone' a test tone, else a device
-  const SenderConfig({this.audio = true, this.mic = ''});
+  final bool video; // false: no picture (tests that only look at the control side)
+  final String? ffmpeg; // null: the bundled one, else the PATH's
+  final String? builtinDir; // the built-in videos (the logos), if they're on this machine
+  final String? mediaDir; // where the Guide's file names are found
+  const SenderConfig({this.audio = true, this.mic = '', this.video = true, this.ffmpeg, this.builtinDir, this.mediaDir});
 }
 
 class _Client {
@@ -82,6 +88,9 @@ class DartSender {
   String? _voiceProblem;
   final UdpFan _audio = UdpFan(), _media = UdpFan(), _video = UdpFan();
   VoiceOut? _voice;
+  VideoProgram? _program;
+  String? _videoProblem;
+  int _takeGen = 0;
   UnitSource? _unit;
   bool _live = false;
   bool _stopped = false;
@@ -132,6 +141,8 @@ class DartSender {
     await _guideServer?.close(force: true);
     await _vesselServer?.close(force: true);
     await _voice?.stop();
+    await _program?.stop();
+    _program = null;
     _studio?.dispose();
     _studio = null;
     _audio.close();
@@ -383,6 +394,7 @@ class DartSender {
     'toys': (m) => _cmdToys(m),
     'session': (m) => _cmdSession(m),
     'session_end': (m) => endSession(),
+    'take': (m) => unawaited(_cmdTake(m)),
     'kick': (m) => _cmdKick(m),
     'capture': (m) => _cmdCapture(m),
     'keyframe': (m) {},
@@ -650,10 +662,151 @@ class DartSender {
     _live = on;
     if (on) {
       unawaited(_startVoice());
+      unawaited(_startVideo());
     } else {
       unawaited(_voice?.use(null));
       _unit = null;
+      final p = _program;
+      _program = null;
+      unawaited(p?.stop());
     }
+  }
+
+  // ----- The picture -----
+
+  String get _ffmpeg => config.ffmpeg ?? mediaTool('ffmpeg');
+
+  Future<void> _startVideo() async {
+    if (!config.video || _program != null) return;
+    final kbps = ((state['video'] as Map)['bitrate_kbps'] as num?)?.toInt() ?? 8000;
+    final p = _program = VideoProgram(
+      ffmpeg: _ffmpeg,
+      kbps: kbps,
+      send: (packets) {
+        for (final k in packets) {
+          _video.send(k);
+        }
+      },
+      log: _log,
+    );
+    await p.start();
+    if (p.problem.isNotEmpty) {
+      _videoProblem = p.problem;
+      _notifyGuides(p.problem);
+      return;
+    }
+    _videoProblem = null;
+    await _takeSpec(_onAir ?? const {'kind': 'black'});
+  }
+
+  Map<String, dynamic>? _onAir;
+
+  static const _builtins = {
+    'test': ('Test pattern', null),
+    'katcorp': ('KatCorp logo', 'katcorp.mp4'),
+    'dronelab': ('DroneLab logo', 'dronelab.mp4'),
+    'katmark': ('KatMark', 'katmark.mp4'),
+  };
+
+  Future<void> _cmdTake(Map<String, dynamic> m) async {
+    final spec = m['spec'];
+    if (spec is! Map) return;
+    await _takeSpec(Map<String, dynamic>.from(spec));
+  }
+
+  /// Put a picture on air: a cut, whatever the effect set says (changeovers need the mixer, not yet here).
+  Future<void> _takeSpec(Map<String, dynamic> spec) async {
+    final p = _program;
+    if (p == null) {
+      _notifyGuides(_videoProblem ?? 'The picture is off until a session is open');
+      return;
+    }
+    final gen = ++_takeGen;
+    final src = await _makeSource(spec);
+    if (src == null || gen != _takeGen || p != _program) {
+      src?.stop();
+      return;
+    }
+    await p.take(src);
+    _onAir = spec;
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  Future<FrameSource?> _makeSource(Map<String, dynamic> spec) async {
+    final kind = spec['kind'];
+    switch (kind) {
+      case 'black':
+        return ColorFrames(0);
+      case 'color':
+        final c = state['color'] as Map;
+        if (spec['rgb'] is num) c['rgb'] = (spec['rgb'] as num).toInt() & 0xFFFFFF;
+        return ColorFrames((c['rgb'] as num).toInt());
+      case 'builtin':
+        final b = _builtins['${spec['id']}'];
+        if (b == null) return null;
+        if (b.$2 == null) return testPattern(_ffmpeg, onError: _sourceError);
+        final dir = config.builtinDir;
+        final f = dir == null ? null : File('$dir${Platform.pathSeparator}${b.$2}');
+        if (f == null || !f.existsSync()) {
+          _notifyGuides("This sender hasn't got the ${b.$1}");
+          return null;
+        }
+        return FfmpegFrames(_ffmpeg, ['-re', '-stream_loop', '-1', '-i', f.path], layoutFilter('sbs'),
+            onError: _sourceError);
+      case 'file':
+        return _fileSource(spec);
+      default:
+        _notifyGuides("The sender here can't show a '$kind' yet.");
+        return null;
+    }
+  }
+
+  void _sourceError(String why) => _notifyGuides('Source problem: ${why.split('\n').last}');
+
+  Future<FrameSource?> _fileSource(Map<String, dynamic> spec) async {
+    final name = '${spec['file'] ?? ''}';
+    File? f;
+    if (spec['trusted'] == true && File(name).existsSync()) {
+      f = File(name);
+    } else if (config.mediaDir != null && !name.contains('..')) {
+      final c = File('${config.mediaDir}${Platform.pathSeparator}$name');
+      if (c.existsSync()) f = c;
+    }
+    if (f == null) {
+      _notifyGuides('Not found in the media folder: $name');
+      return null;
+    }
+    // How big it is, to lay it out
+    var w = 0, h = 0;
+    try {
+      final r = await Process.run(mediaTool('ffprobe'),
+          ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', f.path]);
+      final parts = '${r.stdout}'.trim().split(',');
+      if (parts.length >= 2) {
+        w = int.tryParse(parts[0]) ?? 0;
+        h = int.tryParse(parts[1]) ?? 0;
+      }
+    } catch (_) {}
+    if (w == 0) {
+      _notifyGuides("Can't play $name: no picture in it");
+      return null;
+    }
+    final media = state['media'] as Map;
+    var layout = '${media['layout']}';
+    if (!const {'mono', 'sbs', 'tb'}.contains(layout)) layout = guessLayout(name, w, h);
+    final start = spec['start'] is num ? (spec['start'] as num).toDouble() : 0.0;
+    return FfmpegFrames(
+      _ffmpeg,
+      [
+        '-re',
+        if (media['at_end'] == 'loop') ...['-stream_loop', '-1'],
+        if (start > 0) ...['-ss', start.toStringAsFixed(2)],
+        '-i',
+        f.path,
+      ],
+      layoutFilter(layout),
+      onError: _sourceError,
+    );
   }
 
   Future<void> _startVoice() async {
@@ -729,11 +882,11 @@ class DartSender {
     ..._voiceMeters(),
     'media': {'dir': '', 'files': [], 'position': 0, 'duration': 0, 'has_audio': false, 'images': []},
     'switch': {
+      'builtins': [for (final e in _builtins.entries) {'id': e.key, 'label': e.value.$1}],
       'queue': [],
       'cue': null,
       'cue_duration': 0,
       'kinds': [],
-      'builtins': [],
       // The same changeovers as switcher.py's, for the Guide's menu
       'effects': [
         {'id': 'fade', 'label': 'Fade', 'instant': false},

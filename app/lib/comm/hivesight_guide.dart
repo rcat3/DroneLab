@@ -665,7 +665,10 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         defaults: await SenderDefaults.load(),
         makeStudio: Studio.open,
         vesselPort: vesselPort,
-        config: SenderConfig(audio: options.audio, mic: options.mic),
+        config: SenderConfig(
+            audio: options.audio,
+            mic: options.mic,
+            builtinDir: '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}builtin'),
         scenesPath: '${dir.path}/scenes.json',
         log: _say,
       );
