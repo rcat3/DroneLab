@@ -413,6 +413,7 @@ class DartSender {
     'session': (m) => _cmdSession(m),
     'session_end': (m) => endSession(),
     'cue': (m) => _cmdCue(m),
+    'media_camera': (_) => unawaited(_takeSpec({'kind': 'camera'})),
     'take': (m) => unawaited(_cmdTake(m)),
     'kick': (m) => _cmdKick(m),
     'capture': (m) => _cmdCapture(m),
@@ -725,6 +726,7 @@ class DartSender {
   }
 
   Map<String, dynamic>? _onAir;
+  CameraSetup? _onAirCamera;
 
   /// What the Guide has picked to go on next (it shows it, and its Take button works on it).
   Map<String, dynamic>? _cueSpec;
@@ -758,6 +760,8 @@ class DartSender {
       _notifyGuides(_videoProblem ?? 'The picture is off until a session is open');
       return;
     }
+    // The camera is already on air as chosen: nothing to do (opening it again would find it busy)
+    if (spec['kind'] == 'camera' && _onAir?['kind'] == 'camera' && _onAirCamera == config.camera) return;
     final gen = ++_takeGen;
     final src = await _makeSource(spec);
     if (src == null || gen != _takeGen || p != _program) {
@@ -767,6 +771,7 @@ class DartSender {
     await p.take(src);
     _log('on air: ${jsonEncode(spec)}');
     _onAir = spec;
+    _onAirCamera = spec['kind'] == 'camera' ? config.camera : null;
     if (_same(_cueSpec, spec)) _cueSpec = null;
     // The Guide reads what's on air from these
     final kind = '${spec['kind']}';

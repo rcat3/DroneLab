@@ -129,4 +129,4 @@ class DirectShowAdapter implements CaptureAdapter {
 /// The camera as a source of the program's picture (a stereo camera's frame is the two eyes already).
 FfmpegFrames cameraFrames(String ffmpeg, CaptureAdapter adapter, CameraSetup s,
         {void Function(String)? onError, void Function()? onEnd}) =>
-    FfmpegFrames(ffmpeg, adapter.input(s), layoutFilter(s.layout), onError: onError, onEnd: onEnd);
+    FfmpegFrames(ffmpeg, adapter.input(s), layoutFilter(s.layout), onError: onError, onEnd: onEnd, exclusive: true);

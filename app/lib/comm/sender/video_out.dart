@@ -28,11 +28,16 @@ abstract class FrameSource {
 
   Future<void> start();
   void stop();
+
+  /// True for a source that holds a device only one reader can have (a camera): the one before it must let go first.
+  bool get exclusive => false;
 }
 
 /// One colour, made here.
 class ColorFrames implements FrameSource {
   ColorFrames(int rgb) : frame = _fill(rgb);
+  @override
+  bool get exclusive => false;
 
   @override
   final Uint8List frame;
@@ -60,8 +65,10 @@ class ColorFrames implements FrameSource {
 
 /// A program (ffmpeg) whose output is raw 2560x720 I420 frames at 30 per second.
 class FfmpegFrames implements FrameSource {
-  FfmpegFrames(this.ffmpeg, this.inputArgs, this.filter, {this.onEnd, this.onError});
+  FfmpegFrames(this.ffmpeg, this.inputArgs, this.filter, {this.onEnd, this.onError, this.exclusive = false});
 
+  @override
+  final bool exclusive;
   final String ffmpeg;
 
   /// Everything before the output: `-re`, `-i`, ... (the input options come with their input).
@@ -280,6 +287,15 @@ class VideoProgram {
 
   /// Put [src] on air (a cut) when it has its first frame.
   Future<void> take(FrameSource src) async {
+    if (src.exclusive) {
+      // The device is let go (the picture goes black for a moment) before it's opened again
+      _next?.stop();
+      _next = null;
+      if (_on.exclusive) {
+        _on.stop();
+        _on = ColorFrames(0);
+      }
+    }
     await src.start();
     _next?.stop();
     _next = src;
