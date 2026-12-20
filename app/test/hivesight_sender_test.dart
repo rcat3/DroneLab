@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as hash;
 import 'package:dronelab/comm/identity.dart';
 import 'package:dronelab/comm/sender/dart_sender.dart';
+import 'package:dronelab/comm/sender/h264_rtp.dart';
 import 'package:dronelab/comm/sender/rtp.dart';
 import 'package:dronelab/comm/sender/sender_settings.dart';
 import 'package:dronelab/comm/sender/studio.dart';
@@ -67,7 +68,7 @@ void main() {
     me = await Identity.fromSeed(List.filled(32, 9));
   });
 
-  Future<DartSender> startSender({String mic = '@tone', bool audio = true}) async {
+  Future<DartSender> startSender({String mic = '@tone', bool audio = true, bool video = false}) async {
     token = 'session-token-0123456789';
     final s = DartSender(
       certPem: me.hiveSightCertificate.certificatePem,
@@ -75,7 +76,7 @@ void main() {
       guideToken: 'guide-token',
       defaults: defaults,
       vesselPort: 0,
-      config: SenderConfig(audio: audio, mic: mic),
+      config: SenderConfig(audio: audio, mic: mic, video: video),
       makeStudio: () => Studio.open(fxPath),
     );
     await s.start(session: (token: token, expires: DateTime.now().add(const Duration(hours: 1))));
@@ -88,7 +89,7 @@ void main() {
     return c;
   }
 
-  Future<_Client> vessel(DartSender s, {String? tok, int audioPort = 5006, String name = 'Pup'}) async {
+  Future<_Client> vessel(DartSender s, {String? tok, int audioPort = 5006, int videoPort = 5004, String name = 'Pup'}) async {
     final client = HttpClient(context: SecurityContext())
       ..badCertificateCallback = (cert, host, port) =>
           hash.sha256.convert(cert.der).toString() == me.hiveSightCertificate.fingerprint;
@@ -103,6 +104,7 @@ void main() {
       'sig': 'cd' * 64,
       'allow': {'light_pulse': true},
       'audio_port': audioPort,
+      'video_port': videoPort,
       'view': {'zoom': 1.25},
     });
     return c;
@@ -201,8 +203,8 @@ void main() {
     expect(ends.last['value'], 0.2);
 
     // a command it can't do yet says so
-    g.say({'type': 'take', 'spec': {'kind': 'black'}});
-    expect((await g.next('notice'))['text'], contains('take'));
+    g.say({'type': 'cue', 'spec': {'kind': 'black'}});
+    expect((await g.next('notice'))['text'], contains('cue'));
 
     // removing a Vessel, and ending the session
     g.say({'type': 'kick', 'id': seen['id']});
@@ -263,6 +265,90 @@ void main() {
     expect(packets.length, n);
   }, skip: haveFx ? false : 'build tools/hivesight-sender/build_fx.sh first');
 
+  test('H.264: pictures split out of a byte stream, packetized, and put back together', () {
+    Uint8List nal(int header, int n, {int first = 0x80}) =>
+        Uint8List.fromList([header, first, ...List.generate(n, (i) => (i % 250) + 1)]);
+    final sps = nal(0x67, 10), pps = nal(0x68, 4), idr = nal(0x65, 5000), p = nal(0x41, 300);
+    final stream = BytesBuilder();
+    void put(Uint8List n, {bool long = false}) {
+      stream.add(long ? [0, 0, 0, 1] : [0, 0, 1]);
+      stream.add(n);
+    }
+
+    put(sps, long: true);
+    put(pps);
+    put(idr);
+    put(p, long: true);
+    final pictures = <List<Uint8List>>[];
+    final split = AnnexBPictures(pictures.add, idle: const Duration(milliseconds: 20));
+    final bytes = stream.takeBytes();
+    // in awkward pieces, as a pipe gives them
+    for (var i = 0; i < bytes.length; i += 777) {
+      split.add(bytes.sublist(i, i + 777 > bytes.length ? bytes.length : i + 777));
+    }
+    return Future<void>.delayed(const Duration(milliseconds: 80), () {
+      expect(pictures.length, 2);
+      expect(pictures[0].map((n) => n[0]).toList(), [0x67, 0x68, 0x65]);
+      expect(pictures[0][2], idr);
+      expect(pictures[1].single, p);
+
+      final pay = H264Packetizer();
+      final back = H264Depacketizer();
+      final pk = pay.packetize(pictures[0], 9000);
+      expect(pk.length, greaterThan(4), reason: 'the 5 KB slice came as FU-A pieces');
+      for (final q in pk) {
+        expect(q.length, lessThanOrEqualTo(1200));
+      }
+      expect(pk.sublist(0, pk.length - 1).every((q) => q[1] & 0x80 == 0), isTrue);
+      expect(pk.last[1] & 0x80, 0x80, reason: 'the marker ends the picture');
+      expect(pk.first[1] & 0x7F, 96);
+      List<Uint8List>? got;
+      for (final q in pk) {
+        got = back.add(q) ?? got;
+      }
+      expect(got, pictures[0]);
+    });
+  });
+
+  test('the picture: a Vessel is sent H.264 that starts with its parameters, and a change of source keeps it going',
+      () async {
+    final rx = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final pictures = <List<Uint8List>>[];
+    final back = H264Depacketizer();
+    rx.listen((e) {
+      final d = rx.receive();
+      if (d == null) return;
+      final pic = back.add(d.data);
+      if (pic != null) pictures.add(pic);
+    });
+    final s = await startSender(audio: false, video: true);
+    addTearDown(() async {
+      await s.stop();
+      rx.close();
+    });
+    final v = await vessel(s, videoPort: rx.port);
+    await v.next('state');
+    final g = await guide(s);
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(pictures.length, greaterThan(30), reason: 'about 30 a second, the encoder takes a moment to start');
+    final key = pictures.firstWhere((p) => p.any((n) => (n[0] & 0x1F) == 5));
+    final types = key.map((n) => n[0] & 0x1F).toList();
+    expect(types.first, 7, reason: 'the stream starts with its parameter sets: $types');
+    expect(types, contains(8));
+
+    // a colour, then the test pattern: the stream goes on, picture after picture
+    g.say({'type': 'take', 'spec': {'kind': 'color', 'rgb': 0xFF0000}});
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    final n1 = pictures.length;
+    g.say({'type': 'take', 'spec': {'kind': 'builtin', 'id': 'test'}});
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    expect(pictures.length - n1, greaterThan(25));
+    // a kind not made yet is said, not ignored
+    g.say({'type': 'take', 'spec': {'kind': 'camera'}});
+    final notice = await g.next('notice');
+    expect(notice['text'], contains('camera'));
+  }, skip: _haveFfmpeg ? false : 'ffmpeg is needed');
+
   test('RTP packets carry the header and the samples big-endian', () {
     final r = RtpL16Stream(97);
     final a = r.packet(Int16List.fromList([1, -2, 3, -4]));
@@ -274,3 +360,11 @@ void main() {
     expect(ByteData.sublistView(b).getUint32(4) - d.getUint32(4), 2);
   });
 }
+
+final bool _haveFfmpeg = () {
+  try {
+    return Process.runSync('ffmpeg', ['-version']).exitCode == 0;
+  } catch (_) {
+    return false;
+  }
+}();

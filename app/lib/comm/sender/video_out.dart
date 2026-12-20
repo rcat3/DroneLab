@@ -1,0 +1,300 @@
+/// The picture: what's on air, 2560x720 (two 1280x720 eyes side by side) at 30 frames a second, encoded to H.264
+/// and sent as RTP to the Vessels.
+///
+/// Every source is a program that makes raw I420 frames (ffmpeg, or a colour made here); the program takes the
+/// newest frame of the one that's on at each tick of a steady clock, and one encoder (ffmpeg) that never restarts
+/// turns them into H.264. So changing the source never interrupts the stream, as in the Python sender's
+/// switcher.py. The per-platform part is the sources' own ffmpeg arguments (camera inputs differ).
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'h264_rtp.dart';
+
+const progW = 2560, progH = 720, progFps = 30;
+const frameBytes = progW * progH * 3 ~/ 2;
+
+/// Something that makes frames.
+abstract class FrameSource {
+  /// The newest whole frame, or null before the first.
+  Uint8List? get frame;
+
+  /// Counts up with each new frame.
+  int get generation;
+
+  Future<void> start();
+  void stop();
+}
+
+/// One colour, made here.
+class ColorFrames implements FrameSource {
+  ColorFrames(int rgb) : frame = _fill(rgb);
+
+  @override
+  final Uint8List frame;
+  @override
+  int get generation => 1;
+
+  @override
+  Future<void> start() async {}
+  @override
+  void stop() {}
+
+  static Uint8List _fill(int rgb) {
+    final r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+    int c(double v) => v.round().clamp(16, 240);
+    final y = c(16 + (65.738 * r + 129.057 * g + 25.064 * b) / 256);
+    final u = c(128 + (-37.945 * r - 74.494 * g + 112.439 * b) / 256);
+    final v = c(128 + (112.439 * r - 94.154 * g - 18.285 * b) / 256);
+    final f = Uint8List(frameBytes);
+    f.fillRange(0, progW * progH, y);
+    f.fillRange(progW * progH, progW * progH * 5 ~/ 4, u);
+    f.fillRange(progW * progH * 5 ~/ 4, frameBytes, v);
+    return f;
+  }
+}
+
+/// A program (ffmpeg) whose output is raw 2560x720 I420 frames at 30 per second.
+class FfmpegFrames implements FrameSource {
+  FfmpegFrames(this.ffmpeg, this.inputArgs, this.filter, {this.onEnd, this.onError});
+
+  final String ffmpeg;
+
+  /// Everything before the output: `-re`, `-i`, ... (the input options come with their input).
+  final List<String> inputArgs;
+
+  /// A filter graph ending in a 2560x720 picture, or '' if the input already is one.
+  final String filter;
+  final void Function()? onEnd;
+  final void Function(String why)? onError;
+
+  Process? _p;
+  Uint8List _fill = Uint8List(frameBytes), _ready = Uint8List(frameBytes);
+  int _filled = 0, _gen = 0;
+  bool _have = false, _stopped = false;
+  final StringBuffer _err = StringBuffer();
+
+  @override
+  Uint8List? get frame => _have ? _ready : null;
+  @override
+  int get generation => _gen;
+
+  @override
+  Future<void> start() async {
+    final args = [
+      '-hide_banner', '-loglevel', 'error', '-nostdin',
+      ...inputArgs,
+      if (filter.isNotEmpty) ...['-filter_complex', filter],
+      '-an', '-r', '$progFps', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
+    ];
+    final p = _p = await Process.start(ffmpeg, args);
+    p.stdout.listen(_onData, onDone: () {
+      if (!_stopped) {
+        if (_err.isNotEmpty && !_have) onError?.call(_err.toString().trim());
+        onEnd?.call();
+      }
+    });
+    p.stderr.transform(utf8.decoder).listen((s) {
+      if (_err.length < 2000) _err.write(s);
+    });
+  }
+
+  void _onData(List<int> c) {
+    var o = 0;
+    while (o < c.length) {
+      final n = min(c.length - o, frameBytes - _filled);
+      _fill.setRange(_filled, _filled + n, c, o);
+      _filled += n;
+      o += n;
+      if (_filled == frameBytes) {
+        final t = _ready;
+        _ready = _fill;
+        _fill = t;
+        _filled = 0;
+        _have = true;
+        _gen++;
+      }
+    }
+  }
+
+  @override
+  void stop() {
+    _stopped = true;
+    _p?.kill();
+    _p = null;
+  }
+}
+
+/// The filter graphs that make a 2560x720 picture from a source of each layout (the inputs' own, in file order).
+String layoutFilter(String layout) {
+  const eye = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black';
+  switch (layout) {
+    case 'sbs':
+      return '[0:v]scale=2560:720:force_original_aspect_ratio=decrease,pad=2560:720:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p';
+    case 'tb':
+      return '[0:v]split[t][b];[t]crop=iw:ih/2:0:0,$eye[l];[b]crop=iw:ih/2:0:ih/2,$eye[r];[l][r]hstack,format=yuv420p';
+    default: // mono: the same picture to both eyes
+      return '[0:v]$eye,split[a][b];[a][b]hstack,format=yuv420p';
+  }
+}
+
+/// A guess at how a video of this shape and name is laid out, as media.guess_layout does.
+String guessLayout(String name, int w, int h) {
+  final n = name.toLowerCase();
+  if (RegExp(r'(^|[\W_])(sbs|lr|3dh)([\W_]|$)').hasMatch(n)) return 'sbs';
+  if (RegExp(r'(^|[\W_])(tb|ou|3dv)([\W_]|$)').hasMatch(n)) return 'tb';
+  if (h > 0 && w / h >= 3.0) return 'sbs';
+  return 'mono';
+}
+
+/// The test pattern, in both eyes.
+FfmpegFrames testPattern(String ffmpeg, {void Function(String)? onError}) => FfmpegFrames(
+    ffmpeg, ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=$progFps'],
+    '[0:v]split[a][b];[a][b]hstack,format=yuv420p',
+    onError: onError);
+
+/// H.264 encoders to try, best first; the arguments follow `-c:v`.
+class EncoderChoice {
+  const EncoderChoice(this.name, this.args);
+  final String name;
+  final List<String> Function(int kbps) args;
+}
+
+final List<EncoderChoice> encoderChoices = [
+  EncoderChoice('libx264', (k) => [
+        'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-bf', '0', '-g', '$progFps',
+        '-b:v', '${k}k', '-maxrate', '${k}k', '-bufsize', '${k * 200 ~/ 1000}k', '-pix_fmt', 'yuv420p',
+      ]),
+];
+
+/// The program: the source on air, the clock, the encoder and the packets.
+class VideoProgram {
+  VideoProgram({required this.ffmpeg, required this.kbps, required this.send, this.log});
+
+  final String ffmpeg;
+  final int kbps;
+
+  /// A picture's packets.
+  final void Function(List<Uint8List> packets) send;
+  final void Function(String)? log;
+
+  Process? _enc;
+  AnnexBPictures? _pictures;
+  final H264Packetizer _pay = H264Packetizer();
+  final Stopwatch _clock = Stopwatch();
+  Timer? _timer;
+  int _ticks = 0;
+  final Uint8List _out = Uint8List(frameBytes);
+  bool _writing = false, _running = false;
+
+  FrameSource _on = ColorFrames(0);
+  FrameSource? _next;
+
+  int framesSent = 0, framesDropped = 0, picturesOut = 0;
+  String encoderName = '';
+
+  /// Why it can't run, or ''.
+  String problem = '';
+
+  Future<void> start() async {
+    if (_running) return;
+    _running = true;
+    final choice = encoderChoices.first;
+    encoderName = choice.name;
+    try {
+      _enc = await Process.start(ffmpeg, [
+        '-hide_banner', '-loglevel', 'error',
+        '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '$progFps', '-i', 'pipe:0',
+        '-c:v', ...choice.args(kbps),
+        '-flush_packets', '1', '-f', 'h264', 'pipe:1',
+      ]);
+    } on ProcessException catch (e) {
+      problem = "Can't start ffmpeg for the picture: ${e.message}";
+      _running = false;
+      return;
+    }
+    final enc = _enc!;
+    _pictures = AnnexBPictures(_onPicture);
+    enc.stdout.listen(_pictures!.add, onDone: () {
+      if (_running) problem = 'The encoder stopped';
+    });
+    enc.stderr.transform(utf8.decoder).listen((s) {
+      if (s.trim().isNotEmpty) log?.call('encoder: ${s.trim()}');
+    });
+    enc.stdin.done.catchError((Object _) {});
+    _clock.start();
+    _schedule();
+  }
+
+  void _onPicture(List<Uint8List> nals) {
+    picturesOut++;
+    final ts = (_clock.elapsedMicroseconds * 90 ~/ 1000) & 0xFFFFFFFF;
+    send(_pay.packetize(nals, ts));
+  }
+
+  void _schedule() {
+    if (!_running) return;
+    final due = (_ticks + 1) * 1000000 ~/ progFps;
+    final wait = max(0, due - _clock.elapsedMicroseconds);
+    _timer = Timer(Duration(microseconds: wait), _tick);
+  }
+
+  void _tick() {
+    if (!_running) return;
+    _ticks++;
+    if (_ticks % (progFps * 5) == 0) {
+      log?.call('picture: ${_clock.elapsed.inSeconds} s, $framesSent frames to the encoder ($framesDropped dropped), '
+          '$picturesOut pictures out');
+    }
+    // A source that's been cued gets on air with its first frame, so there's never a black gap
+    final n = _next;
+    if (n != null && n.frame != null) {
+      _on.stop();
+      _on = n;
+      _next = null;
+    }
+    final f = _on.frame;
+    if (f != null && !_writing) {
+      _out.setRange(0, frameBytes, f);
+      _writing = true;
+      final enc = _enc;
+      if (enc != null) {
+        try {
+          enc.stdin.add(_out);
+          enc.stdin.flush().then((_) => _writing = false, onError: (Object _) => _writing = false);
+          framesSent++;
+        } catch (_) {
+          _writing = false;
+        }
+      }
+    } else if (_writing) {
+      framesDropped++;
+    }
+    _schedule();
+  }
+
+  /// Put [src] on air (a cut) when it has its first frame.
+  Future<void> take(FrameSource src) async {
+    await src.start();
+    _next?.stop();
+    _next = src;
+  }
+
+  Future<void> stop() async {
+    _running = false;
+    _timer?.cancel();
+    _on.stop();
+    _next?.stop();
+    _pictures?.close();
+    final e = _enc;
+    _enc = null;
+    try {
+      await e?.stdin.close();
+    } catch (_) {}
+    e?.kill();
+  }
+}
