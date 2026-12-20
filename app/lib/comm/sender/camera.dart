@@ -116,7 +116,9 @@ class DirectShowAdapter implements CaptureAdapter {
 
   @override
   List<String> input(CameraSetup s) => [
-        '-f', 'dshow', '-rtbufsize', '128M',
+        // A small buffer and no look-ahead: if ffmpeg is ever behind, frames are lost, not queued into a delay
+        '-fflags', 'nobuffer', '-flags', 'low_delay', '-threads', '4',
+        '-f', 'dshow', '-rtbufsize', '16M',
         '-video_size', '${s.width}x${s.height}',
         '-framerate', '${s.fps}',
         if (s.format == 'mjpeg') ...['-vcodec', 'mjpeg'] else ...['-pixel_format', 'yuyv422'],
