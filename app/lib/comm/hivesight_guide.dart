@@ -32,6 +32,8 @@ import 'hivesight_recording_writer.dart';
 import 'hivesight_toys.dart';
 import 'hivesight_words.dart';
 import 'identity.dart';
+import 'media_tools.dart';
+import 'sender/camera.dart';
 import 'sender/dart_sender.dart';
 import 'sender/sender_settings.dart';
 import 'sender/studio.dart';
@@ -626,7 +628,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   // ----- The Dart sender (Windows) -----
 
-  /// The microphones as the `record` package finds them; no cameras yet (the Dart sender has no picture).
+  /// The microphones as the `record` package finds them, and the cameras as the platform's capture adapter does.
   Future<void> _listDartDevices() async {
     final rec = AudioRecorder();
     try {
@@ -636,7 +638,13 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     } finally {
       await rec.dispose();
     }
-    cameras = const [];
+    final cap = CaptureAdapter.forThisPlatform();
+    cameras = cap == null
+        ? const []
+        : [
+            for (final c in await cap.list(mediaTool('ffmpeg')))
+              SenderCamera(c.id, c.name, [for (final m in c.modes) (format: m.format, width: m.width, height: m.height, fps: m.fps)]),
+          ];
     notifyListeners();
   }
 
@@ -668,6 +676,13 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         config: SenderConfig(
             audio: options.audio,
             mic: options.mic,
+            camera: CameraSetup(
+                device: options.camera,
+                format: options.format,
+                width: options.width,
+                height: options.height,
+                fps: options.fps,
+                layout: options.layout),
             builtinDir: '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}builtin'),
         scenesPath: '${dir.path}/scenes.json',
         log: _say,

@@ -22,6 +22,7 @@ import '../media_tools.dart';
 import 'rtp.dart';
 import 'sender_settings.dart';
 import 'studio.dart';
+import 'camera.dart';
 import 'video_out.dart';
 import 'voice_out.dart';
 
@@ -36,7 +37,24 @@ class SenderConfig {
   final String? ffmpeg; // null: the bundled one, else the PATH's
   final String? builtinDir; // the built-in videos (the logos), if they're on this machine
   final String? mediaDir; // where the Guide's file names are found
-  const SenderConfig({this.audio = true, this.mic = '', this.video = true, this.ffmpeg, this.builtinDir, this.mediaDir});
+  final CameraSetup camera;
+  const SenderConfig(
+      {this.audio = true,
+      this.mic = '',
+      this.video = true,
+      this.ffmpeg,
+      this.builtinDir,
+      this.mediaDir,
+      this.camera = const CameraSetup()});
+
+  SenderConfig copyWith({String? mic, CameraSetup? camera}) => SenderConfig(
+      audio: audio,
+      mic: mic ?? this.mic,
+      video: video,
+      ffmpeg: ffmpeg,
+      builtinDir: builtinDir,
+      mediaDir: mediaDir,
+      camera: camera ?? this.camera);
 }
 
 class _Client {
@@ -602,11 +620,16 @@ class DartSender {
   }
 
   void _cmdCapture(Map<String, dynamic> m) {
-    // The camera and mode aren't used yet; the microphone is
     final mic = m['mic'];
     if (mic is String && mic != config.mic) {
-      config = SenderConfig(audio: config.audio, mic: mic);
+      config = config.copyWith(mic: mic);
       if (_live) unawaited(_startVoice());
+    }
+    final cam = CameraSetup.fromMessage(m, config.camera);
+    if (cam != config.camera) {
+      config = config.copyWith(camera: cam);
+      // On air, the camera is taken again with its new mode
+      if (_onAir?['kind'] == 'camera') unawaited(_takeSpec(_onAir!));
     }
   }
 
@@ -775,10 +798,30 @@ class DartSender {
             onError: _sourceError);
       case 'file':
         return _fileSource(spec);
+      case 'camera':
+        return _cameraSource();
       default:
         _notifyGuides("The sender here can't show a '$kind' yet.");
         return null;
     }
+  }
+
+  final CaptureAdapter? _capture = CaptureAdapter.forThisPlatform();
+
+  /// The cameras this computer has, with their modes (none where there's no capture adapter).
+  Future<List<CameraInfo>> listCameras() async => _capture == null ? const [] : _capture.list(_ffmpeg);
+
+  FrameSource? _cameraSource() {
+    final cap = _capture, cam = config.camera;
+    if (cap == null) {
+      _notifyGuides("The sender here can't use a camera yet.");
+      return null;
+    }
+    if (cam.device.isEmpty) {
+      _notifyGuides('No camera is chosen: pick one in Picture settings');
+      return null;
+    }
+    return cameraFrames(_ffmpeg, cap, cam, onError: _sourceError);
   }
 
   void _sourceError(String why) {

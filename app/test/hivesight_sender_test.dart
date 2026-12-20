@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as hash;
 import 'package:dronelab/comm/identity.dart';
+import 'package:dronelab/comm/sender/camera.dart';
 import 'package:dronelab/comm/sender/dart_sender.dart';
 import 'package:dronelab/comm/sender/h264_rtp.dart';
 import 'package:dronelab/comm/sender/rtp.dart';
@@ -367,6 +368,28 @@ void main() {
     expect(d.getInt16(14), -2);
     expect(ByteData.sublistView(b).getUint32(4) - d.getUint32(4), 2);
   });
+
+  test('DirectShow: cameras and their modes are read from ffmpeg\'s lists', () {
+    const devices = '''
+[in#0 @ 0000028680820480] "3D USB Camera" (video)
+[in#0 @ 0000028680820480]   Alternative name "@device_pnp_x"
+[in#0 @ 0000028680820480] "Microphone Array (Realtek(R) Audio)" (audio)
+''';
+    expect(DirectShowAdapter.parseDevices(devices), ['3D USB Camera']);
+    const modes = '''
+[in#0 @ 1]   vcodec=mjpeg  min s=2560x720 fps=5 max s=2560x720 fps=60.0002
+[in#0 @ 1]   vcodec=mjpeg  min s=2560x720 fps=5 max s=2560x720 fps=60.0002 (pc, bt470bg/bt709/unknown, center)
+[in#0 @ 1]   pixel_format=yuyv422  min s=2560x720 fps=5 max s=2560x720 fps=5
+[in#0 @ 1]   pixel_format=nv12  min s=640x480 fps=5 max s=640x480 fps=30
+''';
+    final m = DirectShowAdapter.parseModes(modes);
+    expect(m.map((e) => '${e.format} ${e.width}x${e.height}').toList(), ['mjpeg 2560x720', 'yuyv 2560x720']);
+    expect(m[0].fps, [5, 10, 15, 20, 24, 25, 30, 50, 60]);
+    expect(m[1].fps, [5]);
+    final args = DirectShowAdapter().input(const CameraSetup(device: '3D USB Camera'));
+    expect(args, containsAllInOrder(['-f', 'dshow', '-video_size', '2560x720', '-vcodec', 'mjpeg', '-i', 'video=3D USB Camera']));
+  });
+
 }
 
 final bool _haveFfmpeg = () {
