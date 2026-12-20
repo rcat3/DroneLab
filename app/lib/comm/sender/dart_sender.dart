@@ -148,12 +148,15 @@ class DartSender {
           return;
         }
         try {
-          final ws = await WebSocketTransformer.upgrade(req);
+          // No permessage-deflate: the phone's HTTP client offers it, and these messages are small
+          final ws = await WebSocketTransformer.upgrade(req, compression: CompressionOptions.compressionOff);
           ws.pingInterval = const Duration(seconds: 5);
           _onConnect(ws, site, req.connectionInfo?.remoteAddress.address ?? '?', req.connectionInfo?.remotePort ?? 0);
-        } catch (_) {}
+        } catch (e) {
+          _log('upgrade failed from ${req.connectionInfo?.remoteAddress.address}: $e');
+        }
       },
-      onError: (Object _) {}, // a client that can't finish the TLS handshake
+      onError: (Object e) => _log('connection failed: $e'), // e.g. a client that can't finish the TLS handshake
       cancelOnError: false,
     );
   }
@@ -183,7 +186,10 @@ class DartSender {
         }
       },
       onDone: () => _onGone(c),
-      onError: (Object _) => _onGone(c),
+      onError: (Object e) {
+        _log('${c.id}: $e');
+        _onGone(c);
+      },
       cancelOnError: true,
     );
   }
@@ -722,7 +728,19 @@ class DartSender {
     'presets': defaults.presets.keys.toList(),
     ..._voiceMeters(),
     'media': {'dir': '', 'files': [], 'position': 0, 'duration': 0, 'has_audio': false, 'images': []},
-    'switch': {'queue': [], 'cue': null, 'cue_duration': 0, 'kinds': [], 'builtins': []},
+    'switch': {
+      'queue': [],
+      'cue': null,
+      'cue_duration': 0,
+      'kinds': [],
+      'builtins': [],
+      // The same changeovers as switcher.py's, for the Guide's menu
+      'effects': [
+        {'id': 'fade', 'label': 'Fade', 'instant': false},
+        {'id': 'dissolve', 'label': 'Dissolve', 'instant': false},
+        {'id': 'cut', 'label': 'Cut', 'instant': true},
+      ],
+    },
     'music': {'dir': '', 'files': [], 'queue': [], 'level_db': -100.0},
   };
 
