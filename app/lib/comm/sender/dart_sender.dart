@@ -24,7 +24,9 @@ import 'rtp.dart';
 import 'sender_settings.dart';
 import 'studio.dart';
 import 'camera.dart';
+import 'media_mixer.dart';
 import 'media_player.dart';
+import 'music_player.dart';
 import 'stereo_calibration.dart';
 import 'video_out.dart';
 import 'voice_out.dart';
@@ -40,6 +42,7 @@ class SenderConfig {
   final String? ffmpeg; // null: the bundled one, else the PATH's
   final String? builtinDir; // the built-in videos (the logos), if they're on this machine
   final String? mediaDir; // where the Guide's file names are found
+  final String? musicDir; // the same, for music (null: the user's Music folder)
   final CameraSetup camera;
   final String? calibrationDir; // where cameras' calibration files are
   const SenderConfig(
@@ -49,16 +52,18 @@ class SenderConfig {
       this.ffmpeg,
       this.builtinDir,
       this.mediaDir,
+      this.musicDir,
       this.camera = const CameraSetup(),
       this.calibrationDir});
 
-  SenderConfig copyWith({String? mic, CameraSetup? camera}) => SenderConfig(
+  SenderConfig copyWith({String? mic, CameraSetup? camera, String? musicDir}) => SenderConfig(
       audio: audio,
       mic: mic ?? this.mic,
       video: video,
       ffmpeg: ffmpeg,
       builtinDir: builtinDir,
       mediaDir: mediaDir,
+      musicDir: musicDir ?? this.musicDir,
       camera: camera ?? this.camera,
       calibrationDir: calibrationDir);
 }
@@ -167,6 +172,8 @@ class DartSender {
     await _voice?.stop();
     await _program?.stop();
     _program = null;
+    _music.shutdown();
+    _mixer.dispose();
     _preview?.stop();
     _preview = null;
     _studio?.dispose();
@@ -435,6 +442,15 @@ class DartSender {
       if (m['file'] is String) unawaited(_takeSpec({'kind': 'file', 'file': m['file']}));
     },
     'media_seek': (m) => unawaited(_cmdMediaSeek(m)),
+    'music_play': (m) => _cmdMusic(m, 'file', (f) => unawaited(_music.play(f))),
+    'music_add': (m) => _cmdMusic(m, 'file', _music.enqueue),
+    'music_remove': (m) => _music.remove((m['index'] as num?)?.toInt() ?? -1),
+    'music_move': (m) => _music.move((m['from'] as num?)?.toInt() ?? -1, (m['to'] as num?)?.toInt() ?? 0),
+    'music_clear': (_) => _music.clear(),
+    'music_next': (_) => _music.next(),
+    'music_stop': (_) => _music.stop(),
+    'music_pause': (m) => _music.pause(m['paused'] == true),
+    'music_seek': (m) => unawaited(_music.seek((m['pos'] as num?)?.toDouble() ?? 0)),
     'media_camera': (_) => unawaited(_takeSpec({'kind': 'camera'})),
     'take': (m) => unawaited(_cmdTake(m)),
     'kick': (m) => _cmdKick(m),
@@ -649,6 +665,8 @@ class DartSender {
       config = config.copyWith(mic: mic);
       if (_live) unawaited(_startVoice());
     }
+    final md = m['music_dir'];
+    if (md is String && md != (config.musicDir ?? '')) config = config.copyWith(musicDir: md);
     final cam = CameraSetup.fromMessage(m, config.camera);
     if (cam != config.camera) {
       config = config.copyWith(camera: cam);
@@ -1084,24 +1102,72 @@ class DartSender {
   final RtpL16Stream _mediaRtp = RtpL16Stream(98);
   MediaFileFrames? _playing;
 
+  /// A video's sound and the music are mixed into the one stream on the media port.
+  late final MediaMixer _mixer = MediaMixer(
+    send: (block) => _media.send(_mediaRtp.packet(block)),
+    volume: () => ((state['voice'] as Map)['media_vol'] as num?)?.toDouble() ?? 1.0,
+  );
+
+  /// The video's own sound: half a second at most in hand, and no wait to start (its ffmpeg is already in real time).
+  late final MixTrack _videoTrack = _mixer.track('video', capacityFrames: mixRate ~/ 2, prefillFrames: mixBlockFrames);
+
+  late final MusicPlayer _music = MusicPlayer(
+    mixer: _mixer,
+    ffmpeg: () => _ffmpeg,
+    folder: _musicFolder,
+    settings: () => state['music'] as Map<String, dynamic>,
+    notify: _notifyGuides,
+    duration: _duration,
+  );
+
+  String _musicFolder() {
+    final d = config.musicDir;
+    if (d != null && d.isNotEmpty) return d;
+    final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '';
+    return '$home${Platform.pathSeparator}Music';
+  }
+
+  void _cmdMusic(Map<String, dynamic> m, String key, void Function(String) act) {
+    final v = m[key];
+    if (v is String && v.isNotEmpty) act(v);
+  }
+
+  List<String> _musicList = const [];
+  String _musicListDir = '';
+  DateTime _musicAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _musicScanning = false;
+
+  /// The sound files in the music folder, looked through in another isolate at most every 30 s.
+  List<String> _musicFiles() {
+    final dir = _musicFolder();
+    if (dir != _musicListDir) {
+      _musicListDir = dir;
+      _musicList = const [];
+      _musicAt = DateTime.fromMillisecondsSinceEpoch(0);
+    }
+    if (!_musicScanning && DateTime.now().difference(_musicAt).inSeconds >= 30) {
+      _musicScanning = true;
+      final t = Stopwatch()..start();
+      Isolate.run(() => scanAudio(dir)).then((list) {
+        _musicList = list;
+        _log('${list.length} music files in $dir, looked through in ${t.elapsedMilliseconds} ms');
+      }, onError: (Object e) => _log("can't look through the music folder: $e")).whenComplete(() {
+        _musicScanning = false;
+        _musicAt = DateTime.now();
+      });
+    }
+    return _musicList;
+  }
+
   /// [src] is the video on air from now: its sound goes out, and the Guide's controls act on it.
   void _playOn(FrameSource src) {
     _playing?.onAudio = null;
     final m = src is MediaFileFrames ? src : null;
     _playing = m;
-    m?.onAudio = _sendMediaAudio;
+    _videoTrack.clear();
+    m?.onAudio = _videoTrack.push;
     final media = state['media'] as Map;
     if (media['paused'] != false) _handleSet('media.paused', false);
-  }
-
-  void _sendMediaAudio(Int16List stereo) {
-    final vol = ((state['voice'] as Map)['media_vol'] as num?)?.toDouble() ?? 1.0;
-    if (vol != 1.0) {
-      for (var i = 0; i < stereo.length; i++) {
-        stereo[i] = (stereo[i] * vol).round().clamp(-32768, 32767);
-      }
-    }
-    _media.send(_mediaRtp.packet(stereo));
   }
 
   Future<void> _cmdMediaSeek(Map<String, dynamic> m) async {
@@ -1202,7 +1268,7 @@ class DartSender {
         {'id': 'cut', 'label': 'Cut', 'instant': true},
       ],
     },
-    'music': {'dir': '', 'files': [], 'queue': [], 'level_db': -100.0},
+    'music': {..._music.status(), 'files': _musicFiles(), 'level_db': double.parse(_mixer.levelDb.toStringAsFixed(1))},
   };
 
   List<String> _imageList = const [];
