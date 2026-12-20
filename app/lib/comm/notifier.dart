@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -297,6 +298,10 @@ class Notifier {
   Future<void> clearMissed(String personId) => _cancel(_missedId(personId));
 
   Future<void> _cancel(int id) async {
+    // Windows: the plugin's cancel throws a C++ exception it doesn't catch
+    // (it walks the scheduled toasts of an app with no package identity),
+    // which ended the whole app as soon as a text was read on another device
+    if (Platform.isWindows) return;
     try {
       await _plugin.cancel(id: id);
     } catch (_) {}
