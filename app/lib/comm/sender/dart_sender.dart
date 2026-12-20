@@ -799,6 +799,7 @@ class DartSender {
   }
 
   SourcePreview? _preview;
+  String _previewSpec = '';
   int _previewGen = 0;
   double _cueDuration = 0;
   Uint8List? _lastPreview;
@@ -811,6 +812,9 @@ class DartSender {
     _preview = null;
     final spec = _cueSpec ?? (_queue.isEmpty ? null : _queue.first);
     _cueDuration = 0;
+    // What was being looked at is cleared at once, so a stale picture never stays up for what's now next
+    if (jsonEncode(spec) != _previewSpec) _sendPreview(null);
+    _previewSpec = jsonEncode(spec);
     if (spec == null || spec['kind'] == 'camera' || _program == null) {
       _sendPreview(null);
       _broadcast(_summary(), roles: {'guide'});
@@ -1032,6 +1036,9 @@ class DartSender {
     final start = spec['start'] is num ? (spec['start'] as num).toDouble() : 0.0;
     // At the end: loop, hold the last picture (the default), go on to the next queued, or back to the camera
     final atEnd = '${media['at_end']}';
+    // A cue's preview is one still picture, where the video would start: playing it for real would be a second
+    // decode on a computer that has its hands full
+    if (preview) return ImageFrames(_ffmpeg, f.path, layout, at: start, onError: (why) => _log('preview: $why'));
     final duration = await _duration(f.path);
     var audio = false;
     if (!preview) {
