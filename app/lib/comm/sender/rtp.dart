@@ -2,16 +2,38 @@
 /// rtpL16pay makes it, to each Vessel's phone over UDP.
 library;
 
+import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 /// Where one stream goes: every Vessel's address and port for it, from one socket.
+///
+/// A picture is dozens of packets at once, more than the system's send buffer holds: `send` then returns 0 and the
+/// packet would be lost, so what can't go yet waits in a queue until the socket says it can take more.
 class UdpFan {
   RawDatagramSocket? _socket;
   final Set<({InternetAddress host, int port})> _to = {};
+  final Queue<({Uint8List packet, InternetAddress host, int port})> _queue = Queue();
 
-  Future<void> open() async => _socket ??= await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+  /// Sent, how many times the socket was full, and dropped because the queue got too long (the network can't keep up).
+  int sent = 0, deferred = 0, dropped = 0;
+
+  /// Longer than this (about two seconds of video) and the oldest packets go.
+  static const maxQueue = 3000;
+
+  Future<void> open() async {
+    if (_socket != null) return;
+    final s = _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    try {
+      // SO_SNDBUF: 4 MB (the option's number differs by system)
+      final opt = Platform.isLinux || Platform.isAndroid ? 7 : 0x1001;
+      s.setRawOption(RawSocketOption.fromInt(RawSocketOption.levelSocket, opt, 4 * 1024 * 1024));
+    } catch (_) {}
+    s.listen((e) {
+      if (e == RawSocketEvent.write) _pump();
+    });
+  }
 
   void add(String host, int port) {
     final a = InternetAddress.tryParse(host);
@@ -27,10 +49,29 @@ class UdpFan {
 
   /// [packet] to every destination.
   void send(Uint8List packet) {
+    if (_socket == null) return;
+    for (final d in _to) {
+      _queue.add((packet: packet, host: d.host, port: d.port));
+    }
+    while (_queue.length > maxQueue) {
+      _queue.removeFirst();
+      dropped++;
+    }
+    _pump();
+  }
+
+  void _pump() {
     final s = _socket;
     if (s == null) return;
-    for (final d in _to) {
-      s.send(packet, d.host, d.port);
+    while (_queue.isNotEmpty) {
+      final q = _queue.first;
+      if (s.send(q.packet, q.host, q.port) == 0) {
+        deferred++;
+        s.writeEventsEnabled = true; // told when there's room again
+        return;
+      }
+      _queue.removeFirst();
+      sent++;
     }
   }
 
@@ -40,6 +81,7 @@ class UdpFan {
   void close() {
     _socket?.close();
     _socket = null;
+    _queue.clear();
     _to.clear();
   }
 }

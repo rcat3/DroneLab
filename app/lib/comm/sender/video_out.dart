@@ -173,7 +173,7 @@ final List<EncoderChoice> encoderChoices = [
 
 /// The program: the source on air, the clock, the encoder and the packets.
 class VideoProgram {
-  VideoProgram({required this.ffmpeg, required this.kbps, required this.send, this.log});
+  VideoProgram({required this.ffmpeg, required this.kbps, required this.send, this.log, this.stats});
 
   final String ffmpeg;
   final int kbps;
@@ -181,6 +181,7 @@ class VideoProgram {
   /// A picture's packets.
   final void Function(List<Uint8List> packets) send;
   final void Function(String)? log;
+  final String Function()? stats;
 
   Process? _enc;
   AnnexBPictures? _pictures;
@@ -248,7 +249,7 @@ class VideoProgram {
     _ticks++;
     if (_ticks % (progFps * 5) == 0) {
       log?.call('picture: ${_clock.elapsed.inSeconds} s, $framesSent frames to the encoder ($framesDropped dropped), '
-          '$picturesOut pictures out');
+          '$picturesOut pictures out; ${stats?.call() ?? ''}');
     }
     // A source that's been cued gets on air with its first frame, so there's never a black gap
     final n = _next;
