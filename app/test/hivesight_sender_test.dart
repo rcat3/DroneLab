@@ -203,8 +203,13 @@ void main() {
     expect(ends.last['value'], 0.2);
 
     // a command it can't do yet says so
-    g.say({'type': 'cue', 'spec': {'kind': 'black'}});
-    expect((await g.next('notice'))['text'], contains('cue'));
+    g.say({'type': 'queue_add', 'spec': {'kind': 'black'}});
+    expect((await g.next('notice'))['text'], contains('queue_add'));
+
+    // a cue is kept and shown back (the Guide drops its own if the sender doesn't hold it)
+    g.say({'type': 'cue', 'spec': {'kind': 'color', 'rgb': 255}});
+    await Future<void>.delayed(const Duration(milliseconds: 700));
+    expect(g.got.lastWhere((m) => m['type'] == 'clients')['switch']['cue'], {'kind': 'color', 'rgb': 255});
 
     // removing a Vessel, and ending the session
     g.say({'type': 'kick', 'id': seen['id']});
@@ -337,8 +342,11 @@ void main() {
     expect(types, contains(8));
 
     // a colour, then the test pattern: the stream goes on, picture after picture
+    g.say({'type': 'cue', 'spec': {'kind': 'color', 'rgb': 0xFF0000}});
     g.say({'type': 'take', 'spec': {'kind': 'color', 'rgb': 0xFF0000}});
-    await Future<void>.delayed(const Duration(milliseconds: 800));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    expect(g.got.lastWhere((m) => m['type'] == 'clients')['switch']['cue'], isNull, reason: 'taken: no longer cued');
+    expect(g.got.where((m) => m['type'] == 'set' && m['path'] == 'media.source').last['value'], 'color');
     final n1 = pictures.length;
     g.say({'type': 'take', 'spec': {'kind': 'builtin', 'id': 'test'}});
     await Future<void>.delayed(const Duration(milliseconds: 1500));
