@@ -708,7 +708,6 @@ class DartSender {
   Future<void> _startVideo() async {
     if (!config.video || _program != null) return;
     final kbps = ((state['video'] as Map)['bitrate_kbps'] as num?)?.toInt() ?? 8000;
-    _video.paceBytesPerSecond = kbps * 125 * 3; // three times the average rate: a keyframe leaves in a few frames' time
     final p = _program = VideoProgram(
       ffmpeg: _ffmpeg,
       kbps: kbps,
