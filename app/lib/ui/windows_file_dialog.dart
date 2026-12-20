@@ -7,7 +7,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart' show XFile, XTypeGroup, getSaveLocation, openFile;
+import 'package:file_selector/file_selector.dart'
+    show XFile, XTypeGroup, getDirectoryPath, getSaveLocation, openFile, openFiles;
 
 const _script = r'''
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -19,6 +20,19 @@ $owner.StartPosition = 'CenterScreen'
 $owner.Size = New-Object System.Drawing.Size(1, 1)
 $owner.Opacity = 0
 $owner.Show()
+if ($env:DL_FOLDER -eq '1') {
+  # The system's Open dialog set to take a folder: pick it and press Open with the typed name left as it is
+  $d = New-Object System.Windows.Forms.OpenFileDialog
+  $d.ValidateNames = $false
+  $d.CheckFileExists = $false
+  $d.CheckPathExists = $true
+  $d.FileName = 'Select this folder'
+  $d.Title = $env:DL_NAME
+  if ($env:DL_DIR) { $d.InitialDirectory = $env:DL_DIR }
+  if ($d.ShowDialog($owner) -eq 'OK') { Split-Path -Parent $d.FileName }
+  $owner.Close()
+  exit
+}
 if ($env:DL_SAVE -eq '1') {
   $d = New-Object System.Windows.Forms.SaveFileDialog
   $d.FileName = $env:DL_NAME
@@ -55,6 +69,19 @@ Future<String?> windowsSaveFile({required String suggestedName, List<XTypeGroup>
   return r.isEmpty ? null : r.first;
 }
 
+/// The files picked, or none if cancelled; the plugin's dialog elsewhere.
+Future<List<String>> openFilesSafe({List<XTypeGroup> groups = const []}) async {
+  if (!Platform.isWindows) return [for (final f in await openFiles(acceptedTypeGroups: groups)) f.path];
+  return windowsPickFiles(multiple: true, groups: groups);
+}
+
+/// A folder picked, or null if cancelled; the plugin's dialog elsewhere.
+Future<String?> directoryPathSafe({String? confirmButtonText}) async {
+  if (!Platform.isWindows) return getDirectoryPath(confirmButtonText: confirmButtonText);
+  final r = await _run(groups: const [], multiple: false, folder: true, name: confirmButtonText ?? 'Choose a folder');
+  return r.isEmpty ? null : r.first;
+}
+
 /// The one file to open, as an [XFile], or null if cancelled; the plugin's dialog elsewhere. For small files
 /// (it is read whole).
 Future<XFile?> openFileSafe({List<XTypeGroup> groups = const []}) async {
@@ -84,6 +111,7 @@ Future<List<String>> _run({
   required List<XTypeGroup> groups,
   required bool multiple,
   bool save = false,
+  bool folder = false,
   String name = '',
   String? directory,
 }) async {
@@ -95,6 +123,7 @@ Future<List<String>> _run({
       'DL_FILTER': _filter(groups),
       'DL_MULTI': multiple ? '1' : '0',
       'DL_SAVE': save ? '1' : '0',
+      'DL_FOLDER': folder ? '1' : '0',
       'DL_NAME': name,
       'DL_DIR': directory ?? '',
     },

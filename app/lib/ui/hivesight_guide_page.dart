@@ -205,7 +205,7 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
               child: GuideTopBar(
                 g,
                 ptt: _ptt,
-                compact: MediaQuery.sizeOf(context).width < 1100,
+                compact: MediaQuery.sizeOf(context).width < 1400,
                 onTalk: _talk,
                 onPttMode: (on) {
                   setState(() => _ptt = on);

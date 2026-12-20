@@ -4,7 +4,8 @@ library;
 
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
+import 'package:file_selector/file_selector.dart' show XTypeGroup;
+import '../windows_file_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../../comm/hivesight_export.dart';
@@ -185,18 +186,18 @@ Future<void> exportRecordingVideo(
       .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
       .replaceAll(RegExp(r'\s+'), ' ');
   final suffix = '${sphere ? ' (360)' : ''}${eye == 'both' ? ' (3D)' : ''}';
-  final where = await getSaveLocation(
+  final where = await saveLocationSafe(
     suggestedName: '${safe.isEmpty ? 'HiveSight' : safe}$suffix.mp4',
-    initialDirectory: File(recordingPath).parent.path,
-    acceptedTypeGroups: const [
+    directory: File(recordingPath).parent.path,
+    groups: const [
       XTypeGroup(label: 'MP4 video', extensions: ['mp4']),
     ],
     confirmButtonText: 'Export',
   );
   if (where == null || !context.mounted) return;
-  final out = where.path.toLowerCase().endsWith('.mp4')
-      ? where.path
-      : '${where.path}.mp4';
+  final out = where.toLowerCase().endsWith('.mp4')
+      ? where
+      : '$where.mp4';
   final job = VideoExport();
   try {
     final bytes = await runWithProgress(
