@@ -14,6 +14,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'h264_rtp.dart';
+import 'video_mix.dart';
 
 const progW = 2560, progH = 720, progFps = 30;
 const frameBytes = progW * progH * 3 ~/ 2;
@@ -202,6 +203,17 @@ class VideoProgram {
   FrameSource _on = ColorFrames(0);
   FrameSource? _next;
 
+  /// How [_next] goes on: 'cut', 'fade' (through black) or 'dissolve', over [_secs]; and the changeover under way.
+  String _effect = 'cut';
+  double _secs = 0;
+  FrameSource? _from;
+  final Stopwatch _mixClock = Stopwatch();
+  String _mixEffect = 'cut';
+  double _mixSecs = 0;
+  final FrameSource _black = ColorFrames(0);
+  final VideoMixer? _mixer = VideoMixer.open(frameBytes);
+  final Uint8List _scratch = Uint8List(frameBytes);
+
   int framesSent = 0, framesDropped = 0, picturesOut = 0;
   String encoderName = '';
 
@@ -261,11 +273,36 @@ class VideoProgram {
     // A source that's been cued gets on air with its first frame, so there's never a black gap
     final n = _next;
     if (n != null && n.frame != null) {
-      _on.stop();
-      _on = n;
+      if (_effect != 'cut' && _secs > 0 && _mixer != null && _on.frame != null) {
+        _from = _on;
+        _on = n;
+        _mixEffect = _effect;
+        _mixSecs = _secs;
+        _mixClock.reset();
+        _mixClock.start();
+      } else {
+        _on.stop();
+        _on = n;
+      }
       _next = null;
     }
-    final f = _on.frame;
+    var f = _on.frame;
+    final from = _from;
+    if (from != null && f != null) {
+      final p = _mixClock.elapsedMicroseconds / (_mixSecs * 1000000);
+      if (p >= 1) {
+        _endMix();
+      } else {
+        final old = from.frame ?? _black.frame!;
+        if (_mixEffect == 'fade') {
+          // Down to black, then up
+          p < 0.5 ? _mixer!.blend(old, _black.frame!, 2 * p, _scratch) : _mixer!.blend(_black.frame!, f, 2 * p - 1, _scratch);
+        } else {
+          _mixer!.blend(old, f, p, _scratch);
+        }
+        f = _scratch;
+      }
+    }
     if (f != null && !_writing) {
       _out.setRange(0, frameBytes, f);
       _writing = true;
@@ -285,8 +322,17 @@ class VideoProgram {
     _schedule();
   }
 
-  /// Put [src] on air (a cut) when it has its first frame.
-  Future<void> take(FrameSource src) async {
+  void _endMix() {
+    _from?.stop();
+    _from = null;
+  }
+
+  /// Put [src] on air when it has its first frame, by [effect] ('fade' or 'dissolve') over [secs], or a cut. A
+  /// changeover still going is over at once.
+  Future<void> take(FrameSource src, {String effect = 'cut', double secs = 0}) async {
+    _endMix();
+    _effect = effect;
+    _secs = secs;
     if (src.exclusive) {
       // The device is let go (the picture goes black for a moment) before it's opened again
       _next?.stop();
@@ -305,7 +351,9 @@ class VideoProgram {
     _running = false;
     _timer?.cancel();
     _on.stop();
+    _from?.stop();
     _next?.stop();
+    _mixer?.close();
     _pictures?.close();
     final e = _enc;
     _enc = null;

@@ -12,6 +12,7 @@ import 'package:dronelab/comm/sender/rtp.dart';
 import 'package:dronelab/comm/sender/sender_settings.dart';
 import 'package:dronelab/comm/sender/stereo_calibration.dart';
 import 'package:dronelab/comm/sender/studio.dart';
+import 'package:dronelab/comm/sender/video_mix.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The Dart sender (Windows's), checked from the outside with the two kinds of client it serves.
@@ -410,6 +411,25 @@ void main() {
     expect(DirectShowAdapter.parseUsbIds(devices), {'3D USB Camera': '32e4:0035'});
   });
 
+
+  test('the mixer blends two frames', () {
+    final lib = Platform.environment['DL_MIX_LIB'];
+    if (lib == null) {
+      markTestSkipped('DL_MIX_LIB (native/video_mix.c built as a library) is not set');
+      return;
+    }
+    final m = VideoMixer.open(8, lib)!;
+    final a = Uint8List.fromList([0, 100, 200, 255, 16, 128, 40, 40]);
+    final b = Uint8List.fromList([255, 100, 0, 255, 128, 16, 80, 41]);
+    final o = Uint8List(8);
+    m.blend(a, b, 0, o);
+    expect(o, a);
+    m.blend(a, b, 1, o);
+    expect(o, b);
+    m.blend(a, b, 0.5, o);
+    expect(o.sublist(0, 4), [128, 100, 100, 255]);
+    m.close();
+  });
 }
 
 final bool _haveFfmpeg = () {
