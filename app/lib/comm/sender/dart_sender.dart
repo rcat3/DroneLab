@@ -1371,7 +1371,7 @@ class DartSender {
     if (!_scanning && DateTime.now().difference(_imagesAt).inSeconds >= 10) {
       _scanning = true;
       final t = Stopwatch()..start();
-      Isolate.run(() => scanImages(dir)).then((list) {
+      _scanImagesAway(dir).then((list) {
         _imageList = list;
         _log('${list.length} pictures in the media folder ($dir), looked through in ${t.elapsedMilliseconds} ms');
       }, onError: (Object e) => _log("can't look through the media folder: $e")).whenComplete(() {
@@ -1400,6 +1400,8 @@ class DartSender {
     return out;
   }
 }
+
+Future<List<String>> _scanImagesAway(String dir) => Isolate.run(() => scanImages(dir));
 
 /// Outside the class, so the isolate's closure doesn't take the sender (and its timers) with it.
 Future<List<String>> _scanAudioAway(String dir) => Isolate.run(() => scanAudio(dir));
