@@ -10,6 +10,7 @@ import 'package:dronelab/comm/sender/dart_sender.dart';
 import 'package:dronelab/comm/sender/h264_rtp.dart';
 import 'package:dronelab/comm/sender/rtp.dart';
 import 'package:dronelab/comm/sender/sender_settings.dart';
+import 'package:dronelab/comm/sender/stereo_calibration.dart';
 import 'package:dronelab/comm/sender/studio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -388,6 +389,25 @@ void main() {
     expect(m[1].fps, [5]);
     final args = DirectShowAdapter().input(const CameraSetup(device: '3D USB Camera'));
     expect(args, containsAllInOrder(['-f', 'dshow', '-video_size', '2560x720', '-vcodec', 'mjpeg', '-i', 'video=3D USB Camera']));
+  });
+
+
+  test('stereo calibration: the eyes\' windows are the ones the Python sender cuts', () {
+    // Values from tools/hivesight-sender/stereo_calibration.py for the same shifts (it rounds halves to even)
+    StereoCalibration cal(List<double> l, List<double> r) => StereoCalibration('32e4:0035', 'f', 2560, 720, l, r);
+    expect(cal([7.87, 4.66], [-7.87, -4.66]).windows(2560, 720), [[3, 1, 1258, 708], [1299, 10, 1258, 708]]);
+    expect(cal([2.5, -0.5], [-1.5, 3.5]).windows(2560, 720), [[6, 6, 1264, 710], [1290, 2, 1264, 710]]);
+    expect(cal([7.87, 4.66], [-7.87, -4.66]).windows(1280, 480), isNull); // another mode
+    expect(cal([0, 0], [0, 0]).windows(2560, 720), isNull); // nothing to correct
+    expect(StereoCalibration.filter([[3, 1, 1258, 708], [1299, 10, 1258, 708]]),
+        contains('[a]crop=1258:708:3:1,scale=1280:720[l]'));
+    const devices = '''
+[in#0 @ 1] "3D USB Camera" (video)
+[in#0 @ 1]   Alternative name "@device_pnp_\\\\?\\usb#vid_32e4&pid_0035&mi_00#6&727e1a3&0&0000#{65e8773d}\\global"
+[in#0 @ 1] "Microphone Array" (audio)
+[in#0 @ 1]   Alternative name "@device_cm_{33D9A762}"
+''';
+    expect(DirectShowAdapter.parseUsbIds(devices), {'3D USB Camera': '32e4:0035'});
   });
 
 }

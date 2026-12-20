@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'stereo_calibration.dart';
 import 'video_out.dart';
 
 /// Cameras for the sender that has no GStreamer: ffmpeg finds and reads them. This file is the
@@ -60,6 +61,9 @@ abstract class CaptureAdapter {
   /// ffmpeg's input arguments for [s] (before the output).
   List<String> input(CameraSetup s);
 
+  /// The camera's USB id ('vvvv:pppp'), which its calibration is kept under; null if it isn't a USB camera.
+  Future<String?> usbId(String ffmpeg, String device);
+
   static CaptureAdapter? forThisPlatform() => Platform.isWindows ? DirectShowAdapter() : null;
 }
 
@@ -72,6 +76,31 @@ class DirectShowAdapter implements CaptureAdapter {
       if (m != null && !out.contains(m.group(1))) out.add(m.group(1)!);
     }
     return out;
+  }
+
+  /// Each video device's USB id, from the `Alternative name "@device_pnp_...usb#vid_32e4&pid_0035..."` line after it.
+  static Map<String, String> parseUsbIds(String text) {
+    final out = <String, String>{};
+    String? name;
+    for (final line in const LineSplitter().convert(text)) {
+      final n = RegExp(r'"(.+)" \((video|audio)\)').firstMatch(line);
+      if (n != null) name = n.group(2) == 'video' ? n.group(1) : null;
+      final a = RegExp(r'vid_([0-9a-fA-F]{4})&pid_([0-9a-fA-F]{4})').firstMatch(line);
+      if (a != null && name != null && line.contains('Alternative name')) {
+        out[name] = '${a.group(1)}:${a.group(2)}'.toLowerCase();
+        name = null;
+      }
+    }
+    return out;
+  }
+
+  @override
+  Future<String?> usbId(String ffmpeg, String device) async {
+    try {
+      return parseUsbIds(await _ask(ffmpeg, ['-list_devices', 'true', '-f', 'dshow', '-i', 'dummy']))[device];
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The modes in the output of `-list_options true -f dshow -i video=NAME`.
@@ -127,6 +156,10 @@ class DirectShowAdapter implements CaptureAdapter {
 }
 
 /// The camera as a source of the program's picture (a stereo camera's frame is the two eyes already).
+/// With [calibration] (and the mode it was measured in) each eye is cut where the eyes line up.
 FfmpegFrames cameraFrames(String ffmpeg, CaptureAdapter adapter, CameraSetup s,
-        {void Function(String)? onError, void Function()? onEnd}) =>
-    FfmpegFrames(ffmpeg, adapter.input(s), layoutFilter(s.layout), onError: onError, onEnd: onEnd, exclusive: true);
+    {StereoCalibration? calibration, void Function(String)? onError, void Function()? onEnd}) {
+  final win = s.layout == 'sbs' ? calibration?.windows(s.width, s.height) : null;
+  return FfmpegFrames(ffmpeg, adapter.input(s), win == null ? layoutFilter(s.layout) : StereoCalibration.filter(win),
+      onError: onError, onEnd: onEnd, exclusive: true);
+}
