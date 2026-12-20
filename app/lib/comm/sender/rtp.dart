@@ -2,6 +2,7 @@
 /// rtpL16pay makes it, to each Vessel's phone over UDP.
 library;
 
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
@@ -22,6 +23,14 @@ class UdpFan {
   /// Longer than this (about two seconds of video) and the oldest packets go.
   static const maxQueue = 3000;
 
+  /// Bytes a second the packets may go at, or 0 for as fast as the socket takes them. A picture is dozens of packets at
+  /// once: paced, they leave a few at a time over a few milliseconds, which a Wi-Fi link takes better than a burst.
+  int paceBytesPerSecond = 0;
+  double _credit = 0;
+  final Stopwatch _clock = Stopwatch()..start();
+  int _lastUs = 0;
+  Timer? _timer;
+
   Future<void> open() async {
     if (_socket != null) return;
     final s = _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
@@ -30,9 +39,6 @@ class UdpFan {
       final opt = Platform.isLinux || Platform.isAndroid ? 7 : 0x1001;
       s.setRawOption(RawSocketOption.fromInt(RawSocketOption.levelSocket, opt, 4 * 1024 * 1024));
     } catch (_) {}
-    s.listen((e) {
-      if (e == RawSocketEvent.write) _pump();
-    });
   }
 
   void add(String host, int port) {
@@ -61,24 +67,38 @@ class UdpFan {
   }
 
   void _pump() {
+    _timer?.cancel();
+    _timer = null;
     final s = _socket;
     if (s == null) return;
+    final now = _clock.elapsedMicroseconds;
+    final pace = paceBytesPerSecond;
+    if (pace > 0) {
+      // Credit builds up at the pace, to at most 15 ms of it (a burst of that size is let through)
+      _credit = math.min(pace * 0.015, _credit + pace * (now - _lastUs) / 1e6);
+    }
+    _lastUs = now;
     while (_queue.isNotEmpty) {
+      if (pace > 0 && _credit <= 0) break;
       final q = _queue.first;
       if (s.send(q.packet, q.host, q.port) == 0) {
         deferred++;
-        s.writeEventsEnabled = true; // told when there's room again
-        return;
+        break;
       }
       _queue.removeFirst();
+      _credit -= q.packet.length;
       sent++;
     }
+    // What's left goes on in a moment (a timer, not the socket's write event, which comes again at once and spins)
+    if (_queue.isNotEmpty) _timer = Timer(const Duration(milliseconds: 2), _pump);
   }
 
   /// Every destination, with ports.
   Iterable<({InternetAddress host, int port})> get destinations => _to;
 
   void close() {
+    _timer?.cancel();
+    _timer = null;
     _socket?.close();
     _socket = null;
     _queue.clear();
