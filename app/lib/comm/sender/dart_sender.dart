@@ -165,6 +165,8 @@ class DartSender {
     await _voice?.stop();
     await _program?.stop();
     _program = null;
+    _preview?.stop();
+    _preview = null;
     _studio?.dispose();
     _studio = null;
     _audio.close();
@@ -363,6 +365,8 @@ class DartSender {
     if (c.role == 'guide') {
       // What each built-in preset comes to, and every setting's default, for the Guide's reset buttons
       _send(c, {'type': 'preset_values', 'presets': defaults.resolvedPresets, 'defaults': defaults.tree});
+      final pv = _lastPreview;
+      if (pv != null) c.ws.add(Uint8List.fromList([0x02, ...pv]));
     } else {
       for (final w in _wordCues.values) {
         _send(c, w);
@@ -417,6 +421,14 @@ class DartSender {
     'session': (m) => _cmdSession(m),
     'session_end': (m) => endSession(),
     'cue': (m) => _cmdCue(m),
+    'next': (_) => unawaited(_takeNext()),
+    'queue_add': (m) => _cmdQueueAdd(m),
+    'queue_remove': (m) => _cmdQueueRemove(m),
+    'queue_move': (m) => _cmdQueueMove(m),
+    'queue_clear': (_) {
+      _queue.clear();
+      unawaited(_updatePreview());
+    },
     'media_camera': (_) => unawaited(_takeSpec({'kind': 'camera'})),
     'take': (m) => unawaited(_cmdTake(m)),
     'kick': (m) => _cmdKick(m),
@@ -727,6 +739,7 @@ class DartSender {
     }
     _videoProblem = null;
     await _takeSpec(_onAir ?? const {'kind': 'black'}, cut: true);
+    unawaited(_updatePreview());
   }
 
   Map<String, dynamic>? _onAir;
@@ -739,6 +752,99 @@ class DartSender {
     final spec = m['spec'];
     _cueSpec = spec is Map ? Map<String, dynamic>.from(spec) : null;
     _broadcast(_summary(), roles: {'guide'});
+    unawaited(_updatePreview());
+  }
+
+  /// What's to go on after this, in order.
+  final List<Map<String, dynamic>> _queue = [];
+
+  void _cmdQueueAdd(Map<String, dynamic> m) {
+    final spec = m['spec'];
+    if (spec is Map && _queue.length < 200) {
+      _queue.add(Map<String, dynamic>.from(spec));
+      unawaited(_updatePreview());
+    }
+  }
+
+  void _cmdQueueRemove(Map<String, dynamic> m) {
+    final i = m['index'];
+    if (i is int && i >= 0 && i < _queue.length) {
+      _queue.removeAt(i);
+      unawaited(_updatePreview());
+    }
+  }
+
+  void _cmdQueueMove(Map<String, dynamic> m) {
+    final i = m['from'], j = m['to'];
+    if (i is int && j is int && i >= 0 && i < _queue.length) {
+      final s = _queue.removeAt(i);
+      _queue.insert(j.clamp(0, _queue.length), s);
+      unawaited(_updatePreview());
+    }
+  }
+
+  Future<void> _takeNext() async {
+    if (_queue.isEmpty) {
+      _notifyGuides('Nothing queued');
+      return;
+    }
+    await _takeSpec(_queue.removeAt(0));
+    await _updatePreview();
+  }
+
+  SourcePreview? _preview;
+  int _previewGen = 0;
+  double _cueDuration = 0;
+  Uint8List? _lastPreview;
+
+  /// Look at what's cued, or failing that what's first in the queue: its small moving picture goes to the Guides.
+  /// The camera isn't looked at (it may be what's on air, and only one reader can have it).
+  Future<void> _updatePreview() async {
+    final gen = ++_previewGen;
+    _preview?.stop();
+    _preview = null;
+    final spec = _cueSpec ?? (_queue.isEmpty ? null : _queue.first);
+    _cueDuration = 0;
+    if (spec == null || spec['kind'] == 'camera' || _program == null) {
+      _sendPreview(null);
+      _broadcast(_summary(), roles: {'guide'});
+      return;
+    }
+    final src = await _makeSource(spec);
+    if (src == null || gen != _previewGen) {
+      src?.stop();
+      if (src == null && gen == _previewGen) _sendPreview(null);
+      return;
+    }
+    final f = spec['kind'] == 'file' ? _findMedia(spec, quiet: true) : null;
+    if (f != null) _cueDuration = await _duration(f.path);
+    if (gen != _previewGen) {
+      src.stop();
+      return;
+    }
+    final pv = SourcePreview(_ffmpeg, src, _sendPreview);
+    _preview = pv;
+    await pv.start();
+    _broadcast(_summary(), roles: {'guide'});
+  }
+
+  Future<double> _duration(String path) async {
+    try {
+      final r = await Process.run(
+          mediaTool('ffprobe'), ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path]);
+      return double.tryParse('${r.stdout}'.trim()) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// The next window's picture to every Guide: 0x02 and a JPEG, or 0x02 alone for nothing cued.
+  void _sendPreview(Uint8List? jpeg) {
+    _lastPreview = jpeg;
+    final data = Uint8List.fromList([0x02, ...?jpeg]);
+    for (final g in _clients.values) {
+      if (g.role == 'guide' && g.ws.closeCode == null) g.ws.add(data);
+    }
   }
 
   static bool _same(Map<String, dynamic>? a, Map<String, dynamic>? b) =>
@@ -780,7 +886,10 @@ class DartSender {
     _log('on air: ${jsonEncode(spec)}');
     _onAir = spec;
     _onAirCamera = spec['kind'] == 'camera' ? config.camera : null;
-    if (_same(_cueSpec, spec)) _cueSpec = null;
+    if (_same(_cueSpec, spec)) {
+      _cueSpec = null;
+      unawaited(_updatePreview());
+    }
     // The Guide reads what's on air from these
     final kind = '${spec['kind']}';
     _handleSet('media.source', kind == 'black' ? 'black' : kind);
@@ -856,7 +965,7 @@ class DartSender {
   }
 
   /// A file the Guide named: anywhere if it's a trusted full path, otherwise in the media folder.
-  File? _findMedia(Map<String, dynamic> spec) {
+  File? _findMedia(Map<String, dynamic> spec, {bool quiet = false}) {
     final name = '${spec['file'] ?? ''}';
     // A file the Guide picked from anywhere has its full path (as media.resolve allows in the Python sender)
     if ((spec['trusted'] == true || RegExp(r'^([a-zA-Z]:[\\/]|[\\/])').hasMatch(name)) && File(name).existsSync()) {
@@ -866,7 +975,7 @@ class DartSender {
       final c = File('${config.mediaDir}${Platform.pathSeparator}$name');
       if (c.existsSync()) return c;
     }
-    _notifyGuides('Not found in the media folder: $name');
+    if (!quiet) _notifyGuides('Not found in the media folder: $name');
     return null;
   }
 
@@ -909,7 +1018,10 @@ class DartSender {
     var layout = '${media['layout']}';
     if (!const {'mono', 'sbs', 'tb'}.contains(layout)) layout = guessLayout(name, w, h);
     final start = spec['start'] is num ? (spec['start'] as num).toDouble() : 0.0;
-    return FfmpegFrames(
+    // At the end: loop, hold the last picture (the default), go on to the next queued, or back to the camera
+    final atEnd = '${media['at_end']}';
+    FfmpegFrames? me;
+    me = FfmpegFrames(
       _ffmpeg,
       [
         '-re',
@@ -920,7 +1032,15 @@ class DartSender {
       ],
       layoutFilter(layout),
       onError: _sourceError,
+      onEnd: atEnd == 'next' || atEnd == 'camera'
+          ? () {
+              // Only the video that's on air going on matters (not a cue's preview, or one already replaced)
+              if (_onAir?['kind'] != 'file' || _onAir?['file'] != spec['file'] || _program?.onAirSource != me) return;
+              unawaited(atEnd == 'next' ? _takeNext() : _takeSpec({'kind': 'camera'}));
+            }
+          : null,
     );
+    return me;
   }
 
   Future<void> _startVoice() async {
@@ -997,9 +1117,9 @@ class DartSender {
     'media': {'dir': config.mediaDir ?? '', 'files': [], 'position': 0, 'duration': 0, 'has_audio': false, 'images': _images()},
     'switch': {
       'builtins': [for (final e in _builtins.entries) {'id': e.key, 'label': e.value.$1}],
-      'queue': [],
+      'queue': _queue,
       'cue': _cueSpec,
-      'cue_duration': 0,
+      'cue_duration': _cueDuration,
       'kinds': [],
       // The same changeovers as switcher.py's, for the Guide's menu
       'effects': [

@@ -191,6 +191,75 @@ class ImageFrames implements FrameSource {
   }
 }
 
+/// A small moving picture of a source (JPEGs, 640x180, both eyes) for the Guide's "next" window: the source's newest
+/// frame goes to an ffmpeg that makes JPEGs, five a second (one a second for a picture that isn't changing).
+class SourcePreview {
+  SourcePreview(this.ffmpeg, this.source, this.onJpeg);
+
+  final String ffmpeg;
+  final FrameSource source;
+  final void Function(Uint8List jpeg) onJpeg;
+
+  Process? _p;
+  Timer? _timer;
+  int _lastGen = -1, _quiet = 0;
+  bool _writing = false, _stopped = false;
+  final BytesBuilder _buf = BytesBuilder(copy: false);
+  final Uint8List _out = Uint8List(frameBytes);
+
+  Future<void> start() async {
+    final p = _p = await Process.start(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error',
+      '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '5', '-i', 'pipe:0',
+      '-vf', 'scale=640:180,format=yuvj420p', '-q:v', '6', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
+    ]);
+    p.stdout.listen(_onData);
+    p.stderr.drain<void>();
+    p.stdin.done.catchError((Object _) {});
+    _timer = Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
+  }
+
+  void _tick() {
+    final f = source.frame, p = _p;
+    if (f == null || p == null || _writing || _stopped) return;
+    // A picture that isn't changing is sent again only once a second
+    if (source.generation == _lastGen && ++_quiet < 5) return;
+    _quiet = 0;
+    _lastGen = source.generation;
+    _out.setRange(0, frameBytes, f);
+    _writing = true;
+    try {
+      p.stdin.add(_out);
+      p.stdin.flush().then((_) => _writing = false, onError: (Object _) => _writing = false);
+    } catch (_) {
+      _writing = false;
+    }
+  }
+
+  /// Splits the JPEGs apart: each starts FF D8 and ends FF D9.
+  void _onData(List<int> c) {
+    _buf.add(c);
+    final all = _buf.takeBytes();
+    var start = 0;
+    for (var i = 0; i + 1 < all.length; i++) {
+      if (all[i] == 0xFF && all[i + 1] == 0xD9) {
+        onJpeg(Uint8List.sublistView(all, start, i + 2));
+        start = i + 2;
+        i++;
+      }
+    }
+    if (start < all.length) _buf.add(Uint8List.sublistView(all, start));
+  }
+
+  void stop() {
+    _stopped = true;
+    _timer?.cancel();
+    _p?.kill();
+    _p = null;
+    source.stop();
+  }
+}
+
 /// The filter graphs that make a 2560x720 picture from a source of each layout (the inputs' own, in file order).
 String layoutFilter(String layout) {
   const eye = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black';
@@ -255,6 +324,9 @@ class VideoProgram {
   bool _writing = false, _running = false;
 
   FrameSource _on = ColorFrames(0);
+
+  /// The source on air (once a take has gone on).
+  FrameSource get onAirSource => _on;
   FrameSource? _next;
 
   /// How [_next] goes on: 'cut', 'fade' (through black) or 'dissolve', over [_secs]; and the changeover under way.
