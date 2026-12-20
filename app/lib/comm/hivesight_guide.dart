@@ -327,6 +327,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   }
 
   void _say(String line) {
+    if (usesDartSender) debugPrint('sender: $line'); // the app's own log, for when the page can't be read
     output.add(line);
     if (output.length > 200) output.removeRange(0, output.length - 200);
   }
