@@ -858,7 +858,10 @@ class DartSender {
   /// A file the Guide named: anywhere if it's a trusted full path, otherwise in the media folder.
   File? _findMedia(Map<String, dynamic> spec) {
     final name = '${spec['file'] ?? ''}';
-    if (spec['trusted'] == true && File(name).existsSync()) return File(name);
+    // A file the Guide picked from anywhere has its full path (as media.resolve allows in the Python sender)
+    if ((spec['trusted'] == true || RegExp(r'^([a-zA-Z]:[\\/]|[\\/])').hasMatch(name)) && File(name).existsSync()) {
+      return File(name);
+    }
     if (config.mediaDir != null && !name.contains('..')) {
       final c = File('${config.mediaDir}${Platform.pathSeparator}$name');
       if (c.existsSync()) return c;
