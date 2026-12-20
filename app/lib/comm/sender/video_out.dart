@@ -89,7 +89,7 @@ class FfmpegFrames implements FrameSource {
       '-hide_banner', '-loglevel', 'error', '-nostdin',
       ...inputArgs,
       if (filter.isNotEmpty) ...['-filter_complex', filter],
-      '-an', '-r', '$progFps', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
+      '-an', '-r', '$progFps', '-pix_fmt', 'yuv420p', '-flush_packets', '1', '-f', 'rawvideo', 'pipe:1',
     ];
     final p = _p = await Process.start(ffmpeg, args);
     p.stdout.listen(_onData, onDone: () {
