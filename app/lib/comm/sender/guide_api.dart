@@ -210,6 +210,12 @@ abstract class ApiHost {
 
   /// Stops the ramps [label] (or a kind) began.
   void cancelRamps(String label);
+
+  /// Sets a setting as the Guide page would (the Vessels hear it).
+  void setState(String path, Object? value);
+
+  /// Sends a toy command (base64) to one Vessel, as the Guide page would.
+  void sendToys(String vesselId, String b64);
 }
 
 class CueError implements Exception {
@@ -260,6 +266,11 @@ class GuideApi {
   final Map<String, List<double>> _fails = {};
   final Queue<Map<String, dynamic>> log = Queue();
   final Map<int, _Pending> _pending = {};
+  final Map<String, _Conn> _conns = {}; // token id -> its client on a WebSocket
+  final Map<String, _Held> _held = {}; // token id -> a client that dropped
+  final Map<String, Map<String, String>> _toysLast = {}; // token id -> vessel id -> last toy command
+  final Map<(String, String), _Cancel> _toyRamps = {}; // (token id, vessel id) -> the resume ramp
+  static const _stopToys = 'QA=='; // others.h vibeStop (0x40)
   int _nextId = 1;
   Timer? _tick;
 
@@ -314,6 +325,13 @@ class GuideApi {
   Future<void> _stop() async {
     _tick?.cancel();
     _tick = null;
+    for (final c in _conns.values.toList()) {
+      c.bye = true;
+      unawaited(c.ws.close(4004, 'scripts are off'));
+    }
+    _conns.clear();
+    _held.clear();
+    _stopToyRamps();
     cancelAll(kind: 'api');
     host.cancelRamps('api');
     final s = _server;
@@ -324,13 +342,34 @@ class GuideApi {
 
   Future<void> stop() => _stop();
 
+  /// Once a second: tell each client the status, send away those whose token ran out, and drop their cues.
   void _ticker() {
-    // a token that ran out stops its waiting cues
     final live = {for (final r in tokens.tokens.values) 'api:${r['name']}'};
     for (final n in _pending.keys.toList()) {
       final o = _pending[n]!.origin;
       if (o.kind == 'api' && !live.contains(o.label)) cancel(n);
     }
+    for (final e in _conns.entries.toList()) {
+      final rec = tokens.tokens[e.key];
+      final exp = rec?['expires'];
+      if (rec == null || (exp is num && exp < _wallNow())) {
+        disconnect(e.key);
+        continue;
+      }
+      final msg = jsonEncode({'type': 'status', ...status(e.key)});
+      if (e.value.lastStatus != msg) {
+        e.value.lastStatus = msg;
+        _send(e.value, msg);
+      }
+    }
+  }
+
+  double _wallNow() => DateTime.now().millisecondsSinceEpoch / 1000;
+
+  void _send(_Conn c, String msg) {
+    try {
+      c.ws.add(msg);
+    } catch (_) {}
   }
 
   // ----- the dispatcher
@@ -534,6 +573,7 @@ class GuideApi {
       return {'ok': false, 'error': "${f['type']} failed", 'unknown': false};
     }
     _note(origin, f, true, '', t);
+    _tapToys(f, origin);
     return {'ok': true};
   }
 
@@ -571,6 +611,10 @@ class GuideApi {
 
   Future<void> revoke(String id) async {
     final rec = tokens.tokens[id];
+    await disconnect(id);
+    _held.remove(id);
+    _toysLast.remove(id);
+    _stopToyRamps(id);
     if (rec != null) {
       final label = 'api:${rec['name']}';
       cancelOrigin(label);
@@ -580,14 +624,163 @@ class GuideApi {
     host.changed();
   }
 
+  /// The Guide sends a client away: no fade, nothing to resume.
+  Future<void> disconnect(String id) async {
+    final c = _conns[id];
+    if (c == null) return;
+    c.bye = true;
+    final label = 'api:${c.name}';
+    unawaited(c.ws.close(4004, 'disconnected by the Guide'));
+    cancelOrigin(label);
+    host.cancelRamps(label);
+    _conns.remove(id);
+    host.changed();
+  }
+
+  /// A client of the token ran a cue: what it told the toys last, to give them back on resume.
+  void _tapToys(Map<String, dynamic> cue, CueOrigin origin) {
+    if (origin.kind != 'api' || cue['type'] != 'toys') return;
+    final rec = tokens.tokens.values.where((r) => r['name'] == origin.name).firstOrNull;
+    if (rec == null) return;
+    final id = '${rec['id']}';
+    final mine = _toysLast.putIfAbsent(id, () => {});
+    final to = '${cue['to'] ?? ''}';
+    final v = '${cue['v'] ?? ''}';
+    _stopToyRamp(id, to); // the script's own command takes over
+    List<int> bytes;
+    try {
+      bytes = base64.decode(v);
+    } catch (_) {
+      return;
+    }
+    // A Vibe stop (0x40) clears what the toys had; the box's own stop (0x50) leaves them. E-stim is never given back
+    // on resume: it only plays while its Guide keeps saying it, and nothing should start a person's box by itself
+    if (bytes.isNotEmpty && bytes[0] == 0x40) {
+      mine.remove(to);
+    } else if (bytes.isEmpty || !(bytes[0] >= 0x50 && bytes[0] <= 0x5F)) {
+      mine[to] = v;
+    }
+  }
+
+  // ----- drop and resume
+
+  /// A client that was driving has gone: fade out, stop its toys, keep what it had.
+  void _hold(_Conn c) {
+    final rec = tokens.tokens[c.tokenId];
+    if (rec == null || mode == 'off' || _held.containsKey(c.tokenId)) return;
+    final st = host.state;
+    final saved = {'fx.fade': (st['fx'] as Map)['fade'], 'mix.master': (st['mix'] as Map)['master']};
+    final toys = Map<String, String>.from(_toysLast[c.tokenId] ?? const {});
+    _stopToyRamps(c.tokenId);
+    final label = 'api:${c.name}';
+    cancelOrigin(label);
+    host.cancelRamps(label);
+    host.setState('fx.fade', 0.0);
+    host.setState('mix.master', 0.0);
+    for (final to in toys.keys) {
+      host.sendToys(to, _stopToys);
+      Timer(const Duration(milliseconds: 1500), () => host.sendToys(to, _stopToys));
+    }
+    _held[c.tokenId] = _Held(c.name, _wallNow(), saved, toys);
+    host.changed();
+  }
+
+  /// Fade back up and give the toys what they had.
+  Future<bool> resume(String id) async {
+    final h = _held.remove(id);
+    if (h == null) return false;
+    final rec = tokens.tokens[id];
+    for (final e in h.saved.entries) {
+      host.setState(e.key, e.value);
+    }
+    if (rec != null && (rec['scopes'] as List).contains('toys')) {
+      final fx = host.state['fx'];
+      final secs = math.max(((fx is Map ? fx['fade_s'] : null) as num?)?.toDouble() ?? 1.5, 0.5);
+      for (final e in h.toys.entries) {
+        _stopToyRamp(id, e.key);
+        final token = _Cancel();
+        _toyRamps[(id, e.key)] = token;
+        unawaited(_toyRamp(id, e.key, e.value, secs, token));
+      }
+    }
+    host.changed();
+    return true;
+  }
+
+  /// Leave it as it is: faded out, with nothing to resume.
+  void discard(String id) {
+    final ok = _held.remove(id) != null;
+    _stopToyRamps(id);
+    if (ok) {
+      _toysLast.remove(id);
+      host.changed();
+    }
+  }
+
+  // A resumed Vibe command comes back over the picture's fade rather than all at once: the sender sends it with every
+  // level scaled up from 0, a step only when a rounded level changes, never faster than _toyRampStepS. The command's
+  // other bytes (speed, pattern, a custom pattern's hash) stay as they were, so patterns are scaled the same way. What
+  // it can't read goes out whole at the end. The script's own toy command to that Vessel, a new drop, discard, revoke and
+  // Scripts off end it.
+  void _stopToyRamp(String id, String to) => _toyRamps.remove((id, to))?.stop = true;
+
+  void _stopToyRamps([String? id]) {
+    for (final k in _toyRamps.keys.toList()) {
+      if (id == null || k.$1 == id) _toyRamps.remove(k)!.stop = true;
+    }
+  }
+
+  /// A Vibe set command (base64) with its levels times [k], or null if it isn't one we can read.
+  static String? scaledVibe(String v, double k) {
+    List<int> raw;
+    try {
+      raw = base64.decode(v);
+    } catch (_) {
+      return null;
+    }
+    final b = List<int>.of(raw);
+    if (b.length < 2 || b[0] != 0x41) return null;
+    var n = 0;
+    for (var m = b[1] & 0x3F; m != 0; m >>= 1) {
+      n += m & 1;
+    }
+    if (b.length < 2 + n + 3) return null;
+    for (var i = 2; i < 2 + n; i++) {
+      b[i] = math.min(b[i], (b[i] * k + 0.5).floor());
+    }
+    return base64.encode(b);
+  }
+
+  Future<void> _toyRamp(String id, String to, String v, double secs, _Cancel token) async {
+    try {
+      if (scaledVibe(v, 1.0) != null) {
+        final w = Stopwatch()..start();
+        String? last;
+        while (!token.stop) {
+          final k = math.min(1.0, w.elapsedMicroseconds / 1e6 / secs);
+          final step = scaledVibe(v, k);
+          if (step != last && k < 1.0) {
+            host.sendToys(to, step!);
+            last = step;
+          }
+          if (k >= 1.0) break;
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+      }
+      if (!token.stop) host.sendToys(to, v);
+    } finally {
+      if (_toyRamps[(id, to)] == token) _toyRamps.remove((id, to));
+    }
+  }
+
   // ----- status
 
-  Map<String, dynamic> status() => {
+  Map<String, dynamic> status([String? tokenId]) => {
     'clock': double.parse(clock().toStringAsFixed(2)),
     'session': host.sessionOn,
     'vessels': host.vessels,
     'on_air': host.onAir,
-    'held': null,
+    'held': tokenId != null && _held[tokenId] != null ? {'since': _held[tokenId]!.since} : null,
   };
 
   Map<String, dynamic> describe() => {
@@ -608,13 +801,115 @@ class GuideApi {
     'default_scopes': apiDefaultScopes,
     'limits': apiLimits,
     'tokens': tokens.listing(),
-    'clients': const [],
-    'held': const [],
+    'clients': [
+      for (final c in _conns.values)
+        {
+          'id': c.tokenId,
+          'name': c.name,
+          'addr': c.addr,
+          'since': c.since,
+          'cues': c.cues,
+          'last': c.lastType,
+          'last_t': c.lastT,
+          'rate': c.times.where((t) => _now() - t < 1.0).length,
+        },
+    ],
+    'held': [
+      for (final e in _held.entries) {'id': e.key, 'name': e.value.name, 'since': e.value.since},
+    ],
     'log': [
       for (final e in log.toList().reversed.take(60).toList().reversed)
         if ('${e['origin']}'.startsWith('api')) e,
     ],
   };
+
+  /// Who a token's cues are from.
+  CueOrigin originOf(Map<String, dynamic> rec) =>
+      CueOrigin('api', '${rec['name']}', {for (final s in rec['scopes'] as List) '$s'});
+
+  // ----- WebSocket
+
+  Future<void> _ws(HttpRequest r, Map<String, dynamic> rec, String addr) async {
+    if (!WebSocketTransformer.isUpgradeRequest(r)) {
+      return _json(r, 400, {'ok': false, 'error': 'this address is a WebSocket'});
+    }
+    final ws = await WebSocketTransformer.upgrade(r, compression: CompressionOptions.compressionOff);
+    ws.pingInterval = const Duration(seconds: 5);
+    final id = '${rec['id']}';
+    final old = _conns[id];
+    if (old != null) {
+      // the same client coming back before its old connection has timed out
+      old.bye = true;
+      unawaited(old.ws.close(4003, 'replaced by a new connection'));
+    }
+    final conn = _Conn(id, '${rec['name']}', addr, ws, _wallNow());
+    _conns[id] = conn;
+    _send(
+      conn,
+      jsonEncode({
+        'type': 'hello',
+        'name': rec['name'],
+        'scopes': rec['scopes'],
+        'limits': apiLimits,
+        ...status(id),
+      }),
+    );
+    final held = _held[id];
+    if (held != null) _send(conn, jsonEncode({'type': 'held', 'since': held.since, 'can_resume': true}));
+    host.changed();
+    ws.listen(
+      (m) {
+        if (m is String) unawaited(_wsMessage(conn, rec, m));
+      },
+      onDone: () {
+        if (_conns[id] == conn) {
+          _conns.remove(id);
+          if (!conn.bye && conn.acted) {
+            _hold(conn);
+          } else {
+            host.changed();
+          }
+        }
+      },
+      onError: (_) {},
+    );
+  }
+
+  Future<void> _wsMessage(_Conn conn, Map<String, dynamic> rec, String data) async {
+    if (data.length > apiLimits['max_body']!) {
+      unawaited(conn.ws.close(1009, 'too big'));
+      return;
+    }
+    Map<String, dynamic> msg;
+    try {
+      final j = jsonDecode(data);
+      if (j is! Map) throw const FormatException();
+      msg = Map<String, dynamic>.from(j);
+    } catch (_) {
+      _send(conn, jsonEncode({'type': 'result', 'ok': false, 'error': 'not a JSON object'}));
+      return;
+    }
+    final ref = msg.remove('ref');
+    final kind = msg['type'];
+    void reply(Map<String, dynamic> kw) => _send(conn, jsonEncode({'type': 'result', 'ref': ref, ...kw}));
+    final id = '${rec['id']}';
+    switch (kind) {
+      case 'bye':
+        conn.bye = true;
+        unawaited(conn.ws.close());
+      case 'resume':
+        final ok = await resume(id);
+        reply({'ok': ok, if (!ok) 'error': 'nothing to resume'});
+      case 'describe':
+        _send(conn, jsonEncode({'type': 'describe', 'ref': ref, ...describe()}));
+      case 'state':
+        _send(conn, jsonEncode({'type': 'state', 'ref': ref, 'state': host.state, ...status(id)}));
+      case 'ping':
+        _send(conn, jsonEncode({'type': 'pong', 'ref': ref}));
+      default:
+        reply(await cueFor(msg, rec, conn));
+    }
+  }
 
   // ----- HTTP
 
@@ -658,14 +953,14 @@ class GuideApi {
     final path = r.uri.path;
     if (r.method == 'GET' && path == '/api/describe') return _json(r, 200, describe());
     if (r.method == 'GET' && path == '/api/state') {
-      return _json(r, 200, {'state': host.state, 'status': status()});
+      return _json(r, 200, {'state': host.state, 'status': status('${rec['id']}')});
     }
     if (r.method == 'POST' && path == '/api/cue') return _postCue(r, rec);
     if (path == '/api/preview') {
       if (!(rec['scopes'] as List).contains('preview')) return _json(r, 403, {'ok': false, 'error': 'this client may not use preview'});
       return _json(r, 501, {'ok': false, 'error': "the sender here can't show a preview yet"});
     }
-    if (path == '/api/ws') return _json(r, 501, {'ok': false, 'error': "the sender here has no WebSocket yet: use POST /api/cue"});
+    if (path == '/api/ws') return _ws(r, rec, addr);
     return _json(r, 404, {'ok': false, 'error': 'no such address'});
   }
 
@@ -687,19 +982,61 @@ class GuideApi {
     if (!cues.every((c) => c is Map) || cues.length > 500) {
       return _json(r, 400, {'ok': false, 'error': 'send a cue, or {"cues": [up to 500]}'});
     }
-    final origin = CueOrigin('api', '${rec['name']}', {for (final s in rec['scopes'] as List) '$s'});
     final results = <Map<String, dynamic>>[];
     for (final c in cues) {
-      final cue = Map<String, dynamic>.from(c as Map);
-      if ((cue.containsKey('at') || cue.containsKey('in')) && pendingCount(origin.label) >= apiLimits['pending_per_client']!) {
-        results.add({'ok': false, 'error': 'too many cues are waiting', 'unknown': false});
-      } else {
-        results.add(await apply(cue, origin));
-      }
+      results.add(await cueFor(Map<String, dynamic>.from(c as Map), rec));
     }
     final allOk = results.every((x) => x['ok'] == true);
     return _json(r, allOk ? 200 : 422, many ? {'results': results} : results.first);
   }
+}
+
+/// Runs one cue as the token's client. A cue from a client with a held session discards it.
+extension _CueFor on GuideApi {
+  Future<Map<String, dynamic>> cueFor(Map<String, dynamic> cue, Map<String, dynamic> rec, [_Conn? conn]) async {
+    final origin = originOf(rec);
+    if ((cue.containsKey('at') || cue.containsKey('in')) && pendingCount(origin.label) >= apiLimits['pending_per_client']!) {
+      return {'ok': false, 'error': 'too many cues are waiting', 'unknown': false};
+    }
+    final res = await apply(cue, origin);
+    if (res['ok'] == true) {
+      if (conn != null) {
+        conn.acted = true;
+        conn.cues++;
+        conn.lastType = '${cue['type']}';
+        conn.lastT = _wallNow();
+        conn.times.add(_now());
+        if (conn.times.length > 200) conn.times.removeAt(0);
+      }
+      if (_held.remove('${rec['id']}') != null) host.changed();
+    }
+    return res;
+  }
+}
+
+class _Conn {
+  _Conn(this.tokenId, this.name, this.addr, this.ws, this.since);
+  final String tokenId, name, addr;
+  final WebSocket ws;
+  final double since;
+  int cues = 0;
+  String lastType = '', lastStatus = '';
+  double lastT = 0;
+  bool acted = false; // it has run a cue: dropping then leaves the session faded out
+  bool bye = false; // it left on purpose, or the Guide sent it away
+  final List<double> times = [];
+}
+
+class _Held {
+  _Held(this.name, this.since, this.saved, this.toys);
+  final String name;
+  final double since;
+  final Map<String, Object?> saved;
+  final Map<String, String> toys;
+}
+
+class _Cancel {
+  bool stop = false;
 }
 
 class _Pending {

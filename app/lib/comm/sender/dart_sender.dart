@@ -439,7 +439,7 @@ class DartSender {
     'words_clear': (m) => _cmdWordsClear(m),
     'toys': (m) => _cmdToys(m),
     'session': (m) => _cmdSession(m),
-    'session_end': (m) => endSession(),
+    'session_end': (m) => unawaited(endSession()),
     'cue': (m) => _cmdCue(m),
     'next': (_) => unawaited(_takeNext()),
     'queue_add': (m) => _cmdQueueAdd(m),
@@ -476,9 +476,9 @@ class DartSender {
     'api_mode': (m) => unawaited(api.setMode('${m['mode']}')),
     'api_token_create': (m) => _cmdApiTokenCreate(m),
     'api_token_revoke': (m) => unawaited(api.revoke('${m['id']}')),
-    'api_disconnect': (m) {}, // nothing is connected: no WebSocket here yet
-    'api_resume': (m) {},
-    'api_discard': (m) {},
+    'api_disconnect': (m) => unawaited(api.disconnect('${m['id']}')),
+    'api_resume': (m) => unawaited(api.resume('${m['id']}')),
+    'api_discard': (m) => api.discard('${m['id']}'),
   };
 
   // ----- The Guide API -----
@@ -706,6 +706,7 @@ class DartSender {
 
   /// No session any more: every Vessel is dropped, and can't come back with that invitation.
   Future<void> endSession() async {
+    if (_recording.recorder.on) await _recording.finish(); // the recording is kept for the Guide to save
     if (_sessionToken != null) _log('session ended');
     _sessionToken = null;
     _sessionExpires = 0;
@@ -1518,4 +1519,12 @@ class _ApiHost implements ApiHost {
   void changed() => s._broadcast(s._summary(), roles: {'guide'});
   @override
   void cancelRamps(String label) => s._cancelRampsOf(label);
+  @override
+  void setState(String path, Object? value) {
+    s._stopRamp(path);
+    s._handleSet(path, value);
+  }
+
+  @override
+  void sendToys(String vesselId, String b64) => s._cmdToys({'to': vesselId, 'v': b64});
 }
