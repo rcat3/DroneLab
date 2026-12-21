@@ -30,7 +30,6 @@ import 'media_mixer.dart';
 import 'media_player.dart';
 import 'music_player.dart';
 import 'stereo_calibration.dart';
-import 'still_layout.dart';
 import 'video_out.dart';
 import 'voice_out.dart';
 import 'recording_session.dart';
@@ -49,6 +48,7 @@ class SenderConfig {
   final String? musicDir; // the same, for music (null: the user's Music folder)
   final CameraSetup camera;
   final String? calibrationDir; // where cameras' calibration files are
+  final bool program360; // a 360 session: one equirectangular picture, not two eyes side by side
   const SenderConfig(
       {this.audio = true,
       this.mic = '',
@@ -58,7 +58,8 @@ class SenderConfig {
       this.mediaDir,
       this.musicDir,
       this.camera = const CameraSetup(),
-      this.calibrationDir});
+      this.calibrationDir,
+      this.program360 = false});
 
   SenderConfig copyWith({String? mic, CameraSetup? camera, String? musicDir, String? mediaDir}) => SenderConfig(
       audio: audio,
@@ -69,7 +70,8 @@ class SenderConfig {
       mediaDir: mediaDir ?? this.mediaDir,
       musicDir: musicDir ?? this.musicDir,
       camera: camera ?? this.camera,
-      calibrationDir: calibrationDir);
+      calibrationDir: calibrationDir,
+      program360: program360);
 }
 
 class _Client {
@@ -151,6 +153,10 @@ class DartSender {
       _sessionToken = session.token;
       _sessionExpires = session.expires.millisecondsSinceEpoch / 1000;
     }
+    // The picture's size is set before anything is made (a 360 session's is 3840x1920 and its default bitrate 20000)
+    configureProgram(is360: config.program360);
+    if (config.program360 && (state['video'] as Map)['bitrate_kbps'] == 8000) (state['video'] as Map)['bitrate_kbps'] = 20000;
+    _setStreamState(null);
     await _loadScenes();
     final ctx = SecurityContext()
       ..useCertificateChainBytes(certPem)
@@ -616,7 +622,7 @@ class DartSender {
   /// The pictures that are on air, cued or being looked at are drawn again with the image settings.
   void _placeImages() {
     final im = state['image'] as Map;
-    final layout = stillLayout('${im['layout']}');
+    final layout = '${im['layout']}';
     for (final src in [_program?.onAirSource, _program?.nextSource, _preview?.source]) {
       if (src is ImageFrames && src.placed) {
         src.place(layout, (im['zoom'] as num).toDouble(), (im['x'] as num).toDouble(), (im['y'] as num).toDouble(), '${im['fit']}');
@@ -890,6 +896,7 @@ class DartSender {
     p.onChange = () => _broadcast(_summary(), roles: {'guide'});
     p.onNoPicture = (src) => _notifyGuides("No picture from ${_transitionTo?['kind'] == 'camera' ? 'the camera' : 'the source'}: staying on what's on");
     await p.start();
+    (state['stream'] as Map)['encoder'] = p.encoderName;
     if (p.problem.isNotEmpty) {
       _videoProblem = p.problem;
       _notifyGuides(p.problem);
@@ -1032,6 +1039,49 @@ class DartSender {
     'katmark': ('KatMark', 'katmark.mp4'),
   };
 
+  /// How the program's frame is packed (stream.layout, which the Vessels read): 'sbs' the two eyes side by side; in a
+  /// 360 session 'eq' for a 360 picture filling the frame, else 'psbs', the eyes along its top.
+  String _packing(FrameSource? src) {
+    if (!program360) return 'sbs';
+    final layout = src is ImageFrames ? src.layout : (src is MediaFileFrames ? src.layout : '');
+    return layout.startsWith('eq') ? 'eq' : 'psbs';
+  }
+
+  String _packNow = '';
+  int _streamGen = 0;
+
+  /// The state's `stream`, which the Vessels are told: the packing, the size, what is on.
+  void _setStreamState(FrameSource? src, [Map<String, dynamic>? spec, String? pack]) {
+    final kind = spec == null ? 'black' : '${spec['kind']}';
+    final what = spec == null || kind == 'black' ? 'black' : (kind == 'camera' ? 'camera' : '$kind: ${spec['file'] ?? spec['id'] ?? ''}');
+    _packNow = pack ?? _packing(src);
+    state['stream'] = {
+      'layout': _packNow,
+      'width': progW,
+      'height': progH,
+      'fps': progFps,
+      'encoder': _program?.encoderName ?? '',
+      'source': what,
+    };
+  }
+
+  /// Tells the Vessels what is on and how it is packed: at once, or [delayMs] on (halfway through a fade, when the
+  /// frame is black) if the packing is changing.
+  void _announceStream(FrameSource src, Map<String, dynamic> spec, String pack, int delayMs) {
+    final gen = ++_streamGen;
+    void now() {
+      if (gen != _streamGen) return;
+      _setStreamState(src, spec, pack);
+      _broadcast({'type': 'state', 'state': state});
+    }
+
+    if (pack == _packNow || delayMs <= 0) {
+      now();
+    } else {
+      Timer(Duration(milliseconds: delayMs), now);
+    }
+  }
+
   /// The source being made (a camera or file opening), and the one last taken, for the Guide's transition status.
   Map<String, dynamic>? _making, _transitionTo;
 
@@ -1076,10 +1126,17 @@ class DartSender {
       return;
     }
     final sw = state['switch'];
-    final effect = cut || sw is! Map ? 'cut' : '${sw['effect']}';
-    final secs = cut || sw is! Map ? 0.0 : (sw['secs'] as num?)?.toDouble() ?? 0.0;
+    var effect = cut || sw is! Map ? 'cut' : '${sw['effect']}';
+    var secs = cut || sw is! Map ? 0.0 : (sw['secs'] as num?)?.toDouble() ?? 0.0;
+    // A 360 session's frame is packed another way for a 360 picture: the change goes through black, never mixed
+    final pack = _packing(src);
+    if (program360 && _onAir != null && pack != _packNow) {
+      effect = 'fade';
+      secs = math.max(secs, 0.6);
+    }
     _transitionTo = spec;
     await p.take(src, effect: effect, secs: secs);
+    _announceStream(src, spec, pack, effect == 'cut' || _onAir == null ? 0 : (secs * 500).round());
     if (gen == _takeGen) _making = null;
     _playOn(src);
     _log('on air: ${jsonEncode(spec)}');
@@ -1196,7 +1253,9 @@ class DartSender {
     // As the Python sender does without a 360 picture: auto is the same picture in both eyes, the 360 layouts are
     // read as their flat kin; the zoom, position and fit are the image settings'
     final im = state['image'] as Map;
-    return ImageFrames(_ffmpeg, f.path, stillLayout('${im['layout']}'),
+    final want = '${im['layout']}';
+    if (want.startsWith('eq') && !program360) _broadcast({'type': 'offer_360', 'file': '${spec['file']}'}, roles: {'guide'});
+    final src = ImageFrames(_ffmpeg, f.path, want,
         placed: true,
         zoom: (im['zoom'] as num).toDouble(),
         x: (im['x'] as num).toDouble(),
@@ -1204,6 +1263,8 @@ class DartSender {
         fit: '${im['fit']}', onError: (why) {
       _sourceError("Can't show ${spec['file']}: $why");
     });
+    await src.probe();
+    return src;
   }
 
   Future<FrameSource?> _fileSource(Map<String, dynamic> spec, {bool preview = false}) async {
@@ -1227,7 +1288,18 @@ class DartSender {
     }
     final media = state['media'] as Map;
     var layout = '${media['layout']}';
-    if (!const {'mono', 'sbs', 'tb'}.contains(layout)) layout = guessLayout(name, w, h);
+    if (!mediaLayouts.contains(layout)) layout = guessLayout(name, w, h);
+    if (!preview) {
+      final note = shapeNote(layout, w, h);
+      if (note != null) _notifyGuides('$name: $note');
+    }
+    if (layout.startsWith('eq') && !program360) {
+      // No 360 session: the Guide may offer one, and meanwhile it plays flat
+      if (!preview) _broadcast({'type': 'offer_360', 'file': name}, roles: {'guide'});
+      layout = flatKin(layout);
+    } else if (!preview && const {'eqtb', 'eqsbs', 'eq180tb', 'eq180sbs'}.contains(layout)) {
+      _notifyGuides('$name is a stereo 360/180 video: a live session shows one eye of it, for now');
+    }
     final start = spec['start'] is num ? (spec['start'] as num).toDouble() : 0.0;
     // At the end: loop, hold the last picture (the default), go on to the next queued, or back to the camera
     final atEnd = '${media['at_end']}';

@@ -703,6 +703,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
             mediaDir: options.mediaDir.isEmpty ? null : options.mediaDir,
             musicDir: options.musicDir.isEmpty ? null : options.musicDir,
             calibrationDir: Platform.environment['HIVESIGHT_CAMERA_CALIBRATION'] ?? '${dir.path}/camera-calibration',
+            program360: options.program360,
             camera: CameraSetup(
                 device: options.camera,
                 format: options.format,

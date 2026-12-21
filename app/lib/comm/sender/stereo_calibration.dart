@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'video_out.dart' show eyeW, eyeH, programPad;
+
 /// Lines up the two eyes of a stereo camera that isn't quite lined up (the port of
 /// tools/hivesight-sender/stereo_calibration.py: the same files, the same windows).
 ///
@@ -80,7 +82,7 @@ class StereoCalibration {
 
   /// The filter graph from the camera's frame to the program picture, each eye cut at its window.
   static String filter(List<List<int>> win) {
-    String eye(List<int> r) => 'crop=${r[2]}:${r[3]}:${r[0]}:${r[1]},scale=1280:720';
-    return '[0:v]split[a][b];[a]${eye(win[0])}[l];[b]${eye(win[1])}[r];[l][r]hstack,format=yuv420p';
+    String eye(List<int> r) => 'crop=${r[2]}:${r[3]}:${r[0]}:${r[1]},scale=$eyeW:$eyeH';
+    return '[0:v]split[a][b];[a]${eye(win[0])}[l];[b]${eye(win[1])}[r];[l][r]hstack${programPad()},format=yuv420p';
   }
 }

@@ -570,13 +570,7 @@ class ImageSource(Source):
     def _render(self):
         if PROGRAM_360 and self.layout.startswith("eq"):
             # a 360 picture fills the frame (a stereo pair gives its left eye: the frame has room for one)
-            x, y, w, h = stills.eye_regions(self.layout, self.im.width, self.im.height)[0]
-            if self.layout.startswith("eq180"):      # the middle half of the frame: the front half of the sphere
-                part = np.asarray(self.im.crop((x, y, x + w, y + h)).resize((W // 2, H), Image.LANCZOS))
-                rgb = np.zeros((H, W, 3), np.uint8)
-                rgb[:, W // 4:W // 4 + W // 2] = part
-            else:
-                rgb = np.asarray(self.im.crop((x, y, x + w, y + h)).resize((W, H), Image.LANCZOS))
+            rgb = stills.render_eq(self.im, self.layout, W, H)
         else:
             rgb = stills.render_program(self.im, self.layout, EYE_W, EYE_H, self.zoom, self.x, self.y, self.fit)
         if rgb.shape[0] < H:        # a 360 session's frame is taller than the eyes: black below them

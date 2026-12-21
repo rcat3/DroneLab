@@ -19,8 +19,29 @@ import 'h264_rtp.dart';
 import 'still_layout.dart';
 import 'video_mix.dart';
 
-const progW = 2560, progH = 720, progFps = 30;
-const frameBytes = progW * progH * 3 ~/ 2;
+const progFps = 30;
+
+/// The program's size: two 1280x720 eyes side by side, or in a 360 session one 2:1 picture (3840x1920) with the
+/// eyes, as big as they go, along its top (switcher.configure_program). Set once, before anything is made.
+int progW = 2560, progH = 720, eyeW = 1280, eyeH = 720;
+bool program360 = false;
+int get frameBytes => progW * progH * 3 ~/ 2;
+
+/// Makes the program a 360 session's picture of [w] x [h] (2:1, multiples of 4), or the usual two eyes.
+void configureProgram({bool is360 = false, int w = 3840, int h = 1920}) {
+  program360 = is360;
+  if (is360) {
+    progW = w;
+    progH = h;
+    eyeW = w ~/ 2;
+    eyeH = eyeW * 9 ~/ 16 ~/ 2 * 2;
+  } else {
+    progW = 2560;
+    progH = 720;
+    eyeW = 1280;
+    eyeH = 720;
+  }
+}
 
 /// Something that makes frames.
 abstract class FrameSource {
@@ -84,7 +105,9 @@ class FfmpegFrames implements FrameSource {
   final void Function(String why)? onError;
 
   Process? _p;
-  Uint8List _fill = Uint8List(frameBytes), _ready = Uint8List(frameBytes);
+  // The size the program had when this was made (a restart into or out of a 360 session changes it)
+  final int _size = frameBytes;
+  late Uint8List _fill = Uint8List(_size), _ready = Uint8List(_size);
   int _filled = 0, _gen = 0;
   bool _have = false, _stopped = false;
   final StringBuffer _err = StringBuffer();
@@ -115,13 +138,14 @@ class FfmpegFrames implements FrameSource {
   }
 
   void _onData(List<int> c) {
+    if (_stopped) return;
     var o = 0;
     while (o < c.length) {
-      final n = min(c.length - o, frameBytes - _filled);
+      final n = min(c.length - o, _size - _filled);
       _fill.setRange(_filled, _filled + n, c, o);
       _filled += n;
       o += n;
-      if (_filled == frameBytes) {
+      if (_filled == _size) {
         final t = _ready;
         _ready = _fill;
         _fill = t;
@@ -147,7 +171,7 @@ class FfmpegFrames implements FrameSource {
 /// and fit, and [place] makes the frame again when they change: one ffmpeg at a time, the newest settings last, the
 /// old frame on air until the new one is there.
 class ImageFrames implements FrameSource {
-  ImageFrames(this.ffmpeg, this.path, this.layout,
+  ImageFrames(this.ffmpeg, this.path, this._want,
       {this.onError, this.at = 0, this.placed = false, this.zoom = 1, this.x = 0, this.y = 0, this.fit = 'fit'});
 
   /// For a video: the second whose picture it is.
@@ -155,11 +179,17 @@ class ImageFrames implements FrameSource {
 
   final String ffmpeg;
   final String path;
-  String layout;
+
+  /// The layout as asked for (a setting, or for a video's still its own); [layout] is what it comes to.
+  String _want;
   final bool placed;
   double zoom, x, y;
   String fit;
   final void Function(String why)? onError;
+
+  /// How it is drawn: for a placed picture the setting resolved by the picture's shape (auto, and the 360 layouts
+  /// where there is no 360 session); for a video's still the layout it was given.
+  String get layout => placed ? stillLayoutFor(_want, _w, _h, is360: program360) : _want;
 
   Uint8List? _frame;
   Process? _p;
@@ -178,7 +208,7 @@ class ImageFrames implements FrameSource {
   @override
   Future<void> start() async {
     if (placed) {
-      await _probe();
+      await probe();
       if (_stopped) return;
       if (_w == 0) {
         onError?.call("can't read the picture");
@@ -192,8 +222,8 @@ class ImageFrames implements FrameSource {
   /// The picture is drawn again with these settings (as the Python switcher's place does when they changed).
   void place(String layout, double zoom, double x, double y, String fit) {
     if (!placed || _stopped) return;
-    if (layout == this.layout && zoom == this.zoom && x == this.x && y == this.y && fit == this.fit) return;
-    this.layout = layout;
+    if (layout == _want && zoom == this.zoom && x == this.x && y == this.y && fit == this.fit) return;
+    _want = layout;
     this.zoom = zoom;
     this.x = x;
     this.y = y;
@@ -206,7 +236,9 @@ class ImageFrames implements FrameSource {
     }
   }
 
-  Future<void> _probe() async {
+  /// Finds out the picture's size (once), so what its layout comes to is known before it is started.
+  Future<void> probe() async {
+    if (_w > 0) return;
     try {
       final r = await Process.run(mediaTool('ffprobe'),
           ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path]);
@@ -235,7 +267,15 @@ class ImageFrames implements FrameSource {
   }
 
   Future<Uint8List?> _decode() async {
-    final filter = placed ? stillFilter(layout, _w, _h, zoom: zoom, x: x, y: y, fit: fit) : layoutFilter(layout);
+    final String filter;
+    if (!placed) {
+      filter = layoutFilter(_want);
+    } else if (program360 && layout.startsWith('eq')) {
+      filter = stillEqFilter(layout, _w, _h, progW, progH);
+    } else {
+      filter = stillFilter(layout, _w, _h,
+          eyeW: eyeW, eyeH: eyeH, frameW: progW, frameH: progH, zoom: zoom, x: x, y: y, fit: fit);
+    }
     final p = await Process.start(ffmpeg, [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
       if (at > 0) ...['-ss', at.toStringAsFixed(3)],
@@ -290,7 +330,7 @@ class SourcePreview {
     final p = _p = await Process.start(ffmpeg, [
       '-hide_banner', '-loglevel', 'error',
       '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '5', '-i', 'pipe:0',
-      '-vf', 'scale=640:180,format=yuvj420p', '-q:v', '6', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
+      '-vf', 'scale=640:${640 * progH ~/ progW ~/ 2 * 2},format=yuvj420p', '-q:v', '6', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
     ]);
     // Stopped while it was starting (the next look came before this one was running): it must not go on
     if (_stopped) {
@@ -346,33 +386,90 @@ class SourcePreview {
   }
 }
 
-/// The filter graphs that make a 2560x720 picture from a source of each layout (the inputs' own, in file order).
+/// The filter graphs that make the program picture from a source of each layout (the inputs' own, in file order):
+/// mono (the same in both eyes), sbs and tb (full-size pairs), hsbs and htb (half-size pairs, stretched back). In a
+/// 360 session the eyes go along the top of the taller frame and the equirectangular layouts (eq, eqtb, eqsbs, eq180,
+/// eq180tb, eq180sbs) fill it: one eye of a stereo pair, a 180 one in the middle half.
 String layoutFilter(String layout) {
-  const eye = 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black';
+  final w2 = eyeW * 2;
+  if (program360 && layout.startsWith('eq')) {
+    final crop = layout.endsWith('tb') ? 'crop=iw:ih/2:0:0,' : (layout.endsWith('sbs') ? 'crop=iw/2:ih:0:0,' : '');
+    final fw = layout.startsWith('eq180') ? progW ~/ 2 : progW;
+    final pad = fw == progW ? '' : ',pad=$progW:$progH:${(progW - fw) ~/ 2}:0:black';
+    return '[0:v]${crop}scale=$fw:$progH:force_original_aspect_ratio=decrease,'
+        'pad=$fw:$progH:(ow-iw)/2:(oh-ih)/2:black$pad,format=yuv420p';
+  }
+  final eye = 'scale=$eyeW:$eyeH:force_original_aspect_ratio=decrease,pad=$eyeW:$eyeH:(ow-iw)/2:(oh-ih)/2:black';
+  final tail = '${programPad()},format=yuv420p';
   switch (layout) {
     case 'sbs':
-      return '[0:v]scale=2560:720:force_original_aspect_ratio=decrease,pad=2560:720:(ow-iw)/2:(oh-ih)/2:black,format=yuv420p';
+      return '[0:v]scale=$w2:$eyeH:force_original_aspect_ratio=decrease,pad=$w2:$eyeH:(ow-iw)/2:(oh-ih)/2:black$tail';
+    case 'hsbs':
+      return '[0:v]scale=$w2:$eyeH$tail';
     case 'tb':
-      return '[0:v]split[t][b];[t]crop=iw:ih/2:0:0,$eye[l];[b]crop=iw:ih/2:0:ih/2,$eye[r];[l][r]hstack,format=yuv420p';
+      return '[0:v]split[t][b];[t]crop=iw:ih/2:0:0,$eye[l];[b]crop=iw:ih/2:0:ih/2,$eye[r];[l][r]hstack$tail';
+    case 'htb':
+      return '[0:v]split[t][b];[t]crop=iw:ih/2:0:0,scale=$eyeW:$eyeH[l];[b]crop=iw:ih/2:0:ih/2,scale=$eyeW:$eyeH[r];[l][r]hstack$tail';
     default: // mono: the same picture to both eyes
-      return '[0:v]$eye,split[a][b];[a][b]hstack,format=yuv420p';
+      return '[0:v]$eye,split[a][b];[a][b]hstack$tail';
   }
 }
 
+/// What goes after the two eyes to make the program frame: nothing, or in a 360 session black below them.
+String programPad() => program360 ? ',pad=$progW:$progH:0:0:black' : '';
+
+/// The layouts a file or picture can be laid out in (media.LAYOUTS).
+const mediaLayouts = ['mono', 'sbs', 'hsbs', 'tb', 'htb', 'eq', 'eqtb', 'eqsbs', 'eq180', 'eq180tb', 'eq180sbs'];
+
 /// A guess at how a video of this shape and name is laid out, as media.guess_layout does.
 String guessLayout(String name, int w, int h) {
-  final n = name.toLowerCase();
-  if (RegExp(r'(^|[\W_])(sbs|lr|3dh)([\W_]|$)').hasMatch(n)) return 'sbs';
-  if (RegExp(r'(^|[\W_])(tb|ou|3dv)([\W_]|$)').hasMatch(n)) return 'tb';
-  if (h > 0 && w / h >= 3.0) return 'sbs';
+  final n = name.toLowerCase().replaceAll('_', '-').replaceAll('.', '-').replaceAll(' ', '-');
+  final tags = n.split('-').toSet();
+  final aspect = h > 0 ? w / h : 1.0;
+  bool any(List<String> t) => t.any(tags.contains);
+  if (any(['hsbs', 'halfsbs', 'h-sbs']) || n.contains('half-sbs')) return 'hsbs';
+  if (any(['htb', 'hou', 'halfou', 'halftb']) || n.contains('half-ou') || n.contains('half-tb')) return 'htb';
+  if (any(['sbs', 'lr', '3d', 'sidebyside']) || n.contains('side-by-side')) return aspect >= 2.5 ? 'sbs' : 'hsbs';
+  if (any(['tb', 'ou', 'overunder', 'topbottom']) || n.contains('over-under') || n.contains('top-bottom')) {
+    return aspect < 1.2 ? 'tb' : 'htb';
+  }
+  if (aspect >= 3.0) return 'sbs'; // two 16:9 eyes next to each other
+  if (aspect <= 0.95) return 'tb'; // two 16:9 eyes stacked
+  if (aspect >= 1.95 && aspect <= 2.05) return 'eq'; // exactly 2:1: a 360 picture, which no flat video is
+  if (aspect > 0.95 && aspect < 1.05) return 'eqtb'; // square: two 2:1 equirectangular eyes, one above the other
   return 'mono';
 }
 
+/// Why a 360 (or 180) layout looks wrong for a picture of this shape, or null (media.shape_note).
+String? shapeNote(String layout, int w, int h) {
+  if (h == 0 || !layout.startsWith('eq')) return null;
+  final (ratio, shape, need) = switch (layout) {
+    'eq' => (2.0, '2:1', 'a stereo pair is square (Stereo 360°, top / bottom) or 4:1 (side by side)'),
+    'eqtb' => (1.0, 'square', 'a mono 360 picture is 2:1 (360°)'),
+    'eqsbs' => (4.0, '4:1', 'a mono 360 picture is 2:1 (360°), a stacked pair is square (top / bottom)'),
+    'eq180' => (1.0, 'square', 'a mono 180 picture is square, a side-by-side pair 2:1'),
+    'eq180tb' => (0.5, '1:2', 'a stacked pair of 180 pictures is 1:2 (tall), a mono one is square'),
+    _ => (2.0, '2:1', 'a side-by-side pair of 180 pictures is 2:1, a mono one is square'),
+  };
+  if ((w / h / ratio - 1).abs() < 0.1) return null;
+  return "${w}x$h isn't $shape, which this 360 layout needs: $need";
+}
+
+/// What a 360 layout is read as where there is no 360 session (a flat picture, one eye of a pair).
+String flatKin(String layout) => switch (layout) {
+      'eqtb' || 'eq180tb' => 'tb',
+      'eqsbs' || 'eq180sbs' => 'sbs',
+      _ => 'mono',
+    };
+
 /// The test pattern, in both eyes.
-FfmpegFrames testPattern(String ffmpeg, {void Function(String)? onError}) => FfmpegFrames(
-    ffmpeg, ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=$progFps'],
-    '[0:v]split[a][b];[a][b]hstack,format=yuv420p',
-    onError: onError);
+FfmpegFrames testPattern(String ffmpeg, {void Function(String)? onError}) => program360
+    // One picture fills a 360 session's frame
+    ? FfmpegFrames(ffmpeg, ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=${progW}x$progH:rate=$progFps'], '',
+        onError: onError)
+    : FfmpegFrames(ffmpeg, ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=${eyeW}x$eyeH:rate=$progFps'],
+        '[0:v]split[a][b];[a][b]hstack,format=yuv420p',
+        onError: onError);
 
 /// H.264 encoders to try, best first; the arguments follow `-c:v`.
 class EncoderChoice {
