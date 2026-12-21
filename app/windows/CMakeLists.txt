@@ -109,7 +109,7 @@ add_library(rnnoise_dl STATIC
 target_include_directories(rnnoise_dl PRIVATE "${RNNOISE_DIR}/include" "${RNNOISE_DIR}/src")
 target_compile_definitions(rnnoise_dl PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 add_library(dronelab_fx SHARED "../native/voice_fx_app.c" "../../core/audio/voice_fx_chain.c"
-  "../../core/audio/fft.c" "../native/voice_studio_app.c" "../native/video_mix.c"
+  "../../core/audio/fft.c" "../native/voice_studio_app.c" "../native/video_mix.c" "../native/dl_frames.c"
   "${STUDIO_DIR}/studio.c" "${STUDIO_DIR}/sfft.c" "${STUDIO_DIR}/dynamics.c" "${STUDIO_DIR}/filters.c"
   "${STUDIO_DIR}/spectral.c" "${STUDIO_DIR}/pitch.c" "${STUDIO_DIR}/echo.c" "${STUDIO_DIR}/reverb.c"
   "${STUDIO_DIR}/denoise.c" "${STUDIO_DIR}/character.c")

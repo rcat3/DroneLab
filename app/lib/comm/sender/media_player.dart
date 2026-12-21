@@ -8,16 +8,18 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Pointer, Uint8;
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'native_frames.dart';
 import 'video_out.dart';
 
 /// One packet of the sound: 10 ms, as the Linux sender's media stream.
 const mediaBlockFrames = 480;
 
-class MediaFileFrames implements FrameSource {
+class MediaFileFrames implements FrameSource, NativeFrameSource {
   MediaFileFrames(
     this.ffmpeg,
     this.path,
@@ -64,15 +66,62 @@ class MediaFileFrames implements FrameSource {
   final BytesBuilder _pcm = BytesBuilder(copy: false);
 
   @override
-  Uint8List? get frame => _have ? _ready : null;
+  Uint8List? get frame {
+    if (!_native) return _have ? _ready : null;
+    return _visible?.take();
+  }
+
   @override
-  int get generation => _gen;
+  int get generation => _native ? _genBase + (_ns?.generation ?? 0) : _gen;
+
+  @override
+  Pointer<Uint8>? get framePointer => _native ? _visible?.pointer() : null;
+
+  // Frames come through native pipes where the library is there (a 360 session's are too big for Dart's): one per
+  // ffmpeg, the one before kept (its last frame showing) until the new one has its first.
+  final bool _native = NativeFrames.instance != null;
+  NativeSource? _ns, _old;
+  int _genBase = 0;
+  Timer? _hold;
+
+  /// The source whose frame is showing: this ffmpeg's once it has one, else the last one's.
+  NativeSource? get _visible {
+    final n = _ns;
+    if (n != null && n.generation > 0) {
+      _old?.close();
+      _old = null;
+      return n;
+    }
+    return _old;
+  }
+
+  bool get _haveFrame => _native ? (_old != null || (_ns?.generation ?? 0) > 0) : _have;
+
+  /// Frames of this ffmpeg so far.
+  int get _framesNow => _native ? (_ns?.generation ?? 0) : _frames;
+
+  /// The ffmpeg being replaced or stopped: its source stays as the picture until the next has one.
+  void _retire() {
+    _hold?.cancel();
+    _hold = null;
+    final n = _ns;
+    _ns = null;
+    if (n == null) return;
+    final g = n.generation;
+    if (g > 0) {
+      _old?.close();
+      _old = n;
+      _genBase += g;
+    } else {
+      n.close();
+    }
+  }
 
   bool get paused => _paused;
 
   /// Where the video is, in seconds.
   double get position {
-    var p = _pos0 + (_paused ? 0 : _frames / progFps);
+    var p = _pos0 + (_paused ? 0 : _framesNow / progFps);
     if (duration > 0) p = loop ? p % duration : min(p, duration);
     return p;
   }
@@ -96,6 +145,7 @@ class MediaFileFrames implements FrameSource {
     _frames = 0;
     _filled = 0;
     _err.clear();
+    final ns = _ns = _native ? NativeFrames.instance?.openSource(_size) : null;
     final delay = videoDelayMs > 0 ? ',setpts=PTS+${(videoDelayMs / 1000).toStringAsFixed(3)}/TB' : '';
     final args = [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
@@ -108,7 +158,8 @@ class MediaFileFrames implements FrameSource {
       if (from > 0) ...['-ss', from.toStringAsFixed(3)],
       '-i', path,
       '-filter_complex', '${layoutFilter(layout)}$delay[v]',
-      '-map', '[v]', '-an', '-r', '$progFps', '-pix_fmt', 'yuv420p', '-flush_packets', '1', '-f', 'rawvideo', 'pipe:1',
+      '-map', '[v]', '-an', '-r', '$progFps', '-pix_fmt', 'yuv420p', '-flush_packets', '1',
+      if (ns != null) ...['-y', '-f', 'rawvideo', ns.path] else ...['-f', 'rawvideo', 'pipe:1'],
       if (hasAudio && _server != null) ...[
         '-map', '0:a:0', '-vn', '-ac', '2', '-ar', '48000', '-f', 's16le', 'tcp://127.0.0.1:${_server!.port}',
       ],
@@ -117,27 +168,57 @@ class MediaFileFrames implements FrameSource {
     // Stopped, paused or sought again while it was starting: this one is out of date
     if (run != _run || _stopped) {
       p.kill();
+      if (ns != null && identical(ns, _ns)) _retire();
       return;
     }
     _p = p;
-    p.stdout.listen((c) {
-      if (run == _run) _onData(c);
-    }, onDone: () {
+    void ended() {
       if (run != _run || _stopped) return;
-      if (loop && from > 0 && _have) {
+      if (loop && from > 0 && _haveFrame) {
         unawaited(_spawn(0));
         return;
       }
-      if (_err.isNotEmpty && !_have) onError?.call(_err.toString().trim());
+      if (_err.isNotEmpty && !_haveFrame) onError?.call(_err.toString().trim());
       onEnd?.call();
-    });
+    }
+
+    if (ns != null) {
+      p.stdout.drain<void>();
+      // (what the pipe still holds is taken before it is over)
+      unawaited(p.exitCode.then((_) async {
+        await ns.untilEnded();
+        ended();
+      }));
+      if (_holdFirst) {
+        _hold = Timer.periodic(const Duration(milliseconds: 10), (t) {
+          if (run != _run || _stopped || !_holdFirst) {
+            t.cancel();
+          } else if (ns.generation > 0) {
+            t.cancel();
+            _holdAtFirst();
+          }
+        });
+      }
+    } else {
+      p.stdout.listen((c) {
+        if (run == _run) _onData(c);
+      }, onDone: ended);
+    }
     p.stderr.transform(utf8.decoder).listen((s) {
       if (_err.length < 2000) _err.write(s);
     });
   }
 
+  /// A seek while paused: this is the picture there, and it stays.
+  void _holdAtFirst() {
+    _holdFirst = false;
+    _paused = true;
+    _kill();
+  }
+
   void _kill() {
     _run++;
+    _retire();
     _p?.kill();
     _p = null;
     _sock?.destroy();
@@ -223,6 +304,8 @@ class MediaFileFrames implements FrameSource {
   void stop() {
     _stopped = true;
     _kill();
+    _old?.close();
+    _old = null;
     _server?.close();
     _server = null;
   }
