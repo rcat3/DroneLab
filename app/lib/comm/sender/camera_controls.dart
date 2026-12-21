@@ -52,18 +52,28 @@ public static class Cam {
   static readonly string[] OptNames = { "Pan", "Tilt", "Roll", "Zoom", "Exposure", "Iris", "Focus" };
   static readonly int[] OptOrder = { 4, 6, 3, 0, 1, 5 };
 
+  static void Free(object o) { if (o != null && Marshal.IsComObject(o)) Marshal.FinalReleaseComObject(o); }
+
+  // The camera's filter. The caller frees it (Free) as soon as it is done: a filter left to the garbage collector keeps
+  // the driver's changes from taking effect until it is collected, and keeps the camera from being opened again.
   static object Open(string device) {
-    ICreateDevEnum dev = (ICreateDevEnum)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("62BE5D10-60EB-11D0-BD3B-00A0C911CE86")));
-    Guid cat = VideoInput; IEnumMoniker en;
-    if (dev.CreateClassEnumerator(ref cat, out en, 0) != 0 || en == null) return null;
-    IMoniker[] m = new IMoniker[1];
-    while (en.Next(1, m, IntPtr.Zero) == 0) {
-      object bagObj; Guid bagId = typeof(IPropertyBag).GUID;
-      m[0].BindToStorage(null, null, ref bagId, out bagObj);
-      object name; ((IPropertyBag)bagObj).Read("FriendlyName", out name, IntPtr.Zero);
-      if ((string)name == device) { Guid f = new Guid("56A86895-0AD4-11CE-B03A-0020AF0BA770"); object o; m[0].BindToObject(null, null, ref f, out o); return o; }
-    }
-    return null;
+    object devObj = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("62BE5D10-60EB-11D0-BD3B-00A0C911CE86")));
+    ICreateDevEnum dev = (ICreateDevEnum)devObj;
+    Guid cat = VideoInput; IEnumMoniker en = null; object found = null;
+    try {
+      if (dev.CreateClassEnumerator(ref cat, out en, 0) != 0 || en == null) return null;
+      IMoniker[] m = new IMoniker[1];
+      while (found == null && en.Next(1, m, IntPtr.Zero) == 0) {
+        object bagObj = null;
+        try {
+          Guid bagId = typeof(IPropertyBag).GUID;
+          m[0].BindToStorage(null, null, ref bagId, out bagObj);
+          object name; ((IPropertyBag)bagObj).Read("FriendlyName", out name, IntPtr.Zero);
+          if ((string)name == device) { Guid f = new Guid("56A86895-0AD4-11CE-B03A-0020AF0BA770"); m[0].BindToObject(null, null, ref f, out found); }
+        } finally { Free(bagObj); Free(m[0]); m[0] = null; }
+      }
+    } finally { Free(en); Free(devObj); }
+    return found;
   }
 
   static void Item(StringBuilder sb, int id, string name, string type, int min, int max, int step, int def, int val, bool inactive) {
@@ -89,6 +99,10 @@ public static class Cam {
   public static string List(string device) {
     object f = Open(device);
     if (f == null) return "null";
+    try { return ListOf(f); } finally { Free(f); }
+  }
+
+  static string ListOf(object f) {
     StringBuilder sb = new StringBuilder("[");
     IAMVideoProcAmp pa = f as IAMVideoProcAmp; IAMCameraControl cc = f as IAMCameraControl;
     if (pa != null) Add(sb, 0, ProcOrder, ProcNames, pa.GetRange, pa.Get);
@@ -99,6 +113,10 @@ public static class Cam {
   public static string Set(string device, int id, int value) {
     object f = Open(device);
     if (f == null) return "null";
+    try { return SetOn(f, id, value); } finally { Free(f); }
+  }
+
+  static string SetOn(object f, int id, int value) {
     bool autoSwitch = id >= 200;
     int real = autoSwitch ? id - 200 : id;
     bool opt = real >= 100;
@@ -108,22 +126,26 @@ public static class Cam {
     if (opt) { IAMCameraControl c = (IAMCameraControl)f; get = c.Get; set = c.Set; } else { IAMVideoProcAmp c = (IAMVideoProcAmp)f; get = c.Get; set = c.Set; }
     if (get(p, out cur, out flags) != 0) { cur = 0; }
     // A value for a control that is in auto does nothing (it would switch auto off): the auto switch is its own control
-    if (!autoSwitch && flags == 1) return List(device);
+    if (!autoSwitch && flags == 1) return ListOf(f);
     r = autoSwitch ? set(p, cur, value != 0 ? 1 : 2) : set(p, value, 2);
     if (r != 0) return "null";
-    return List(device);
+    return ListOf(f);
   }
 
   // Every control back to the camera's default: the manual values first (those in auto are left), then the auto switches
   public static string Reset(string device) {
     object f = Open(device);
     if (f == null) return "null";
+    try { return ResetOn(f); } finally { Free(f); }
+  }
+
+  static string ResetOn(object f) {
     IAMVideoProcAmp pa = f as IAMVideoProcAmp; IAMCameraControl cc = f as IAMCameraControl;
     for (int pass = 0; pass < 2; pass++) {
       if (pa != null) ResetAll(pa.GetRange, pa.Get, pa.Set, ProcOrder, pass);
       if (cc != null) ResetAll(cc.GetRange, cc.Get, cc.Set, OptOrder, pass);
     }
-    return List(device);
+    return ListOf(f);
   }
 
   static void ResetAll(Range range, Getter get, Func<int, int, int, int> set, int[] order, int pass) {
