@@ -19,6 +19,10 @@ class UdpFan {
   /// Sent, how many times the socket was full, and dropped because the queue got too long (the network can't keep up).
   int sent = 0, deferred = 0, dropped = 0;
 
+  /// What the system gave as the send buffer, in bytes (0: couldn't be read), and '' or why it couldn't be set.
+  int sendBuffer = 0;
+  String bufferProblem = '';
+
   /// Longer than this (about two seconds of video) and the oldest packets go.
   static const maxQueue = 3000;
 
@@ -29,6 +33,14 @@ class UdpFan {
       // SO_SNDBUF: 4 MB (the option's number differs by system)
       final opt = Platform.isLinux || Platform.isAndroid ? 7 : 0x1001;
       s.setRawOption(RawSocketOption.fromInt(RawSocketOption.levelSocket, opt, 4 * 1024 * 1024));
+    } catch (e) {
+      bufferProblem = ' (not set: $e)';
+    }
+    try {
+      final opt = Platform.isLinux || Platform.isAndroid ? 7 : 0x1001;
+      final got = RawSocketOption(RawSocketOption.levelSocket, opt, Uint8List(4));
+      final v = s.getRawOption(got);
+      sendBuffer = ByteData.sublistView(v).getInt32(0, Endian.host);
     } catch (_) {}
     s.listen((e) {
       if (e == RawSocketEvent.write) _pump();
