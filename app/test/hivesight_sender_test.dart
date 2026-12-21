@@ -12,6 +12,7 @@ import 'package:dronelab/comm/sender/rtp.dart';
 import 'package:dronelab/comm/sender/sender_settings.dart';
 import 'package:dronelab/comm/sender/stereo_calibration.dart';
 import 'package:dronelab/comm/sender/studio.dart';
+import 'package:dronelab/comm/sender/native_frames.dart';
 import 'package:dronelab/comm/sender/video_mix.dart';
 import 'package:dronelab/comm/sender/video_out.dart' show progW, progH, eyeW, eyeH;
 import 'package:flutter_test/flutter_test.dart';
@@ -431,6 +432,16 @@ void main() {
     expect(o, b);
     m.blend(a, b, 0.5, o);
     expect(o.sublist(0, 4), [128, 100, 100, 255]);
+    // The same where the frames are in native memory already (nothing copied), and where one is not
+    final frames = NativeFrames.instance;
+    if (frames != null) {
+      final sink = frames.openSink(8)!;
+      final out = sink.begin()!;
+      final ptr = sink.begunPointer!;
+      m.blendPointers(null, a, null, b, 0.5, ptr);
+      expect(out.sublist(0, 4), [128, 100, 100, 255]);
+      sink.close();
+    }
     m.close();
   });
 

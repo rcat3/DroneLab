@@ -9,6 +9,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi' show Pointer, Uint8;
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -16,6 +17,7 @@ import 'dart:typed_data';
 import '../media_tools.dart';
 import 'clip_writer.dart';
 import 'h264_rtp.dart';
+import 'native_frames.dart';
 import 'still_layout.dart';
 import 'video_mix.dart';
 
@@ -41,6 +43,12 @@ void configureProgram({bool is360 = false, int w = 3840, int h = 1920}) {
     eyeW = 1280;
     eyeH = 720;
   }
+}
+
+/// A source whose frame is in native memory (the mixer can read it where it is).
+abstract interface class NativeFrameSource {
+  /// Where the frame last given by `frame` is, or null.
+  Pointer<Uint8>? get framePointer;
 }
 
 /// Something that makes frames.
@@ -89,7 +97,7 @@ class ColorFrames implements FrameSource {
 }
 
 /// A program (ffmpeg) whose output is raw 2560x720 I420 frames at 30 per second.
-class FfmpegFrames implements FrameSource {
+class FfmpegFrames implements FrameSource, NativeFrameSource {
   FfmpegFrames(this.ffmpeg, this.inputArgs, this.filter, {this.onEnd, this.onError, this.exclusive = false});
 
   @override
@@ -111,27 +119,50 @@ class FfmpegFrames implements FrameSource {
   int _filled = 0, _gen = 0;
   bool _have = false, _stopped = false;
   final StringBuffer _err = StringBuffer();
+  // The frames come through a native pipe where the library is there (the 360 session's are too big for Dart's)
+  NativeSource? _ns;
 
   @override
-  Uint8List? get frame => _have ? _ready : null;
+  Uint8List? get frame => _ns != null ? _ns!.take() : (_have ? _ready : null);
   @override
-  int get generation => _gen;
+  int get generation => _ns != null ? _ns!.generation : _gen;
+  @override
+  Pointer<Uint8>? get framePointer => _ns?.pointer();
 
   @override
   Future<void> start() async {
+    final ns = _ns = NativeFrames.instance?.openSource(_size);
     final args = [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
       ...inputArgs,
       if (filter.isNotEmpty) ...['-filter_complex', filter],
-      '-an', '-r', '$progFps', '-pix_fmt', 'yuv420p', '-flush_packets', '1', '-f', 'rawvideo', 'pipe:1',
+      '-an', '-r', '$progFps', '-pix_fmt', 'yuv420p', '-flush_packets', '1',
+      if (ns != null) ...['-y', '-f', 'rawvideo', ns.path] else ...['-f', 'rawvideo', 'pipe:1'],
     ];
     final p = _p = await Process.start(ffmpeg, args);
-    p.stdout.listen(_onData, onDone: () {
-      if (!_stopped) {
-        if (_err.isNotEmpty && !_have) onError?.call(_err.toString().trim());
+    if (_stopped) {
+      // Stopped while it was starting
+      p.kill();
+      _closeNative();
+      return;
+    }
+    if (ns != null) {
+      p.stdout.drain<void>();
+      unawaited(p.exitCode.then((_) async {
+        if (_stopped) return;
+        await ns.untilEnded();
+        if (_stopped) return;
+        if (_err.isNotEmpty && ns.generation == 0) onError?.call(_err.toString().trim());
         onEnd?.call();
-      }
-    });
+      }));
+    } else {
+      p.stdout.listen(_onData, onDone: () {
+        if (!_stopped) {
+          if (_err.isNotEmpty && !_have) onError?.call(_err.toString().trim());
+          onEnd?.call();
+        }
+      });
+    }
     p.stderr.transform(utf8.decoder).listen((s) {
       if (_err.length < 2000) _err.write(s);
     });
@@ -156,11 +187,17 @@ class FfmpegFrames implements FrameSource {
     }
   }
 
+  void _closeNative() {
+    _ns?.close();
+    _ns = null;
+  }
+
   @override
   void stop() {
     _stopped = true;
     _p?.kill();
     _p = null;
+    _closeNative();
   }
 }
 
@@ -517,6 +554,7 @@ class VideoProgram {
   final String Function()? stats;
 
   Process? _enc;
+  NativeSink? _sink;
   AnnexBPictures? _pictures;
   final H264Packetizer _pay = H264Packetizer();
   final Stopwatch _clock = Stopwatch();
@@ -591,16 +629,21 @@ class VideoProgram {
     final choice = await pickEncoder(ffmpeg, kbps);
     encoderName = choice.name;
     log?.call('picture encoder: ${choice.name}');
+    // The frames go to the encoder through a native pipe where the library is there
+    _sink = NativeFrames.instance?.openSink(frameBytes);
     try {
       _enc = await Process.start(ffmpeg, [
         '-hide_banner', '-loglevel', 'error',
-        '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '$progFps', '-i', 'pipe:0',
+        '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '$progFps',
+        '-i', _sink?.path ?? 'pipe:0',
         '-c:v', ...choice.args(kbps),
         '-flush_packets', '1', '-f', 'h264', 'pipe:1',
       ]);
     } on ProcessException catch (e) {
       problem = "Can't start ffmpeg for the picture: ${e.message}";
       _running = false;
+      _sink?.close();
+      _sink = null;
       return;
     }
     final enc = _enc!;
@@ -663,22 +706,67 @@ class VideoProgram {
     final clip = clipOf[_on];
     if (clip != null && f != null) clip.push(f);
     final from = _from;
+    // A changeover still going: what it blends, and how much (null: no blend this time)
+    Uint8List? mixA, mixB;
+    Pointer<Uint8>? ptrA, ptrB;
+    var mixW = 0.0;
     if (from != null && f != null) {
       final p = _mixClock.elapsedMicroseconds / (_mixSecs * 1000000);
       if (p >= 1) {
         _endMix();
       } else {
-        final old = from.frame ?? _black.frame!;
-        if (_mixEffect == 'fade') {
+        final oldF = from.frame;
+        final old = oldF ?? _black.frame!;
+        final oldPtr = oldF == null ? null : _pointerOf(from);
+        if (_mixEffect == 'fade' && p < 0.5) {
           // Down to black, then up
-          p < 0.5 ? _mixer!.blend(old, _black.frame!, 2 * p, _scratch) : _mixer!.blend(_black.frame!, f, 2 * p - 1, _scratch);
+          mixA = old;
+          ptrA = oldPtr;
+          mixB = _black.frame!;
+          mixW = 2 * p;
+        } else if (_mixEffect == 'fade') {
+          mixA = _black.frame!;
+          mixB = f;
+          ptrB = _pointerOf(_on);
+          mixW = 2 * p - 1;
         } else {
-          _mixer!.blend(old, f, p, _scratch);
+          mixA = old;
+          ptrA = oldPtr;
+          mixB = f;
+          ptrB = _pointerOf(_on);
+          mixW = p;
         }
-        f = _scratch;
       }
     }
-    _last = f ?? _last;
+    final sink = _sink;
+    if (sink != null) {
+      // Straight into the buffer the writing thread sends from: a frame is dropped if the last one is still going
+      if (f == null) {
+        _schedule();
+        return;
+      }
+      final buf = sink.begin();
+      if (buf == null) {
+        framesDropped++;
+      } else {
+        if (mixA != null) {
+          _mixer!.blendPointers(ptrA, mixA, ptrB, mixB!, mixW, sink.begunPointer!);
+        } else {
+          buf.setRange(0, frameBytes, f);
+        }
+        sink.commit();
+        framesSent++;
+        _last = buf;
+      }
+      _schedule();
+      return;
+    }
+    if (mixA != null) {
+      _mixer!.blend(mixA, mixB!, mixW, _scratch);
+      f = _scratch;
+    }
+    // (what a source in native memory made is kept as the copy that was sent, not where it lives)
+    if (f != null) _last = _on is NativeFrameSource && !identical(f, _scratch) ? _out : f;
     if (f != null && !_writing) {
       _out.setRange(0, frameBytes, f);
       _writing = true;
@@ -697,6 +785,9 @@ class VideoProgram {
     }
     _schedule();
   }
+
+  /// Where [src]'s frame is in native memory (the frame just taken from it), or null.
+  static Pointer<Uint8>? _pointerOf(FrameSource src) => src is NativeFrameSource ? (src as NativeFrameSource).framePointer : null;
 
   void _endMix() {
     final was = _from;
@@ -739,10 +830,15 @@ class VideoProgram {
     _pictures?.close();
     final e = _enc;
     _enc = null;
-    try {
-      await e?.stdin.close();
-    } catch (_) {}
+    if (_sink == null) {
+      try {
+        await e?.stdin.close();
+      } catch (_) {}
+    }
     e?.kill();
+    _sink?.close();
+    _sink = null;
+    _last = null;
   }
 }
 

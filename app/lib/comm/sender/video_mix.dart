@@ -45,6 +45,20 @@ class VideoMixer {
     out.setRange(0, size, _ov);
   }
 
+  /// The same, where the frames are in native memory already ([a], [b] and [out] of [size] bytes each, the pointers
+  /// of native_frames.dart's buffers): nothing is copied. A frame that is not (a null pointer) is staged first.
+  void blendPointers(Pointer<Uint8>? ap, Uint8List a, Pointer<Uint8>? bp, Uint8List b, double w, Pointer<Uint8> out) {
+    if (ap == null) {
+      _av.setRange(0, size, a);
+      ap = _a;
+    }
+    if (bp == null) {
+      _bv.setRange(0, size, b);
+      bp = _b;
+    }
+    _blend(out, ap, bp, (w * 256).round().clamp(0, 256), size);
+  }
+
   void close() {
     malloc.free(_a);
     malloc.free(_b);
