@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:dronelab/comm/sender/dart_sender.dart' show scanMedia;
 import 'package:dronelab/comm/sender/still_layout.dart';
 import 'package:dronelab/comm/sender/video_out.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,4 +115,34 @@ void main() {
     src.stop();
     want.stop();
   }, skip: have && _haveProbe() ? false : 'no ffmpeg');
+  test('a picture over 6000 px is shrunk first, as stills.load does', () async {
+    final f = stillFilter('mono', 7000, 3500);
+    expect(f, startsWith('[0:v]scale=6000:3000:flags=lanczos[big];[big]format=rgb24'));
+    expect(stillFilter('mono', 6000, 3000), startsWith('[0:v]format=rgb24'));
+    final r = await Process.run(
+        ffmpeg,
+        [
+          '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=c=red:size=7000x3500:rate=1',
+          '-filter_complex', f, '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
+        ],
+        stdoutEncoding: null);
+    expect(r.exitCode, 0, reason: '${r.stderr}');
+    expect((r.stdout as List<int>).length, frameBytes);
+  }, skip: have ? false : 'no ffmpeg');
+
+  test('the media folder is looked through once for pictures and videos', () {
+    final d = Directory.systemTemp.createTempSync('scanmedia');
+    try {
+      for (final n in ['b.PNG', 'A.mp4', 'sub/c.jpg', 'sub/d.MKV', '.hidden.png', 'notes.txt', 'e']) {
+        final f = File('${d.path}/$n')..createSync(recursive: true);
+        f.writeAsBytesSync([0]);
+      }
+      final m = scanMedia(d.path);
+      expect(m.images, ['b.PNG', 'sub/c.jpg']);
+      expect(m.videos, ['A.mp4', 'sub/d.MKV']);
+      expect(scanMedia('${d.path}/nothere').images, isEmpty);
+    } finally {
+      d.deleteSync(recursive: true);
+    }
+  });
 }
