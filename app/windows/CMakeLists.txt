@@ -116,7 +116,7 @@ add_library(dronelab_fx SHARED "../native/voice_fx_app.c" "../../core/audio/voic
 target_include_directories(dronelab_fx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../core"
   "${RNNOISE_DIR}/include")
 target_compile_definitions(dronelab_fx PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(dronelab_fx PRIVATE rnnoise_dl)
+target_link_libraries(dronelab_fx PRIVATE rnnoise_dl ws2_32)
 install(TARGETS dronelab_fx RUNTIME DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

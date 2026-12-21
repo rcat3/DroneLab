@@ -28,6 +28,14 @@ typedef _I64 = int Function(Pointer<Void>);
 typedef _I32C = Int32 Function(Pointer<Void>);
 typedef _I32 = int Function(Pointer<Void>);
 typedef _VoidC = Void Function(Pointer<Void>);
+typedef _UdpOpenC = Pointer<Void> Function(Int32);
+typedef _UdpOpen = Pointer<Void> Function(int);
+typedef _UdpSendC = Int32 Function(Pointer<Void>, Uint32, Int32, Pointer<Uint8>, Int32);
+typedef _UdpSend = int Function(Pointer<Void>, int, int, Pointer<Uint8>, int);
+typedef _UdpCountsC = Void Function(Pointer<Void>, Pointer<Int64>);
+typedef _UdpCounts = void Function(Pointer<Void>, Pointer<Int64>);
+typedef _AdoptC = Int32 Function(Int32);
+typedef _Adopt = int Function(int);
 typedef _Void = void Function(Pointer<Void>);
 
 class NativeFrames {
@@ -42,7 +50,13 @@ class NativeFrames {
         _sinkCommit = l.lookupFunction<_VoidC, _Void>('dl_sink_commit'),
         _sinkState = l.lookupFunction<_I32C, _I32>('dl_sink_state'),
         _sinkWritten = l.lookupFunction<_I64C, _I64>('dl_sink_written'),
-        _sinkClose = l.lookupFunction<_VoidC, _Void>('dl_sink_close');
+        _sinkClose = l.lookupFunction<_VoidC, _Void>('dl_sink_close'),
+        _udpOpen = l.lookupFunction<_UdpOpenC, _UdpOpen>('dl_udp_open'),
+        _udpSend = l.lookupFunction<_UdpSendC, _UdpSend>('dl_udp_send', isLeaf: true),
+        _udpCounts = l.lookupFunction<_UdpCountsC, _UdpCounts>('dl_udp_counts'),
+        _udpBuf = l.lookupFunction<_I32C, _I32>('dl_udp_sndbuf'),
+        _udpClose = l.lookupFunction<_VoidC, _Void>('dl_udp_close'),
+        _adopt = l.lookupFunction<_AdoptC, _Adopt>('dl_adopt_child');
 
   final _OpenSrc _openSrc;
   final _I64 _srcGen, _sinkWritten;
@@ -51,6 +65,22 @@ class NativeFrames {
   final _Void _srcClose, _sinkCommit, _sinkClose;
   final _OpenSink _openSink;
   final _Ptr _sinkBegin;
+  final _UdpOpen _udpOpen;
+  final _UdpSend _udpSend;
+  final _UdpCounts _udpCounts;
+  final _I32 _udpBuf;
+  final _Void _udpClose;
+  final _Adopt _adopt;
+
+  /// Has the process [pid] (an ffmpeg this started) end with this app, even if the app is killed (Windows: a job
+  /// object; elsewhere nothing). False where that isn't done.
+  bool adopt(int pid) => _adopt(pid) == 1;
+
+  /// A UDP sender (IPv4) whose sends are made by a thread of the library, or null.
+  NativeUdp? openUdp(int sendBuffer) {
+    final h = _udpOpen(sendBuffer);
+    return h == nullptr ? null : NativeUdp._(this, h);
+  }
 
   static NativeFrames? _instance;
   static bool _tried = false;
@@ -224,5 +254,46 @@ class NativeSink {
     _view = null;
     _begun = nullptr;
     if (h != nullptr) _n._sinkClose(h);
+  }
+}
+
+/// UDP packets sent by a native thread: [send] copies a packet into a queue and returns at once.
+class NativeUdp {
+  NativeUdp._(this._n, this._h) : _buf = malloc<Uint8>(1600), _counts = malloc<Int64>(4) {
+    _view = _buf.asTypedList(1600);
+  }
+
+  final NativeFrames _n;
+  Pointer<Void> _h;
+  final Pointer<Uint8> _buf;
+  final Pointer<Int64> _counts;
+  late final Uint8List _view;
+
+  /// Queues [packet] for [host] (an IPv4 address) and [port]; false if it was dropped (the queue is full).
+  bool send(InternetAddress host, int port, Uint8List packet) {
+    if (_h == nullptr || packet.length > 1600) return false;
+    _view.setRange(0, packet.length, packet);
+    final raw = host.rawAddress;
+    if (raw.length != 4) return false;
+    final ip = ByteData.sublistView(raw).getUint32(0, Endian.little);
+    return _n._udpSend(_h, ip, port, _buf, packet.length) == 1;
+  }
+
+  /// Sent, dropped (queue full), refused by the system, and waiting.
+  ({int sent, int dropped, int failed, int waiting}) get counts {
+    if (_h == nullptr) return (sent: 0, dropped: 0, failed: 0, waiting: 0);
+    _n._udpCounts(_h, _counts);
+    return (sent: _counts[0], dropped: _counts[1], failed: _counts[2], waiting: _counts[3]);
+  }
+
+  /// The send buffer the system gave, in bytes.
+  int get sendBuffer => _h == nullptr ? 0 : _n._udpBuf(_h);
+
+  void close() {
+    final h = _h;
+    _h = nullptr;
+    if (h != nullptr) _n._udpClose(h);
+    malloc.free(_buf);
+    malloc.free(_counts);
   }
 }

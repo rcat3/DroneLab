@@ -7,12 +7,17 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'native_frames.dart';
+
 /// Where one stream goes: every Vessel's address and port for it, from one socket.
 ///
 /// A picture is dozens of packets at once, more than the system's send buffer holds: `send` then returns 0 and the
 /// packet would be lost, so what can't go yet waits in a queue until the socket says it can take more.
 class UdpFan {
   RawDatagramSocket? _socket;
+  // Where the library is there, a thread of its own makes the sends (see NativeUdp)
+  NativeUdp? _native;
+  bool _open = false;
   final Set<({InternetAddress host, int port})> _to = {};
   final Queue<({Uint8List packet, InternetAddress host, int port})> _queue = Queue();
 
@@ -27,7 +32,13 @@ class UdpFan {
   static const maxQueue = 3000;
 
   Future<void> open() async {
-    if (_socket != null) return;
+    if (_socket != null || _open) return;
+    _native = NativeFrames.instance?.openUdp(4 * 1024 * 1024);
+    if (_native != null) {
+      _open = true;
+      sendBuffer = _native!.sendBuffer;
+      return;
+    }
     final s = _socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     try {
       // SO_SNDBUF: 4 MB (the option's number differs by system)
@@ -61,6 +72,17 @@ class UdpFan {
 
   /// [packet] to every destination.
   void send(Uint8List packet) {
+    final n = _native;
+    if (n != null) {
+      for (final d in _to) {
+        if (n.send(d.host, d.port, packet)) {
+          sent++;
+        } else {
+          dropped++;
+        }
+      }
+      return;
+    }
     if (_socket == null) return;
     for (final d in _to) {
       _queue.add((packet: packet, host: d.host, port: d.port));
@@ -87,10 +109,19 @@ class UdpFan {
     }
   }
 
+  /// What the sending thread has done (' waiting 3, refused 0'), or '' without it.
+  String get threadStats {
+    final c = _native?.counts;
+    return c == null ? '' : ', ${c.waiting} waiting, ${c.failed} refused by the system';
+  }
+
   /// Every destination, with ports.
   Iterable<({InternetAddress host, int port})> get destinations => _to;
 
   void close() {
+    _native?.close();
+    _native = null;
+    _open = false;
     _socket?.close();
     _socket = null;
     _queue.clear();

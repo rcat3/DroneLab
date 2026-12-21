@@ -165,6 +165,7 @@ class MediaFileFrames implements FrameSource, NativeFrameSource {
       ],
     ];
     final p = await Process.start(ffmpeg, args);
+    NativeFrames.instance?.adopt(p.pid);
     // Stopped, paused or sought again while it was starting: this one is out of date
     if (run != _run || _stopped) {
       p.kill();
