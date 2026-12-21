@@ -13,8 +13,10 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../media_tools.dart';
 import 'clip_writer.dart';
 import 'h264_rtp.dart';
+import 'still_layout.dart';
 import 'video_mix.dart';
 
 const progW = 2560, progH = 720, progFps = 30;
@@ -140,38 +142,112 @@ class FfmpegFrames implements FrameSource {
 
 /// A still picture: ffmpeg decodes and lays it out once, and that one frame is held. Held, so the mixer can fade
 /// and dissolve it like any other source, and nothing keeps running while it's on air.
+///
+/// A [placed] one (the image settings' picture) is drawn as the Python sender draws it, with the zoom, position
+/// and fit, and [place] makes the frame again when they change: one ffmpeg at a time, the newest settings last, the
+/// old frame on air until the new one is there.
 class ImageFrames implements FrameSource {
-  ImageFrames(this.ffmpeg, this.path, this.layout, {this.onError, this.at = 0});
+  ImageFrames(this.ffmpeg, this.path, this.layout,
+      {this.onError, this.at = 0, this.placed = false, this.zoom = 1, this.x = 0, this.y = 0, this.fit = 'fit'});
 
   /// For a video: the second whose picture it is.
   final double at;
 
   final String ffmpeg;
-  final String path, layout;
+  final String path;
+  String layout;
+  final bool placed;
+  double zoom, x, y;
+  String fit;
   final void Function(String why)? onError;
 
   Uint8List? _frame;
   Process? _p;
-  bool _stopped = false;
+  bool _stopped = false, _busy = false, _dirty = false;
+  int _gen = 0, _w = 0, _h = 0;
 
   @override
   bool get exclusive => false;
   @override
   Uint8List? get frame => _frame;
   @override
-  int get generation => _frame == null ? 0 : 1;
+  int get generation => _gen;
 
   /// Waits for the decode, so a take of it goes on air with its picture; a picture that can't be read is reported
   /// and left without a frame (it never goes on air).
   @override
   Future<void> start() async {
-    final p = _p = await Process.start(ffmpeg, [
+    if (placed) {
+      await _probe();
+      if (_stopped) return;
+      if (_w == 0) {
+        onError?.call("can't read the picture");
+        return;
+      }
+    }
+    _busy = true;
+    await _renderLoop();
+  }
+
+  /// The picture is drawn again with these settings (as the Python switcher's place does when they changed).
+  void place(String layout, double zoom, double x, double y, String fit) {
+    if (!placed || _stopped) return;
+    if (layout == this.layout && zoom == this.zoom && x == this.x && y == this.y && fit == this.fit) return;
+    this.layout = layout;
+    this.zoom = zoom;
+    this.x = x;
+    this.y = y;
+    this.fit = fit;
+    _dirty = true;
+    // Not before the first frame is made (start's own loop picks the new settings up)
+    if (!_busy && _w > 0) {
+      _busy = true;
+      unawaited(_renderLoop());
+    }
+  }
+
+  Future<void> _probe() async {
+    try {
+      final r = await Process.run(mediaTool('ffprobe'),
+          ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path]);
+      final parts = '${r.stdout}'.trim().split('\n').first.split(',');
+      if (parts.length >= 2) {
+        _w = int.tryParse(parts[0]) ?? 0;
+        _h = int.tryParse(parts[1]) ?? 0;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _renderLoop() async {
+    try {
+      do {
+        _dirty = false;
+        final f = await _decode();
+        if (_stopped) return;
+        if (f != null) {
+          _frame = f;
+          _gen++;
+        }
+      } while (_dirty && !_stopped);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<Uint8List?> _decode() async {
+    final filter = placed ? stillFilter(layout, _w, _h, zoom: zoom, x: x, y: y, fit: fit) : layoutFilter(layout);
+    final p = await Process.start(ffmpeg, [
       '-hide_banner', '-loglevel', 'error', '-nostdin',
       if (at > 0) ...['-ss', at.toStringAsFixed(3)],
       '-i', path,
-      '-filter_complex', layoutFilter(layout),
+      '-filter_complex', filter,
       '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
     ]);
+    _p = p;
+    if (_stopped) {
+      p.kill();
+      return null;
+    }
     final err = StringBuffer();
     p.stderr.transform(utf8.decoder).listen((s) {
       if (err.length < 2000) err.write(s);
@@ -180,12 +256,10 @@ class ImageFrames implements FrameSource {
     await p.stdout.forEach(out.add);
     await p.exitCode;
     _p = null;
-    if (_stopped) return;
-    if (out.length >= frameBytes) {
-      _frame = Uint8List.sublistView(out.takeBytes(), 0, frameBytes);
-    } else {
-      onError?.call(err.isEmpty ? "can't read the picture" : err.toString().trim());
-    }
+    if (_stopped) return null;
+    if (out.length >= frameBytes) return Uint8List.sublistView(out.takeBytes(), 0, frameBytes);
+    if (_frame == null) onError?.call(err.isEmpty ? "can't read the picture" : err.toString().trim());
+    return null;
   }
 
   @override
@@ -366,6 +440,9 @@ class VideoProgram {
   /// The source on air (once a take has gone on).
   FrameSource get onAirSource => _on;
   FrameSource? _next;
+
+  /// The source cued to go on air (null once it has).
+  FrameSource? get nextSource => _next;
 
   /// How [_next] goes on: 'cut', 'fade' (through black) or 'dissolve', over [_secs]; and the changeover under way.
   String _effect = 'cut';
