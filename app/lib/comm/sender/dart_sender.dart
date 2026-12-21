@@ -895,7 +895,7 @@ class DartSender {
         }
       },
       log: _log,
-      stats: () => 'sent ${_video.sent} packets, ${_video.deferred} times the socket was full, ${_video.dropped} dropped',
+      stats: () => 'sent ${_video.sent} packets, ${_video.deferred} times the socket was full, ${_video.dropped} dropped, send buffer ${_video.sendBuffer}${_video.bufferProblem}',
     );
     p.onChange = () => _broadcast(_summary(), roles: {'guide'});
     p.onNoPicture = (src) => _notifyGuides("No picture from ${_transitionTo?['kind'] == 'camera' ? 'the camera' : 'the source'}: staying on what's on");

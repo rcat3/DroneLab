@@ -121,16 +121,18 @@ add_library(rnnoise_dl STATIC
   "${RNNOISE_DIR}/src/nnet_default.c" "${RNNOISE_DIR}/src/parse_lpcnet_weights.c"
   "${RNNOISE_DIR}/src/rnnoise_data.c" "${RNNOISE_DIR}/src/rnnoise_tables.c")
 target_include_directories(rnnoise_dl PRIVATE "${RNNOISE_DIR}/include" "${RNNOISE_DIR}/src")
-target_compile_options(rnnoise_dl PRIVATE -O2 -fPIC -fvisibility=hidden -Wno-cpp)
+target_compile_options(rnnoise_dl PRIVATE -O2 -fPIC -fvisibility=hidden -Wno-cpp
+  -include "${CMAKE_CURRENT_SOURCE_DIR}/../native/glibc_compat.h")
 add_library(dronelab_fx SHARED "../native/voice_fx_app.c" "../../core/audio/voice_fx_chain.c"
-  "../../core/audio/fft.c" "../native/voice_studio_app.c"
+  "../../core/audio/fft.c" "../native/voice_studio_app.c" "../native/video_mix.c" "../native/dl_frames.c"
   "${STUDIO_DIR}/studio.c" "${STUDIO_DIR}/sfft.c" "${STUDIO_DIR}/dynamics.c" "${STUDIO_DIR}/filters.c"
   "${STUDIO_DIR}/spectral.c" "${STUDIO_DIR}/pitch.c" "${STUDIO_DIR}/echo.c" "${STUDIO_DIR}/reverb.c"
   "${STUDIO_DIR}/denoise.c" "${STUDIO_DIR}/character.c")
 target_include_directories(dronelab_fx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../core"
   "${RNNOISE_DIR}/include")
-target_compile_options(dronelab_fx PRIVATE -O2 -fvisibility=hidden)
-target_link_libraries(dronelab_fx PRIVATE rnnoise_dl m)
+target_compile_options(dronelab_fx PRIVATE -O2 -fvisibility=hidden
+  -include "${CMAKE_CURRENT_SOURCE_DIR}/../native/glibc_compat.h")
+target_link_libraries(dronelab_fx PRIVATE rnnoise_dl m pthread)
 install(TARGETS dronelab_fx LIBRARY DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   COMPONENT Runtime)
 

@@ -233,8 +233,9 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// doesn't make the picture yet. Elsewhere there's no Guide.
   static bool get supported => (Platform.isLinux && script != null) || usesDartSender;
 
-  /// The sender is in this app (comm/sender/dart_sender.dart), not Python's: Windows.
-  static bool get usesDartSender => Platform.isWindows;
+  /// The sender is in this app (comm/sender/dart_sender.dart), not Python's: Windows, or Linux with
+  /// DL_DART_SENDER=1 in the environment (to compare the two on one machine).
+  static bool get usesDartSender => Platform.isWindows || Platform.environment['DL_DART_SENDER'] == '1';
 
   /// The microphone choice that means the display unit's (the sender's
   /// voice_input.UNIT_SOURCE).
