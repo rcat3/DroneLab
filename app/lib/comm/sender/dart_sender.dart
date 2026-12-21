@@ -496,18 +496,23 @@ class DartSender {
     return spec['trusted'] == true || RegExp(r'^([a-zA-Z]:[\\/]|[\\/]|~)').hasMatch('${spec['file'] ?? ''}');
   }
 
+  /// When the changeover to the picture now on air is over (nothing is being mixed before it).
+  DateTime _mixEnd = DateTime.fromMillisecondsSinceEpoch(0);
+
   Map<String, dynamic> _previewFacts() {
+    final now = DateTime.now();
     final specs = [
       ?_onAir,
-      if (_prevSpec != null && DateTime.now().isBefore(_prevUntil)) _prevSpec!,
+      if (_prevSpec != null && now.isBefore(_prevUntil)) _prevSpec!,
     ];
     final private = specs.any(_privateSpec);
+    final shows = previewShows(_onAir, _prevSpec, now.isBefore(_mixEnd));
     return {
       'session': _sessionToken != null && _program != null,
       'camera': specs.any((s) => s['kind'] == 'camera'),
       'private': private,
-      'on_air': private ? null : _onAir,
-      'to': null,
+      'on_air': private ? null : shows.onAir,
+      'to': private ? null : shows.to,
     };
   }
 
@@ -1041,7 +1046,9 @@ class DartSender {
     _playOn(src);
     _log('on air: ${jsonEncode(spec)}');
     _prevSpec = _onAir;
-    _prevUntil = DateTime.now().add(Duration(milliseconds: (secs * 1000).round() + 500));
+    final taken = DateTime.now();
+    _prevUntil = taken.add(Duration(milliseconds: (secs * 1000).round() + 500));
+    _mixEnd = effect != 'cut' && secs > 0 && _onAir != null ? taken.add(Duration(milliseconds: (secs * 1000).round())) : taken;
     _onAir = spec;
     // The camera's clip in a recording ends where the next picture starts
     final ended = _liveClip;
@@ -1599,3 +1606,11 @@ class _ApiHost implements ApiHost {
   @override
   Future<Uint8List?> previewJpeg(int maxBytes) => s._previewJpeg(maxBytes);
 }
+
+
+/// What the preview says it shows, as the Python sender's `X-HiveSight-Shows` has it: the picture on air and, while a
+/// changeover to a newer one is going, that one too (`to`). [mixing] is whether the changeover to [now] is still going,
+/// and [before] the picture it comes from.
+({Map<String, dynamic>? onAir, Map<String, dynamic>? to}) previewShows(
+    Map<String, dynamic>? now, Map<String, dynamic>? before, bool mixing) =>
+    mixing && before != null ? (onAir: before, to: now) : (onAir: now, to: null);
