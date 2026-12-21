@@ -100,7 +100,9 @@ class MediaFileFrames implements FrameSource {
       // Decoded by the graphics chip where it can (ffmpeg goes on in software where it can't)
       '-hwaccel', 'auto',
       '-re',
-      if (loop) ...['-stream_loop', '-1'],
+      // ffmpeg's own loop doesn't work together with -ss (the picture freezes at the end), so after a seek the
+      // end of the file starts it again from the top (below)
+      if (loop && from <= 0) ...['-stream_loop', '-1'],
       if (from > 0) ...['-ss', from.toStringAsFixed(3)],
       '-i', path,
       '-filter_complex', '${layoutFilter(layout)}$delay[v]',
@@ -120,6 +122,10 @@ class MediaFileFrames implements FrameSource {
       if (run == _run) _onData(c);
     }, onDone: () {
       if (run != _run || _stopped) return;
+      if (loop && from > 0 && _have) {
+        unawaited(_spawn(0));
+        return;
+      }
       if (_err.isNotEmpty && !_have) onError?.call(_err.toString().trim());
       onEnd?.call();
     });
