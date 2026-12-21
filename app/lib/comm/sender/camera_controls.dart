@@ -107,9 +107,34 @@ public static class Cam {
     Getter get; Func<int, int, int, int> set;
     if (opt) { IAMCameraControl c = (IAMCameraControl)f; get = c.Get; set = c.Set; } else { IAMVideoProcAmp c = (IAMVideoProcAmp)f; get = c.Get; set = c.Set; }
     if (get(p, out cur, out flags) != 0) { cur = 0; }
+    // A value for a control that is in auto does nothing (it would switch auto off): the auto switch is its own control
+    if (!autoSwitch && flags == 1) return List(device);
     r = autoSwitch ? set(p, cur, value != 0 ? 1 : 2) : set(p, value, 2);
     if (r != 0) return "null";
     return List(device);
+  }
+
+  // Every control back to the camera's default: the manual values first (those in auto are left), then the auto switches
+  public static string Reset(string device) {
+    object f = Open(device);
+    if (f == null) return "null";
+    IAMVideoProcAmp pa = f as IAMVideoProcAmp; IAMCameraControl cc = f as IAMCameraControl;
+    for (int pass = 0; pass < 2; pass++) {
+      if (pa != null) ResetAll(pa.GetRange, pa.Get, pa.Set, ProcOrder, pass);
+      if (cc != null) ResetAll(cc.GetRange, cc.Get, cc.Set, OptOrder, pass);
+    }
+    return List(device);
+  }
+
+  static void ResetAll(Range range, Getter get, Func<int, int, int, int> set, int[] order, int pass) {
+    foreach (int p in order) {
+      int min, max, step, def, caps, v, flags;
+      if (range(p, out min, out max, out step, out def, out caps) != 0) continue;
+      if (get(p, out v, out flags) != 0) continue;
+      bool auto = (caps & 1) != 0;
+      if (pass == 0 && !(auto && flags == 1)) set(p, def, 2);
+      if (pass == 1 && auto) set(p, def, 1);
+    }
   }
 }
 "@
@@ -119,6 +144,7 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
   try {
     if ($a[0] -eq 'list') { [Console]::Out.WriteLine([Cam]::List($a[1])) }
     elseif ($a[0] -eq 'set') { [Console]::Out.WriteLine([Cam]::Set($a[1], [int]$a[2], [int]$a[3])) }
+    elseif ($a[0] -eq 'reset') { [Console]::Out.WriteLine([Cam]::Reset($a[1])) }
     else { [Console]::Out.WriteLine('null') }
   } catch { [Console]::Error.WriteLine($_.ToString()); [Console]::Out.WriteLine('null') }
   [Console]::Out.Flush()
@@ -128,6 +154,9 @@ while (($line = [Console]::In.ReadLine()) -ne $null) {
 /// The camera controls of one DirectShow camera, as the Guide sheet reads and sets them; one helper process serves
 /// every call, one at a time.
 class DirectShowControls {
+  DirectShowControls({this.log});
+
+  final void Function(String)? log;
   Process? _p;
   Stream<String>? _lines;
   StreamIterator<String>? _it;
@@ -140,20 +169,48 @@ class DirectShowControls {
   Future<List<Map<String, dynamic>>?> list(String device) => _ask('list\t$device');
 
   /// Sets control [id] to [value] and gives all the controls as they are afterwards.
-  Future<List<Map<String, dynamic>>?> set(String device, int id, int value) => _ask('set\t$device\t$id\t$value');
+  Future<List<Map<String, dynamic>>?> set(String device, int id, int value) => _ask('set\t$device\t$id\t$value', key: 'set $device $id');
 
-  Future<List<Map<String, dynamic>>?> _ask(String line) {
+  /// Every control to the camera's default (auto where it has one), and all of them as they are afterwards.
+  Future<List<Map<String, dynamic>>?> reset(String device) => _ask('reset\t$device');
+
+  final Map<String, Completer<List<Map<String, dynamic>>?>> _waiting = {};
+
+  /// [key] names what a request sets: one still waiting its turn when a newer one for the same key comes is dropped
+  /// (a slider moving sends many values; only the last matters), and answers null.
+  Future<List<Map<String, dynamic>>?> _ask(String line, {String? key}) {
     final done = Completer<List<Map<String, dynamic>>?>();
+    var latest = line;
+    if (key != null) {
+      final old = _waiting[key];
+      if (old != null && !old.isCompleted) {
+        _latest[key] = line;
+        old.complete(null);
+      }
+      _latest[key] = line;
+      _waiting[key] = done;
+    }
     _queue = _queue.then((_) async {
+      if (key != null) {
+        if (!identical(_waiting[key], done)) return; // a newer one took its place
+        latest = _latest[key] ?? line;
+        _waiting.remove(key);
+      }
+      final t = Stopwatch()..start();
       try {
-        done.complete(await _one(line));
-      } catch (_) {
+        final r = await _one(latest);
+        log?.call('camera controls: ${latest.split('\t').first} ${t.elapsedMilliseconds} ms, ${r == null ? 'no answer' : '${r.length} controls'}');
+        done.complete(r);
+      } catch (e) {
+        log?.call('camera controls: ${latest.split('\t').first} failed after ${t.elapsedMilliseconds} ms: $e');
         _kill();
         done.complete(null);
       }
     });
     return done.future;
   }
+
+  final Map<String, String> _latest = {};
 
   Future<List<Map<String, dynamic>>?> _one(String line) async {
     _idle?.cancel();

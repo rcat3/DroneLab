@@ -120,14 +120,9 @@ class _CameraSettingsState extends State<_CameraSettings> {
         if (_controls != null)
           TextButton(
             onPressed: () async {
-              for (final c in _controls!) {
-                if (!c.readOnly && c.type != 'button' && c.value != c.defaultValue) {
-                  _show(await widget.g.setCameraControl(_path, c.id, c.defaultValue));
-                }
-              }
-              // Defaults in the camera's order can leave a control the auto mode took over; read once more
-              final c = await widget.g.cameraControls(_path);
-              _show(c);
+              // One call: setting the controls one by one could leave a control the auto mode took over
+              _pending.clear();
+              _show(await widget.g.resetCameraControls(_path));
             },
             child: const Text('Reset to defaults'),
           ),

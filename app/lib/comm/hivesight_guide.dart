@@ -475,8 +475,22 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   Future<List<CameraControl>?> setCameraControl(String path, int id, int value) =>
       usesDartSender ? _dshowControls(_dshow.set(path, id, value)) : _cameraControls(['--camera-set', path, '$id', '$value']);
 
+  /// Every control of the camera at [path] to its default (Windows: in one call, auto switches last).
+  Future<List<CameraControl>?> resetCameraControls(String path) async {
+    if (usesDartSender) return _dshowControls(_dshow.reset(path));
+    final now = await cameraControls(path);
+    if (now == null) return null;
+    List<CameraControl>? last = now;
+    for (final c in now) {
+      if (!c.readOnly && c.type != 'button' && c.value != c.defaultValue) {
+        last = await setCameraControl(path, c.id, c.defaultValue) ?? last;
+      }
+    }
+    return cameraControls(path);
+  }
+
   /// Windows: the camera's own controls through DirectShow (camera_controls.dart).
-  final DirectShowControls _dshow = DirectShowControls();
+  late final DirectShowControls _dshow = DirectShowControls(log: _say);
 
   Future<List<CameraControl>?> _dshowControls(Future<List<Map<String, dynamic>>?> asked) async {
     final j = await asked;
