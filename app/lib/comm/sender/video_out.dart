@@ -440,6 +440,33 @@ class VideoProgram {
   /// The source on air (once a take has gone on).
   FrameSource get onAirSource => _on;
   FrameSource? _next;
+  final Stopwatch _waitClock = Stopwatch();
+
+  /// Called when what the program is doing changes: a source is waiting for its first picture, it has gone on (a
+  /// changeover begins), the changeover is over, or a source gave no picture and was dropped.
+  void Function()? onChange;
+
+  /// Called with a source that gave no picture within [waitLimit] (it's dropped, and what's on air stays on).
+  void Function(FrameSource src)? onNoPicture;
+
+  /// How long a source may take to make its first picture, as the Python switcher allows (8 s); a camera is let
+  /// take longer, as opening one can.
+  static const waitLimit = Duration(seconds: 8), exclusiveWaitLimit = Duration(seconds: 15);
+
+  /// 'waiting' while a source taken hasn't made its first picture, 'ramp' during a fade or dissolve, else ''.
+  String get phase => _next != null ? 'waiting' : (_from != null ? 'ramp' : '');
+
+  /// How far through the changeover, 0..1 (0 while waiting).
+  double get progress =>
+      _from == null || _mixSecs <= 0 ? 0 : (_mixClock.elapsedMicroseconds / (_mixSecs * 1000000)).clamp(0.0, 1.0);
+
+  /// Gives up on [src] if it is the one waiting to go on (its process ended).
+  void abandon(FrameSource src) {
+    if (!identical(_next, src)) return;
+    _next = null;
+    src.stop();
+    onChange?.call();
+  }
 
   /// The source cued to go on air (null once it has).
   FrameSource? get nextSource => _next;
@@ -527,6 +554,12 @@ class VideoProgram {
         _on = n;
       }
       _next = null;
+      onChange?.call();
+    } else if (n != null && _waitClock.elapsed > (n.exclusive ? exclusiveWaitLimit : waitLimit)) {
+      _next = null;
+      n.stop();
+      onNoPicture?.call(n);
+      onChange?.call();
     }
     var f = _on.frame;
     // A recording's clip of the camera keeps what the source makes
@@ -569,8 +602,10 @@ class VideoProgram {
   }
 
   void _endMix() {
-    _from?.stop();
+    final was = _from;
+    was?.stop();
     _from = null;
+    if (was != null) onChange?.call();
   }
 
   /// Put [src] on air when it has its first frame, by [effect] ('fade' or 'dissolve') over [secs], or a cut. A
@@ -591,6 +626,10 @@ class VideoProgram {
     await src.start();
     _next?.stop();
     _next = src;
+    _waitClock
+      ..reset()
+      ..start();
+    onChange?.call();
   }
 
   Future<void> stop() async {
