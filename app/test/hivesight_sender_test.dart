@@ -13,6 +13,7 @@ import 'package:dronelab/comm/sender/sender_settings.dart';
 import 'package:dronelab/comm/sender/stereo_calibration.dart';
 import 'package:dronelab/comm/sender/studio.dart';
 import 'package:dronelab/comm/sender/video_mix.dart';
+import 'package:dronelab/comm/sender/video_out.dart' show progW, progH, eyeW, eyeH;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The Dart sender (Windows's), checked from the outside with the two kinds of client it serves.
@@ -60,6 +61,8 @@ class _Client {
   }
 }
 
+int mark = 0;
+
 void main() {
   late SenderDefaults defaults;
   late Identity me;
@@ -71,7 +74,7 @@ void main() {
     me = await Identity.fromSeed(List.filled(32, 9));
   });
 
-  Future<DartSender> startSender({String mic = '@tone', bool audio = true, bool video = false}) async {
+  Future<DartSender> startSender({String mic = '@tone', bool audio = true, bool video = false, bool is360 = false}) async {
     token = 'session-token-0123456789';
     final s = DartSender(
       certPem: me.hiveSightCertificate.certificatePem,
@@ -79,7 +82,7 @@ void main() {
       guideToken: 'guide-token',
       defaults: defaults,
       vesselPort: 0,
-      config: SenderConfig(audio: audio, mic: mic, video: video),
+      config: SenderConfig(audio: audio, mic: mic, video: video, program360: is360),
       makeStudio: () => Studio.open(fxPath),
     );
     await s.start(session: (token: token, expires: DateTime.now().add(const Duration(hours: 1))));
@@ -430,6 +433,43 @@ void main() {
     expect(o.sublist(0, 4), [128, 100, 100, 255]);
     m.close();
   });
+
+  test('a 360 session: the frame is 3840x1920, and the Vessels are told how it is packed as pictures change', () async {
+    final s = await startSender(audio: false, video: true, is360: true);
+    addTearDown(s.stop);
+    expect(progW, 3840);
+    expect(progH, 1920);
+    expect(eyeW, 1920);
+    expect(eyeH, 1080);
+    final v = await vessel(s);
+    final first = await v.next('state');
+    final stream = (first['state'] as Map)['stream'] as Map;
+    expect(stream['layout'], 'psbs', reason: 'the eyes along the top until a 360 picture is on');
+    expect([stream['width'], stream['height']], [3840, 1920]);
+    final g = await guide(s);
+    String? layoutOf(Map<String, dynamic> m) => (((m['state'] as Map)['stream']) as Map?)?['layout'] as String?;
+    Future<void> waitFor(String layout) async {
+      final end = DateTime.now().add(const Duration(seconds: 8));
+      while (!v.got.any((m) => m['type'] == 'state' && v.got.indexOf(m) > 0 && layoutOf(m) == layout && v.got.indexOf(m) >= mark)) {
+        if (DateTime.now().isAfter(end)) fail('no state with layout $layout; got ${v.got.map((m) => m['type'] == 'state' ? layoutOf(m) : m['type']).toList()}');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+
+    // The picture program starts with black (the encoder is picked first, which takes a moment at this size)
+    await v.next('set');
+    // A 2:1 picture is a 360 one: the frame becomes "eq" (black was on air, so the change goes through black)
+    mark = v.got.length;
+    final eq = File('../tools/hivesight-sender/tests/still_cases/eq.png').absolute.path;
+    g.say({'type': 'take', 'spec': {'kind': 'image', 'file': eq, 'trusted': true}});
+    await waitFor('eq');
+    // Then a colour: the packing changes again, through black (a fade of at least 0.6 s), flipping halfway
+    mark = v.got.length;
+    final t = Stopwatch()..start();
+    g.say({'type': 'take', 'spec': {'kind': 'color', 'rgb': 0x00FF00}});
+    await waitFor('psbs');
+    expect(t.elapsedMilliseconds, greaterThan(250), reason: 'not before the fade is half through');
+  }, skip: _haveFfmpeg ? false : 'ffmpeg is needed');
 
   test('the preview says what it shows: the old picture and, during a changeover, the one coming', () {
     const old = {'kind': 'black'}, next = {'kind': 'builtin', 'id': 'test'};

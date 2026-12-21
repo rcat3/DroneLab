@@ -145,4 +145,104 @@ void main() {
       d.deleteSync(recursive: true);
     }
   });
+  // ---- a 360 session ----
+  final p360 = (data['program360'] as List).cast<int>();
+  var n360 = 0;
+  for (final c in (data['cases360'] as List).map((e) => (e as Map).cast<String, dynamic>())) {
+    final name = '360 ${n360++} ${c['picture']} ${c['layout']}';
+    test('pixels $name', () async {
+      final want = Uint8List.fromList(gzip.decode(base64Decode(c['i420'] as String)));
+      final layout = '${c['layout']}';
+      final w = c['w'] as int, h = c['h'] as int;
+      final filter = layout.startsWith('eq')
+          ? stillEqFilter(layout, w, h, p360[0], p360[1])
+          : stillFilter(layout, w, h,
+              eyeW: ew, eyeH: eh, frameW: p360[0], frameH: p360[1],
+              zoom: (c['zoom'] as num).toDouble(), x: (c['x'] as num).toDouble(), y: (c['y'] as num).toDouble(), fit: '${c['fit']}');
+      final r = await Process.run(
+          ffmpeg,
+          [
+            '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', '$dir/${c['picture']}', '-filter_complex', filter,
+            '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
+          ],
+          stdoutEncoding: null);
+      expect(r.exitCode, 0, reason: '${r.stderr}\n$filter');
+      final got = r.stdout as List<int>;
+      expect(got.length, want.length, reason: filter);
+      final ny = p360[0] * p360[1];
+      var sum = 0;
+      for (var i = 0; i < ny; i++) {
+        sum += (got[i] - want[i]).abs();
+      }
+      expect(sum / ny, lessThan(3.0), reason: filter);
+    }, skip: have ? false : 'no ffmpeg');
+  }
+
+  test('360: each layout makes a whole frame, with black where it should be', () async {
+    addTearDown(configureProgram);
+    configureProgram(is360: true, w: 192, h: 96);
+    final sources = {
+      'mono': '160x90', 'sbs': '320x90', 'hsbs': '160x90', 'tb': '160x180', 'htb': '160x90',
+      'eq': '200x100', 'eqtb': '100x100', 'eqsbs': '200x50', 'eq180': '100x100', 'eq180tb': '50x100', 'eq180sbs': '100x50',
+    };
+    for (final e in sources.entries) {
+      final r = await Process.run(
+          ffmpeg,
+          [
+            '-hide_banner', '-loglevel', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=size=${e.value}:rate=1',
+            '-filter_complex', layoutFilter(e.key), '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', 'pipe:1',
+          ],
+          stdoutEncoding: null);
+      expect(r.exitCode, 0, reason: '${e.key}: ${r.stderr}');
+      final f = r.stdout as List<int>;
+      expect(f.length, frameBytes, reason: e.key);
+      int y(int x, int row) => f[row * 192 + x];
+      if (e.key.startsWith('eq')) {
+        expect(y(96, 48) != 16 || y(97, 49) != 16 || y(60, 30) != 16, isTrue, reason: '${e.key} has a picture in the middle');
+        // a 180 picture is in the middle half only
+        if (e.key.startsWith('eq180')) {
+          expect(y(10, 48), 16, reason: '${e.key}: black at the left');
+          expect(y(185, 48), 16, reason: '${e.key}: black at the right');
+        }
+      } else {
+        // the eyes are along the top (96 x 54 each) and the rest is black
+        expect(y(100, 90), 16, reason: '${e.key}: black below the eyes');
+        expect(y(5, 94), 16, reason: '${e.key}: black below the eyes');
+      }
+    }
+  }, skip: have ? false : 'no ffmpeg');
+
+  test('guessLayout and shapeNote are the Python sender\'s (media.guess_layout, media.shape_note)', () {
+    const guesses = [
+      ('holiday.mp4', 1920, 1080, 'mono'), ('scene_SBS.mp4', 3840, 1080, 'sbs'), ('scene.sbs.mp4', 1920, 1080, 'hsbs'),
+      ('x-hsbs.mkv', 1920, 1080, 'hsbs'), ('film.half-ou.mp4', 1920, 1080, 'htb'), ('film-TB.mp4', 1920, 2160, 'tb'),
+      ('film-ou.mp4', 3840, 2160, 'htb'), ('wide.mp4', 3840, 1080, 'sbs'), ('tall.mp4', 1080, 2160, 'tb'),
+      ('world360.mp4', 3840, 1920, 'eq'), ('pair.mp4', 2880, 2880, 'eqtb'), ('odd.mp4', 1000, 900, 'mono'),
+      ('side by side.mp4', 1920, 1080, 'hsbs'), ('LR clip.mov', 5760, 1440, 'sbs'), ('a_3d_b.mp4', 1920, 1080, 'hsbs'),
+      ('noh.mp4', 100, 0, 'eqtb'),
+    ];
+    for (final g in guesses) {
+      expect(guessLayout(g.$1, g.$2, g.$3), g.$4, reason: g.$1);
+    }
+    expect(shapeNote('eq', 3840, 1920), isNull);
+    expect(shapeNote('eq', 1920, 1920),
+        "1920x1920 isn't 2:1, which this 360 layout needs: a stereo pair is square (Stereo 360°, top / bottom) or 4:1 (side by side)");
+    expect(shapeNote('eqtb', 3840, 1920), "3840x1920 isn't square, which this 360 layout needs: a mono 360 picture is 2:1 (360°)");
+    expect(shapeNote('eq180sbs', 1000, 1000),
+        "1000x1000 isn't 2:1, which this 360 layout needs: a side-by-side pair of 180 pictures is 2:1, a mono one is square");
+    expect(shapeNote('eqsbs', 4000, 1000), isNull);
+    expect(shapeNote('mono', 10, 10), isNull);
+  });
+
+  test('a still\'s layout in and out of a 360 session', () {
+    expect(stillLayoutFor('auto', 2000, 1000, is360: true), 'eq');
+    expect(stillLayoutFor('auto', 1000, 1000, is360: true), 'eqtb');
+    expect(stillLayoutFor('auto', 1600, 900, is360: true), 'mono');
+    expect(stillLayoutFor('sbs', 1600, 900, is360: true), 'sbs');
+    expect(stillLayoutFor('eq180', 1000, 1000, is360: true), 'eq180');
+    expect(stillLayoutFor('auto', 2000, 1000, is360: false), 'mono');
+    expect(stillLayoutFor('eqtb', 1000, 1000, is360: false), 'tb');
+    expect(stillLayoutFor('eq', 2000, 1000, is360: false), 'mono');
+    expect(stillLayoutFor('hsbs', 1000, 500, is360: false), 'hsbs');
+  });
 }

@@ -31,7 +31,8 @@ def picture(w: int, h: int, seed: int) -> Image.Image:
     return Image.fromarray(a.astype(np.uint8))
 
 
-PICTURES = {"wide": (80, 50, 1), "tall": (48, 90, 2), "pair": (120, 40, 3), "stack": (50, 100, 4), "square": (64, 64, 5)}
+PICTURES = {"wide": (80, 50, 1), "tall": (48, 90, 2), "pair": (120, 40, 3), "stack": (50, 100, 4), "square": (64, 64, 5),
+            "eq": (100, 50, 6), "eqwide": (160, 40, 7), "eqtall": (40, 80, 8)}
 CASES = []
 for pic, layout in [("wide", "mono"), ("tall", "mono"), ("square", "mono"), ("pair", "sbs"), ("pair", "hsbs"),
                     ("stack", "tb"), ("stack", "htb"), ("wide", "sbs")]:
@@ -62,5 +63,23 @@ for pic, layout, fit, zoom, x, y in CASES:
         "boxes": [None if b is None else list(map(float, b)) for b in boxes],
         "i420": base64.b64encode(gzip.compress(stills.to_i420(rgb), 9, mtime=0)).decode(),
     })
-(HERE / "still_cases.json").write_text(json.dumps({"eye": [EYE_W, EYE_H], "cases": out}, indent=0) + "\n")
+# A 360 session: a frame of P360_W x P360_H, whose eyes are EYE_W x EYE_H along its top (switcher.configure_program)
+P360_W, P360_H = 192, 96
+cases360 = []
+for pic, layout in [("eq", "eq"), ("square", "eqtb"), ("eqwide", "eqsbs"), ("square", "eq180"), ("eqtall", "eq180tb"),
+                    ("wide", "eq180sbs"), ("eq", "eq180")]:
+    im = images[pic]
+    rgb = stills.render_eq(im, layout, P360_W, P360_H)
+    cases360.append({"picture": f"still_cases/{pic}.png", "w": im.width, "h": im.height, "layout": layout,
+                     "i420": base64.b64encode(gzip.compress(stills.to_i420(rgb), 9, mtime=0)).decode()})
+for pic, layout, fit, zoom, x, y in [("wide", "mono", "fit", 1, 0, 0), ("tall", "mono", "fill", 2, 0.4, -0.3),
+                                      ("pair", "sbs", "fit", 1, 0, 0), ("stack", "htb", "stretch", 1.5, -1, 1)]:
+    im = images[pic]
+    rgb = stills.render_program(im, layout, EYE_W, EYE_H, zoom, x, y, fit)
+    rgb = np.vstack([rgb, np.zeros((P360_H - rgb.shape[0], rgb.shape[1], 3), np.uint8)])
+    cases360.append({"picture": f"still_cases/{pic}.png", "w": im.width, "h": im.height, "layout": layout, "fit": fit,
+                     "zoom": zoom, "x": x, "y": y,
+                     "i420": base64.b64encode(gzip.compress(stills.to_i420(rgb), 9, mtime=0)).decode()})
+(HERE / "still_cases.json").write_text(json.dumps(
+    {"eye": [EYE_W, EYE_H], "cases": out, "program360": [P360_W, P360_H], "cases360": cases360}, indent=0) + "\n")
 print(len(out), "cases")

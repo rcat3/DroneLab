@@ -56,7 +56,9 @@ class MediaFileFrames implements FrameSource {
   double _pos0;
   int _frames = 0, _gen = 0;
   bool _have = false, _stopped = false, _paused = false, _holdFirst = false;
-  Uint8List _fill = Uint8List(frameBytes), _ready = Uint8List(frameBytes);
+  // The size the program had when this was made (a restart into or out of a 360 session changes it)
+  final int _size = frameBytes;
+  late Uint8List _fill = Uint8List(_size), _ready = Uint8List(_size);
   int _filled = 0;
   final StringBuffer _err = StringBuffer();
   final BytesBuilder _pcm = BytesBuilder(copy: false);
@@ -144,13 +146,14 @@ class MediaFileFrames implements FrameSource {
   }
 
   void _onData(List<int> c) {
+    if (_stopped) return;
     var o = 0;
     while (o < c.length) {
-      final n = min(c.length - o, frameBytes - _filled);
+      final n = min(c.length - o, _size - _filled);
       _fill.setRange(_filled, _filled + n, c, o);
       _filled += n;
       o += n;
-      if (_filled == frameBytes) {
+      if (_filled == _size) {
         final t = _ready;
         _ready = _fill;
         _fill = t;

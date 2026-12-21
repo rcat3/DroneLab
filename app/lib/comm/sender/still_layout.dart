@@ -29,6 +29,16 @@ String stillLayout(String want) => switch (want) {
       _ => 'mono',
     };
 
+/// The layout a still of [w] x [h] is drawn in, from the setting [want] (stills' `_resolve` and the sender's reading of
+/// 360 layouts): in a 360 session "auto" is an equirectangular picture if it is 2:1, a stereo pair of them if it is
+/// square, else flat; other settings stand.  Without a 360 session it is [stillLayout].
+String stillLayoutFor(String want, int w, int h, {required bool is360}) {
+  if (!is360) return stillLayout(want);
+  if (want != 'auto') return want;
+  final ratio = h == 0 ? 0.0 : w / h;
+  return ratio >= 1.95 && ratio <= 2.05 ? 'eq' : (ratio > 0.95 && ratio < 1.05 ? 'eqtb' : 'mono');
+}
+
 /// Where a region lands in an eye (stills.eye_box): the part of the eye the picture covers and the part of the
 /// source, in source pixels, that is under it.
 class EyeBox {
@@ -77,15 +87,23 @@ const _toYuv = 'scale=flags=area:out_color_matrix=bt601:out_range=tv,format=yuv4
 /// The ffmpeg filter graph that makes the program frame (both eyes side by side, I420) from a [srcW] x [srcH]
 /// picture: [stills.render_program] with ffmpeg doing the resizing. Each eye is the source box cut out whole pixels
 /// wide, scaled by the exact factor, trimmed to the sub-pixel start, and placed on black.
+///
+/// [frameW] x [frameH] (a 360 session's frame) is the program when it is taller than the eyes: black below them.
 String stillFilter(String layout, int srcW, int srcH,
-    {int eyeW = 1280, int eyeH = 720, double zoom = 1, double x = 0, double y = 0, String fit = 'fit'}) {
+    {int eyeW = 1280,
+    int eyeH = 720,
+    int? frameW,
+    int? frameH,
+    double zoom = 1,
+    double x = 0,
+    double y = 0,
+    String fit = 'fit'}) {
   // A picture over [maxStillSide] is shrunk first, as stills.load does (the size cut to whole pixels)
-  final big = max(srcW, srcH) > maxStillSide;
-  if (big) {
-    final k = maxStillSide / max(srcW, srcH);
-    srcW = max(1, (srcW * k).toInt());
-    srcH = max(1, (srcH * k).toInt());
-  }
+  final shrunk = _shrunk(srcW, srcH);
+  final big = shrunk.big;
+  srcW = shrunk.w;
+  srcH = shrunk.h;
+  final pad = frameW != null && frameH != null && (frameW != eyeW * 2 || frameH != eyeH) ? ',pad=$frameW:$frameH:0:0:black' : '';
   final input = big ? '[big]' : '[0:v]';
   final r = eyeRegions(layout, srcW, srcH);
   final same = r.left[0] == r.right[0] && r.left[1] == r.right[1] && r.left[2] == r.right[2] && r.left[3] == r.right[3];
@@ -119,12 +137,31 @@ String stillFilter(String layout, int srcW, int srcH,
 
   if (same) {
     g.add(chain(inputs[0], r.left, lb, '[e]'));
-    g.add('[e]split[a][b];[a][b]hstack,$_toYuv');
+    g.add('[e]split[a][b];[a][b]hstack$pad,$_toYuv');
   } else {
     var k = 0;
     g.add(chain(lb == null ? '' : inputs[k++], r.left, lb, '[l]'));
     g.add(chain(rb == null ? '' : inputs[k], r.right, rb, '[r]'));
-    g.add('[l][r]hstack,$_toYuv');
+    g.add('[l][r]hstack$pad,$_toYuv');
   }
   return g.join(';');
+}
+
+({bool big, int w, int h}) _shrunk(int w, int h) {
+  if (max(w, h) <= maxStillSide) return (big: false, w: w, h: h);
+  final k = maxStillSide / max(w, h);
+  return (big: true, w: max(1, (w * k).toInt()), h: max(1, (h * k).toInt()));
+}
+
+/// A 360 session's frame ([w] x [h]) from an equirectangular still (stills.render_eq): the picture whole, filling the
+/// frame (a stereo pair gives its left eye); a 180 one fills the middle half of the frame, black either side.
+String stillEqFilter(String layout, int srcW, int srcH, int w, int h) {
+  final sh = _shrunk(srcW, srcH);
+  final reg = eyeRegions(layout, sh.w, sh.h).left;
+  final fw = layout.startsWith('eq180') ? w ~/ 2 : w;
+  return [
+    if (sh.big) '[0:v]scale=${sh.w}:${sh.h}:flags=lanczos[big]',
+    '${sh.big ? '[big]' : '[0:v]'}format=rgb24,crop=${reg[2]}:${reg[3]}:${reg[0]}:${reg[1]},scale=$fw:$h:flags=lanczos'
+        '${fw == w ? '' : ',pad=$w:$h:${(w - fw) ~/ 2}:0:black'},$_toYuv',
+  ].join(';');
 }

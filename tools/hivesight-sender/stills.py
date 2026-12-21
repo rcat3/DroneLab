@@ -98,6 +98,19 @@ def render_program(im: Image.Image, layout: str, eye_w: int, eye_h: int,
     return np.asarray(frame)
 
 
+def render_eq(im: Image.Image, layout: str, w: int, h: int) -> np.ndarray:
+    """A 360 session's frame (h x w x 3, uint8) for an equirectangular picture: the picture whole, filling the frame
+    (a stereo pair gives its left eye); a 180 one fills the middle half of the frame (the front half of the sphere),
+    black either side."""
+    x, y, rw, rh = eye_regions(layout, im.width, im.height)[0]
+    if layout.startswith("eq180"):
+        part = np.asarray(im.crop((x, y, x + rw, y + rh)).resize((w // 2, h), Image.LANCZOS))
+        rgb = np.zeros((h, w, 3), np.uint8)
+        rgb[:, w // 4:w // 4 + w // 2] = part
+        return rgb
+    return np.asarray(im.crop((x, y, x + rw, y + rh)).resize((w, h), Image.LANCZOS))
+
+
 def solid(rgb: int, w: int, h: int) -> np.ndarray:
     a = np.empty((h, w, 3), np.uint8)
     a[..., 0], a[..., 1], a[..., 2] = (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255
