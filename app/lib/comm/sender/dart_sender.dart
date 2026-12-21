@@ -1513,7 +1513,7 @@ class DartSender {
     ..._voiceMeters(),
     'media': {
       'dir': _mediaFolder(),
-      'files': [],
+      'files': _videos(),
       'position': _playing?.position ?? 0,
       'duration': _playing?.duration ?? 0,
       'has_audio': _playing?.hasAudio ?? false,
@@ -1536,7 +1536,7 @@ class DartSender {
     'music': {..._music.status(), 'files': _musicFiles(), 'level_db': double.parse(_mixer.levelDb.toStringAsFixed(1))},
   };
 
-  List<String> _imageList = const [];
+  List<String> _imageList = const [], _videoList = const [];
   String _imageDir = '';
   DateTime _imagesAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _scanning = false;
@@ -1545,24 +1545,36 @@ class DartSender {
   /// through in another isolate, at most every 10 s: a big one (a Pictures folder) would hold up the picture and
   /// the sound for as long as that takes if it were done here.
   List<String> _images() {
+    _lookThroughMedia();
+    return _imageList;
+  }
+
+  /// The videos in the media folder, from the same look as [_images].
+  List<String> _videos() {
+    _lookThroughMedia();
+    return _videoList;
+  }
+
+  void _lookThroughMedia() {
     final dir = _mediaFolder();
     if (dir != _imageDir) {
       _imageDir = dir;
-      _imageList = const [];
+      _imageList = _videoList = const [];
       _imagesAt = DateTime.fromMillisecondsSinceEpoch(0);
     }
     if (!_scanning && DateTime.now().difference(_imagesAt).inSeconds >= 10) {
       _scanning = true;
       final t = Stopwatch()..start();
-      _scanImagesAway(dir).then((list) {
-        _imageList = list;
-        _log('${list.length} pictures in the media folder ($dir), looked through in ${t.elapsedMilliseconds} ms');
+      _scanMediaAway(dir).then((found) {
+        _imageList = found.images;
+        _videoList = found.videos;
+        _log('${found.images.length} pictures and ${found.videos.length} videos in the media folder ($dir), '
+            'looked through in ${t.elapsedMilliseconds} ms');
       }, onError: (Object e) => _log("can't look through the media folder: $e")).whenComplete(() {
         _scanning = false;
         _imagesAt = DateTime.now();
       });
     }
-    return _imageList;
   }
 
   void _tick() {
@@ -1584,31 +1596,40 @@ class DartSender {
   }
 }
 
-Future<List<String>> _scanImagesAway(String dir) => Isolate.run(() => scanImages(dir));
+Future<({List<String> images, List<String> videos})> _scanMediaAway(String dir) => Isolate.run(() => scanMedia(dir));
 
 /// Outside the class, so the isolate's closure doesn't take the sender (and its timers) with it.
 Future<List<String>> _scanAudioAway(String dir) => Isolate.run(() => scanAudio(dir));
 
 const _imageExts = {'.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff'};
+const _videoExts = {'.mp4', '.mkv', '.mov', '.webm', '.avi', '.m4v', '.ts', '.mts', '.m2ts', '.wmv', '.flv', '.mpg', '.mpeg'};
 
-/// The pictures under [dir] as names relative to it, sorted without regard to case.
-List<String> scanImages(String dir) {
+/// The pictures and the videos under [dir] as names relative to it (forward slashes), each sorted without regard to
+/// case, from one walk of the folder: media.list_images and media.list_media.
+({List<String> images, List<String> videos}) scanMedia(String dir) {
   final d = Directory(dir);
-  if (!d.existsSync()) return const [];
+  final images = <String>[], videos = <String>[];
+  if (!d.existsSync()) return (images: images, videos: videos);
   final base = d.path.endsWith(Platform.pathSeparator) ? d.path : '${d.path}${Platform.pathSeparator}';
-  final out = <String>[];
   try {
     for (final e in d.listSync(recursive: true, followLinks: false)) {
       if (e is! File || !e.path.startsWith(base)) continue;
       final rel = e.path.substring(base.length);
       final name = rel.split(RegExp(r'[\\/]')).last;
       final dot = name.lastIndexOf('.');
-      if (name.startsWith('.') || dot < 0 || !_imageExts.contains(name.substring(dot).toLowerCase())) continue;
-      out.add(rel.replaceAll('\\', '/'));
+      if (name.startsWith('.') || dot < 0) continue;
+      final ext = name.substring(dot).toLowerCase();
+      if (_imageExts.contains(ext)) {
+        images.add(rel.replaceAll('\\', '/'));
+      } else if (_videoExts.contains(ext)) {
+        videos.add(rel.replaceAll('\\', '/'));
+      }
     }
   } on FileSystemException catch (_) {}
-  out.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-  return out;
+  int byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+  images.sort(byName);
+  videos.sort(byName);
+  return (images: images, videos: videos);
 }
 
 /// The sender as the Guide API sees it.

@@ -67,6 +67,9 @@ EyeBox? eyeBox(List<int> region, bool stretch, int eyeW, int eyeH, double zoom, 
   return EyeBox(cx0, cy0, cx1, cy1, ux0, uy0, ux1, uy1);
 }
 
+/// The longest side a still is kept at (stills.MAX_SIDE); bigger ones are shrunk on loading.
+const maxStillSide = 6000;
+
 /// RGB to what the encoder takes, as stills.to_i420 does (BT.601, limited range, chroma averaged); an explicit scale,
 /// because the one ffmpeg puts in itself moves the picture a pixel sideways.
 const _toYuv = 'scale=flags=area:out_color_matrix=bt601:out_range=tv,format=yuv420p';
@@ -76,15 +79,24 @@ const _toYuv = 'scale=flags=area:out_color_matrix=bt601:out_range=tv,format=yuv4
 /// wide, scaled by the exact factor, trimmed to the sub-pixel start, and placed on black.
 String stillFilter(String layout, int srcW, int srcH,
     {int eyeW = 1280, int eyeH = 720, double zoom = 1, double x = 0, double y = 0, String fit = 'fit'}) {
+  // A picture over [maxStillSide] is shrunk first, as stills.load does (the size cut to whole pixels)
+  final big = max(srcW, srcH) > maxStillSide;
+  if (big) {
+    final k = maxStillSide / max(srcW, srcH);
+    srcW = max(1, (srcW * k).toInt());
+    srcH = max(1, (srcH * k).toInt());
+  }
+  final input = big ? '[big]' : '[0:v]';
   final r = eyeRegions(layout, srcW, srcH);
   final same = r.left[0] == r.right[0] && r.left[1] == r.right[1] && r.left[2] == r.right[2] && r.left[3] == r.right[3];
   final lb = eyeBox(r.left, r.stretch, eyeW, eyeH, zoom, x, y, fit);
   final rb = same ? lb : eyeBox(r.right, r.stretch, eyeW, eyeH, zoom, x, y, fit);
   final bilinear = max(0.05, min(zoom, 40.0)) > 1;
   final uses = (lb == null ? 0 : 1) + (same ? 0 : (rb == null ? 0 : 1));
-  final inputs = same ? ['[0:v]'] : uses == 2 ? ['[s1]', '[s2]'] : ['[0:v]'];
+  final inputs = same ? [input] : uses == 2 ? ['[s1]', '[s2]'] : [input];
   final g = <String>[];
-  if (!same && uses == 2) g.add('[0:v]split[s1][s2]');
+  if (big && (same ? lb != null : uses > 0)) g.add('[0:v]scale=$srcW:$srcH:flags=lanczos[big]');
+  if (!same && uses == 2) g.add('${input}split[s1][s2]');
   String chain(String input, List<int> region, EyeBox? b, String out) {
     if (b == null) return 'color=c=black:s=${eyeW}x$eyeH,format=rgb24$out';
     final ox0 = b.ux0.floor(), oy0 = b.uy0.floor();
