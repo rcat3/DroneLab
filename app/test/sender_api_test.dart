@@ -11,7 +11,8 @@ class _Host implements ApiHost {
   final Map<String, dynamic> state = {
     'photic': {'on': false, 'sync': false, 'hz': 1.0},
     'beats': {'beat_hz': 2.0},
-    'fx': {'fade': 1.0},
+    'fx': {'fade': 1.0, 'fade_s': 0.5},
+    'mix': {'master': 0.8},
   };
   final ran = <Map<String, dynamic>>[];
   @override
@@ -28,6 +29,15 @@ class _Host implements ApiHost {
   void changed() {}
   @override
   void cancelRamps(String label) {}
+  @override
+  void setState(String path, Object? value) {
+    final k = path.split('.');
+    (state[k[0]] as Map)[k[1]] = value;
+  }
+
+  final toys = <(String, String)>[];
+  @override
+  void sendToys(String vesselId, String b64) => toys.add((vesselId, b64));
 }
 
 void main() {
@@ -98,6 +108,49 @@ void main() {
       if (x.$1 != 200) refused++;
     }
     expect(refused, greaterThan(0));
+
+    // the WebSocket: hello, a cue, a drop that fades the session out, and a resume
+    final (t3, rec3) = api.createToken('live', ['settings', 'toys'], null);
+    Future<(WebSocket, StreamIterator<Map<String, dynamic>>)> open() async {
+      final ws = await WebSocket.connect('ws://127.0.0.1:${api.summary()['port']}/api/ws',
+          headers: {'Authorization': 'Bearer $t3'});
+      final it = StreamIterator(ws.where((m) => m is String).map((m) => jsonDecode(m as String) as Map<String, dynamic>));
+      return (ws, it);
+    }
+
+    Future<Map<String, dynamic>> until(StreamIterator<Map<String, dynamic>> it, String type) async {
+      while (await it.moveNext().timeout(const Duration(seconds: 3))) {
+        if (it.current['type'] == type) return it.current;
+      }
+      throw StateError('no $type');
+    }
+
+    var (ws, it) = await open();
+    final hello = await until(it, 'hello');
+    expect(hello['scopes'], ['settings', 'toys']);
+    ws.add(jsonEncode({'type': 'ping', 'ref': 7}));
+    expect((await until(it, 'pong'))['ref'], 7);
+    ws.add(jsonEncode({'type': 'toys', 'to': 'v1', 'v': 'QQEFAAAA', 'ref': 8}));
+    expect((await until(it, 'result'))['ok'], true);
+    ws.add(jsonEncode({'type': 'kick', 'id': 'v1', 'ref': 9}));
+    expect((await until(it, 'result'))['ok'], false);
+    expect(api.summary()['clients'], hasLength(1));
+    await ws.close(1001); // gone without saying bye, after driving
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect((host.state['fx'] as Map)['fade'], 0.0);
+    expect((host.state['mix'] as Map)['master'], 0.0);
+    expect(host.toys.where((t) => t.$2 == 'QA==').length, greaterThanOrEqualTo(1));
+    expect(api.summary()['held'], hasLength(1));
+    (ws, it) = await open();
+    await until(it, 'hello');
+    expect((await until(it, 'held'))['can_resume'], true);
+    ws.add(jsonEncode({'type': 'resume', 'ref': 1}));
+    expect((await until(it, 'result'))['ok'], true);
+    expect((host.state['fx'] as Map)['fade'], 1.0); // back to what it was
+    ws.add(jsonEncode({'type': 'bye'}));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(api.summary()['held'], isEmpty);
+    expect(rec3['id'], isNotNull);
 
     // the tokens are kept as hashes, and found again from the file
     final file = File('${dir.path}/t.json').readAsStringSync();
