@@ -6,9 +6,10 @@
 /// assets/hivesight/sender_defaults.json by export_defaults.py, so /api/describe gives what the Python sender's does and
 /// the clients (`hivesight`, the MCP server) work against either.
 ///
-/// Built so far: the tokens, modes Off and This computer (127.0.0.1, plain HTTP), `GET /api/describe`,
-/// `GET /api/state`, `POST /api/cue`, scopes, the limits, scheduled cues (`at`/`in`) and the Guide page's own controls.
-/// Not yet: the WebSocket (and so drop and resume), Network mode (TLS) and `GET /api/preview`: they answer with why not.
+/// Built: the tokens, modes Off, This computer (127.0.0.1, plain HTTP) and Network (also TLS on [tlsPort] with the
+/// sender's certificate, which clients pin by its fingerprint), `GET /api/describe`, `GET /api/state`, `POST /api/cue`,
+/// `GET /api/preview`, the WebSocket (drop and resume), scopes, the limits, scheduled cues (`at`/`in`) and the Guide
+/// page's own controls.
 library;
 
 import 'dart:async';
@@ -216,6 +217,13 @@ abstract class ApiHost {
 
   /// Sends a toy command (base64) to one Vessel, as the Guide page would.
   void sendToys(String vesselId, String b64);
+
+  /// What the preview needs to know before it shows the program: `session`, `camera` (it is in the picture),
+  /// `private` (a file the Guide chose from outside the media folder is), `on_air` and `to`.
+  Map<String, dynamic> previewFacts();
+
+  /// A JPEG of the picture being sent, of at most [maxBytes] (less sharp if it has to be); null when there is none.
+  Future<Uint8List?> previewJpeg(int maxBytes);
 }
 
 class CueError implements Exception {
@@ -233,7 +241,9 @@ class GuideApi {
     required this.commands,
     required this.tokens,
     this.port = 8765,
+    this.tlsPort = 8766,
     this.certPem = const [],
+    this.keyPem = const [],
     double Function()? clock,
   }) : _now = clock ?? _stopwatch() {
     _t0 = _now();
@@ -252,15 +262,16 @@ class GuideApi {
   /// The Python sender's `describe()` of every command.
   final List<Map<String, dynamic>> commands;
   final TokenStore tokens;
-  final int port;
-  final List<int> certPem;
+  final int port, tlsPort;
+  final List<int> certPem, keyPem;
   final double Function() _now;
   late double _t0;
   final Map<String, Map<String, dynamic>> _byName = {};
 
   String mode = 'off', error = '';
-  HttpServer? _server;
-  int _localPort = 0;
+  HttpServer? _server, _tlsServer;
+  int _localPort = 0, _tlsBound = 0;
+  final Map<String, (double, double)> _looks = {}; // token id -> (looks left, when)
   final Map<String, (double, double)> _buckets = {}; // origin -> (cues left, when)
   final Queue<double> _visual = Queue();
   final Map<String, List<double>> _fails = {};
@@ -302,19 +313,31 @@ class GuideApi {
     await _stop();
     error = '';
     var use = m;
-    if (m == 'network') {
-      error = "The network mode isn't in this sender yet: use This computer";
-      use = 'off';
-    } else if (m == 'local') {
+    if (m == 'local' || m == 'network') {
       try {
         final s = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
         _server = s;
         _localPort = s.port;
         s.listen(_request, onError: (_) {});
+        if (m == 'network') {
+          final ctx = SecurityContext()
+            ..useCertificateChainBytes(certPem)
+            ..usePrivateKeyBytes(keyPem);
+          final t = await HttpServer.bindSecure(InternetAddress.anyIPv4, tlsPort, ctx);
+          _tlsServer = t;
+          _tlsBound = t.port;
+          // A client that fails the handshake (a wrong pin, a probe) is no error of the server's
+          t.listen(_request, onError: (_) {});
+        }
         _tick = Timer.periodic(const Duration(seconds: 1), (_) => _ticker());
       } on SocketException catch (e) {
         error = "Can't listen: ${e.osError?.message ?? e.message}";
         use = 'off';
+        await _stop();
+      } on TlsException catch (e) {
+        error = "Can't listen: ${e.message}";
+        use = 'off';
+        await _stop();
       }
     }
     mode = use;
@@ -334,10 +357,11 @@ class GuideApi {
     _stopToyRamps();
     cancelAll(kind: 'api');
     host.cancelRamps('api');
-    final s = _server;
-    _server = null;
-    _localPort = 0;
+    final s = _server, t = _tlsServer;
+    _server = _tlsServer = null;
+    _localPort = _tlsBound = 0;
     await s?.close(force: true);
+    await t?.close(force: true);
   }
 
   Future<void> stop() => _stop();
@@ -795,7 +819,7 @@ class GuideApi {
     'mode': mode,
     'error': error,
     'port': _localPort,
-    'tls_port': 0,
+    'tls_port': _tlsBound,
     'fingerprint': fingerprint(),
     'scopes': apiScopes,
     'default_scopes': apiDefaultScopes,
@@ -956,12 +980,48 @@ class GuideApi {
       return _json(r, 200, {'state': host.state, 'status': status('${rec['id']}')});
     }
     if (r.method == 'POST' && path == '/api/cue') return _postCue(r, rec);
-    if (path == '/api/preview') {
-      if (!(rec['scopes'] as List).contains('preview')) return _json(r, 403, {'ok': false, 'error': 'this client may not use preview'});
-      return _json(r, 501, {'ok': false, 'error': "the sender here can't show a preview yet"});
-    }
+    if (r.method == 'GET' && path == '/api/preview') return _getPreview(r, rec);
     if (path == '/api/ws') return _ws(r, rec, addr);
     return _json(r, 404, {'ok': false, 'error': 'no such address'});
+  }
+
+  /// A budget of looks per token, apart from the cues'.
+  bool _lookAllowed(String tokenId) {
+    final now = _now();
+    final burst = apiLimits['preview_burst']!.toDouble();
+    final (had, t) = _looks[tokenId] ?? (burst, now);
+    final level = math.min(burst, had + (now - t) * apiLimits['preview_per_s']!.toDouble());
+    _looks[tokenId] = (level < 1 ? level : level - 1, now);
+    return level >= 1;
+  }
+
+  /// A JPEG of the picture being sent to the Vessels: the picture only, before their spiral, words and light pulse
+  /// are drawn on it. Read only, and it shows nothing the token couldn't have put on air itself.
+  Future<void> _getPreview(HttpRequest r, Map<String, dynamic> rec) async {
+    Future<void> no(int status, String error) => _json(r, status, {'ok': false, 'error': error});
+    final scopes = rec['scopes'] as List;
+    if (!scopes.contains('preview')) return no(403, 'this client may not use preview');
+    if (!_lookAllowed('${rec['id']}')) {
+      return no(429, "too many looks (over ${apiLimits['preview_per_s']!.toStringAsFixed(0)} a second)");
+    }
+    final facts = host.previewFacts();
+    if (facts['session'] != true) return no(409, 'no session is on, so no picture is being sent');
+    if (facts['camera'] == true && !scopes.contains('camera')) {
+      return no(403, 'the camera is on air, and this client may not use camera');
+    }
+    if (facts['private'] == true) {
+      return no(403, "a file the Guide chose from outside the media folder is on air; scripts can't see it");
+    }
+    final jpeg = await host.previewJpeg(apiLimits['preview_max_bytes']!.toInt());
+    if (jpeg == null) return no(409, 'no picture yet (the stream is starting)');
+    r.response
+      ..statusCode = 200
+      ..headers.contentType = ContentType('image', 'jpeg')
+      ..headers.set('X-HiveSight-Shows', jsonEncode({'on_air': facts['on_air'], 'to': facts['to']}))
+      ..headers.set('Cache-Control', 'no-store')
+      ..contentLength = jpeg.length
+      ..add(jpeg);
+    await r.response.close();
   }
 
   Future<void> _postCue(HttpRequest r, Map<String, dynamic> rec) async {

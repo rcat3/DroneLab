@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as hash;
+import 'package:dronelab/comm/identity.dart';
 import 'package:dronelab/comm/sender/guide_api.dart';
 import 'package:dronelab/comm/sender/sender_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,6 +41,13 @@ class _Host implements ApiHost {
   final toys = <(String, String)>[];
   @override
   void sendToys(String vesselId, String b64) => toys.add((vesselId, b64));
+
+  Map<String, dynamic> facts = {'session': true, 'camera': false, 'private': false, 'on_air': {'kind': 'black'}, 'to': null};
+  Uint8List? jpeg = Uint8List.fromList([0xFF, 0xD8, 1, 2, 0xFF, 0xD9]);
+  @override
+  Map<String, dynamic> previewFacts() => facts;
+  @override
+  Future<Uint8List?> previewJpeg(int maxBytes) async => jpeg;
 }
 
 void main() {
@@ -161,5 +171,75 @@ void main() {
 
     await api.setMode('off');
     http.close(force: true);
+  });
+
+  test('Network mode: TLS with the sender certificate (pinned by fingerprint), and the preview', () async {
+    final defaults = SenderDefaults.parse(File('assets/hivesight/sender_defaults.json').readAsStringSync());
+    final me = await Identity.fromSeed(List.filled(32, 9));
+    final cert = me.hiveSightCertificate;
+    final dir = await Directory.systemTemp.createTemp('api-test-net');
+    final host = _Host();
+    final api = GuideApi(
+      host: host,
+      commands: defaults.commands,
+      tokens: TokenStore('${dir.path}/t.json'),
+      port: 0,
+      tlsPort: 0,
+      certPem: cert.certificatePem,
+      keyPem: cert.privateKeyPem,
+    );
+    await api.setMode('network');
+    expect(api.mode, 'network');
+    final sum = api.summary();
+    expect(sum['tls_port'], greaterThan(0));
+    expect(sum['fingerprint'], cert.fingerprint);
+
+    final (look, _) = api.createToken('looker', ['preview'], null);
+    final (look2, _) = api.createToken('looker2', ['preview'], null);
+    final (blind, _) = api.createToken('blind', ['settings'], null);
+    final http = HttpClient(context: SecurityContext())
+      ..badCertificateCallback = (c, h, p) => hash.sha256.convert(c.der).toString() == cert.fingerprint;
+    Future<(int, HttpClientResponse, List<int>)> get(String path, String? tok) async {
+      final r = await http.getUrl(Uri.parse('https://127.0.0.1:${sum['tls_port']}$path'));
+      if (tok != null) r.headers.set('Authorization', 'Bearer $tok');
+      final res = await r.close();
+      final b = await res.fold<List<int>>([], (a, c) => a..addAll(c));
+      return (res.statusCode, res, b);
+    }
+
+    expect((await get('/api/describe', null)).$1, 401);
+    expect((await get('/api/describe', look)).$1, 200);
+    expect((await get('/api/preview', blind)).$1, 403);
+    var p = await get('/api/preview', look);
+    expect(p.$1, 200);
+    expect(p.$2.headers.contentType?.mimeType, 'image/jpeg');
+    expect(p.$3, host.jpeg);
+    expect(jsonDecode(p.$2.headers.value('X-HiveSight-Shows')!)['on_air'], {'kind': 'black'});
+    host.facts = {...host.facts, 'camera': true};
+    expect((await get('/api/preview', look)).$1, 403);
+    host.facts = {...host.facts, 'camera': false, 'private': true};
+    expect((await get('/api/preview', look)).$1, 403);
+    host.facts = {...host.facts, 'private': false, 'session': false};
+    expect((await get('/api/preview', look)).$1, 409);
+    host.facts = {...host.facts, 'session': true};
+    host.jpeg = null;
+    expect((await get('/api/preview', look2)).$1, 409);
+    // the look budget: a burst of 4, then the rate
+    host.jpeg = Uint8List.fromList([1]);
+    var codes = <int>[];
+    for (var i = 0; i < 8; i++) {
+      codes.add((await get('/api/preview', look2)).$1);
+    }
+    expect(codes, contains(429));
+
+    // a client that doesn't know the certificate is refused
+    final strict = HttpClient(context: SecurityContext());
+    await expectLater(strict.getUrl(Uri.parse('https://127.0.0.1:${sum['tls_port']}/api/describe')).then((r) => r.close()), throwsA(isA<HandshakeException>()));
+
+    await api.setMode('off');
+    expect(api.summary()['tls_port'], 0);
+    http.close(force: true);
+    strict.close(force: true);
+    await api.stop();
   });
 }
