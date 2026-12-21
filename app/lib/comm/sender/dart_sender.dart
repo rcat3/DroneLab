@@ -887,6 +887,8 @@ class DartSender {
       log: _log,
       stats: () => 'sent ${_video.sent} packets, ${_video.deferred} times the socket was full, ${_video.dropped} dropped',
     );
+    p.onChange = () => _broadcast(_summary(), roles: {'guide'});
+    p.onNoPicture = (src) => _notifyGuides("No picture from ${_transitionTo?['kind'] == 'camera' ? 'the camera' : 'the source'}: staying on what's on");
     await p.start();
     if (p.problem.isNotEmpty) {
       _videoProblem = p.problem;
@@ -1030,6 +1032,18 @@ class DartSender {
     'katmark': ('KatMark', 'katmark.mp4'),
   };
 
+  /// The source being made (a camera or file opening), and the one last taken, for the Guide's transition status.
+  Map<String, dynamic>? _making, _transitionTo;
+
+  /// What the Guide shows while a picture is changing: 'waiting' (the source isn't making pictures yet) or 'ramp'
+  /// (the fade or dissolve), as the Python switcher's status has it; null when nothing is changing.
+  Map<String, dynamic>? _transition() {
+    final ph = _program?.phase ?? '';
+    if (_making != null) return {'to': _making, 'phase': 'waiting', 'progress': 0.0};
+    if (ph.isEmpty) return null;
+    return {'to': _transitionTo, 'phase': ph, 'progress': double.parse((_program?.progress ?? 0).toStringAsFixed(2))};
+  }
+
   Future<void> _cmdTake(Map<String, dynamic> m) async {
     final spec = m['spec'];
     if (spec is! Map) return;
@@ -1047,15 +1061,26 @@ class DartSender {
     // The camera is already on air as chosen: nothing to do (opening it again would find it busy)
     if (spec['kind'] == 'camera' && _onAir?['kind'] == 'camera' && _onAirCamera == config.camera) return;
     final gen = ++_takeGen;
+    // A camera or a file takes a while to open: the Guide is told it is getting ready, as soon as it's asked for
+    if (spec['kind'] == 'camera' || spec['kind'] == 'file') {
+      _making = spec;
+      _broadcast(_summary(), roles: {'guide'});
+    }
     final src = await _makeSource(spec);
     if (src == null || gen != _takeGen || p != _program) {
       src?.stop();
+      if (gen == _takeGen && _making != null) {
+        _making = null;
+        _broadcast(_summary(), roles: {'guide'});
+      }
       return;
     }
     final sw = state['switch'];
     final effect = cut || sw is! Map ? 'cut' : '${sw['effect']}';
     final secs = cut || sw is! Map ? 0.0 : (sw['secs'] as num?)?.toDouble() ?? 0.0;
+    _transitionTo = spec;
     await p.take(src, effect: effect, secs: secs);
+    if (gen == _takeGen) _making = null;
     _playOn(src);
     _log('on air: ${jsonEncode(spec)}');
     _prevSpec = _onAir;
@@ -1139,7 +1164,10 @@ class DartSender {
           : 'camera calibration ${cal.file}: left eye moved ${cal.left[0].toStringAsFixed(1)}, ${cal.left[1].toStringAsFixed(1)}, '
               'right ${cal.right[0].toStringAsFixed(1)}, ${cal.right[1].toStringAsFixed(1)} pixels');
     }
-    return cameraFrames(_ffmpeg, cap, cam, calibration: cal, onError: _sourceError);
+    // If the camera's program ends before it made a picture (busy, unplugged), the wait is over at once
+    late final FrameSource src;
+    src = cameraFrames(_ffmpeg, cap, cam, calibration: cal, onError: _sourceError, onEnd: () => _program?.abandon(src));
+    return src;
   }
 
   void _sourceError(String why) {
@@ -1497,6 +1525,7 @@ class DartSender {
       'cue': _cueSpec,
       'cue_duration': _cueDuration,
       'kinds': [],
+      'transition': _transition(),
       // The same changeovers as switcher.py's, for the Guide's menu
       'effects': [
         {'id': 'fade', 'label': 'Fade', 'instant': false},

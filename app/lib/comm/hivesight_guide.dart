@@ -881,6 +881,9 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   bool transitioning = false;
   String transitionPhase = '';
 
+  /// The source being changed to (kind, file...), while a changeover or the wait for it goes on.
+  Map<String, dynamic>? transitionTo;
+
   /// The ways to change over, as the sender has them (so a new one it learns shows up here), and
   /// where each video that went off air was left.
   List<({String id, String label, bool instant})> effects = const [
@@ -1103,6 +1106,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     final tr = sw['transition'] as Map<String, dynamic>?;
     transitioning = tr != null;
     transitionPhase = tr?['phase'] as String? ?? '';
+    transitionTo = tr?['to'] is Map ? Map<String, dynamic>.from(tr!['to'] as Map) : null;
     final mu = m['music'] as Map<String, dynamic>? ?? const {};
     musicDir = mu['dir'] as String? ?? '';
     musicFiles = [for (final f in mu['files'] as List<dynamic>? ?? const []) f as String];

@@ -171,7 +171,11 @@ class _SourceTabState extends State<SourceTab> {
           if (g.transitioning)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Text(g.transitionPhase == 'waiting' ? 'Getting ready…' : 'Changing over…', style: gSmall),
+              child: Text(
+                  g.transitionPhase == 'waiting'
+                      ? (g.transitionTo?['kind'] == 'camera' ? 'Camera starting…' : 'Getting ready…')
+                      : 'Changing over…',
+                  style: gSmall),
             ),
         ],
       ),
