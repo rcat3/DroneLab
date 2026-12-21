@@ -140,6 +140,7 @@ class FfmpegFrames implements FrameSource, NativeFrameSource {
       if (ns != null) ...['-y', '-f', 'rawvideo', ns.path] else ...['-f', 'rawvideo', 'pipe:1'],
     ];
     final p = _p = await Process.start(ffmpeg, args);
+    NativeFrames.instance?.adopt(p.pid);
     if (_stopped) {
       // Stopped while it was starting
       p.kill();
@@ -684,6 +685,7 @@ class VideoProgram {
       sink?.close();
       return false;
     }
+    NativeFrames.instance?.adopt(enc.pid);
     if (!_running) {
       enc.kill();
       sink?.close();

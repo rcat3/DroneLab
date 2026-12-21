@@ -20,6 +20,7 @@
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
 #include <windows.h>
 #define DL_EXPORT __declspec(dllexport)
 typedef CRITICAL_SECTION dl_mutex;
@@ -44,8 +45,11 @@ static void thread_join(dl_thread t)
     CloseHandle(t);
 }
 #else
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -543,4 +547,225 @@ DL_EXPORT void dl_sink_close(dl_sink *s)
         free(s->buf[i]);
     mutex_free(&s->m);
     free(s);
+}
+
+/* ------------------------------------------------------------------ UDP out */
+
+/*
+ * The picture's RTP packets (a frame is dozens at once), sent by a thread of this library. Dart's own UDP socket
+ * needs the isolate's event loop to wake it for nearly every packet on Windows (15,000 wake-ups a second for 20 Mb/s
+ * measured), the same loop that keeps the picture clock; here the packets are copied into a queue and a thread
+ * makes the (blocking) sends.
+ */
+#define UDP_SLOTS 4096
+#define UDP_MAX 1600
+
+typedef struct {
+    uint32_t ip; /* in network order, as the bytes of the address are */
+    uint16_t port;
+    uint16_t len;
+    uint8_t data[UDP_MAX];
+} udp_pkt;
+
+typedef struct {
+#ifdef _WIN32
+    SOCKET s;
+#else
+    int s;
+#endif
+    udp_pkt *q;
+    int head, count;
+    int64_t sent, dropped, failed;
+    volatile int stop;
+    dl_mutex m;
+    dl_cond c;
+    dl_thread thread;
+    int started;
+} dl_udp;
+
+static THREAD_RET udp_main(void *arg)
+{
+    dl_udp *u = (dl_udp *)arg;
+    udp_pkt *p = (udp_pkt *)malloc(sizeof *p);
+    if (!p)
+        return 0;
+    for (;;) {
+        mutex_lock(&u->m);
+        while (u->count == 0 && !u->stop)
+            cond_wait(&u->c, &u->m);
+        if (u->count == 0 && u->stop) {
+            mutex_unlock(&u->m);
+            break;
+        }
+        *p = u->q[u->head];
+        u->head = (u->head + 1) % UDP_SLOTS;
+        u->count--;
+        mutex_unlock(&u->m);
+        struct sockaddr_in to;
+        memset(&to, 0, sizeof to);
+        to.sin_family = AF_INET;
+        to.sin_port = htons(p->port);
+        to.sin_addr.s_addr = p->ip;
+        int r = (int)sendto(u->s, (const char *)p->data, p->len, 0, (struct sockaddr *)&to, sizeof to);
+        mutex_lock(&u->m);
+        if (r < 0)
+            u->failed++;
+        else
+            u->sent++;
+        mutex_unlock(&u->m);
+    }
+    free(p);
+    return 0;
+}
+
+/* A UDP sender (IPv4), or NULL. [sndbuf]: the send buffer asked for, in bytes. */
+DL_EXPORT dl_udp *dl_udp_open(int32_t sndbuf)
+{
+#ifdef _WIN32
+    WSADATA wd;
+    if (WSAStartup(MAKEWORD(2, 2), &wd) != 0)
+        return NULL;
+#endif
+    dl_udp *u = (dl_udp *)calloc(1, sizeof *u);
+    if (!u)
+        return NULL;
+    u->q = (udp_pkt *)malloc(sizeof(udp_pkt) * UDP_SLOTS);
+    if (!u->q) {
+        free(u);
+        return NULL;
+    }
+    u->s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#ifdef _WIN32
+    if (u->s == INVALID_SOCKET)
+#else
+    if (u->s < 0)
+#endif
+    {
+        free(u->q);
+        free(u);
+        return NULL;
+    }
+    if (sndbuf > 0)
+        setsockopt(u->s, SOL_SOCKET, SO_SNDBUF, (const char *)&sndbuf, sizeof sndbuf);
+    mutex_init(&u->m);
+    cond_init(&u->c);
+    if (!thread_start(&u->thread, udp_main, u)) {
+#ifdef _WIN32
+        closesocket(u->s);
+#else
+        close(u->s);
+#endif
+        mutex_free(&u->m);
+        free(u->q);
+        free(u);
+        return NULL;
+    }
+    u->started = 1;
+    return u;
+}
+
+/* Queues [len] bytes for [ip] (the four bytes of the address as one number in memory order) and [port]. 1 queued, 0
+ * dropped (the queue is full: the network can't keep up, or the packet is too long). */
+DL_EXPORT int32_t dl_udp_send(dl_udp *u, uint32_t ip, int32_t port, const uint8_t *data, int32_t len)
+{
+    if (!u || len <= 0 || len > UDP_MAX)
+        return 0;
+    mutex_lock(&u->m);
+    if (u->count >= UDP_SLOTS) {
+        u->dropped++;
+        mutex_unlock(&u->m);
+        return 0;
+    }
+    udp_pkt *p = &u->q[(u->head + u->count) % UDP_SLOTS];
+    p->ip = ip;
+    p->port = (uint16_t)port;
+    p->len = (uint16_t)len;
+    memcpy(p->data, data, (size_t)len);
+    u->count++;
+    cond_signal(&u->c);
+    mutex_unlock(&u->m);
+    return 1;
+}
+
+/* out[0] sent, out[1] dropped (queue full), out[2] failed (the system refused), out[3] waiting in the queue. */
+DL_EXPORT void dl_udp_counts(dl_udp *u, int64_t *out)
+{
+    mutex_lock(&u->m);
+    out[0] = u->sent;
+    out[1] = u->dropped;
+    out[2] = u->failed;
+    out[3] = u->count;
+    mutex_unlock(&u->m);
+}
+
+/* The send buffer the system gave, in bytes (0 if it can't be read). */
+DL_EXPORT int32_t dl_udp_sndbuf(dl_udp *u)
+{
+    int v = 0;
+#ifdef _WIN32
+    int n = sizeof v;
+    if (getsockopt(u->s, SOL_SOCKET, SO_SNDBUF, (char *)&v, &n) != 0)
+        return 0;
+#else
+    socklen_t n = sizeof v;
+    if (getsockopt(u->s, SOL_SOCKET, SO_SNDBUF, &v, &n) != 0)
+        return 0;
+#endif
+    return v;
+}
+
+DL_EXPORT void dl_udp_close(dl_udp *u)
+{
+    if (!u)
+        return;
+    u->stop = 1;
+    mutex_lock(&u->m);
+    cond_signal(&u->c);
+    mutex_unlock(&u->m);
+    if (u->started)
+        thread_join(u->thread);
+#ifdef _WIN32
+    closesocket(u->s);
+#else
+    close(u->s);
+#endif
+    mutex_free(&u->m);
+    free(u->q);
+    free(u);
+}
+
+/* ------------------------------------------------------------------ children that die with the app */
+
+/*
+ * The ffmpeg processes the sender starts must not outlive it (when the app is killed, or crashes, they would go on
+ * running, decoding into a pipe nobody reads). On Windows they are put in a job that is ended with the app. Elsewhere
+ * this does nothing (the pipes' ends closing is all that stops them).
+ */
+DL_EXPORT int32_t dl_adopt_child(int32_t pid)
+{
+#ifdef _WIN32
+    static HANDLE job = NULL;
+    if (!job) {
+        job = CreateJobObjectA(NULL, NULL);
+        if (!job)
+            return 0;
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+        memset(&info, 0, sizeof info);
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof info)) {
+            CloseHandle(job);
+            job = NULL;
+            return 0;
+        }
+    }
+    HANDLE h = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, (DWORD)pid);
+    if (!h)
+        return 0;
+    BOOL ok = AssignProcessToJobObject(job, h);
+    CloseHandle(h);
+    return ok ? 1 : 0;
+#else
+    (void)pid;
+    return 0;
+#endif
 }

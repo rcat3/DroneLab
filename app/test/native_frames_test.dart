@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dronelab/comm/sender/native_frames.dart';
+import 'package:dronelab/comm/sender/rtp.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final _lib = Platform.environment['DL_FRAMES_LIB'] ?? '../tools/hivesight-sender/build/libdl_frames.so';
@@ -158,6 +159,43 @@ void main() {
     expect(g, greaterThanOrEqualTo(5));
     expect(src.take(), isNotNull);
     src.close();
+  }, skip: skip);
+
+  test('UDP packets are sent by a thread of the library, whole and in order, to every destination', () async {
+    final rx1 = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final rx2 = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final got1 = <Uint8List>[], got2 = <Uint8List>[];
+    rx1.listen((e) => e == RawSocketEvent.read ? got1.add(rx1.receive()!.data) : null);
+    rx2.listen((e) => e == RawSocketEvent.read ? got2.add(rx2.receive()!.data) : null);
+    final fan = UdpFan();
+    await fan.open();
+    fan.add('127.0.0.1', rx1.port);
+    fan.add('127.0.0.1', rx2.port);
+    expect(fan.sendBuffer, greaterThan(0));
+    for (var i = 0; i < 200; i++) {
+      fan.send(Uint8List.fromList([i, 1, 2, 3, ...List.filled(i % 50, 7)]));
+    }
+    await until(() => got1.length >= 200 && got2.length >= 200, why: 'packets: ${got1.length}, ${got2.length}');
+    for (var i = 0; i < 200; i++) {
+      expect(got1[i][0], i);
+      expect(got1[i].length, 4 + i % 50);
+      expect(got2[i][0], i);
+    }
+    expect(fan.dropped, 0);
+    expect(fan.threadStats, contains('0 refused'));
+    fan.close();
+    rx1.close();
+    rx2.close();
+  }, skip: skip);
+
+  test('a process can be adopted (a no-op where there is no job object) and closing a UDP sender is quick', () async {
+    final p = await Process.start('sleep', ['5']).catchError((_) => Process.start('ping', ['-n', '5', '127.0.0.1']));
+    NativeFrames.instance!.adopt(p.pid);
+    p.kill();
+    final u = NativeFrames.instance!.openUdp(65536)!;
+    final t = Stopwatch()..start();
+    u.close();
+    expect(t.elapsedMilliseconds, lessThan(1000));
   }, skip: skip);
 
   test('speed: 3840x1920 frames through a source and a sink', () async {
