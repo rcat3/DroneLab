@@ -617,6 +617,10 @@ class DartSender {
   void _sideEffects(List<String> paths) {
     if (paths.any((p) => p.startsWith('voice.'))) _applyVoice();
     if (paths.any((p) => p.startsWith('image.'))) _placeImages();
+    if (paths.contains('video.bitrate_kbps')) {
+      final k = ((state['video'] as Map)['bitrate_kbps'] as num?)?.toInt();
+      if (k != null) _program?.setBitrate(k);
+    }
   }
 
   /// The pictures that are on air, cued or being looked at are drawn again with the image settings.

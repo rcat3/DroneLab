@@ -546,7 +546,7 @@ class VideoProgram {
   VideoProgram({required this.ffmpeg, required this.kbps, required this.send, this.log, this.stats});
 
   final String ffmpeg;
-  final int kbps;
+  int kbps;
 
   /// A picture's packets.
   final void Function(List<Uint8List> packets) send;
@@ -626,37 +626,80 @@ class VideoProgram {
   Future<void> start() async {
     if (_running) return;
     _running = true;
-    final choice = await pickEncoder(ffmpeg, kbps);
+    final choice = _choice = await pickEncoder(ffmpeg, kbps);
     encoderName = choice.name;
     log?.call('picture encoder: ${choice.name}');
+    if (!await _launchEncoder(choice)) {
+      _running = false;
+      return;
+    }
+    _clock.start();
+    _schedule();
+  }
+
+  EncoderChoice? _choice;
+  Timer? _rateTimer;
+  bool _restarting = false;
+
+  /// A new bitrate: the encoder is started again with it (a moment after the last change, as a slider sends many),
+  /// and the picture goes on from a key frame.
+  void setBitrate(int k) {
+    if (k == kbps) return;
+    kbps = k;
+    _rateTimer?.cancel();
+    _rateTimer = Timer(const Duration(milliseconds: 400), () async {
+      final c = _choice;
+      if (!_running || c == null || _restarting) return;
+      _restarting = true;
+      final old = _enc, oldSink = _sink;
+      // (the last picture was in the old sink's memory)
+      if (_last != null) _last = Uint8List.fromList(_last!);
+      _enc = null;
+      _sink = null;
+      _pictures?.close();
+      old?.kill();
+      oldSink?.close();
+      log?.call('picture bitrate: $kbps kb/s');
+      final ok = await _launchEncoder(c);
+      _restarting = false;
+      if (!ok) _running = false;
+    });
+  }
+
+  /// Starts the encoder process (and its input pipe) for the current [kbps]; false if ffmpeg can't be started.
+  Future<bool> _launchEncoder(EncoderChoice choice) async {
     // The frames go to the encoder through a native pipe where the library is there
-    _sink = NativeFrames.instance?.openSink(frameBytes);
+    final sink = NativeFrames.instance?.openSink(frameBytes);
+    final Process enc;
     try {
-      _enc = await Process.start(ffmpeg, [
+      enc = await Process.start(ffmpeg, [
         '-hide_banner', '-loglevel', 'error',
         '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '$progFps',
-        '-i', _sink?.path ?? 'pipe:0',
+        '-i', sink?.path ?? 'pipe:0',
         '-c:v', ...choice.args(kbps),
         '-flush_packets', '1', '-f', 'h264', 'pipe:1',
       ]);
     } on ProcessException catch (e) {
       problem = "Can't start ffmpeg for the picture: ${e.message}";
-      _running = false;
-      _sink?.close();
-      _sink = null;
-      return;
+      sink?.close();
+      return false;
     }
-    final enc = _enc!;
-    _pictures = AnnexBPictures(_onPicture);
-    enc.stdout.listen(_pictures!.add, onDone: () {
-      if (_running) problem = 'The encoder stopped';
+    if (!_running) {
+      enc.kill();
+      sink?.close();
+      return false;
+    }
+    _enc = enc;
+    _sink = sink;
+    final pictures = _pictures = AnnexBPictures(_onPicture);
+    enc.stdout.listen(pictures.add, onDone: () {
+      if (_running && identical(_enc, enc)) problem = 'The encoder stopped';
     });
     enc.stderr.transform(utf8.decoder).listen((s) {
       if (s.trim().isNotEmpty) log?.call('encoder: ${s.trim()}');
     });
     enc.stdin.done.catchError((Object _) {});
-    _clock.start();
-    _schedule();
+    return true;
   }
 
   void _onPicture(List<Uint8List> nals) {
@@ -823,6 +866,7 @@ class VideoProgram {
   Future<void> stop() async {
     _running = false;
     _timer?.cancel();
+    _rateTimer?.cancel();
     _on.stop();
     _from?.stop();
     _next?.stop();
