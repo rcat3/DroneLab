@@ -3,20 +3,25 @@
 /// sender's `--camera-controls` is V4L2).  Nothing here is in the picture's path: the controls are the camera's
 /// own, so they work while ffmpeg has the camera open.
 ///
-/// Dart has no COM here, so a PowerShell compiles a small C# helper once and then answers lines on its stdin
-/// (`list<TAB>device`, `set<TAB>device<TAB>id<TAB>value`) with one line of JSON each.  It is started when the sheet
-/// first asks and let go after a minute of silence.
+/// Dart has no COM here, so a PowerShell compiles a small C# helper once and then answers lines
+/// (`list<TAB>device`, `set<TAB>device<TAB>id<TAB>value`, `reset<TAB>device`) with one line of JSON each.  The lines go
+/// over a loopback socket the helper connects to (it says a one-time token first): a Dart child's stdin pipe on
+/// Windows delivered the first line and then no more.  It is started when the sheet first asks and let go after a
+/// minute of silence.
 ///
 /// Ids: 0-9 are the camera's picture controls (IAMVideoProcAmp property numbers), 100+n its optical ones
 /// (IAMCameraControl property n), and 200+id is that control's "auto" switch.
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 /// What the helper is told, run by `powershell -File`.
 const cameraControlsScript = r'''
+param([int]$Port, [string]$Token)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @"
 using System;
@@ -160,16 +165,21 @@ public static class Cam {
   }
 }
 "@
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-while (($line = [Console]::In.ReadLine()) -ne $null) {
+$client = New-Object System.Net.Sockets.TcpClient('127.0.0.1', $Port)
+$stream = $client.GetStream()
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+$reader = New-Object System.IO.StreamReader($stream, $utf8)
+$writer = New-Object System.IO.StreamWriter($stream, $utf8)
+$writer.AutoFlush = $true
+$writer.WriteLine($Token)
+while (($line = $reader.ReadLine()) -ne $null) {
   $a = $line.Split("`t")
   try {
-    if ($a[0] -eq 'list') { [Console]::Out.WriteLine([Cam]::List($a[1])) }
-    elseif ($a[0] -eq 'set') { [Console]::Out.WriteLine([Cam]::Set($a[1], [int]$a[2], [int]$a[3])) }
-    elseif ($a[0] -eq 'reset') { [Console]::Out.WriteLine([Cam]::Reset($a[1])) }
-    else { [Console]::Out.WriteLine('null') }
-  } catch { [Console]::Error.WriteLine($_.ToString()); [Console]::Out.WriteLine('null') }
-  [Console]::Out.Flush()
+    if ($a[0] -eq 'list') { $writer.WriteLine([Cam]::List($a[1])) }
+    elseif ($a[0] -eq 'set') { $writer.WriteLine([Cam]::Set($a[1], [int]$a[2], [int]$a[3])) }
+    elseif ($a[0] -eq 'reset') { $writer.WriteLine([Cam]::Reset($a[1])) }
+    else { $writer.WriteLine('null') }
+  } catch { [Console]::Error.WriteLine($_.ToString()); $writer.WriteLine('null') }
 }
 ''';
 
@@ -180,8 +190,11 @@ class DirectShowControls {
 
   final void Function(String)? log;
   Process? _p;
-  Stream<String>? _lines;
-  StreamIterator<String>? _it;
+  Socket? _sock;
+  ServerSocket? _server;
+  final Queue<String> _inbox = Queue();
+  Completer<void>? _wake;
+  bool _closed = false;
   Timer? _idle;
   Future<void> _queue = Future.value();
 
@@ -202,29 +215,26 @@ class DirectShowControls {
   /// (a slider moving sends many values; only the last matters), and answers null.
   Future<List<Map<String, dynamic>>?> _ask(String line, {String? key}) {
     final done = Completer<List<Map<String, dynamic>>?>();
-    var latest = line;
     if (key != null) {
       final old = _waiting[key];
-      if (old != null && !old.isCompleted) {
-        _latest[key] = line;
-        old.complete(null);
-      }
-      _latest[key] = line;
+      if (old != null && !old.isCompleted) old.complete(null);
       _waiting[key] = done;
     }
+    _latest[key ?? ''] = line;
     _queue = _queue.then((_) async {
+      var send = line;
       if (key != null) {
         if (!identical(_waiting[key], done)) return; // a newer one took its place
-        latest = _latest[key] ?? line;
+        send = _latest[key] ?? line;
         _waiting.remove(key);
       }
       final t = Stopwatch()..start();
       try {
-        final r = await _one(latest);
-        log?.call('camera controls: ${latest.split('\t').first} ${t.elapsedMilliseconds} ms, ${r == null ? 'no answer' : '${r.length} controls'}');
+        final r = await _one(send);
+        log?.call('camera controls: ${send.split('\t').first} ${t.elapsedMilliseconds} ms, ${r == null ? 'no answer' : '${r.length} controls'}');
         done.complete(r);
       } catch (e) {
-        log?.call('camera controls: ${latest.split('\t').first} failed after ${t.elapsedMilliseconds} ms: $e');
+        log?.call('camera controls: ${send.split('\t').first} failed after ${t.elapsedMilliseconds} ms: $e');
         _kill();
         done.complete(null);
       }
@@ -236,31 +246,83 @@ class DirectShowControls {
 
   Future<List<Map<String, dynamic>>?> _one(String line) async {
     _idle?.cancel();
-    final p = _p ?? await _start();
-    p.stdin.writeln(line);
-    await p.stdin.flush();
-    if (!await _it!.moveNext().timeout(_wait)) return null;
+    final sock = _sock ?? await _start();
+    _inbox.clear();
+    sock.write('$line\n');
+    final text = await _nextLine().timeout(_wait);
     _idle = Timer(const Duration(seconds: 60), _kill);
-    final text = _it!.current.trim();
     if (text == 'null' || text.isEmpty) return null;
     return [for (final c in jsonDecode(text) as List) Map<String, dynamic>.from(c as Map)];
   }
 
-  Future<Process> _start() async {
+  Future<String> _nextLine() async {
+    while (_inbox.isEmpty) {
+      if (_closed) throw const SocketException('the helper closed the connection');
+      final w = _wake = Completer<void>();
+      await w.future;
+    }
+    return _inbox.removeFirst().trim();
+  }
+
+  void _onLine(String l) {
+    _inbox.add(l);
+    final w = _wake;
+    if (w != null && !w.isCompleted) w.complete();
+  }
+
+  Future<Socket> _start() async {
     final file = File('${Directory.systemTemp.path}${Platform.pathSeparator}dronelab-camera-controls.ps1');
     await file.writeAsString(cameraControlsScript);
-    final p = await Process.start('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file.path]);
-    p.stderr.drain<void>();
-    _lines = p.stdout.transform(utf8.decoder).transform(const LineSplitter());
-    _it = StreamIterator(_lines!);
+    final server = _server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final token = base64Url.encode([for (var i = 0; i < 18; i++) Random.secure().nextInt(256)]);
+    final connected = Completer<Socket>();
+    server.listen((s) {
+      if (connected.isCompleted) {
+        s.destroy(); // a second one: not ours
+        return;
+      }
+      _closed = false;
+      _inbox.clear();
+      var first = true;
+      s.cast<List<int>>().transform(utf8.decoder).transform(const LineSplitter()).listen((l) {
+        if (first) {
+          first = false;
+          if (l.trim() == token) {
+            connected.complete(s);
+          } else {
+            s.destroy();
+          }
+        } else {
+          _onLine(l);
+        }
+      }, onDone: () {
+        _closed = true;
+        _onLine('');
+      }, onError: (Object _) {});
+    });
+    final p = await Process.start('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file.path, '${server.port}', token]);
+    p.stdout.drain<void>();
+    p.stderr.transform(utf8.decoder).listen((e) => log?.call('camera controls helper: ${e.trim()}'));
     _p = p;
-    return p;
+    try {
+      _sock = await connected.future.timeout(_wait);
+    } catch (_) {
+      _kill();
+      rethrow;
+    }
+    return _sock!;
   }
 
   void _kill() {
     _idle?.cancel();
     _p?.kill();
     _p = null;
-    _it = null;
+    _sock?.destroy();
+    _sock = null;
+    _server?.close();
+    _server = null;
+    _closed = true;
+    final w = _wake;
+    if (w != null && !w.isCompleted) w.complete();
   }
 }
