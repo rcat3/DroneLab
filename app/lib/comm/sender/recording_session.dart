@@ -16,6 +16,7 @@ import 'dart:typed_data';
 
 import '../hivesight_recording_writer.dart';
 import '../hivesight_trim.dart';
+import 'clip_writer.dart';
 import 'recorder.dart';
 import 'voice_recorder.dart';
 
@@ -47,10 +48,33 @@ class RecordingSession {
 
   bool get busy => _busy;
 
-  Future<void> start({Map<String, dynamic>? onAir, Map<String, dynamic>? music, bool videoPaused = false}) async {
+  /// The camera's clips (and the test pattern's) in this recording.
+  final List<ClipWriter> _clips = [];
+  bool _starting = false;
+
+  /// A clip for the camera or test pattern that's about to go on air (or already is); null if no recording is on.
+  ClipWriter? newClip() {
+    final d = _dir;
+    if (d == null || _busy || (!recorder.on && !_starting)) return null;
+    final c = ClipWriter(ffmpeg(), '${d.path}${Platform.pathSeparator}camera-${_clips.length + 1}.mp4', log: log);
+    _clips.add(c);
+    return c;
+  }
+
+  /// [onAirNow] says what's on air once the folder is there (a clip of the camera needs it), if it has more than [onAir].
+  Future<void> start({
+    Map<String, dynamic>? onAir,
+    Map<String, dynamic>? Function()? onAirNow,
+    Map<String, dynamic>? music,
+    bool videoPaused = false,
+  }) async {
     if (recorder.on || _busy) return;
     await _dropKept();
     _dir = await Directory.systemTemp.createTemp('hivesight-rec-');
+    _clips.clear();
+    _starting = true;
+    onAir = onAirNow?.call() ?? onAir;
+    _starting = false;
     _voice = VoiceRecorder(ffmpeg(), '${_dir!.path}${Platform.pathSeparator}voice.opus');
     _voiceNoted = false;
     recorder.start(onAir: onAir, music: music, videoPaused: videoPaused);
@@ -80,6 +104,10 @@ class RecordingSession {
       final v = _voice;
       _voice = null;
       if (v != null) await v.finish();
+      // The camera's clips are finished, so they can be kept
+      final clips = _clips.toList();
+      _clips.clear();
+      await Future.wait(clips.map((c) => c.finish()));
       // The files it points at: their sizes and hashes go in the manifest, which the Guide page signs
       final files = <EditedMedia>[];
       final names = recorder.media.entries.toList();
@@ -186,6 +214,8 @@ class RecordingSession {
     if (recorder.on) recorder.stop();
     await _voice?.finish();
     _voice = null;
+    await Future.wait(_clips.map((c) => c.finish()));
+    _clips.clear();
     await _dropKept();
   }
 }

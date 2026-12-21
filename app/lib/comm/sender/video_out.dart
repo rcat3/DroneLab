@@ -13,6 +13,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'clip_writer.dart';
 import 'h264_rtp.dart';
 import 'video_mix.dart';
 
@@ -444,6 +445,9 @@ class VideoProgram {
       _next = null;
     }
     var f = _on.frame;
+    // A recording's clip of the camera keeps what the source makes
+    final clip = clipOf[_on];
+    if (clip != null && f != null) clip.push(f);
     final from = _from;
     if (from != null && f != null) {
       final p = _mixClock.elapsedMicroseconds / (_mixSecs * 1000000);

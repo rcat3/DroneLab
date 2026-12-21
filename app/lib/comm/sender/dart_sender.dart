@@ -24,6 +24,7 @@ import 'rtp.dart';
 import 'sender_settings.dart';
 import 'studio.dart';
 import 'camera.dart';
+import 'clip_writer.dart';
 import 'guide_api.dart';
 import 'media_mixer.dart';
 import 'media_player.dart';
@@ -1006,6 +1007,10 @@ class DartSender {
     _playOn(src);
     _log('on air: ${jsonEncode(spec)}');
     _onAir = spec;
+    // The camera's clip in a recording ends where the next picture starts
+    final ended = _liveClip;
+    _liveClip = null;
+    if (ended != null) unawaited(ended.finish());
     _recording.recorder.picture(_pictureOf(spec, src));
     _onAirCamera = spec['kind'] == 'camera' ? config.camera : null;
     if (_same(_cueSpec, spec)) {
@@ -1211,6 +1216,7 @@ class DartSender {
     final cur = _music.current;
     await _recording.start(
       onAir: onAir,
+      onAirNow: _clipOfOnAir,
       music: cur == null || cur.leaving
           ? null
           : {'path': cur.path, 'from_s': double.parse(cur.position.toStringAsFixed(2)), 'gain': (state['music'] as Map)['vol'] ?? 0.8},
@@ -1221,8 +1227,33 @@ class DartSender {
 
   Map<String, dynamic>? _onAirDesc;
 
+  /// The clip the camera or test pattern on air is being kept in (for a recording), until another picture is taken.
+  ClipWriter? _liveClip;
+
+  /// Whether [spec] is something that has no file to name in a recording: the camera and the test pattern.
+  bool _clippable(Map<String, dynamic>? spec) =>
+      spec != null && (spec['kind'] == 'camera' || (spec['kind'] == 'builtin' && _builtins['${spec['id']}']?.$2 == null && _builtins.containsKey('${spec['id']}')));
+
+  /// Starts a clip of [src], on air as [spec], and says what a recording's picture is: that clip, as the Python
+  /// sender's recording has it (both eyes side by side, from the start). Null where there's no recording to keep it in.
+  Map<String, dynamic>? _startClip(Map<String, dynamic>? spec, FrameSource? src) {
+    if (src == null || !_clippable(spec)) return null;
+    final clip = _recording.newClip();
+    if (clip == null) return null;
+    clipOf[src] = clip;
+    _liveClip = clip;
+    return {'kind': 'file', 'path': clip.path, 'layout': 'sbs', 'from_s': 0.0};
+  }
+
+  /// A recording that starts with the camera already on air.
+  Map<String, dynamic>? _clipOfOnAir() {
+    final d = _startClip(_onAir, _program?.onAirSource);
+    if (d != null) _onAirDesc = d;
+    return d;
+  }
+
   /// What [src], the source made from [spec], is as a recording says it: a file or still (with where it is, kept by
-  /// its path), a colour, or black. The camera and the test pattern aren't kept yet, so they're black there.
+  /// its path), a colour, or black. The camera and the test pattern are kept as a clip made while they're on air (black where no recording is on).
   Map<String, dynamic> _pictureOf(Map<String, dynamic> spec, FrameSource src) {
     final Map<String, dynamic> d;
     if (src is MediaFileFrames) {
@@ -1249,7 +1280,7 @@ class DartSender {
         'loop': true,
       };
     } else {
-      d = {'kind': 'black'};
+      d = _startClip(spec, src) ?? {'kind': 'black'};
     }
     _onAirDesc = d;
     return d;
