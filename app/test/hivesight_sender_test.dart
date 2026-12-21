@@ -430,6 +430,19 @@ void main() {
     expect(o.sublist(0, 4), [128, 100, 100, 255]);
     m.close();
   });
+
+  test('the preview says what it shows: the old picture and, during a changeover, the one coming', () {
+    const old = {'kind': 'black'}, next = {'kind': 'builtin', 'id': 'test'};
+    var r = previewShows(next, old, true);
+    expect(r.onAir, old);
+    expect(r.to, next);
+    r = previewShows(next, old, false);
+    expect(r.onAir, next);
+    expect(r.to, isNull);
+    r = previewShows(next, null, true); // the first picture: nothing to mix from
+    expect(r.onAir, next);
+    expect(r.to, isNull);
+  });
 }
 
 final bool _haveFfmpeg = () {
