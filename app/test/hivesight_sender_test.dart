@@ -358,6 +358,12 @@ void main() {
     g.say({'type': 'take', 'spec': {'kind': 'builtin', 'id': 'test'}});
     await Future<void>.delayed(const Duration(milliseconds: 1500));
     expect(pictures.length - n1, greaterThan(25));
+    // a new bitrate starts the encoder again, and the stream goes on (with its parameter sets)
+    final n2 = pictures.length;
+    g.say({'type': 'set', 'path': 'video.bitrate_kbps', 'value': 3000});
+    await Future<void>.delayed(const Duration(milliseconds: 2500));
+    expect(pictures.length - n2, greaterThan(25), reason: 'the stream goes on after a bitrate change');
+    expect(pictures.skip(n2).any((p) => p.any((n) => (n[0] & 0x1F) == 7)), isTrue, reason: 'from a new key frame');
     // a kind not made yet is said, not ignored
     g.say({'type': 'take', 'spec': {'kind': 'camera'}});
     final notice = await g.next('notice');
