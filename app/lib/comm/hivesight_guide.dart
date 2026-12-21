@@ -34,6 +34,7 @@ import 'hivesight_words.dart';
 import 'identity.dart';
 import 'media_tools.dart';
 import 'sender/camera.dart';
+import 'sender/camera_controls.dart';
 import 'sender/dart_sender.dart';
 import 'sender/sender_settings.dart';
 import 'sender/studio.dart';
@@ -467,11 +468,20 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   }
 
   /// The controls of the camera at [path], as it has them now; null if they can't be read.
-  Future<List<CameraControl>?> cameraControls(String path) => _cameraControls(['--camera-controls', path]);
+  Future<List<CameraControl>?> cameraControls(String path) =>
+      usesDartSender ? _dshowControls(_dshow.list(path)) : _cameraControls(['--camera-controls', path]);
 
   /// Set one control, and read them all back (setting one can change others: auto exposure, say).
   Future<List<CameraControl>?> setCameraControl(String path, int id, int value) =>
-      _cameraControls(['--camera-set', path, '$id', '$value']);
+      usesDartSender ? _dshowControls(_dshow.set(path, id, value)) : _cameraControls(['--camera-set', path, '$id', '$value']);
+
+  /// Windows: the camera's own controls through DirectShow (camera_controls.dart).
+  final DirectShowControls _dshow = DirectShowControls();
+
+  Future<List<CameraControl>?> _dshowControls(Future<List<Map<String, dynamic>>?> asked) async {
+    final j = await asked;
+    return j == null ? null : [for (final c in j) CameraControl.fromJson(c)];
+  }
 
   Future<List<CameraControl>?> _cameraControls(List<String> args) async {
     final s = script;
