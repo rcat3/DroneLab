@@ -355,6 +355,13 @@ class VideoProgram {
   bool _writing = false, _running = false;
 
   FrameSource _on = ColorFrames(0);
+  Uint8List? _last;
+
+  /// A copy of the picture last sent (what the encoder was given), or null before there is one.
+  Uint8List? snapshot() {
+    final f = _last;
+    return f == null ? null : Uint8List.fromList(f);
+  }
 
   /// The source on air (once a take has gone on).
   FrameSource get onAirSource => _on;
@@ -464,6 +471,7 @@ class VideoProgram {
         f = _scratch;
       }
     }
+    _last = f ?? _last;
     if (f != null && !_writing) {
       _out.setRange(0, frameBytes, f);
       _writing = true;
@@ -523,4 +531,43 @@ class VideoProgram {
     } catch (_) {}
     e?.kill();
   }
+}
+
+
+/// A JPEG of one program frame (raw I420, [progW]x[progH]) at half the size, both eyes side by side (1280x360), of
+/// at most [maxBytes]: ffmpeg does the scaling and the coding, so none of it runs on the isolate that keeps the
+/// picture clock. Each try is a shade less sharp; the last is returned even if it is still over. Null if ffmpeg fails.
+Future<Uint8List?> frameToJpeg(String ffmpeg, Uint8List frame, int maxBytes) async {
+  Uint8List? jpeg;
+  for (final q in const [4, 8, 14]) {
+    jpeg = await _jpegOnce(ffmpeg, frame, q);
+    if (jpeg == null || jpeg.length <= maxBytes) break;
+  }
+  return jpeg;
+}
+
+Future<Uint8List?> _jpegOnce(String ffmpeg, Uint8List frame, int q) async {
+  final Process p;
+  try {
+    p = await Process.start(ffmpeg, [
+      '-hide_banner', '-loglevel', 'error',
+      '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-i', 'pipe:0',
+      '-vf', 'scale=${progW ~/ 2}:${progH ~/ 2},format=yuvj420p', '-frames:v', '1', '-q:v', '$q', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
+    ]);
+  } catch (_) {
+    return null;
+  }
+  p.stderr.drain<void>();
+  final out = BytesBuilder(copy: false);
+  final read = p.stdout.forEach(out.add);
+  p.stdin.done.catchError((Object _) {});
+  try {
+    p.stdin.add(frame);
+    await p.stdin.close();
+    await read.timeout(const Duration(seconds: 3));
+  } catch (_) {
+    p.kill();
+    return null;
+  }
+  return out.length > 2 ? out.takeBytes() : null;
 }

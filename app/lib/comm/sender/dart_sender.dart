@@ -484,12 +484,46 @@ class DartSender {
 
   // ----- The Guide API -----
 
+  /// The picture before this one, while a changeover from it may still be showing (the preview must not show what the
+  /// one on air alone would hide).
+  Map<String, dynamic>? _prevSpec;
+  DateTime _prevUntil = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Whether [spec] is a file the Guide picked from anywhere, which a script couldn't have put on air.
+  static bool _privateSpec(Map<String, dynamic> spec) {
+    final k = spec['kind'];
+    if (k != 'file' && k != 'image') return false;
+    return spec['trusted'] == true || RegExp(r'^([a-zA-Z]:[\\/]|[\\/]|~)').hasMatch('${spec['file'] ?? ''}');
+  }
+
+  Map<String, dynamic> _previewFacts() {
+    final specs = [
+      ?_onAir,
+      if (_prevSpec != null && DateTime.now().isBefore(_prevUntil)) _prevSpec!,
+    ];
+    final private = specs.any(_privateSpec);
+    return {
+      'session': _sessionToken != null && _program != null,
+      'camera': specs.any((s) => s['kind'] == 'camera'),
+      'private': private,
+      'on_air': private ? null : _onAir,
+      'to': null,
+    };
+  }
+
+  Future<Uint8List?> _previewJpeg(int maxBytes) async {
+    final f = _program?.snapshot();
+    if (f == null) return null;
+    return frameToJpeg(_ffmpeg, f, maxBytes);
+  }
+
   late final GuideApi api = GuideApi(
     host: _ApiHost(this),
     commands: defaults.commands,
     tokens: TokenStore(apiTokensPath),
     port: apiPort,
     certPem: certPem,
+    keyPem: keyPem,
   );
 
   /// Who the command being run is for ('gui' for the Guide page, 'api:name' for a script), for what it starts that lasts.
@@ -1006,6 +1040,8 @@ class DartSender {
     await p.take(src, effect: effect, secs: secs);
     _playOn(src);
     _log('on air: ${jsonEncode(spec)}');
+    _prevSpec = _onAir;
+    _prevUntil = DateTime.now().add(Duration(milliseconds: (secs * 1000).round() + 500));
     _onAir = spec;
     // The camera's clip in a recording ends where the next picture starts
     final ended = _liveClip;
@@ -1558,4 +1594,8 @@ class _ApiHost implements ApiHost {
 
   @override
   void sendToys(String vesselId, String b64) => s._cmdToys({'to': vesselId, 'v': b64});
+  @override
+  Map<String, dynamic> previewFacts() => s._previewFacts();
+  @override
+  Future<Uint8List?> previewJpeg(int maxBytes) => s._previewJpeg(maxBytes);
 }
