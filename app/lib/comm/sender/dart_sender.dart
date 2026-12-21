@@ -30,6 +30,7 @@ import 'media_mixer.dart';
 import 'media_player.dart';
 import 'music_player.dart';
 import 'stereo_calibration.dart';
+import 'still_layout.dart';
 import 'video_out.dart';
 import 'voice_out.dart';
 import 'recording_session.dart';
@@ -609,6 +610,18 @@ class DartSender {
 
   void _sideEffects(List<String> paths) {
     if (paths.any((p) => p.startsWith('voice.'))) _applyVoice();
+    if (paths.any((p) => p.startsWith('image.'))) _placeImages();
+  }
+
+  /// The pictures that are on air, cued or being looked at are drawn again with the image settings.
+  void _placeImages() {
+    final im = state['image'] as Map;
+    final layout = stillLayout('${im['layout']}');
+    for (final src in [_program?.onAirSource, _program?.nextSource, _preview?.source]) {
+      if (src is ImageFrames && src.placed) {
+        src.place(layout, (im['zoom'] as num).toDouble(), (im['x'] as num).toDouble(), (im['y'] as num).toDouble(), '${im['fit']}');
+      }
+    }
   }
 
   void _applyPresetValues(String name) {
@@ -1152,15 +1165,15 @@ class DartSender {
   Future<FrameSource?> _imageSource(Map<String, dynamic> spec) async {
     final f = _findMedia(spec);
     if (f == null) return null;
-    // As the Python sender does without a 360 picture: auto is the same picture in both eyes, the half layouts
-    // and 360 ones are read as their full-size kin. (Zoom, position and fit aren't applied here yet.)
-    final want = '${(state['image'] as Map)['layout']}';
-    final layout = switch (want) {
-      'sbs' || 'hsbs' || 'eqsbs' || 'eq180sbs' => 'sbs',
-      'tb' || 'htb' || 'eqtb' || 'eq180tb' => 'tb',
-      _ => 'mono',
-    };
-    return ImageFrames(_ffmpeg, f.path, layout, onError: (why) {
+    // As the Python sender does without a 360 picture: auto is the same picture in both eyes, the 360 layouts are
+    // read as their flat kin; the zoom, position and fit are the image settings'
+    final im = state['image'] as Map;
+    return ImageFrames(_ffmpeg, f.path, stillLayout('${im['layout']}'),
+        placed: true,
+        zoom: (im['zoom'] as num).toDouble(),
+        x: (im['x'] as num).toDouble(),
+        y: (im['y'] as num).toDouble(),
+        fit: '${im['fit']}', onError: (why) {
       _sourceError("Can't show ${spec['file']}: $why");
     });
   }
