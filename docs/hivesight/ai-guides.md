@@ -22,7 +22,7 @@ There are two ways, and they suit different things:
 | **A live guide**: the Guide's *Scripts* | Drives a session that's running, a cue at a time, with a Vessel in the headset.  A script paces a breathing exercise to the second; an AI watches what you tell it and decides what's next. |
 | **An authoring guide**: the authoring server | Builds a recording with no session at all, then checks it and saves it to be played.  An AI turns "a ten minute descent, warm colors, slow words" into a file, and previews it for you before it's saved. |
 
-Both are for people who are comfortable with a command line and an AI tool such as [Claude Code](https://claude.com/claude-code), or a script of their own.  They work on the Guide's computer, from the `hivesight-sender` folder in the Linux app's folder.
+Both are for people who are comfortable with a command line and an AI tool such as [Claude Code](https://claude.com/claude-code), or a script of their own.  A live guide works with the Guide in the Linux or Windows app: the scripts and the MCP server are in the `hivesight-sender` folder (in the Linux app's folder, or in the project's `tools/` folder, which is where to take them from for a Windows Guide), and run on the Guide's computer or, in *Network* mode, on another one.  The authoring server is tried on Linux only.
 
 ## Guiding live
 
