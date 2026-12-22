@@ -500,8 +500,8 @@ class HiveSightActivity : Activity() {
     private fun playPosition(): Double = (if (paused) pausedAt else player?.position() ?: 0.0).coerceIn(0.0, player?.duration ?: 0.0)
 
     // ------------------------------------------------------- the controls, in the viewer
-    // A controller's menu button puts the controls up in the headset, as options to look at (the way a story's choices are);
-    // a long press on the screen still brings up the phone's own. Looking at one for a moment does it.
+    // A controller's menu button puts the controls up in the headset, as options on panels (drawn the way a story's choices are);
+    // a long press on the screen still brings up the phone's own. The controller moves the highlight and confirms (looking does nothing).
     private var viewerActions: List<() -> Unit> = emptyList()
     private var viewerMenuOpen = false
 
@@ -533,9 +533,9 @@ class HiveSightActivity : Activity() {
             add("Start now", "play") { startNow() }
             add("+15 s", null) { addCountdown() }
         } else {
-            add(if (paused) "Play" else "Pause", if (paused) "play" else "stop") { togglePlayback() }
             add("Back 5 s", "left") { jumpTo(playPosition() - 5) }
             add("Forward 5 s", "right") { jumpTo(playPosition() + 5) }
+            add(if (paused) "Play" else "Pause", if (paused) "play" else "stop") { togglePlayback() }
             add("Restart", null) { restartAll() }
         }
         if (!p.loops) {
@@ -549,7 +549,7 @@ class HiveSightActivity : Activity() {
         add("Close", "no") {}
         viewerActions = items.map { it.second }
         viewerMenuOpen = true
-        menu.open(Asking(0.0, Double.MAX_VALUE, ASK_DWELL_DEFAULT, "grid", items.map { it.first }, JSONObject()))
+        menu.open(Asking(0.0, Double.MAX_VALUE, ASK_DWELL_DEFAULT, "grid", items.map { it.first }, JSONObject(), manual = true))
         ui.postDelayed(viewerMenuTick, 100)
     }
 

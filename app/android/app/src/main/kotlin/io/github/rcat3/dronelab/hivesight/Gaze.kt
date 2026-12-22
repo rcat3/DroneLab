@@ -93,12 +93,12 @@ object GazeLayout {
  * is picked in the first [lockout] seconds after the options appear, so a look that was already there does nothing. A
  * controller can [move] a highlight and [confirm] it; the highlight holds until the look moves to something else.
  */
-class Gaze(val dwell: Float, val lockout: Float = 0.7f) {
+class Gaze(val dwell: Float, val lockout: Float = 0.7f, val manual: Boolean = false) {
     /** Seconds since the options appeared. */
     var age = 0f; private set
 
     /** The option the look (or the controller's highlight) is on, as a position in the list; -1 for none. */
-    var focus = -1; private set
+    var focus = if (manual) 0 else -1; private set
 
     /** How full the ring is, 0 to 1. */
     var progress = 0f; private set
@@ -106,7 +106,8 @@ class Gaze(val dwell: Float, val lockout: Float = 0.7f) {
     /** The option picked, as a position in the list; -1 for none yet. */
     var picked = -1; private set
 
-    private var pinned = -1
+    // Controller only: the highlight starts on the first option, and where the viewer looks does nothing
+    private var pinned = if (manual) 0 else -1
     private var gazeAtPin = -1
     private var lastHit = -1
 
@@ -128,6 +129,7 @@ class Gaze(val dwell: Float, val lockout: Float = 0.7f) {
     fun update(dt: Float, g: FloatArray, options: List<GazeOption>): Int {
         age += dt
         if (picked >= 0) return picked
+        if (manual) return -1
         var hit = -1
         if (age >= lockout) {
             if (focus in options.indices && inside(g, options[focus], SLACK)) hit = focus
