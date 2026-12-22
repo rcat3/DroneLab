@@ -320,7 +320,9 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     options = o;
     await _prefs!.setString('hiveSightSender', jsonEncode(o.toJson()));
     notifyListeners();
-    if (state == SenderState.running && linked && o.audio == old.audio && o.program360 == old.program360) {
+    // (a change of the 360 picture's size starts the sender again too, like the switch: the picture is made at one size)
+    final sameSize = !o.program360 || o.size360 == old.size360;
+    if (state == SenderState.running && linked && o.audio == old.audio && o.program360 == old.program360 && sameSize) {
       _send({
         'type': 'capture',
         'device': o.camera,
