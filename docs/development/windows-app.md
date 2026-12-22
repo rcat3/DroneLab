@@ -95,6 +95,8 @@ On Linux, set `DL_WIN_HOST=user@address` and `DL_WIN_KEY=~/.ssh/key`; `DL_WIN_DI
 
 ## Not done
 
+Status 2026-12-21: the Guide side is complete on Windows except export, which stays Linux-only; recording and the Guide API are tested on the laptop.  Open: a stereo 360/180 video shows one eye, 360 camera clips for recordings, the Guide's voice heard on a Vessel's phone, a sender in its own isolate (only if the main thread is again the limit).
+
 The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`.  The zip carries the Visual C++ runtime DLLs (the CI step found them and passed), and `firmware.yml` builds the Windows app for each release (untested until the next release).
 
 - **Offer a 360° session for a 2:1 still.** A picture on layout Auto that is 2:1 (1.95 to 2.05) in an ordinary session sends `offer_360` once per file, as an Equirectangular layout or a video does; square pictures are not offered, since most are plain photos.
