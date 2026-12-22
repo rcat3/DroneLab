@@ -165,20 +165,31 @@ void main() {
     final rx1 = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     final rx2 = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     final got1 = <Uint8List>[], got2 = <Uint8List>[];
-    rx1.listen((e) => e == RawSocketEvent.read ? got1.add(rx1.receive()!.data) : null);
-    rx2.listen((e) => e == RawSocketEvent.read ? got2.add(rx2.receive()!.data) : null);
+    // (all that has come is read at each wake-up: a burst gives one)
+    void drain(RawDatagramSocket rx, List<Uint8List> got) {
+      while (true) {
+        final d = rx.receive();
+        if (d == null) break;
+        got.add(d.data);
+      }
+    }
+
+    rx1.listen((e) => e == RawSocketEvent.read ? drain(rx1, got1) : null);
+    rx2.listen((e) => e == RawSocketEvent.read ? drain(rx2, got2) : null);
     final fan = UdpFan();
     await fan.open();
     fan.add('127.0.0.1', rx1.port);
     fan.add('127.0.0.1', rx2.port);
     expect(fan.sendBuffer, greaterThan(0));
     for (var i = 0; i < 200; i++) {
-      fan.send(Uint8List.fromList([i, 1, 2, 3, ...List.filled(i % 50, 7)]));
+      // (every tenth is as long as the sound's blocks, 1932 bytes)
+      fan.send(Uint8List.fromList([i, 1, 2, 3, ...List.filled(i % 10 == 5 ? 1928 : i % 50, 7)]));
+      if (i % 5 == 4) await Future<void>.delayed(const Duration(milliseconds: 2));
     }
-    await until(() => got1.length >= 200 && got2.length >= 200, why: 'packets: ${got1.length}, ${got2.length}');
+    await until(() => got1.length >= 200 && got2.length >= 200, why: 'packets: ${got1.length}, ${got2.length}; dropped ${fan.dropped}, sent ${fan.sent}${fan.threadStats}');
     for (var i = 0; i < 200; i++) {
       expect(got1[i][0], i);
-      expect(got1[i].length, 4 + i % 50);
+      expect(got1[i].length, i % 10 == 5 ? 1932 : 4 + i % 50);
       expect(got2[i][0], i);
     }
     expect(fan.dropped, 0);
