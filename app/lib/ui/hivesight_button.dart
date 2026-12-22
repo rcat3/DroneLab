@@ -15,7 +15,6 @@ import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
 import 'hivesight_code.dart';
-import 'guide/recordings_manager.dart' show RecordingsManagerPage;
 import 'hivesight_guide_page.dart';
 import 'hivesight_page.dart';
 import 'estim_setup_page.dart' show EstimSetupPage;
@@ -311,11 +310,9 @@ Future<bool> _notice(BuildContext context) async =>
     ) ==
     true;
 
-/// The page the HiveSight button opens on this device (the Guide on a computer that can guide, the recordings on
-/// Windows, the Vessel's menu on an Android phone), or null where HiveSight can't run.
+/// The page the HiveSight tab shows on this device (the Guide's options on a computer, the Vessel's menu on an Android phone), or null where HiveSight can't run.
 Future<Widget?> hiveSightMenuPage(CommController comm) async {
-  if (HiveSightGuide.supported) return HiveSightGuidePage(comm: comm);
-  if (Platform.isWindows) return RecordingsManagerPage(g: HiveSightGuide.of(comm));
+  if (HiveSightGuide.supported || Platform.isWindows) return HiveSightDesktopPage(comm: comm);
   if (!await hiveSightSupported()) return null;
   return HiveSightPage(comm: comm);
 }
@@ -359,78 +356,6 @@ class _HiveSightTabState extends State<HiveSightTab> {
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
         return snap.data ?? const Center(child: Text("HiveSight isn't available on this device"));
-      },
-    );
-  }
-}
-
-/// HiveSight in the status sheet: back into the last session joined, while
-/// it lasts. Experimental, so only with developer options on, and only on a
-/// phone that can run it.
-class HiveSightButton extends StatefulWidget {
-  final CommController comm;
-
-  /// Runs just before the view opens (closes the sheet this sits in).
-  final VoidCallback? before;
-  const HiveSightButton({super.key, required this.comm, this.before});
-
-  @override
-  State<HiveSightButton> createState() => _HiveSightButtonState();
-}
-
-class _HiveSightButtonState extends State<HiveSightButton> {
-  late final Future<bool> _supported = hiveSightSupported();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.comm,
-      builder: (context, _) {
-        // On a computer that can guide: the Guide page
-        if (HiveSightGuide.supported) {
-          return Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: OutlinedButton(
-              onPressed: () {
-                final navigator = Navigator.of(context);
-                widget.before?.call();
-                navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightGuidePage(comm: widget.comm)));
-              },
-              child: const Text('HiveSight Guide'),
-            ),
-          );
-        }
-        // Windows has no live Guide yet, but its recordings can be opened, edited and trimmed
-        if (Platform.isWindows) {
-          return Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: OutlinedButton(
-              onPressed: () {
-                final navigator = Navigator.of(context);
-                widget.before?.call();
-                navigator.push(MaterialPageRoute<void>(builder: (_) => RecordingsManagerPage(g: HiveSightGuide.of(widget.comm))));
-              },
-              child: const Text('HiveSight Recordings'),
-            ),
-          );
-        }
-        return FutureBuilder<bool>(
-          future: _supported,
-          builder: (context, snap) {
-            if (snap.data != true) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton(
-                onPressed: () {
-                  final navigator = Navigator.of(context);
-                  widget.before?.call();
-                  navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightPage(comm: widget.comm)));
-                },
-                child: const Text('HiveSight'),
-              ),
-            );
-          },
-        );
       },
     );
   }

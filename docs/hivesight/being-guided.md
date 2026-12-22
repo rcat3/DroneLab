@@ -6,7 +6,7 @@ Before you start: **headphones on, the phone in the headset, and somewhere comfo
 
 ## Where it is
 
-On the phone, tap the status strip at the top to pull down the [links sheet](../app/connecting.md#the-links-sheet), scroll to the bottom of it, and tap **HiveSight**.  Its page has what you need:
+On the phone, tap the **HiveSight** tab in the bottom bar.  Its page has what you need:
 
 <p align="center"><img src="../images/hivesight/vessel_page.png" width="280" alt="The HiveSight page on the phone: Join a session, Scan a Guide's code, Recordings, Get a recording from a code, and Settings"></p>
 
