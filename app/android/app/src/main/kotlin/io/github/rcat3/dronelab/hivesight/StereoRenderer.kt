@@ -215,7 +215,8 @@ class StereoRenderer(
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if (!blank && (videoW == 0 || videoH == 0)) return
+        val noPicture = !blank && (videoW == 0 || videoH == 0)
+        if (noPicture && words.idle) return
 
         GLES20.glUseProgram(program)
         // The current picture's textures on units 0 and 1, the one coming in on 2 and 3
@@ -360,7 +361,7 @@ class StereoRenderer(
             val ph = photicPhase + if (alternate && eye == 1) Math.PI else 0.0
             val pulse = 1f - pDepth * (0.5f - 0.5f * kotlin.math.sin(ph).toFloat())
             GLES20.glUniform2f(u["uPhotic"]!!, pAmount, pulse)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (!noPicture) GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             // The words, over it, through the same lens
             words.drawEye(quad, x0.toFloat(), lensX * s, lensY * s, radius * s, kNow[0], kNow[1], sign, fade)
             // The choice put to the viewer, if there is one, over the words
