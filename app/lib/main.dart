@@ -21,7 +21,7 @@ import 'ui/splash.dart';
 import 'ui/hivemind_page.dart';
 import 'ui/people.dart';
 import 'ui/permissions_page.dart';
-import 'ui/hivesight_button.dart' show hiveSightMenuRoute;
+import 'ui/hivesight_button.dart' show HiveSightTab;
 import 'ui/release_banner.dart';
 import 'ui/remote_page.dart';
 import 'ui/status_strip.dart';
@@ -144,22 +144,11 @@ class DroneLabApp extends StatelessWidget {
   }
 }
 
-/// Voice, Text and Remote, each kept running while another shows,
+/// Voice, Text, HiveSight and Remote, each kept running while another shows,
 /// under the links' status strip.
 class HomePage extends StatelessWidget {
   final CommController comm;
   const HomePage({super.key, required this.comm});
-
-  Future<void> _openHiveSight(BuildContext context) async {
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    final route = await hiveSightMenuRoute(comm);
-    if (route == null) {
-      messenger.showSnackBar(const SnackBar(content: Text("HiveSight isn't available on this device")));
-    } else {
-      navigator.push(route);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -183,6 +172,7 @@ class HomePage extends StatelessWidget {
                       children: [
                         HiveMindPage(comm: comm),
                         TextPage(comm: comm),
+                        HiveSightTab(comm: comm),
                         RemotePage(comm: comm),
                       ],
                     ),
@@ -191,15 +181,8 @@ class HomePage extends StatelessWidget {
               ],
             ),
             bottomNavigationBar: NavigationBar(
-              // Voice, Text and Remote are tabs; HiveSight, between them, opens its menu
-              selectedIndex: appTab.value < tabRemote ? appTab.value : 3,
-              onDestinationSelected: (i) {
-                if (i == 2) {
-                  _openHiveSight(context);
-                } else {
-                  appTab.value = i == 3 ? tabRemote : i;
-                }
-              },
+              selectedIndex: appTab.value,
+              onDestinationSelected: (i) => appTab.value = i,
               destinations: [
                 const NavigationDestination(icon: Icon(Icons.mic_none), label: 'VOICE'),
                 NavigationDestination(

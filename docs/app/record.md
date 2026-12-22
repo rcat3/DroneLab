@@ -1,6 +1,6 @@
 # Record
 
-Open it from the **Sound** tab of the [Remote](remote.md) (Recording), or, with no unit connected, from the Remote page itself to use the phone's mic.  The HiveSight button in the bottom bar opens the HiveSight menu.
+Open it from the **Sound** tab of the [Remote](remote.md) (Recording), or, with no unit connected, from the Remote page itself to use the phone's mic.  The HiveSight tab in the bottom bar is the HiveSight menu.
 
 Recording, in Remote → Sound, records your voice effect straight to the phone, as it sounds coming out of the unit, over the same Bluetooth link as HiveMind.  It's for **videos**: a camera filming you in the mask hears your real voice, muffled through the mask, and the unit's speaker from outside.  Recorded here, the voice effect is clean, without the room, and can be laid over the video in place of the camera's sound.
 

@@ -261,7 +261,8 @@ class _RecordPageState extends State<RecordPage> with WidgetsBindingObserver {
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(color: Kc.dock, border: Border(top: BorderSide(color: Kc.line))),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      // On its own (no tab bar under it) it clears the phone's navigation buttons itself
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 8 + (widget.embedded ? 0 : MediaQuery.paddingOf(context).bottom)),
       child: MediaQuery.removePadding(
         context: context,
         removeBottom: true,
