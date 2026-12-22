@@ -49,18 +49,18 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Submodules
         run: git submodule update --init --depth 1 third_party/miniaudio
       - name: The firmware the app carries
         if: inputs.release && !inputs.firmware_run
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-firmware
           path: app/assets/firmware
       - name: The firmware the app carries, from the release's Firmware run
         if: inputs.release && inputs.firmware_run
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: app-firmware
           path: app/assets/firmware
@@ -96,7 +96,7 @@ jobs:
           done
           cp app/windows/README.md DroneLab/
           powershell -NoProfile -Command "Compress-Archive -Path DroneLab -DestinationPath DroneLab-windows-x64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: DroneLab-windows-x64
           path: DroneLab-windows-x64.zip
