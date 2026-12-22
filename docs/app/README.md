@@ -1,6 +1,6 @@
 # The DroneLab App
 
-The DroneLab app is where DroneLab happens.  It links you to the rest of the hive, so you can talk and listen to other drones, text them and send them commands; it lets you be guided in a headset, or guide someone else, with [HiveSight](../hivesight/README.md); it records your voice for videos; and, if you have a display unit, it runs the unit from your hand and keeps its firmware up to date.  It's for Android phones and tablets, and, for the Guide and for HiveMind, Linux computers.
+The DroneLab app is where DroneLab happens.  It links you to the rest of the hive, so you can talk and listen to other drones, text them and send them commands; it lets you be guided in a headset, or guide someone else, with [HiveSight](../hivesight/README.md); it records your voice for videos; and, if you have a display unit, it runs the unit from your hand and keeps its firmware up to date.  It's for Android phones and tablets, and, for the Guide and for HiveMind, Linux and Windows computers.
 
 <p align="center">
 <img src="../images/app_hivemind.png" width="260" alt="The HiveMind Voice tab: the Cloud Server and Direct channels, the one talked to, the others under it to move to, and the talk button">
@@ -8,7 +8,7 @@ The DroneLab app is where DroneLab happens.  It links you to the rest of the hiv
 <img src="../images/app_remote.png" width="260" alt="The Remote tab: running the unit's display from the phone">
 </p>
 
-**On an iPhone?**  The app is Android and Linux only for now.  An iPhone, or any phone with a web browser, can still run the unit through its own [WiFi Hotspot Remote](../features/phone-remote.md): what's on the display, its settings, the toys, the voice effect, sounds and the Terminal.  Talking to the hive, texting others and recording need the app.
+**On an iPhone?**  The app is for Android, Linux and Windows only for now.  An iPhone, or any phone with a web browser, can still run the unit through its own [WiFi Hotspot Remote](../features/phone-remote.md): what's on the display, its settings, the toys, the voice effect, sounds and the Terminal.  Talking to the hive, texting others and recording need the app.
 
 ## What it does
 
