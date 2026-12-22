@@ -78,6 +78,20 @@ def linux_pc(cx, cy):
   </g>'''
 
 
+def windows_pc(cx, cy):
+    """A monitor showing the four-pane window mark."""
+    return f'''
+  <g transform="translate({cx} {cy})">
+    <rect x="-48" y="-40" width="96" height="66" rx="6" fill="{BG}" stroke="{GREEN}" stroke-width="4"/>
+    <rect x="-8" y="26" width="16" height="10" fill="{GREEN}"/>
+    <rect x="-24" y="36" width="48" height="5" rx="2.5" fill="{GREEN}"/>
+    <rect x="-24" y="-28" width="21" height="17" rx="2" fill="{GREEN}"/>
+    <rect x="1" y="-28" width="23" height="17" rx="2" fill="{PINK}"/>
+    <rect x="-24" y="-7" width="21" height="17" rx="2" fill="{PINK}"/>
+    <rect x="1" y="-7" width="23" height="17" rx="2" fill="{GREEN}"/>
+  </g>'''
+
+
 def raspberry_pi(cx, cy):
     """A single-board computer: the board, its pin header, chip and ports."""
     pins = "".join(
@@ -144,6 +158,7 @@ BUTTONS = [
     ("android-older", lambda: phone(78, 70, "#8fd9ac", "32-bit"), "Android", "Older phones", "Download"),
     ("linux-x64", lambda: linux_pc(90, 70), "Linux PC", "Laptop or desktop", "Download"),
     ("linux-arm64", lambda: raspberry_pi(90, 72), "Raspberry Pi", "Pi 4 or 5, 64-bit", "Download"),
+    ("windows-x64", lambda: windows_pc(90, 70), "Windows PC", "Windows 10 or 11, 64-bit", "Download"),
     ("firmware-1-75", lambda: display_unit(90, 70), "Firmware", "1.75\" Display Unit", "Install"),
     ("parts-speaker", lambda: housing(90, 68, "diagram_unit.scad", "0,-15,0", 104), "Speaker", "3D printed parts", "Download"),
     ("parts-low-profile", lambda: housing(90, 68, "diagram_unit_low_profile.scad", "0,0,0", 92), "Low-profile", "3D printed parts", "Download"),

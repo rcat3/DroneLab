@@ -379,6 +379,8 @@ class Asking(
     val t: Double, val closes: Double, val dwell: Double, val layout: String, val options: List<AskedOption>, val cue: JSONObject,
     /** The whole group moved [yaw] degrees right and [pitch] up from where the layout puts it, and drawn [size] times as big. */
     val yaw: Double = 0.0, val pitch: Double = 0.0, val size: Double = 1.0,
+    /** Picked with a controller only: looking at an option does nothing (the controls the viewer brings up themselves). */
+    val manual: Boolean = false,
 ) : Step() {
     val window get() = closes - t
     override fun toString() = "ask ${fmt(closes)} dwell=${fmt(dwell)} $layout ${options.joinToString(" ")}"

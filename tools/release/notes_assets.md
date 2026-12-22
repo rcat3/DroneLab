@@ -6,6 +6,8 @@
   - **Linux:**  See [On a Linux computer](https://github.com/rcat3/DroneLab/blob/master/docs/app/installing.md#on-a-linux-computer) for more information.
     - **_For a PC:_** [`DroneLab-linux-x64.tar.gz`](https://github.com/rcat3/DroneLab/releases/download/@TAG@/DroneLab-linux-x64.tar.gz) 
     - **_For Raspberry Pi 4 or 5:_** [`DroneLab-linux-arm64.tar.gz`](https://github.com/rcat3/DroneLab/releases/download/@TAG@/DroneLab-linux-arm64.tar.gz)  
+  - **Windows:**  See [On a Windows computer](https://github.com/rcat3/DroneLab/blob/master/docs/app/installing.md#on-a-windows-computer) for more information.
+    - **_For 64-bit Windows 10 or 11:_** [`DroneLab-windows-x64.zip`](https://github.com/rcat3/DroneLab/releases/download/@TAG@/DroneLab-windows-x64.zip)
      
 For general information on using the app, see the [app guide](https://github.com/rcat3/DroneLab/blob/master/docs/app/README.md).
 

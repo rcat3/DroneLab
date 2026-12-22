@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../comm/comm_controller.dart';
 import '../comm/remote_model.dart';
 import 'card_saving.dart';
+import 'record_page.dart';
 import 'remote_widgets.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -10,7 +12,8 @@ import 'widgets.dart';
 /// the sound player.
 class RemoteSoundTab extends StatefulWidget {
   final RemoteModel model;
-  const RemoteSoundTab({super.key, required this.model});
+  final CommController comm;
+  const RemoteSoundTab({super.key, required this.model, required this.comm});
 
   @override
   State<RemoteSoundTab> createState() => _RemoteSoundTabState();
@@ -34,6 +37,7 @@ class _RemoteSoundTabState extends State<RemoteSoundTab> {
               (0, 'Voice Effects'),
               (1, 'Visualizer'),
               (2, 'Playback'),
+              (3, 'Recording'),
             ])
               ChoiceChip(
                 label: Text(label, softWrap: false),
@@ -43,6 +47,10 @@ class _RemoteSoundTabState extends State<RemoteSoundTab> {
           ]),
         ),
       ),
+      if (_part == 3)
+        // Recording audio to files: it has its own list and record button
+        Expanded(child: RecordPage(comm: widget.comm, embedded: true))
+      else
       Expanded(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),

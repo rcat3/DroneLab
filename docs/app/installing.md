@@ -1,6 +1,6 @@
 # Installing the App
 
-The DroneLab app is for **Android** phones and tablets, and **Linux** computers (a desktop, a laptop, or a Raspberry Pi 4 or 5: see [On a Linux computer](#on-a-linux-computer)).  It isn't on the Play Store: you install it from a file on the project's [releases page](https://github.com/rcat3/DroneLab/releases/latest).  To build it yourself instead, see [`app/README.md`](../../app/README.md).
+The DroneLab app is for **Android** phones and tablets, **Linux** computers (a desktop, a laptop, or a Raspberry Pi 4 or 5: see [On a Linux computer](#on-a-linux-computer)) and **Windows** computers (see [On a Windows computer](#on-a-windows-computer)).  It isn't on the Play Store: you install it from a file on the project's [releases page](https://github.com/rcat3/DroneLab/releases/latest).  To build it yourself instead, see [`app/README.md`](../../app/README.md).
 
 **No Android phone?**  iPhones, and any phone without the app, can still run the unit from a web browser, through the unit's own [WiFi Hotspot Remote](../features/phone-remote.md).  That covers what's on the display, the settings, the toys, the voice effect, sounds and the Terminal; it doesn't cover talking to the hive ([Voice](voice.md)), [texting](text.md) others, or recording, which need the app.
 
@@ -52,6 +52,16 @@ The virtual unit hears through the computer's microphone and plays through its s
 To run two at once, as two people, start the second with `DroneLab/dronelab --profile 2`: it's a separate person, with its own identity, settings and unit.  More in the [`README.md`](../../app/linux/README.md) in the `DroneLab` folder.
 
 To update, unpack the new release over the old folder: the settings and identity are kept elsewhere, in `~/.local/share/io.github.rcat3.dronelab`.
+
+## On a Windows computer
+
+The same app on a 64-bit Windows 10 or 11 computer with Bluetooth LE.  It works with a real unit over the computer's Bluetooth, and it's where you can run the [HiveSight Guide](../hivesight/guiding.md).  There's no virtual unit on Windows yet.
+
+1. From the [latest release](https://github.com/rcat3/DroneLab/releases/latest), download `DroneLab-windows-x64.zip`.
+2. Unpack it anywhere (right-click, *Extract All*) and run `dronelab.exe` in the `DroneLab` folder.  Keep the folder together: the `.dll` files and the folders beside the exe are part of the app.  Windows may say it protected your PC because the app isn't signed: choose *More info*, then *Run anyway*.
+3. Tap the status strip at the top, then *Find*, and pick your unit.  A unit only shows its code while pairing is open: on the unit, tap *Pair a phone* on its *Paired Phones* page first (see [Pair the unit](connecting.md#1-pair-the-unit)).  Windows shows an *Add a device* notification: click it and type the code the unit shows.
+
+To update, unpack the new release over the old folder: the settings and identity are kept elsewhere.  More in the [`README.md`](../../app/windows/README.md) in the `DroneLab` folder.
 
 ## Updating
 
