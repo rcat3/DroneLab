@@ -84,6 +84,23 @@ class NativeFrames {
   /// object; elsewhere nothing). False where that isn't done.
   bool adopt(int pid) => _adopt(pid) == 1;
 
+  /// Has an ffmpeg this app started end with the app, however the app ends. Windows: a job object (the library).
+  /// Linux: a small detached shell that waits for the app (or the child) to be gone and then kills the child, since
+  /// a killed app leaves its children running. Elsewhere nothing.
+  static void adoptChild(int child) {
+    if (Platform.isWindows) {
+      instance?.adopt(child);
+    } else if (Platform.isLinux) {
+      try {
+        Process.start(
+          '/bin/sh',
+          ['-c', r'while kill -0 "$1" 2>/dev/null && kill -0 "$2" 2>/dev/null; do sleep 1; done; kill "$2" 2>/dev/null', 'sh', '$pid', '$child'],
+          mode: ProcessStartMode.detached,
+        ).then((_) {}, onError: (_) {});
+      } catch (_) {}
+    }
+  }
+
   /// A UDP sender (IPv4) whose sends are made by a thread of the library, or null.
   NativeUdp? openUdp(int sendBuffer) {
     final h = _udpOpen(sendBuffer);
