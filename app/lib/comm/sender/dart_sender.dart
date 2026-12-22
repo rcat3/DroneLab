@@ -49,6 +49,7 @@ class SenderConfig {
   final CameraSetup camera;
   final String? calibrationDir; // where cameras' calibration files are
   final bool program360; // a 360 session: one equirectangular picture, not two eyes side by side
+  final String size360; // its size, WxH
   const SenderConfig(
       {this.audio = true,
       this.mic = '',
@@ -59,7 +60,8 @@ class SenderConfig {
       this.musicDir,
       this.camera = const CameraSetup(),
       this.calibrationDir,
-      this.program360 = false});
+      this.program360 = false,
+      this.size360 = '3840x1920'});
 
   SenderConfig copyWith({String? mic, CameraSetup? camera, String? musicDir, String? mediaDir}) => SenderConfig(
       audio: audio,
@@ -71,7 +73,8 @@ class SenderConfig {
       musicDir: musicDir ?? this.musicDir,
       camera: camera ?? this.camera,
       calibrationDir: calibrationDir,
-      program360: program360);
+      program360: program360,
+      size360: size360);
 }
 
 class _Client {
@@ -154,7 +157,9 @@ class DartSender {
       _sessionExpires = session.expires.millisecondsSinceEpoch / 1000;
     }
     // The picture's size is set before anything is made (a 360 session's is 3840x1920 and its default bitrate 20000)
-    configureProgram(is360: config.program360);
+    final wh = config.size360.split('x').map((v) => int.tryParse(v) ?? 0).toList();
+    final okSize = wh.length == 2 && wh[0] >= 640 && wh[0] % 4 == 0 && wh[1] % 4 == 0 && wh[0] == 2 * wh[1];
+    configureProgram(is360: config.program360, w: okSize ? wh[0] : 3840, h: okSize ? wh[1] : 1920);
     if (config.program360 && (state['video'] as Map)['bitrate_kbps'] == 8000) (state['video'] as Map)['bitrate_kbps'] = 20000;
     _setStreamState(null);
     await _loadScenes();

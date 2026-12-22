@@ -15,6 +15,7 @@ import 'package:dronelab/comm/sender/studio.dart';
 import 'package:dronelab/comm/sender/native_frames.dart';
 import 'package:dronelab/comm/sender/video_mix.dart';
 import 'package:dronelab/comm/sender/video_out.dart' show progW, progH, eyeW, eyeH;
+import 'package:dronelab/comm/hivesight_guide.dart' show SenderOptions;
 import 'package:flutter_test/flutter_test.dart';
 
 /// The Dart sender (Windows's), checked from the outside with the two kinds of client it serves.
@@ -75,7 +76,7 @@ void main() {
     me = await Identity.fromSeed(List.filled(32, 9));
   });
 
-  Future<DartSender> startSender({String mic = '@tone', bool audio = true, bool video = false, bool is360 = false}) async {
+  Future<DartSender> startSender({String mic = '@tone', bool audio = true, bool video = false, bool is360 = false, String size360 = '3840x1920'}) async {
     token = 'session-token-0123456789';
     final s = DartSender(
       certPem: me.hiveSightCertificate.certificatePem,
@@ -83,7 +84,7 @@ void main() {
       guideToken: 'guide-token',
       defaults: defaults,
       vesselPort: 0,
-      config: SenderConfig(audio: audio, mic: mic, video: video, program360: is360),
+      config: SenderConfig(audio: audio, mic: mic, video: video, program360: is360, size360: size360),
       makeStudio: () => Studio.open(fxPath),
     );
     await s.start(session: (token: token, expires: DateTime.now().add(const Duration(hours: 1))));
@@ -449,6 +450,23 @@ void main() {
       sink.close();
     }
     m.close();
+  });
+
+  test('a 360 session can be a smaller size, and one that is not 2:1 or not whole is the full size', () async {
+    for (final c in [('2880x1440', 2880, 1440, 1440, 810), ('1920x960', 1920, 960, 960, 540), ('2880x1000', 3840, 1920, 1920, 1080), ('abc', 3840, 1920, 1920, 1080)]) {
+      final s = await startSender(audio: false, video: false, is360: true, size360: c.$1);
+      expect([progW, progH, eyeW, eyeH], [c.$2, c.$3, c.$4, c.$5], reason: c.$1);
+      final v = await vessel(s);
+      final stream = ((await v.next('state'))['state'] as Map)['stream'] as Map;
+      expect([stream['width'], stream['height']], [c.$2, c.$3], reason: '${c.$1}: what the Vessels are told');
+      await s.stop();
+    }
+    // the options keep and pass it on
+    final o = SenderOptions.fromJson(const SenderOptions(program360: true, size360: '2880x1440').toJson());
+    expect(o.size360, '2880x1440');
+    expect(o.args, containsAllInOrder(['--program', '360', '--program-size', '2880x1440']));
+    expect(const SenderOptions(program360: true).args, isNot(contains('--program-size')));
+    expect(SenderOptions.fromJson({'size360': 'nonsense'}).size360, '3840x1920');
   });
 
   test('a 360 session: the frame is 3840x1920, and the Vessels are told how it is packed as pictures change', () async {
