@@ -26,7 +26,22 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
+  // Phone-shaped, as the app's laid out for a phone (the same as on Linux), but no bigger than the work area of
+  // the screen it opens on. Sizes here are logical; Create scales them by the monitor's DPI.
+  unsigned int width = 480, height = 900;
+  {
+    POINT target = {(LONG)origin.x, (LONG)origin.y};
+    HMONITOR monitor = ::MonitorFromPoint(target, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info = {sizeof(MONITORINFO)};
+    if (monitor != nullptr && ::GetMonitorInfo(monitor, &info)) {
+      double scale = FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+      unsigned int room_w = (unsigned int)((info.rcWork.right - info.rcWork.left) / scale);
+      unsigned int room_h = (unsigned int)((info.rcWork.bottom - info.rcWork.top) / scale);
+      if (room_h > 80 && room_h - 80 < height) height = room_h - 80;
+      if (room_w > 20 && room_w - 20 < width) width = room_w - 20;
+    }
+  }
+  Win32Window::Size size(width, height);
   if (!window.Create(L"DroneLab", origin, size)) {
     return EXIT_FAILURE;
   }
