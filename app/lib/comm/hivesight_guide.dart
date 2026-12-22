@@ -51,6 +51,10 @@ class SenderOptions {
   final String mediaDir; // '' for ~/Videos
   final String musicDir; // '' for ~/Music
   final bool program360; // a 360 session: one equirectangular picture, not two eyes side by side
+  final String size360; // its size, WxH (2:1, multiples of 4): smaller where the computer can't keep up with the full one
+
+  /// The sizes offered for a 360 session, the full one first.
+  static const sizes360 = {'3840x1920': '3840×1920 (full)', '2880x1440': '2880×1440 (lighter)', '1920x960': '1920×960 (lightest)'};
 
   const SenderOptions({
     this.camera = '',
@@ -64,6 +68,7 @@ class SenderOptions {
     this.mediaDir = '',
     this.musicDir = '',
     this.program360 = false,
+    this.size360 = '3840x1920',
   });
 
   SenderOptions copyWith({
@@ -78,6 +83,7 @@ class SenderOptions {
     String? mediaDir,
     String? musicDir,
     bool? program360,
+    String? size360,
   }) => SenderOptions(
     camera: camera ?? this.camera,
     format: format ?? this.format,
@@ -90,6 +96,7 @@ class SenderOptions {
     mediaDir: mediaDir ?? this.mediaDir,
     musicDir: musicDir ?? this.musicDir,
     program360: program360 ?? this.program360,
+    size360: size360 ?? this.size360,
   );
 
   Map<String, Object> toJson() => {
@@ -104,6 +111,7 @@ class SenderOptions {
     'mediaDir': mediaDir,
     'musicDir': musicDir,
     'program360': program360,
+    'size360': size360,
   };
 
   static SenderOptions fromJson(Map<String, dynamic> j) => SenderOptions(
@@ -118,6 +126,7 @@ class SenderOptions {
     mediaDir: j['mediaDir'] as String? ?? '',
     musicDir: j['musicDir'] as String? ?? '',
     program360: j['program360'] as bool? ?? false,
+    size360: sizes360.containsKey(j['size360']) ? j['size360'] as String : '3840x1920',
   );
 
   List<String> get args => [
@@ -133,7 +142,7 @@ class SenderOptions {
     if (!audio) '--no-audio' else if (mic.isNotEmpty) ...['--mic', mic],
     if (mediaDir.isNotEmpty) ...['--media-dir', mediaDir],
     if (musicDir.isNotEmpty) ...['--music-dir', musicDir],
-    if (program360) ...['--program', '360'],
+    if (program360) ...['--program', '360', if (size360 != '3840x1920') ...['--program-size', size360]],
   ];
 }
 
@@ -705,6 +714,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
             musicDir: options.musicDir.isEmpty ? null : options.musicDir,
             calibrationDir: Platform.environment['HIVESIGHT_CAMERA_CALIBRATION'] ?? '${dir.path}/camera-calibration',
             program360: options.program360,
+            size360: options.size360,
             camera: CameraSetup(
                 device: options.camera,
                 format: options.format,

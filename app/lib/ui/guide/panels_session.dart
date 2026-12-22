@@ -373,6 +373,7 @@ class _SenderTabState extends State<SenderTab> {
   late bool _audio = widget.g.options.audio;
   late String _mic = widget.g.options.mic;
   late bool _threeSixty = widget.g.options.program360;
+  late String _size360 = widget.g.options.size360;
   late final _media = TextEditingController(text: widget.g.options.mediaDir);
   late final _music = TextEditingController(text: widget.g.options.musicDir);
 
@@ -388,7 +389,7 @@ class _SenderTabState extends State<SenderTab> {
     final g = widget.g;
     final o = g.options;
     final changed =
-        _audio != o.audio || _threeSixty != o.program360 || _mic != o.mic || _media.text.trim() != o.mediaDir || _music.text.trim() != o.musicDir;
+        _audio != o.audio || _threeSixty != o.program360 || (_threeSixty && _size360 != o.size360) || _mic != o.mic || _media.text.trim() != o.mediaDir || _music.text.trim() != o.musicDir;
     final row = gRow;
     return GCard(null, [
       if (g.missing.isNotEmpty || g.settingUp) ...[
@@ -448,6 +449,27 @@ class _SenderTabState extends State<SenderTab> {
         value: _threeSixty,
         onChanged: (on) => setState(() => _threeSixty = on),
       ),
+      if (_threeSixty)
+        row(
+          '360° size',
+          DropdownButton<String>(
+            isExpanded: true,
+            value: _size360,
+            items: [
+              for (final e in SenderOptions.sizes360.entries) DropdownMenuItem(value: e.key, child: Text(e.value)),
+            ],
+            onChanged: (v) => setState(() => _size360 = v ?? _size360),
+          ),
+        ),
+      if (_threeSixty && _size360 != '3840x1920')
+        const Padding(
+          padding: EdgeInsets.only(bottom: 6),
+          child: Text(
+            'A smaller picture is easier on this computer (decoding, mixing and encoding) and on the network, and a little '
+            'less sharp on the phone. Use the full size where the computer keeps up.',
+            style: gSmall,
+          ),
+        ),
       row(
         'Media folder',
         TextField(
@@ -471,7 +493,7 @@ class _SenderTabState extends State<SenderTab> {
             child: FilledButton(
               onPressed: changed
                   ? () => g.setOptions(
-                      o.copyWith(audio: _audio, program360: _threeSixty, mic: _mic, mediaDir: _media.text.trim(), musicDir: _music.text.trim()),
+                      o.copyWith(audio: _audio, program360: _threeSixty, size360: _size360, mic: _mic, mediaDir: _media.text.trim(), musicDir: _music.text.trim()),
                     )
                   : null,
               child: const Text('Apply'),
