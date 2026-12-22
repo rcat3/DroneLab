@@ -558,7 +558,7 @@ DL_EXPORT void dl_sink_close(dl_sink *s)
  * makes the (blocking) sends.
  */
 #define UDP_SLOTS 4096
-#define UDP_MAX 1600
+#define UDP_MAX 2048 /* the sound's 480-sample blocks are 1932 bytes (the system splits them) */
 
 typedef struct {
     uint32_t ip; /* in network order, as the bytes of the address are */
@@ -668,9 +668,14 @@ DL_EXPORT dl_udp *dl_udp_open(int32_t sndbuf)
  * dropped (the queue is full: the network can't keep up, or the packet is too long). */
 DL_EXPORT int32_t dl_udp_send(dl_udp *u, uint32_t ip, int32_t port, const uint8_t *data, int32_t len)
 {
-    if (!u || len <= 0 || len > UDP_MAX)
+    if (!u || len <= 0)
         return 0;
     mutex_lock(&u->m);
+    if (len > UDP_MAX) {
+        u->dropped++;
+        mutex_unlock(&u->m);
+        return 0;
+    }
     if (u->count >= UDP_SLOTS) {
         u->dropped++;
         mutex_unlock(&u->m);

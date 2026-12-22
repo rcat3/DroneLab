@@ -259,8 +259,8 @@ class NativeSink {
 
 /// UDP packets sent by a native thread: [send] copies a packet into a queue and returns at once.
 class NativeUdp {
-  NativeUdp._(this._n, this._h) : _buf = malloc<Uint8>(1600), _counts = malloc<Int64>(4) {
-    _view = _buf.asTypedList(1600);
+  NativeUdp._(this._n, this._h) : _buf = malloc<Uint8>(2048), _counts = malloc<Int64>(4) {
+    _view = _buf.asTypedList(2048);
   }
 
   final NativeFrames _n;
@@ -271,7 +271,7 @@ class NativeUdp {
 
   /// Queues [packet] for [host] (an IPv4 address) and [port]; false if it was dropped (the queue is full).
   bool send(InternetAddress host, int port, Uint8List packet) {
-    if (_h == nullptr || packet.length > 1600) return false;
+    if (_h == nullptr || packet.length > 2048) return false;
     _view.setRange(0, packet.length, packet);
     final raw = host.rawAddress;
     if (raw.length != 4) return false;

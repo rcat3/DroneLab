@@ -112,7 +112,7 @@ class UdpFan {
   /// What the sending thread has done (' waiting 3, refused 0'), or '' without it.
   String get threadStats {
     final c = _native?.counts;
-    return c == null ? '' : ', ${c.waiting} waiting, ${c.failed} refused by the system';
+    return c == null ? '' : ', ${c.sent} sent by the thread, ${c.waiting} waiting, ${c.failed} refused by the system';
   }
 
   /// Every destination, with ports.
