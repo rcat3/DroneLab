@@ -295,12 +295,9 @@ class HiveSightActivity : Activity() {
             }
             // What needs reading in the viewer (not connected, ended, waiting) is big and white; the stats stay small and quiet
             val notice = ended != null || control.connectedHost == null || !videoLive
-            for (l in labels) {
-                l.text = text
-                l.textSize = if (notice) 26f else 13f
-                l.setTextColor(if (notice) Color.WHITE else Color.rgb(170, 170, 170))
-                l.setTypeface(null, if (notice) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-            }
+            // A notice is drawn as words, through the lenses; the quiet stats stay as plain text
+            renderer.words.notice(if (notice) text else null, 0.09f)
+            for (l in labels) l.text = if (notice) "" else text
             ui.postDelayed(this, 1000)
         }
     }
@@ -385,11 +382,11 @@ class HiveSightActivity : Activity() {
         override fun run() {
             val left = ((countdownEnd - android.os.SystemClock.elapsedRealtime() + 999) / 1000).toInt()
             if (left > 0) {
-                for (l in labels) l.text = infoText(left)
+                renderer.words.notice(infoText(left), 0.055f)
                 ui.postDelayed(this, 250)
                 return
             }
-            for (l in labels) l.animate().alpha(0f).setDuration(INFO_FADE_MS).start()
+            renderer.words.notice(null)
             ui.postDelayed(startPlayer, INFO_FADE_MS + START_AFTER_FADE_MS)
         }
     }
@@ -408,7 +405,6 @@ class HiveSightActivity : Activity() {
         counting = true
         val delay = intent.getIntExtra("delay", 0)
         if (delay <= 0) { started = true; player?.start(); return }
-        for (l in labels) { l.textSize = 15f; l.setPadding(dp(28), dp(16), dp(28), dp(16)); l.alpha = 1f }
         countdownEnd = android.os.SystemClock.elapsedRealtime() + delay * 1000L
         ui.post(countdownTick)
     }
@@ -465,12 +461,7 @@ class HiveSightActivity : Activity() {
     /** What shows once it has faded out at the end, unless something (a seek) comes first. */
     private val endScreen = Runnable {
         if (isFinishing) return@Runnable
-        for (l in labels) {
-            l.textSize = 18f
-            l.text = "End of Recording\n\nLong press for the controls, where you can leave HiveSight"
-            l.alpha = 0f
-            l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
-        }
+        renderer.words.notice("End of Recording\n\nLong press for the controls, where you can leave HiveSight", 0.06f)
     }
 
     private fun endPlayback() {
@@ -528,14 +519,13 @@ class HiveSightActivity : Activity() {
 
     private fun addCountdown() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
-        for (l in labels) { l.animate().cancel(); l.alpha = 1f }
         countdownEnd = maxOf(countdownEnd, android.os.SystemClock.elapsedRealtime()) + 15_000L
         ui.post(countdownTick)
     }
 
     private fun startNow() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
-        for (l in labels) l.animate().alpha(0f).setDuration(300).start()
+        renderer.words.notice(null)
         ui.post(startPlayer)
     }
 
@@ -563,7 +553,7 @@ class HiveSightActivity : Activity() {
         ui.removeCallbacks(restartRun); ui.removeCallbacks(endScreen)
         stopToys("restart")
         paused = false
-        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        renderer.words.notice(null)
         restartRun.run()
     }
 
@@ -579,7 +569,7 @@ class HiveSightActivity : Activity() {
         pictures?.take(JSONObject().put("kind", "black"), null)
         renderer.words.clear(null, 0f)
         Params.resetForPlayback()
-        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        renderer.words.notice(null)
         val p = newPlayer(at, held = paused)
         player = p
         if (paused) pausedAt = at

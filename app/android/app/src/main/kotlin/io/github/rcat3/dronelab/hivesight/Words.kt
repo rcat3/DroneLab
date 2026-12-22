@@ -109,7 +109,7 @@ class Words {
     private class Append(val layer: Int, val text: String, val pause: Float, val newline: Boolean) : Cmd
 
     private val queue = ConcurrentLinkedQueue<Cmd>()
-    private val layers = Array(LAYERS) { Layer() }
+    private val layers = Array(LAYERS + 1) { Layer() } // the last is the phone's own notices
     private var program = 0
     private val u = HashMap<String, Int>()
     private var blinkOn = true
@@ -131,6 +131,23 @@ class Words {
             j.optBoolean("newline", true)))
     }
 
+    private var noticeText = ""
+
+    /**
+     * A message from the phone itself (connection lost, what a recording is before it starts, the end), drawn
+     * like words so it sits in the lenses where it can be read; null takes it away. It has a layer of its own,
+     * which the Guide's words and clears never touch, and it shows whatever the picture's fade is.
+     */
+    fun notice(text: String?, size: Float = 0.07f) {
+        val t = text.orEmpty()
+        if (t == noticeText) return
+        val was = noticeText
+        noticeText = t
+        if (t.isEmpty()) queue.add(Clear(listOf(LAYERS), 0.5f))
+        else queue.add(Show(LAYERS, Cue(JSONObject().put("text", t).put("size", size.toDouble()).put("bold", true)
+            .put("outline", true).put("fade", 0.4).put("update", was.isNotEmpty()))))
+    }
+
     fun clear(layerList: List<Int>?, fade: Float) {
         queue.add(Clear(layerList ?: (0 until LAYERS).toList(), fade.coerceIn(0f, 120f)))
     }
@@ -143,7 +160,7 @@ class Words {
 
     /** Immediately gone (the exit gesture). */
     fun clearNow() {
-        queue.clear()
+        queue.clear(); noticeText = ""
         for (l in layers) l.clearNow()
     }
 
@@ -184,7 +201,7 @@ class Words {
         GLES20.glUniform1f(u["uR"]!!, radius)
         GLES20.glUniform2f(u["uK"]!!, k1, k2)
         GLES20.glUniform1f(u["uEyeX"]!!, -sign * EYE_HALF)
-        for (l in layers) if (l.drawable) l.draw(this, fade)
+        for ((i, l) in layers.withIndex()) if (l.drawable) l.draw(this, if (i == LAYERS) 1f else fade)
         GLES20.glDisableVertexAttribArray(pos)
         GLES20.glDisable(GLES20.GL_BLEND)
     }
