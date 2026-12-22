@@ -37,6 +37,7 @@ class HiveSightActivity : Activity() {
     private lateinit var renderer: StereoRenderer
     private lateinit var head: HeadTracker
     private lateinit var labels: List<TextView>
+    private lateinit var divider: android.view.View
     private lateinit var control: ControlClient
     private lateinit var video: RtpVideoReceiver
     private lateinit var decoder: VideoDecoder
@@ -156,6 +157,11 @@ class HiveSightActivity : Activity() {
         }
         for (l in labels) row.addView(l, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         root.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // While a recording waits to start: a line down the middle, where the two eyes meet, to line the phone up by
+        divider = android.view.View(this).apply {
+            setBackgroundColor(Color.argb(200, 255, 255, 255)); visibility = android.view.View.GONE
+        }
+        root.addView(divider, FrameLayout.LayoutParams(dp(2), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL))
         setContentView(root)
 
         // Long-press (outside the viewer) opens settings. Taps do nothing: they
@@ -386,7 +392,7 @@ class HiveSightActivity : Activity() {
                 ui.postDelayed(this, 250)
                 return
             }
-            renderer.words.notice(null)
+            renderer.words.notice(null); divider.visibility = android.view.View.GONE
             ui.postDelayed(startPlayer, INFO_FADE_MS + START_AFTER_FADE_MS)
         }
     }
@@ -405,6 +411,7 @@ class HiveSightActivity : Activity() {
         counting = true
         val delay = intent.getIntExtra("delay", 0)
         if (delay <= 0) { started = true; player?.start(); return }
+        divider.visibility = android.view.View.VISIBLE
         countdownEnd = android.os.SystemClock.elapsedRealtime() + delay * 1000L
         ui.post(countdownTick)
     }
@@ -519,13 +526,14 @@ class HiveSightActivity : Activity() {
 
     private fun addCountdown() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
+        divider.visibility = android.view.View.VISIBLE
         countdownEnd = maxOf(countdownEnd, android.os.SystemClock.elapsedRealtime()) + 15_000L
         ui.post(countdownTick)
     }
 
     private fun startNow() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
-        renderer.words.notice(null)
+        renderer.words.notice(null); divider.visibility = android.view.View.GONE
         ui.post(startPlayer)
     }
 
