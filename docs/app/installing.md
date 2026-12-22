@@ -53,6 +53,16 @@ To run two at once, as two people, start the second with `DroneLab/dronelab --pr
 
 To update, unpack the new release over the old folder: the settings and identity are kept elsewhere, in `~/.local/share/io.github.rcat3.dronelab`.
 
+## On a Windows computer
+
+The same app on a 64-bit Windows 10 or 11 computer with Bluetooth LE.  It works with a real unit over the computer's Bluetooth, and it's where you can run the [HiveSight Guide](../hivesight/guiding.md).  There's no virtual unit on Windows yet.
+
+1. From the [latest release](https://github.com/rcat3/DroneLab/releases/latest), download `DroneLab-windows-x64.zip`.
+2. Unpack it anywhere (right-click, *Extract All*) and run `dronelab.exe` in the `DroneLab` folder.  Keep the folder together: the `.dll` files and the folders beside the exe are part of the app.  Windows may say it protected your PC because the app isn't signed: choose *More info*, then *Run anyway*.
+3. Tap the status strip at the top, then *Find*, and pick your unit.  A unit only shows its code while pairing is open: on the unit, tap *Pair a phone* on its *Paired Phones* page first (see [Pair the unit](connecting.md#1-pair-the-unit)).  Windows shows an *Add a device* notification: click it and type the code the unit shows.
+
+To update, unpack the new release over the old folder: the settings and identity are kept elsewhere.  More in the [`README.md`](../../app/windows/README.md) in the `DroneLab` folder.
+
 ## Updating
 
 The app says when there's a new release, with a banner under the status strip:
