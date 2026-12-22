@@ -37,6 +37,7 @@ class HiveSightActivity : Activity() {
     private lateinit var renderer: StereoRenderer
     private lateinit var head: HeadTracker
     private lateinit var labels: List<TextView>
+    private lateinit var divider: android.view.View
     private lateinit var control: ControlClient
     private lateinit var video: RtpVideoReceiver
     private lateinit var decoder: VideoDecoder
@@ -156,6 +157,11 @@ class HiveSightActivity : Activity() {
         }
         for (l in labels) row.addView(l, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         root.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // While a recording waits to start: a line down the middle, where the two eyes meet, to line the phone up by
+        divider = android.view.View(this).apply {
+            setBackgroundColor(Color.argb(200, 255, 255, 255)); visibility = android.view.View.GONE
+        }
+        root.addView(divider, FrameLayout.LayoutParams(dp(2), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL))
         setContentView(root)
 
         // Long-press (outside the viewer) opens settings. Taps do nothing: they
@@ -295,12 +301,9 @@ class HiveSightActivity : Activity() {
             }
             // What needs reading in the viewer (not connected, ended, waiting) is big and white; the stats stay small and quiet
             val notice = ended != null || control.connectedHost == null || !videoLive
-            for (l in labels) {
-                l.text = text
-                l.textSize = if (notice) 26f else 13f
-                l.setTextColor(if (notice) Color.WHITE else Color.rgb(170, 170, 170))
-                l.setTypeface(null, if (notice) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-            }
+            // A notice is drawn as words, through the lenses; the quiet stats stay as plain text
+            renderer.words.notice(if (notice) text else null, 0.09f)
+            for (l in labels) l.text = if (notice) "" else text
             ui.postDelayed(this, 1000)
         }
     }
@@ -361,7 +364,7 @@ class HiveSightActivity : Activity() {
             ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
             ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)
             ButtonIntent.RECENTER -> head.recenter()
-            ButtonIntent.MENU, ButtonIntent.BACK -> if (playing) showTransport() else showSettings()
+            ButtonIntent.MENU, ButtonIntent.BACK -> if (playing) toggleViewerMenu() else showSettings()
         }
         return true
     }
@@ -385,11 +388,11 @@ class HiveSightActivity : Activity() {
         override fun run() {
             val left = ((countdownEnd - android.os.SystemClock.elapsedRealtime() + 999) / 1000).toInt()
             if (left > 0) {
-                for (l in labels) l.text = infoText(left)
+                renderer.words.notice(infoText(left), 0.055f)
                 ui.postDelayed(this, 250)
                 return
             }
-            for (l in labels) l.animate().alpha(0f).setDuration(INFO_FADE_MS).start()
+            renderer.words.notice(null); divider.visibility = android.view.View.GONE
             ui.postDelayed(startPlayer, INFO_FADE_MS + START_AFTER_FADE_MS)
         }
     }
@@ -408,7 +411,7 @@ class HiveSightActivity : Activity() {
         counting = true
         val delay = intent.getIntExtra("delay", 0)
         if (delay <= 0) { started = true; player?.start(); return }
-        for (l in labels) { l.textSize = 15f; l.setPadding(dp(28), dp(16), dp(28), dp(16)); l.alpha = 1f }
+        divider.visibility = android.view.View.VISIBLE
         countdownEnd = android.os.SystemClock.elapsedRealtime() + delay * 1000L
         ui.post(countdownTick)
     }
@@ -465,12 +468,7 @@ class HiveSightActivity : Activity() {
     /** What shows once it has faded out at the end, unless something (a seek) comes first. */
     private val endScreen = Runnable {
         if (isFinishing) return@Runnable
-        for (l in labels) {
-            l.textSize = 18f
-            l.text = "End of Recording\n\nLong press for the controls, where you can leave HiveSight"
-            l.alpha = 0f
-            l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
-        }
+        renderer.words.notice("End of Recording\n\nLong press for the controls, where you can leave HiveSight", 0.06f)
     }
 
     private fun endPlayback() {
@@ -501,6 +499,60 @@ class HiveSightActivity : Activity() {
 
     private fun playPosition(): Double = (if (paused) pausedAt else player?.position() ?: 0.0).coerceIn(0.0, player?.duration ?: 0.0)
 
+    // ------------------------------------------------------- the controls, in the viewer
+    // A controller's menu button puts the controls up in the headset, as options on panels (drawn the way a story's choices are);
+    // a long press on the screen still brings up the phone's own. The controller moves the highlight and confirms (looking does nothing).
+    private var viewerActions: List<() -> Unit> = emptyList()
+    private var viewerMenuOpen = false
+
+    private val viewerMenuTick = object : Runnable {
+        override fun run() {
+            if (!viewerMenuOpen) return
+            val menu = renderer.menu
+            val picked = menu.takePicked()
+            if (picked in viewerActions.indices) {
+                viewerMenuOpen = false
+                menu.close()
+                viewerActions[picked]()
+                return
+            }
+            if (menu.idle) { viewerMenuOpen = false; return } // faded out (or taken by something else)
+            ui.postDelayed(this, 100)
+        }
+    }
+
+    private fun toggleViewerMenu() {
+        val menu = renderer.menu
+        if (viewerMenuOpen) { viewerMenuOpen = false; menu.close(); return }
+        val p = player ?: return showTransport()
+        // Nothing to look with, or a choice from the recording is up: the phone's controls instead
+        if (!menu.available() || !menu.idle) return showTransport()
+        val items = ArrayList<Pair<AskedOption, () -> Unit>>()
+        fun add(label: String, icon: String?, act: () -> Unit) { items.add(AskedOption(items.size, label, icon, null, null) to act) }
+        if (counting && !started) {
+            add("Start now", "play") { startNow() }
+            add("+15 s", null) { addCountdown() }
+        } else {
+            add("Back 5 s", "left") { jumpTo(playPosition() - 5) }
+            add("Forward 5 s", "right") { jumpTo(playPosition() + 5) }
+            add(if (paused) "Play" else "Pause", if (paused) "play" else "stop") { togglePlayback() }
+            add("Restart", null) { restartAll() }
+        }
+        if (!p.loops) {
+            val on = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
+            add(if (on) "Loop: on" else "Loop: off", null) {
+                flutterPrefs().edit().putBoolean("flutter.hiveSightLoop", !on).apply()
+                loopGap = if (!on) flutterPrefs().getLong("flutter.hiveSightLoopGap", 5).toInt() else 0
+            }
+        }
+        add("Exit", "door") { leaveSession() }
+        add("Close", "no") {}
+        viewerActions = items.map { it.second }
+        viewerMenuOpen = true
+        menu.open(Asking(0.0, Double.MAX_VALUE, ASK_DWELL_DEFAULT, "grid", items.map { it.first }, JSONObject(), manual = true))
+        ui.postDelayed(viewerMenuTick, 100)
+    }
+
     private fun showTransport() {
         val p = player ?: return
         val host = object : Transport.Host {
@@ -528,14 +580,14 @@ class HiveSightActivity : Activity() {
 
     private fun addCountdown() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
-        for (l in labels) { l.animate().cancel(); l.alpha = 1f }
+        divider.visibility = android.view.View.VISIBLE
         countdownEnd = maxOf(countdownEnd, android.os.SystemClock.elapsedRealtime()) + 15_000L
         ui.post(countdownTick)
     }
 
     private fun startNow() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
-        for (l in labels) l.animate().alpha(0f).setDuration(300).start()
+        renderer.words.notice(null); divider.visibility = android.view.View.GONE
         ui.post(startPlayer)
     }
 
@@ -563,7 +615,7 @@ class HiveSightActivity : Activity() {
         ui.removeCallbacks(restartRun); ui.removeCallbacks(endScreen)
         stopToys("restart")
         paused = false
-        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        renderer.words.notice(null)
         restartRun.run()
     }
 
@@ -579,7 +631,7 @@ class HiveSightActivity : Activity() {
         pictures?.take(JSONObject().put("kind", "black"), null)
         renderer.words.clear(null, 0f)
         Params.resetForPlayback()
-        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        renderer.words.notice(null)
         val p = newPlayer(at, held = paused)
         player = p
         if (paused) pausedAt = at

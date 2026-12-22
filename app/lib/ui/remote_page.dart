@@ -7,6 +7,7 @@ import '../comm/remote_model.dart';
 import '../comm/capabilities.dart';
 import 'control_page.dart';
 import 'people.dart';
+import 'record_page.dart';
 import 'remote_screen_tab.dart';
 import 'remote_sound_tab.dart';
 import 'remote_terminal_tab.dart';
@@ -109,7 +110,7 @@ class _RemotePageState extends State<RemotePage> with SingleTickerProviderStateM
                           physics: const NeverScrollableScrollPhysics(),
                           children: [
                             RemoteScreenTab(model: _model),
-                            RemoteSoundTab(model: _model),
+                            RemoteSoundTab(model: _model, comm: widget.comm),
                             RemoteToysTab(model: _model, comm: widget.comm, tabs: _tabs, index: 2),
                             RemoteTerminalTab(model: _model),
                           ],
@@ -149,6 +150,21 @@ class _PhoneOnly extends StatelessWidget {
                 subtitle: estim.ready ? 'Ready' : 'Connect the box and set your limits in Setup → E-stim',
                 trailing: [TextButton(onPressed: () => open(Capabilities.estim), child: const Text('Control'))],
               ),
+          ]),
+          const SectionHeader('Sound'),
+          Panel(children: [
+            PanelRow(
+              leading: const Icon(Icons.fiber_manual_record_outlined, color: Kc.pink),
+              title: 'Recording',
+              subtitle: "Record audio with the phone's mic, or a unit's once it is connected",
+              trailing: [
+                TextButton(
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute(builder: (_) => RecordPage(comm: comm))),
+                  child: const Text('Open'),
+                ),
+              ],
+            ),
           ]),
           const SizedBox(height: 16),
           const Text(

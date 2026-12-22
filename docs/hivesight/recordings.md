@@ -73,7 +73,7 @@ An AI can build a recording from an idea, check it, preview it and save it, with
 
 ### Export a video
 
-A recording can be exported as an ordinary MP4 video, for sharing where there's no headset: **both eyes (3D)**, side by side, or **left eye only**.  It's in the recordings manager.  It can take a while for a long one.
+A recording can be exported as an ordinary MP4 video, for sharing where there's no headset: **both eyes (3D)**, side by side, or **left eye only**.  It's in the recordings manager.  It can take a while for a long one.  Export is only in the Linux app for now: the Windows app hides the button.
 
 Tick **A 360° video** to export the whole sphere instead of a flat view: a 2:1 MP4 (1920 × 960 up to 3840 × 1920 for each eye) marked as 360, which YouTube and VR players let you look round.  360 pictures and videos fill the frame as they are, in stereo too (top and bottom, or side by side).  What a viewer sees locked to their head in the Vessel, such as flat pictures, words, the spiral and the vignette, is placed on the sphere straight ahead, in the middle of the frame, since a file can't follow a head.  Words in a 360 file are large and fixed in place, so check how they look.
 

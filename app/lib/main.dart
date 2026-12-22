@@ -21,7 +21,7 @@ import 'ui/splash.dart';
 import 'ui/hivemind_page.dart';
 import 'ui/people.dart';
 import 'ui/permissions_page.dart';
-import 'ui/record_page.dart';
+import 'ui/hivesight_button.dart' show HiveSightTab;
 import 'ui/release_banner.dart';
 import 'ui/remote_page.dart';
 import 'ui/status_strip.dart';
@@ -144,7 +144,7 @@ class DroneLabApp extends StatelessWidget {
   }
 }
 
-/// Voice, Text, Record and Remote, each kept running while another shows,
+/// Voice, Text, HiveSight and Remote, each kept running while another shows,
 /// under the links' status strip.
 class HomePage extends StatelessWidget {
   final CommController comm;
@@ -172,7 +172,7 @@ class HomePage extends StatelessWidget {
                       children: [
                         HiveMindPage(comm: comm),
                         TextPage(comm: comm),
-                        RecordPage(comm: comm),
+                        HiveSightTab(comm: comm),
                         RemotePage(comm: comm),
                       ],
                     ),
@@ -195,7 +195,7 @@ class HomePage extends StatelessWidget {
                   ),
                   label: 'TEXT',
                 ),
-                const NavigationDestination(icon: Icon(Icons.fiber_manual_record_outlined), label: 'RECORD'),
+                const NavigationDestination(icon: Icon(Icons.visibility_outlined), label: 'HIVESIGHT'),
                 const NavigationDestination(icon: Icon(Icons.phone_android), label: 'REMOTE'),
               ],
             ),

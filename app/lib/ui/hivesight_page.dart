@@ -6,7 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../comm/comm_controller.dart';
 import '../comm/hivesight_invite.dart';
 import '../comm/hivesight_recording.dart';
+import '../comm/hivesight_guide.dart' show HiveSightGuide;
+import 'guide/recordings_manager.dart' show RecordingsManagerPage;
 import 'hivesight_button.dart' show joinHiveSight;
+import 'hivesight_guide_page.dart' show HiveSightGuidePage;
 import 'hivesight_recordings_page.dart';
 import 'hivesight_get_recording.dart';
 import 'hivesight_scan_page.dart';
@@ -130,6 +133,47 @@ class _HiveSightPageState extends State<HiveSightPage> {
       ),
     );
   }
+}
+
+/// HiveSight on a computer, where the phone's menu has its Vessel entries: the Guide's, which are a live session
+/// and the recordings to make and manage.
+class HiveSightDesktopPage extends StatelessWidget {
+  final CommController comm;
+  const HiveSightDesktopPage({super.key, required this.comm});
+
+  void _open(BuildContext context, Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('HiveSight')),
+    body: ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            'Experimental. Guide people wearing a headset: live, or with a recording you make that plays on its own.',
+            style: TextStyle(color: Kc.muted),
+          ),
+        ),
+        const _Heading('Live'),
+        _Entry(
+          icon: Icons.podcasts,
+          title: 'Start a live session',
+          subtitle: 'Guide people live: pictures, words, sound and toys, with an invitation to send',
+          onTap: () => _open(context, HiveSightGuidePage(comm: comm)),
+        ),
+        const _Heading('Recordings'),
+        _Entry(
+          icon: Icons.movie_creation_outlined,
+          title: 'Create and manage recordings',
+          subtitle: 'Open one in the editor, make a new one, trim, share or export',
+          onTap: () => _open(context, RecordingsManagerPage(g: HiveSightGuide.of(comm))),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Heading extends StatelessWidget {

@@ -141,7 +141,7 @@ class AskMenu(
     private fun begin(a: Asking) {
         release()
         asking = a
-        gaze = Gaze(a.dwell.toFloat())
+        gaze = Gaze(a.dwell.toFloat(), manual = a.manual)
         options = null
         texDirty = true
         alpha = 0f; out = false; pickHold = 0f; flash = 0f; closeAfterHold = false
@@ -159,7 +159,7 @@ class AskMenu(
         val (yaw, pitch) = h.facing()
         options = GazeLayout.place(a.options, a.layout, yaw, pitch, a.yaw.toFloat(), a.pitch.toFloat(), a.size.toFloat())
         lastRecenters = h.recenters
-        gaze = Gaze(a.dwell.toFloat())
+        gaze = Gaze(a.dwell.toFloat(), manual = a.manual)
         focusLevel = FloatArray(a.options.size)
         centre = FloatArray(3 * a.options.size)
         axes = FloatArray(9 * a.options.size)
@@ -282,6 +282,7 @@ class AskMenu(
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
         // The reticle: straight ahead of the eye, at the panels' depth
+        if (g.manual) { GLES20.glDisableVertexAttribArray(pos); GLES20.glDisable(GLES20.GL_BLEND); return }
         GLES20.glUniform3f(u["uC"]!!, 0f, 0f, DIST)
         GLES20.glUniformMatrix3fv(u["uRot"]!!, 1, false, IDENTITY, 0)
         GLES20.glUniform2f(u["uHalf"]!!, RETICLE * DIST, RETICLE * DIST)

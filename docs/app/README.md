@@ -1,6 +1,6 @@
 # The DroneLab App
 
-The DroneLab app is where DroneLab happens.  It links you to the rest of the hive, so you can talk and listen to other drones, text them and send them commands; it lets you be guided in a headset, or guide someone else, with [HiveSight](../hivesight/README.md); it records your voice for videos; and, if you have a display unit, it runs the unit from your hand and keeps its firmware up to date.  It's for Android phones and tablets, and, for the Guide and for HiveMind, Linux computers.
+The DroneLab app is where DroneLab happens.  It links you to the rest of the hive, so you can talk and listen to other drones, text them and send them commands; it lets you be guided in a headset, or guide someone else, with [HiveSight](../hivesight/README.md); it records your voice for videos; and, if you have a display unit, it runs the unit from your hand and keeps its firmware up to date.  It's for Android phones and tablets, and, for the Guide and for HiveMind, Linux and Windows computers.
 
 <p align="center">
 <img src="../images/app_hivemind.png" width="260" alt="The HiveMind Voice tab: the Cloud Server and Direct channels, the one talked to, the others under it to move to, and the talk button">
@@ -8,7 +8,7 @@ The DroneLab app is where DroneLab happens.  It links you to the rest of the hiv
 <img src="../images/app_remote.png" width="260" alt="The Remote tab: running the unit's display from the phone">
 </p>
 
-**On an iPhone?**  The app is Android and Linux only for now.  An iPhone, or any phone with a web browser, can still run the unit through its own [WiFi Hotspot Remote](../features/phone-remote.md): what's on the display, its settings, the toys, the voice effect, sounds and the Terminal.  Talking to the hive, texting others and recording need the app.
+**On an iPhone?**  The app is for Android, Linux and Windows only for now.  An iPhone, or any phone with a web browser, can still run the unit through its own [WiFi Hotspot Remote](../features/phone-remote.md): what's on the display, its settings, the toys, the voice effect, sounds and the Terminal.  Talking to the hive, texting others and recording need the app.
 
 ## What it does
 
@@ -17,9 +17,9 @@ The DroneLab app is where DroneLab happens.  It links you to the rest of the hiv
 - **[HiveMind Control](control.md)**: run other drones' [toys](../features/toys.md) by channel, play their [e-stim](../features/e-stim.md) box, put words or pictures on their displays, and play sounds from their speakers, if they've allowed you, from a conversation; and set up which channel your own toys follow.
 - **[Vibe Patterns](patterns.md)**: make your own patterns, keep those sent you, and pick favorites for your unit.
 - **[Permissions](permissions.md)**: choose who can control your display, speaker and toys, accept or decline their requests, and see a log of every command that came.
-- **[Record](record.md)**: record your voice effect to the phone as WAV files, from the unit's mic or the phone's, for videos, with a beep to line it up with the camera, or to send to play from someone's speaker.
+- **[Record](record.md)** (in Remote → Sound): record your voice effect to the phone as WAV files, from the unit's mic or the phone's, for videos, with a beep to line it up with the camera, or to send to play from someone's speaker.
 - **[Remote](remote.md)**: everything on the unit's display, from the phone, so nobody has to reach the display in the mask.
-- **[HiveSight](../hivesight/README.md)**: put the phone in a headset and be guided, live or by a recording.  It's under the status strip's links sheet, not a tab; a computer runs the Guide.  See [Being guided](../hivesight/being-guided.md).
+- **[HiveSight](../hivesight/README.md)**: put the phone in a headset and be guided, live or by a recording.  It's the HiveSight tab in the bottom bar; a computer's tab has the Guide (a live session) and the recordings to make and manage.  See [Being guided](../hivesight/being-guided.md).
 - **[Firmware updates](firmware-updates.md)**: the app carries the latest firmware for your unit and offers to put it on.
 
 ## Getting started
@@ -38,8 +38,8 @@ Four tabs along the bottom, and the status strip along the top of every one:
 |---|---|
 | **Voice** | The channels and who's in the hive, and talking to them, or calling one alone.  The gear opens *Setup*. |
 | **Text** | Conversations, with Broadcast, each channel and each person, and from them, others' displays and toys.  A number on the tab counts the messages you haven't seen. |
-| **Record** | Recording your voice, and your recordings. |
-| **Remote** | The unit's own controls, as on its display. |
+| **HiveSight** | Being guided in a headset, live or by a recording; on a computer, guiding and making recordings. |
+| **Remote** | The unit's own controls, as on its display, and, under Sound, [Recording](record.md) your voice. |
 
 **Setup**, behind the gear on the Voice tab, has what's set once: [connecting](connecting.md) the unit and the server, your [identity](connecting.md#3-identity) (name, avatar and key), [permissions](permissions.md), how you [talk](voice.md#setup-talking), the [display unit's](remote.md#setup-general-setup) brightness, rotation, startup page and WiFi hotspot, the [unit's sounds](voice.md#setup-sounds), your [toys' pairing, channels and screen controls](control.md#setup-pairing-and-mapping), your [Vibe patterns](patterns.md), [HiveSight's](../hivesight/being-guided.md#playing-a-recording) start-up countdown, the headphones' ring, text and attention tones, [notifications](text.md#notifications), and the [unit's firmware](firmware-updates.md).  Its (i), top right, opens **About**: the app's and phone's versions, and the unit's connection, signal, firmware, MAC addresses, enclosure, uptime and battery.  The (i) buttons throughout the app explain each setting.  Tapping the version on *About* ten times shows [developer options](developer-options.md) in Setup, for testing range and relays alone.
 
