@@ -472,6 +472,15 @@ def build_win():
         rc, out = run(win_cmd(c, "tar -xf C:\\setup\\src.tar -C " + c["dir"]), timeout=300)
         if rc != 0:
             raise Fail("unpacking on the PC failed: " + out.strip())
+        # The files keep the times they have here, and the PC's clock can be hours ahead of this one: a C file
+        # edited a little while ago then looks older than the library built there before, and isn't compiled
+        # again (the Dart code is, so the app ran against the old library). The native sources get the PC's
+        # present time each time (a few files; the third-party libraries are left alone).
+        touch = ("Get-ChildItem %s\\app\\native, %s\\core\\audio -Recurse -File | "
+                 "ForEach-Object { $_.LastWriteTime = Get-Date }" % (c["dir"], c["dir"]))
+        rc, out = run(win_cmd(c, touch), timeout=120)
+        if rc != 0:
+            raise Fail("touching the native sources on the PC failed: " + out.strip())
         say("   ok")
     long_run("windows app (release, built on %s)" % c["host"],
              win_cmd(c, "cd %s\\app; & %s build windows --release" % (c["dir"], c["flutter"])))
