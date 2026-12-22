@@ -1,5 +1,5 @@
-/// The desktop window's size, for the pages that want room (the HiveSight Guide). Linux only for now (the
-/// runner answers on dronelab/window); anywhere else, or if the runner doesn't, nothing happens.
+/// The desktop window's size, for the pages that want room (the HiveSight Guide). Linux and Windows (the
+/// runners answer on dronelab/window); anywhere else, or if the runner doesn't, nothing happens.
 library;
 
 import 'dart:io';
@@ -12,7 +12,7 @@ class DesktopWindow {
 
   /// The window's size now, the room the screen has for it, and whether it's maximized (null: not known).
   static Future<({Size size, Size room, bool maximized})?> info() async {
-    if (!Platform.isLinux) return null;
+    if (!Platform.isLinux && !Platform.isWindows) return null;
     try {
       final m = await _channel.invokeMapMethod<String, Object?>('info');
       if (m == null) return null;
@@ -29,7 +29,7 @@ class DesktopWindow {
   }
 
   static Future<void> resize(Size size) async {
-    if (!Platform.isLinux) return;
+    if (!Platform.isLinux && !Platform.isWindows) return;
     try {
       await _channel.invokeMethod<void>('resize', {'width': size.width.round(), 'height': size.height.round()});
     } on MissingPluginException {

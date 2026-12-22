@@ -1,5 +1,8 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+
+#include <algorithm>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
@@ -25,6 +28,46 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+
+  window_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "dronelab/window",
+      &flutter::StandardMethodCodec::GetInstance());
+  window_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        HWND hwnd = GetHandle();
+        HMONITOR monitor = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        double scale = FlutterDesktopGetDpiForMonitor(monitor) / 96.0;
+        if (call.method_name() == "info") {
+          RECT rect = {0, 0, 0, 0};
+          ::GetWindowRect(hwnd, &rect);
+          MONITORINFO info = {sizeof(MONITORINFO)};
+          ::GetMonitorInfo(monitor, &info);
+          flutter::EncodableMap m;
+          m[flutter::EncodableValue("width")] = flutter::EncodableValue((int)((rect.right - rect.left) / scale));
+          m[flutter::EncodableValue("height")] = flutter::EncodableValue((int)((rect.bottom - rect.top) / scale));
+          m[flutter::EncodableValue("roomWidth")] =
+              flutter::EncodableValue((int)((info.rcWork.right - info.rcWork.left) / scale));
+          m[flutter::EncodableValue("roomHeight")] =
+              flutter::EncodableValue((int)((info.rcWork.bottom - info.rcWork.top) / scale));
+          m[flutter::EncodableValue("maximized")] = flutter::EncodableValue(::IsZoomed(hwnd) != FALSE);
+          result->Success(flutter::EncodableValue(m));
+        } else if (call.method_name() == "resize") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args != nullptr && !::IsZoomed(hwnd)) {
+            auto w = args->find(flutter::EncodableValue("width"));
+            auto h = args->find(flutter::EncodableValue("height"));
+            if (w != args->end() && h != args->end() && std::holds_alternative<int32_t>(w->second) &&
+                std::holds_alternative<int32_t>(h->second)) {
+              ::SetWindowPos(hwnd, nullptr, 0, 0, (int)(std::get<int32_t>(w->second) * scale),
+                             (int)(std::get<int32_t>(h->second) * scale), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+          }
+          result->Success();
+        } else {
+          result->NotImplemented();
+        }
+      });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -40,6 +83,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
