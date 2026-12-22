@@ -18,6 +18,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_profile.dart';
@@ -31,6 +32,12 @@ import 'hivesight_recording_writer.dart';
 import 'hivesight_toys.dart';
 import 'hivesight_words.dart';
 import 'identity.dart';
+import 'media_tools.dart';
+import 'sender/camera.dart';
+import 'sender/camera_controls.dart';
+import 'sender/dart_sender.dart';
+import 'sender/sender_settings.dart';
+import 'sender/studio.dart';
 
 /// How the sender's camera, microphone and media are set up: given to it
 /// when it starts.
@@ -44,6 +51,10 @@ class SenderOptions {
   final String mediaDir; // '' for ~/Videos
   final String musicDir; // '' for ~/Music
   final bool program360; // a 360 session: one equirectangular picture, not two eyes side by side
+  final String size360; // its size, WxH (2:1, multiples of 4): smaller where the computer can't keep up with the full one
+
+  /// The sizes offered for a 360 session, the full one first.
+  static const sizes360 = {'3840x1920': '3840×1920 (full)', '2880x1440': '2880×1440 (lighter)', '1920x960': '1920×960 (lightest)'};
 
   const SenderOptions({
     this.camera = '',
@@ -57,6 +68,7 @@ class SenderOptions {
     this.mediaDir = '',
     this.musicDir = '',
     this.program360 = false,
+    this.size360 = '3840x1920',
   });
 
   SenderOptions copyWith({
@@ -71,6 +83,7 @@ class SenderOptions {
     String? mediaDir,
     String? musicDir,
     bool? program360,
+    String? size360,
   }) => SenderOptions(
     camera: camera ?? this.camera,
     format: format ?? this.format,
@@ -83,6 +96,7 @@ class SenderOptions {
     mediaDir: mediaDir ?? this.mediaDir,
     musicDir: musicDir ?? this.musicDir,
     program360: program360 ?? this.program360,
+    size360: size360 ?? this.size360,
   );
 
   Map<String, Object> toJson() => {
@@ -97,6 +111,7 @@ class SenderOptions {
     'mediaDir': mediaDir,
     'musicDir': musicDir,
     'program360': program360,
+    'size360': size360,
   };
 
   static SenderOptions fromJson(Map<String, dynamic> j) => SenderOptions(
@@ -111,6 +126,7 @@ class SenderOptions {
     mediaDir: j['mediaDir'] as String? ?? '',
     musicDir: j['musicDir'] as String? ?? '',
     program360: j['program360'] as bool? ?? false,
+    size360: sizes360.containsKey(j['size360']) ? j['size360'] as String : '3840x1920',
   );
 
   List<String> get args => [
@@ -126,7 +142,7 @@ class SenderOptions {
     if (!audio) '--no-audio' else if (mic.isNotEmpty) ...['--mic', mic],
     if (mediaDir.isNotEmpty) ...['--media-dir', mediaDir],
     if (musicDir.isNotEmpty) ...['--music-dir', musicDir],
-    if (program360) ...['--program', '360'],
+    if (program360) ...['--program', '360', if (size360 != '3840x1920') ...['--program-size', size360]],
   ];
 }
 
@@ -222,8 +238,13 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// package them (a conda or venv python3 on the PATH usually hasn't).
   static const python = '/usr/bin/python3';
 
-  /// Only on Linux for now: the sender's GStreamer pipelines are Linux's.
-  static bool get supported => Platform.isLinux && script != null;
+  /// Linux runs the Python sender (GStreamer pipelines); Windows runs the Dart one (comm/sender/), which
+  /// doesn't make the picture yet. Elsewhere there's no Guide.
+  static bool get supported => (Platform.isLinux && script != null) || usesDartSender;
+
+  /// The sender is in this app (comm/sender/dart_sender.dart), not Python's: Windows, or Linux with
+  /// DL_DART_SENDER=1 in the environment (to compare the two on one machine).
+  static bool get usesDartSender => Platform.isWindows || Platform.environment['DL_DART_SENDER'] == '1';
 
   /// The microphone choice that means the display unit's (the sender's
   /// voice_input.UNIT_SOURCE).
@@ -269,6 +290,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   List<({String name, String label})> mics = const [];
 
   Process? _process;
+  DartSender? _dart;
   bool _stopping = false;
   int _guidePort = 0;
 
@@ -298,7 +320,9 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     options = o;
     await _prefs!.setString('hiveSightSender', jsonEncode(o.toJson()));
     notifyListeners();
-    if (state == SenderState.running && linked && o.audio == old.audio && o.program360 == old.program360) {
+    // (a change of the 360 picture's size starts the sender again too, like the switch: the picture is made at one size)
+    final sameSize = !o.program360 || o.size360 == old.size360;
+    if (state == SenderState.running && linked && o.audio == old.audio && o.program360 == old.program360 && sameSize) {
       _send({
         'type': 'capture',
         'device': o.camera,
@@ -318,6 +342,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   }
 
   void _say(String line) {
+    if (usesDartSender) debugPrint('sender: $line'); // the app's own log, for when the page can't be read
     output.add(line);
     if (output.length > 200) output.removeRange(0, output.length - 200);
   }
@@ -430,6 +455,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   /// The cameras and microphones, as the sender finds them.
   Future<void> listDevices() async {
+    if (usesDartSender) return _listDartDevices();
     final s = script;
     if (s == null) return;
     try {
@@ -454,11 +480,34 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   }
 
   /// The controls of the camera at [path], as it has them now; null if they can't be read.
-  Future<List<CameraControl>?> cameraControls(String path) => _cameraControls(['--camera-controls', path]);
+  Future<List<CameraControl>?> cameraControls(String path) =>
+      usesDartSender ? _dshowControls(_dshow.list(path)) : _cameraControls(['--camera-controls', path]);
 
   /// Set one control, and read them all back (setting one can change others: auto exposure, say).
   Future<List<CameraControl>?> setCameraControl(String path, int id, int value) =>
-      _cameraControls(['--camera-set', path, '$id', '$value']);
+      usesDartSender ? _dshowControls(_dshow.set(path, id, value)) : _cameraControls(['--camera-set', path, '$id', '$value']);
+
+  /// Every control of the camera at [path] to its default (Windows: in one call, auto switches last).
+  Future<List<CameraControl>?> resetCameraControls(String path) async {
+    if (usesDartSender) return _dshowControls(_dshow.reset(path));
+    final now = await cameraControls(path);
+    if (now == null) return null;
+    List<CameraControl>? last = now;
+    for (final c in now) {
+      if (!c.readOnly && c.type != 'button' && c.value != c.defaultValue) {
+        last = await setCameraControl(path, c.id, c.defaultValue) ?? last;
+      }
+    }
+    return cameraControls(path);
+  }
+
+  /// Windows: the camera's own controls through DirectShow (camera_controls.dart).
+  late final DirectShowControls _dshow = DirectShowControls(log: _say);
+
+  Future<List<CameraControl>?> _dshowControls(Future<List<Map<String, dynamic>>?> asked) async {
+    final j = await asked;
+    return j == null ? null : [for (final c in j) CameraControl.fromJson(c)];
+  }
 
   Future<List<CameraControl>?> _cameraControls(List<String> args) async {
     final s = script;
@@ -475,6 +524,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   Future<void> start() async {
     if (state == SenderState.running || state == SenderState.starting) return;
+    if (usesDartSender) return _startDart();
     final s = script, me = comm.identity;
     if (s == null || me == null) {
       _fail(s == null ? "The HiveSight sender isn't in this build of the app" : 'This computer has no identity yet');
@@ -499,7 +549,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     final certFile = File('${dir.path}/guide-cert.pem'), keyFile = File('${dir.path}/guide-key.pem');
     await certFile.writeAsBytes(cert.certificatePem);
     await keyFile.writeAsBytes(cert.privateKeyPem);
-    await Process.run('chmod', ['600', keyFile.path]);
+    if (!Platform.isWindows) await Process.run('chmod', ['600', keyFile.path]);
     _stopping = false;
     try {
       final p = await Process.start(python, [
@@ -583,6 +633,8 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   /// Stop it, and end the session unless [keepSession] (a restart: its
   /// Vessels come back on their own, with the same invitation).
   Future<void> stop({bool keepSession = false}) async {
+    final d = _dart;
+    if (d != null) return _stopDart(d, keepSession);
     final p = _process;
     if (p == null) {
       state = SenderState.stopped;
@@ -607,6 +659,112 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
       },
     );
     if (done == -1) await p.exitCode;
+  }
+
+
+  // ----- The Dart sender (Windows) -----
+
+  /// The microphones as the `record` package finds them, and the cameras as the platform's capture adapter does.
+  Future<void> _listDartDevices() async {
+    final rec = AudioRecorder();
+    try {
+      mics = [for (final d in await rec.listInputDevices()) (name: d.id, label: d.label)];
+    } catch (_) {
+      mics = const [];
+    } finally {
+      await rec.dispose();
+    }
+    final cap = CaptureAdapter.forThisPlatform();
+    cameras = cap == null
+        ? const []
+        : [
+            for (final c in await cap.list(mediaTool('ffmpeg')))
+              SenderCamera(c.id, c.name, [for (final m in c.modes) (format: m.format, width: m.width, height: m.height, fps: m.fps)]),
+          ];
+    notifyListeners();
+  }
+
+  Future<void> _startDart() async {
+    final me = comm.identity;
+    if (me == null) {
+      _fail('This computer has no identity yet');
+      return;
+    }
+    await _load();
+    state = SenderState.starting;
+    problem = null;
+    output.clear();
+    missing = const [];
+    setupChecked = true;
+    notifyListeners();
+    final dir = Directory('${(await AppProfile.files()).path}/hivesight');
+    await dir.create(recursive: true);
+    final cert = me.hiveSightCertificate;
+    _stopping = false;
+    try {
+      final d = DartSender(
+        certPem: cert.certificatePem,
+        keyPem: cert.privateKeyPem,
+        guideToken: _guideToken,
+        defaults: await SenderDefaults.load(),
+        makeStudio: Studio.open,
+        vesselPort: vesselPort,
+        config: SenderConfig(
+            audio: options.audio,
+            mic: options.mic,
+            mediaDir: options.mediaDir.isEmpty ? null : options.mediaDir,
+            musicDir: options.musicDir.isEmpty ? null : options.musicDir,
+            calibrationDir: Platform.environment['HIVESIGHT_CAMERA_CALIBRATION'] ?? '${dir.path}/camera-calibration',
+            program360: options.program360,
+            size360: options.size360,
+            camera: CameraSetup(
+                device: options.camera,
+                format: options.format,
+                width: options.width,
+                height: options.height,
+                fps: options.fps,
+                layout: options.layout),
+            builtinDir: '${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}builtin'),
+        scenesPath: '${dir.path}/scenes.json',
+        apiTokensPath: '${dir.path}/api-tokens.json',
+        log: _say,
+      );
+      final ss = session;
+      await d.start(session: ss == null ? null : (token: ss.token, expires: ss.expires));
+      _dart = d;
+      _guidePort = d.guidePort;
+      addrs = await DartSender.localAddresses();
+      state = SenderState.running;
+      notifyListeners();
+      _connect();
+      _unitTimer?.cancel();
+      _unitTimer = Timer.periodic(const Duration(seconds: 1), (_) => _reconcileUnit());
+      _addrTimer?.cancel();
+      _addrTimer = Timer.periodic(const Duration(seconds: 5), (_) => refreshAddrs());
+    } on SocketException catch (e) {
+      _fail(
+        "Couldn't listen for Vessels on port $vesselPort (is another copy of the Guide running?): "
+        '${e.osError?.message ?? e.message}',
+      );
+    } catch (e) {
+      _fail("Couldn't start the sender: $e");
+    }
+  }
+
+  Future<void> _stopDart(DartSender d, bool keepSession) async {
+    _stopping = true;
+    _unitTimer?.cancel();
+    _unitTimer = null;
+    _addrTimer?.cancel();
+    _addrTimer = null;
+    await comm.stopUnitVoice();
+    await comm.hush('guide', false);
+    if (!keepSession) await endSession();
+    _closeLink();
+    await d.stop();
+    _dart = null;
+    state = SenderState.stopped;
+    notifyListeners();
   }
 
   Future<void> restart() async {
@@ -737,6 +895,9 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   bool transitioning = false;
   String transitionPhase = '';
 
+  /// The source being changed to (kind, file...), while a changeover or the wait for it goes on.
+  Map<String, dynamic>? transitionTo;
+
   /// The ways to change over, as the sender has them (so a new one it learns shows up here), and
   /// where each video that went off air was left.
   List<({String id, String label, bool instant})> effects = const [
@@ -852,7 +1013,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         // What each built-in voice preset comes to, to compare the voice with
         presetStore.setBuiltInVoice({
           for (final e in (m['presets'] as Map<String, dynamic>).entries)
-            e.key: {for (final v in (e.value as Map<String, dynamic>).entries) v.key: v.value as Object},
+            e.key: {for (final v in (e.value as Map<String, dynamic>).entries) 'voice.${v.key}': v.value as Object},
         });
       case 'notice':
         notices.add(m['text'] as String? ?? '');
@@ -887,6 +1048,8 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         notifyListeners();
       case 'record_saved':
         final why = (m['error'] as String?) ?? '';
+        preparing = null; // the writing's progress is over
+        notifyListeners();
         _saving?.complete(why.isEmpty ? null : why);
         _saving = null;
       case 'api_token':
@@ -957,6 +1120,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     final tr = sw['transition'] as Map<String, dynamic>?;
     transitioning = tr != null;
     transitionPhase = tr?['phase'] as String? ?? '';
+    transitionTo = tr?['to'] is Map ? Map<String, dynamic>.from(tr!['to'] as Map) : null;
     final mu = m['music'] as Map<String, dynamic>? ?? const {};
     musicDir = mu['dir'] as String? ?? '';
     musicFiles = [for (final f in mu['files'] as List<dynamic>? ?? const []) f as String];

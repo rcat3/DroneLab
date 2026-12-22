@@ -98,6 +98,9 @@ flutter:
     # Thumbnails of the pictures built into the firmware, by
     # tools/gen_app_pictures.py
     - assets/pictures/
+    # The sender's settings tree for the Dart sender (Windows), written from the Python's by
+    # tools/hivesight-sender/export_defaults.py
+    - assets/hivesight/
 
   # The board's Terminal letters: unscii 8, public domain
   # (http://viznut.fi/unscii/), from third_party/lvgl

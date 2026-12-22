@@ -31,6 +31,7 @@ import '../../comm/hivesight_trim.dart';
 import '../../comm/hivesight_vars.dart' show storyWordsVariables;
 import '../pick_big_files.dart';
 import '../theme.dart';
+import 'drag_divider.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
 import 'eye_box.dart';
@@ -226,6 +227,9 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   double _zoom = 40; // pixels a second
   bool _dirty = false;
   bool _saving = false;
+  // Panel sizes the pointer has set (null: the automatic size), and the preview taking the whole upper area
+  double? _mediaW, _previewW, _timelineH;
+  bool _bigPreview = false;
   /// The left panel: 0 media, 1 cues, 2 the story's (only in a scene).
   int _leftTab = 0;
 
@@ -716,6 +720,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
               ),
               const SizedBox(width: 8),
             ],
+            IconButton(
+              tooltip: _bigPreview ? 'Show the panels again' : 'Make the preview as big as the window allows',
+              onPressed: () => setState(() => _bigPreview = !_bigPreview),
+              icon: Icon(_bigPreview ? Icons.close_fullscreen : Icons.open_in_full),
+            ),
             if (widget.scene == null)
             FilledButton.icon(
               onPressed: _saving || problems.isNotEmpty || widget.g.comm.identity == null ? null : _save,
@@ -739,22 +748,40 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
                 builder: (context, box) {
                   final want = timelineRulerHeight + clips.tracks.length * timelineRowHeight + 52;
                   final low = math.min(200.0, box.maxHeight * 0.5);
-                  final timelineH = want.clamp(low, math.max(low, box.maxHeight * 0.55)).toDouble();
-                  final previewW = (box.maxWidth * 0.36).clamp(380.0, 560.0);
+                  final autoH = _bigPreview ? low : want.clamp(low, math.max(low, box.maxHeight * 0.55)).toDouble();
+                  final timelineH = (_timelineH ?? autoH).clamp(110.0, math.max(110.0, box.maxHeight - 160)).toDouble();
+                  final mediaW = (_mediaW ?? 290.0).clamp(180.0, math.max(180.0, box.maxWidth * 0.4)).toDouble();
+                  final autoW = (box.maxWidth * 0.36).clamp(380.0, 560.0);
+                  final previewW =
+                      (_previewW ?? autoW).clamp(260.0, math.max(260.0, box.maxWidth - mediaW - 300)).toDouble();
                   return Column(
                     children: [
                       Expanded(
-                        child: Row(
-                          children: [
-                            SizedBox(width: 290, child: _mediaPanel()),
-                            const VerticalDivider(width: 1, color: Kc.line),
-                            Expanded(child: _inspectorPanel()),
-                            const VerticalDivider(width: 1, color: Kc.line),
-                            SizedBox(width: previewW, child: _previewPanel()),
-                          ],
-                        ),
+                        child: _bigPreview
+                            ? _previewPanel()
+                            : Row(
+                                children: [
+                                  SizedBox(width: mediaW, child: _mediaPanel()),
+                                  DragDivider(
+                                    vertical: true,
+                                    onDrag: (d) => setState(() => _mediaW = mediaW + d),
+                                    onReset: () => setState(() => _mediaW = null),
+                                  ),
+                                  Expanded(child: _inspectorPanel()),
+                                  DragDivider(
+                                    vertical: true,
+                                    onDrag: (d) => setState(() => _previewW = previewW - d),
+                                    onReset: () => setState(() => _previewW = null),
+                                  ),
+                                  SizedBox(width: previewW, child: _previewPanel()),
+                                ],
+                              ),
                       ),
-                      const Divider(height: 1, color: Kc.line),
+                      DragDivider(
+                        vertical: false,
+                        onDrag: (d) => setState(() => _timelineH = timelineH - d),
+                        onReset: () => setState(() => _timelineH = null),
+                      ),
                       SizedBox(height: timelineH, child: _timelinePanel()),
                     ],
                   );
@@ -1273,8 +1300,14 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   /// The sender's built-in videos (logos turning), found beside the Guide's sender.
   static List<({String label, String path})> builtInVideos() {
     final script = HiveSightGuide.script;
-    if (script == null) return const [];
-    final dir = Directory('${File(script).parent.path}${Platform.pathSeparator}builtin');
+    // On Windows there is no Guide sender: the videos are in a folder beside the app
+    final base = script != null
+        ? File(script).parent.path
+        : Platform.isWindows
+            ? File(Platform.resolvedExecutable).parent.path
+            : null;
+    if (base == null) return const [];
+    final dir = Directory('$base${Platform.pathSeparator}builtin');
     if (!dir.existsSync()) return const [];
     const labels = {'katcorp': 'KatCorp logo', 'dronelab': 'DroneLab logo', 'katmark': 'KatCorp mark'};
     final out = [
@@ -2598,7 +2631,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     return LayoutBuilder(
       builder: (context, box) {
         // The picture takes what the controls leave: they are always in reach, and it is never bigger than 16:9 across
-        final reserve = inSource ? 312.0 : 228.0;
+        // (enlarged, the note under the controls may scroll out of sight: the picture gets the room)
+        final reserve = inSource ? 312.0 : (_bigPreview ? 170.0 : 228.0);
         final pictureH = (box.maxHeight - 24 - reserve)
             .clamp(110.0, math.max(110.0, (box.maxWidth - 24) * 9 / 16))
             .toDouble();
