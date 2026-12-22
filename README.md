@@ -16,7 +16,7 @@ DroneLab makes the drone experience real, as far as it can be, and gives you new
 | <img src="docs/images/icons/hivesight.svg" width="72" alt="HiveSight icon"><br>**[HiveSight](docs/hivesight/README.md)**<br>*Be guided* | Put a phone in a "Cardboard style" VR headset and let someone, or something, take you somewhere: a friend or partner running a live session, a recording made by someone else, or a computer or an AI as your Guide.  Make experiences for others, play theirs, or have one made just for you. |
 | <img src="docs/images/icons/display-unit.svg" width="72" alt="The display unit icon"><br>**[The display unit](#the-display-unit)**<br>*Wear it* | A glowing round touch screen that screws into the voice port on a compatible MSA Millenium¹ gas mask: it shows your designation, images and animations, lights up as you speak, and in the speaker model gives you a new voice.  It's the hive's face and voice on the outside of the mask, and an accessory to both HiveMind and HiveSight. |
 
-All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android phone or a Linux computer.  The display unit is the part you build.
+All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android phone, or a Linux or Windows computer.  The display unit is the part you build.
 
 **Who it's for:** latex and rubber drones that require an upgrade to the latest hive networking protocols and speech coding units... and anyone else who wants to feel connected, guided or looked after: partners, friends, cosplayers, costume and prop makers, and anyone with a compatible mask who needs some tech bling.
 
@@ -50,7 +50,7 @@ All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android ph
 
 The Guide can be:
 
-- **A person**, running a live session from a Linux computer, with a camera, videos, a microphone and a panel of controls: a partner in the same room, or a friend in the next room on the same network.
+- **A person**, running a live session from a Linux or Windows computer, with a camera, videos, a microphone and a panel of controls: a partner in the same room, or a friend in the next room on the same network.
 - **A recording**: a session someone made, which plays by itself on the Vessel's phone with no Guide and no network.  Record a session as you run it, edit it on a timeline, and share it with a QR code.  The recording is downloaded for offline playback.  Make experiences for other people, or sample theirs.
 - **A script or an AI**, which can run a session live, or build a whole recording from an idea.
 
@@ -133,7 +133,7 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 
 #### Also on board
 
-- **Remote operation:** the app runs the whole display unit from a phone over Bluetooth, so you don't need to see the screen to operate the unit.  While only Android and Linux are supported today, devices without the app (including iPhones) can access some functions through the display unit's own WiFi hotspot, in a web browser.  [The app's Remote](docs/app/remote.md) · [Hotspot remote](docs/features/phone-remote.md)
+- **Remote operation:** the app runs the whole display unit from a phone over Bluetooth, so you don't need to see the screen to operate the unit.  While only Android, Linux and Windows are supported today, devices without the app (including iPhones) can access some functions through the display unit's own WiFi hotspot, in a web browser.  [The app's Remote](docs/app/remote.md) · [Hotspot remote](docs/features/phone-remote.md)
 
 <p align="center">
 <a href="docs/app/remote.md"><img src="docs/images/app_remote.png" width="270" alt="The DroneLab app's Remote tab, with the unit's sound and voice effect controls"></a>
@@ -172,7 +172,7 @@ Each unit is built around one off-the-shelf board, the [Waveshare ESP32-S3-Touch
 | Storage | Micro SD card for images and sounds |
 | Battery | 2000 mAh (speaker model, about 13.5 h) or 700-850 mAh (low-profile, about 4.5-5.5 h), charged over USB-C |
 | Fits | The voice port of compatible gas masks: made to fit the MSA Millennium's¹ |
-| Apps | Android phone app, and a Linux computer app (iPhone users can run the unit with the WiFi hotspot remote) |
+| Apps | Android phone app, and a Linux and Windows computer app (iPhone users can run the unit with the WiFi hotspot remote) |
 
 ## Get started
 

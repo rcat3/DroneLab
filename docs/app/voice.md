@@ -101,7 +101,7 @@ The box under the talk button says which mode the unit's in: **[ PTT ]** (push t
 
 ### Without a display unit
 
-You don't need a unit to join the hive over the server.  With no unit connected, the app talks from the **phone's own microphone**, and the box under the talk button says **[ PHONE MIC ]** (*[ COMPUTER MIC ]* in the Linux app).  Join the server in Setup as usual and leave *Pair the board* undone.
+You don't need a unit to join the hive over the server.  With no unit connected, the app talks from the **phone's own microphone**, and the box under the talk button says **[ PHONE MIC ]** (*[ COMPUTER MIC ]* in the Linux and Windows apps).  Join the server in Setup as usual and leave *Pair the board* undone.
 
 - **Push to talk only**: hold the app's talk button, or press the headphones' play/pause button, as above.  The first press asks for the microphone permission.  The mic is only open while you talk.
 - **What you get**: talking and hearing on your server channel, [calls](#calls), [texts](text.md) and [commands](control.md) to others' units, all as with a unit.

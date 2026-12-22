@@ -1,6 +1,6 @@
 # HiveSight
 
-*Experimental.  Android phone and a headset for the Vessel; a Linux computer for the Guide.*
+*Experimental.  Android phone and a headset for the Vessel; a Linux or Windows computer for the Guide.*
 
 HiveSight is DroneLab's way of being guided.  One person, the **Vessel**, puts a phone in a "cardboard style" virtual reality headset and puts on headphones.  Someone or something else, the **Guide**, decides what they see and hear: a picture or a video, a slowly turning spiral, words that drift and type themselves across the view, binaural beats, a voice in their ear, and, if the Vessel allows it, their toys.
 
@@ -15,7 +15,7 @@ So there are three things you can do, alone or together:
 | | |
 |---|---|
 | **Be guided** | Put on the headset and let a Guide take you somewhere: live, from a friend or partner in the room, or from a recording you were sent, found or made.  See [Being guided](being-guided.md). |
-| **Guide someone** | Run a live session for a Vessel on the same network, from the Guide control panel on a Linux computer.  See [Guiding](guiding.md). |
+| **Guide someone** | Run a live session for a Vessel on the same network, from the Guide control panel on a Linux or Windows computer.  See [Guiding](guiding.md). |
 | **Make experiences** | Record a session as you run it, edit it on a timeline, or have an AI build one from an idea, then share it with a QR code.  A recording can even branch, like a choose-your-own-adventure.  See [Recordings](recordings.md), [Stories](stories.md) and [AI guides](ai-guides.md). |
 
 Recordings are signed files, from a few kilobytes for words and settings to a few gigabytes for a video.  You can make them for other people, play other people's, or play ones a script made for you alone.
@@ -49,7 +49,7 @@ HiveSight isn't a medical or therapeutic product, and it makes no claims about w
 | | |
 |---|---|
 | **The Vessel** | An Android phone with Android 11 or newer, with the [DroneLab app](../app/installing.md), and a headset that holds the phone in front of the eyes (the cardboard kind that costs a few dollars is fine) and headphones.  Their [display unit](../build/README.md), if they have one, can stay nearby to run their toys.  The VR headset doesn't fit under a gas mask, so the Vessel doesn't wear the gas mask during a session. |
-| **The Guide, live** | A Linux computer (Ubuntu 22.04 or newer, or the like) with the [DroneLab app for Linux](../app/installing.md#on-a-linux-computer), on the same network as the Vessel.  A camera, microphone and videos are optional.  The app tells you if it needs more packages. |
+| **The Guide, live** | A Linux computer (Ubuntu 22.04 or newer, or the like) with the [DroneLab app for Linux](../app/installing.md#on-a-linux-computer), or a Windows 10 or 11 computer with the [app for Windows](../app/installing.md#on-a-windows-computer), on the same network as the Vessel.  A camera, microphone and videos are optional.  The app tells you if it needs more packages. |
 | **Recordings** | Nothing but a phone to play them.  To make or edit them: the Guide's computer, or a script or AI with the [authoring server](ai-guides.md). |
 | **Same network** | A live session runs over the local network: a router, even one with no internet, or a phone's hotspot.  There's no server in between, so it keeps working far from the internet. |
 
