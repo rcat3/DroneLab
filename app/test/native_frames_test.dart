@@ -161,6 +161,46 @@ void main() {
     src.close();
   }, skip: skip);
 
+  test('a sink writes the frame of a source from where it is, and writes the last frame again, with no copy', () async {
+    final src = NativeFrames.instance!.openSource(fb)!;
+    final gen = await Process.start('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=${w}x$h:rate=30', '-frames:v', '10',
+      '-pix_fmt', 'yuv420p', '-f', 'rawvideo', src.path,
+    ]);
+    await until(() => src.state == 2, why: 'the source did not end');
+    await gen.exitCode;
+    final posted = Uint8List.fromList(src.take()!);
+    final sink = NativeFrames.instance!.openSink(fb)!;
+    final p = await Process.start('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${w}x$h', '-i', sink.path,
+      '-f', 'rawvideo', 'pipe:1',
+    ]);
+    final got = BytesBuilder(copy: false);
+    final done = p.stdout.forEach(got.add);
+    p.stderr.drain<void>();
+    await until(() => sink.state == 1, why: 'ffmpeg did not connect');
+    expect(sink.idle, isTrue);
+    expect(sink.repeat(), isFalse, reason: 'nothing has been written to repeat');
+    final ptr = src.hold(2)!;
+    expect(sink.post(ptr), isTrue);
+    await until(() => sink.written == 1 && sink.idle);
+    expect(sink.repeat(), isFalse, reason: 'a posted frame is not one that can be repeated');
+    final b = sink.begin()!;
+    b.fillRange(0, fb, 77);
+    sink.commit();
+    await until(() => sink.written == 2 && sink.idle);
+    expect(sink.repeat(), isTrue);
+    await until(() => sink.written == 3 && sink.idle);
+    sink.close();
+    await done;
+    final bytes = got.takeBytes();
+    expect(bytes.length, 3 * fb);
+    expect(bytes.sublist(0, fb), orderedEquals(posted), reason: 'the posted frame, whole');
+    expect(bytes.sublist(fb, 2 * fb).every((v) => v == 77), isTrue);
+    expect(bytes.sublist(2 * fb).every((v) => v == 77), isTrue, reason: 'repeated');
+    src.close();
+  }, skip: skip);
+
   test('UDP packets are sent by a thread of the library, whole and in order, to every destination', () async {
     final rx1 = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
     final rx2 = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);

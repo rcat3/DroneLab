@@ -49,6 +49,10 @@ void configureProgram({bool is360 = false, int w = 3840, int h = 1920}) {
 abstract interface class NativeFrameSource {
   /// Where the frame last given by `frame` is, or null.
   Pointer<Uint8>? get framePointer;
+
+  /// The newest frame's address, held (not overwritten) for [slot] (2 is for a sink writing from it, 1 the preview)
+  /// until it takes another; null before the first. Nothing is copied.
+  Pointer<Uint8>? holdFrame(int slot);
 }
 
 /// Something that makes frames.
@@ -128,6 +132,8 @@ class FfmpegFrames implements FrameSource, NativeFrameSource {
   int get generation => _ns != null ? _ns!.generation : _gen;
   @override
   Pointer<Uint8>? get framePointer => _ns?.pointer();
+  @override
+  Pointer<Uint8>? holdFrame(int slot) => _ns?.hold(slot);
 
   @override
   Future<void> start() async {
@@ -363,17 +369,23 @@ class SourcePreview {
   bool _writing = false, _stopped = false;
   final BytesBuilder _buf = BytesBuilder(copy: false);
   final Uint8List _out = Uint8List(frameBytes);
+  // The frames go to ffmpeg through a native pipe where the library is there (no copy, nothing through Dart's pipe)
+  NativeSink? _sink;
 
   Future<void> start() async {
+    final sink = _sink = NativeFrames.instance?.openSink(frameBytes);
     final p = _p = await Process.start(ffmpeg, [
       '-hide_banner', '-loglevel', 'error',
-      '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '5', '-i', 'pipe:0',
+      '-f', 'rawvideo', '-pix_fmt', 'yuv420p', '-s', '${progW}x$progH', '-framerate', '5', '-i', sink?.path ?? 'pipe:0',
       '-vf', 'scale=640:${640 * progH ~/ progW ~/ 2 * 2},format=yuvj420p', '-q:v', '6', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
     ]);
     // Stopped while it was starting (the next look came before this one was running): it must not go on
+    NativeFrames.instance?.adopt(p.pid);
     if (_stopped) {
       p.kill();
       _p = null;
+      _sink?.close();
+      _sink = null;
       return;
     }
     p.stdout.listen(_onData);
@@ -385,10 +397,26 @@ class SourcePreview {
   void _tick() {
     final f = source.frame, p = _p;
     if (f == null || p == null || _writing || _stopped) return;
+    final sink = _sink;
+    if (sink != null && !sink.idle) return;
     // A picture that isn't changing is sent again only once a second
     if (source.generation == _lastGen && ++_quiet < 5) return;
     _quiet = 0;
     _lastGen = source.generation;
+    if (sink != null) {
+      final src = source;
+      final ptr = src is NativeFrameSource ? (src as NativeFrameSource).holdFrame(1) : null;
+      if (ptr != null) {
+        sink.post(ptr);
+      } else {
+        final buf = sink.begin();
+        if (buf != null) {
+          buf.setRange(0, frameBytes, f);
+          sink.commit();
+        }
+      }
+      return;
+    }
     _out.setRange(0, frameBytes, f);
     _writing = true;
     try {
@@ -420,6 +448,8 @@ class SourcePreview {
     _timer?.cancel();
     _p?.kill();
     _p = null;
+    _sink?.close();
+    _sink = null;
     source.stop();
   }
 }
@@ -566,10 +596,14 @@ class VideoProgram {
 
   FrameSource _on = ColorFrames(0);
   Uint8List? _last;
+  // The source the last picture was written from where it is (its newest frame is the answer to [snapshot]), and the
+  // source and generation last copied into the sink (what a repeat is of)
+  FrameSource? _lastFrom, _copiedFrom;
+  int _copiedGen = -1;
 
   /// A copy of the picture last sent (what the encoder was given), or null before there is one.
   Uint8List? snapshot() {
-    final f = _last;
+    final f = _lastFrom?.frame ?? _last;
     return f == null ? null : Uint8List.fromList(f);
   }
 
@@ -655,6 +689,7 @@ class VideoProgram {
       final old = _enc, oldSink = _sink;
       // (the last picture was in the old sink's memory)
       if (_last != null) _last = Uint8List.fromList(_last!);
+      _copiedFrom = null;
       _enc = null;
       _sink = null;
       _pictures?.close();
@@ -785,23 +820,52 @@ class VideoProgram {
     }
     final sink = _sink;
     if (sink != null) {
-      // Straight into the buffer the writing thread sends from: a frame is dropped if the last one is still going
       if (f == null) {
         _schedule();
         return;
       }
-      final buf = sink.begin();
-      if (buf == null) {
-        framesDropped++;
-      } else {
-        if (mixA != null) {
+      if (mixA != null) {
+        // A changeover: blended straight into the buffer the writing thread sends from
+        final buf = sink.begin();
+        if (buf == null) {
+          framesDropped++;
+        } else {
           _mixer!.blendPointers(ptrA, mixA, ptrB, mixB!, mixW, sink.begunPointer!);
+          sink.commit();
+          framesSent++;
+          _last = buf;
+          _lastFrom = null;
+          _copiedFrom = null;
+        }
+      } else if (!sink.idle) {
+        // The last picture is still being written: this one is dropped
+        framesDropped++;
+      } else if (_on is NativeFrameSource) {
+        // A source in native memory: written from where it is, with no copy at all
+        final p = (_on as NativeFrameSource).holdFrame(2);
+        if (p != null && sink.post(p)) {
+          framesSent++;
+          _lastFrom = _on;
+          _copiedFrom = null;
+        } else {
+          framesDropped++;
+        }
+      } else if (identical(_copiedFrom, _on) && _copiedGen == _on.generation && sink.repeat()) {
+        // A picture that hasn't changed (a still, a colour): the same one is written again
+        framesSent++;
+      } else {
+        final buf = sink.begin();
+        if (buf == null) {
+          framesDropped++;
         } else {
           buf.setRange(0, frameBytes, f);
+          sink.commit();
+          framesSent++;
+          _last = buf;
+          _lastFrom = null;
+          _copiedFrom = _on;
+          _copiedGen = _on.generation;
         }
-        sink.commit();
-        framesSent++;
-        _last = buf;
       }
       _schedule();
       return;

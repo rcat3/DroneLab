@@ -76,6 +76,8 @@ class MediaFileFrames implements FrameSource, NativeFrameSource {
 
   @override
   Pointer<Uint8>? get framePointer => _native ? _visible?.pointer() : null;
+  @override
+  Pointer<Uint8>? holdFrame(int slot) => _native ? _visible?.hold(slot) : null;
 
   // Frames come through native pipes where the library is there (a 360 session's are too big for Dart's): one per
   // ffmpeg, the one before kept (its last frame showing) until the new one has its first.
