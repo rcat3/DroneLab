@@ -19,6 +19,7 @@ import 'guide/recordings_manager.dart' show RecordingsManagerPage;
 import 'hivesight_guide_page.dart';
 import 'hivesight_page.dart';
 import 'estim_setup_page.dart' show EstimSetupPage;
+import 'people.dart' show appTab, tabHiveSight;
 import 'permissions_page.dart' show PermissionsPage;
 import 'theme.dart';
 
@@ -312,13 +313,55 @@ Future<bool> _notice(BuildContext context) async =>
 
 /// The page the HiveSight button opens on this device (the Guide on a computer that can guide, the recordings on
 /// Windows, the Vessel's menu on an Android phone), or null where HiveSight can't run.
-Future<Route<void>?> hiveSightMenuRoute(CommController comm) async {
-  if (HiveSightGuide.supported) return MaterialPageRoute<void>(builder: (_) => HiveSightGuidePage(comm: comm));
-  if (Platform.isWindows) {
-    return MaterialPageRoute<void>(builder: (_) => RecordingsManagerPage(g: HiveSightGuide.of(comm)));
-  }
+Future<Widget?> hiveSightMenuPage(CommController comm) async {
+  if (HiveSightGuide.supported) return HiveSightGuidePage(comm: comm);
+  if (Platform.isWindows) return RecordingsManagerPage(g: HiveSightGuide.of(comm));
   if (!await hiveSightSupported()) return null;
-  return MaterialPageRoute<void>(builder: (_) => HiveSightPage(comm: comm));
+  return HiveSightPage(comm: comm);
+}
+
+/// HiveSight as a tab of the bottom bar. Its page is only built once the tab is first shown (the Guide's
+/// does work on starting), then kept, as the other tabs are.
+class HiveSightTab extends StatefulWidget {
+  final CommController comm;
+  const HiveSightTab({super.key, required this.comm});
+
+  @override
+  State<HiveSightTab> createState() => _HiveSightTabState();
+}
+
+class _HiveSightTabState extends State<HiveSightTab> {
+  Future<Widget?>? _page;
+
+  @override
+  void initState() {
+    super.initState();
+    appTab.addListener(_shown);
+    _shown();
+  }
+
+  @override
+  void dispose() {
+    appTab.removeListener(_shown);
+    super.dispose();
+  }
+
+  void _shown() {
+    if (_page == null && appTab.value == tabHiveSight) setState(() => _page = hiveSightMenuPage(widget.comm));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final page = _page;
+    if (page == null) return const SizedBox.shrink();
+    return FutureBuilder<Widget?>(
+      future: page,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        return snap.data ?? const Center(child: Text("HiveSight isn't available on this device"));
+      },
+    );
+  }
 }
 
 /// HiveSight in the status sheet: back into the last session joined, while
