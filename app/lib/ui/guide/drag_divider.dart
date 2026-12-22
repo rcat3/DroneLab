@@ -20,7 +20,7 @@ class DragDivider extends StatelessWidget {
         onDoubleTap: onReset,
         onHorizontalDragUpdate: vertical ? (d) => onDrag(d.delta.dx) : null,
         onVerticalDragUpdate: vertical ? null : (d) => onDrag(d.delta.dy),
-        child: SizedBox(width: vertical ? 9 : null, height: vertical ? null : 9, child: Center(child: line)),
+        child: SizedBox(width: vertical ? 5 : null, height: vertical ? null : 3, child: Center(child: line)),
       ),
     );
   }
