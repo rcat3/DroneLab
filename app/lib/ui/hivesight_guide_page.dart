@@ -53,11 +53,11 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
       final go = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: const Text('A 360° video'),
+          title: const Text('A 360° picture or video'),
           content: Text(
-            '$file looks like a 360° video. A 360° session lets the Vessels look round it by turning their heads; '
-            'flat and 3D videos still play in it. The sender restarts, and your Vessels reconnect by themselves in a '
-            'few seconds. Pick the video again afterwards.',
+            '$file looks like a 360° picture or video. A 360° session lets the Vessels look round it by turning their '
+            'heads; flat and 3D ones still play in it. The sender restarts, and your Vessels reconnect by themselves in '
+            'a few seconds. Pick it again afterwards.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Play it flat')),

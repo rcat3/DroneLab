@@ -96,3 +96,6 @@ On Linux, set `DL_WIN_HOST=user@address` and `DL_WIN_KEY=~/.ssh/key`; `DL_WIN_DI
 ## Not done
 
 The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`.  The zip carries the Visual C++ runtime DLLs (the CI step found them and passed), and `firmware.yml` builds the Windows app for each release (untested until the next release).
+
+- **Offer a 360° session for a 2:1 still.** A picture on layout Auto that is 2:1 (1.95 to 2.05) in an ordinary session sends `offer_360` once per file, as an Equirectangular layout or a video does; square pictures are not offered, since most are plain photos.
+- **ffmpeg children on Linux.** `NativeFrames.adoptChild` (all spawn sites) is the job object on Windows; on Linux it starts a detached `sh` that polls the app and the child once a second and kills the child when either is gone, so a killed app no longer leaves ffmpegs running.

@@ -1273,8 +1273,14 @@ class DartSender {
       _sourceError("Can't show ${spec['file']}: $why");
     });
     await src.probe();
+    // A 2:1 picture on Auto in an ordinary session is most likely a 360 one: offer the session, once per file
+    if (!program360 && want == 'auto' && src.isTwoToOne && _offered360.add('${spec['file']}')) {
+      _broadcast({'type': 'offer_360', 'file': '${spec['file']}'}, roles: {'guide'});
+    }
     return src;
   }
+
+  final _offered360 = <String>{};
 
   Future<FrameSource?> _fileSource(Map<String, dynamic> spec, {bool preview = false}) async {
     final name = '${spec['file'] ?? ''}';

@@ -146,7 +146,7 @@ class FfmpegFrames implements FrameSource, NativeFrameSource {
       if (ns != null) ...['-y', '-f', 'rawvideo', ns.path] else ...['-f', 'rawvideo', 'pipe:1'],
     ];
     final p = _p = await Process.start(ffmpeg, args);
-    NativeFrames.instance?.adopt(p.pid);
+    NativeFrames.adoptChild(p.pid);
     if (_stopped) {
       // Stopped while it was starting
       p.kill();
@@ -239,6 +239,9 @@ class ImageFrames implements FrameSource {
   Process? _p;
   bool _stopped = false, _busy = false, _dirty = false;
   int _gen = 0, _w = 0, _h = 0;
+
+  /// The picture is 2:1, the shape of an equirectangular one (known once probed).
+  bool get isTwoToOne => _h > 0 && _w / _h >= 1.95 && _w / _h <= 2.05;
 
   @override
   bool get exclusive => false;
@@ -380,7 +383,7 @@ class SourcePreview {
       '-vf', 'scale=640:${640 * progH ~/ progW ~/ 2 * 2},format=yuvj420p', '-q:v', '6', '-flush_packets', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
     ]);
     // Stopped while it was starting (the next look came before this one was running): it must not go on
-    NativeFrames.instance?.adopt(p.pid);
+    NativeFrames.adoptChild(p.pid);
     if (_stopped) {
       p.kill();
       _p = null;
@@ -720,7 +723,7 @@ class VideoProgram {
       sink?.close();
       return false;
     }
-    NativeFrames.instance?.adopt(enc.pid);
+    NativeFrames.adoptChild(enc.pid);
     if (!_running) {
       enc.kill();
       sink?.close();
