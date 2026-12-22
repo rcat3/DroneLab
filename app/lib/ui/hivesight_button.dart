@@ -310,6 +310,17 @@ Future<bool> _notice(BuildContext context) async =>
     ) ==
     true;
 
+/// The page the HiveSight button opens on this device (the Guide on a computer that can guide, the recordings on
+/// Windows, the Vessel's menu on an Android phone), or null where HiveSight can't run.
+Future<Route<void>?> hiveSightMenuRoute(CommController comm) async {
+  if (HiveSightGuide.supported) return MaterialPageRoute<void>(builder: (_) => HiveSightGuidePage(comm: comm));
+  if (Platform.isWindows) {
+    return MaterialPageRoute<void>(builder: (_) => RecordingsManagerPage(g: HiveSightGuide.of(comm)));
+  }
+  if (!await hiveSightSupported()) return null;
+  return MaterialPageRoute<void>(builder: (_) => HiveSightPage(comm: comm));
+}
+
 /// HiveSight in the status sheet: back into the last session joined, while
 /// it lasts. Experimental, so only with developer options on, and only on a
 /// phone that can run it.
