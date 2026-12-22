@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../comm/hivesight_export.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_recording.dart';
+import '../desktop_window.dart';
 import '../../comm/hivesight_recording_writer.dart';
 import '../../comm/hivesight_story_edit.dart';
 import '../../comm/hivesight_timeline.dart';
@@ -106,10 +107,28 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
 
   HiveSightGuide get g => widget.g;
 
+  /// What size the window was before this made room for itself (null: it wasn't changed).
+  Size? _windowBefore;
+
   @override
   void initState() {
     super.initState();
     _load();
+    // The manager and the editors it opens want room, as the Guide does: a phone-sized window is too small
+    DesktopWindow.grow(const Size(1600, 950)).then((was) {
+      if (!mounted) {
+        if (was != null) DesktopWindow.resize(was);
+      } else {
+        _windowBefore = was;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    final was = _windowBefore;
+    if (was != null) DesktopWindow.resize(was);
+    super.dispose();
   }
 
   Future<void> _load() async {
