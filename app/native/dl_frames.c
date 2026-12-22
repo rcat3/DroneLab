@@ -9,7 +9,7 @@
  * only looks at.
  *
  *   dl_src   ffmpeg writes frames, a thread reads them into four buffers; the newest complete one is "ready" and
- *            stays put while a reader holds it (two readers: the program's clock and the preview). One ffmpeg per
+ *            stays put while a reader holds it (three readers: the program's clock, the preview and a sink writing from it). One ffmpeg per
  *            source: when it ends the last frame stays.
  *   dl_sink  frames to ffmpeg: dl_sink_begin gives a buffer to fill (NULL if the encoder is behind: drop the
  *            frame), dl_sink_commit hands it to the writing thread.
@@ -280,7 +280,7 @@ static int64_t pipe_full(dl_pipe *p, uint8_t *buf, int64_t n, int out)
 /* ------------------------------------------------------------------ a source of frames */
 
 #define SRC_BUFFERS 4
-#define SRC_SLOTS 2
+#define SRC_SLOTS 3
 
 typedef void (*dl_frame_cb)(int64_t generation); /* from the reading thread; -1 when the pipe has ended */
 
@@ -393,21 +393,33 @@ DL_EXPORT const uint8_t *dl_src_take(dl_src *s, int32_t slot)
     return p;
 }
 
-/* Stops the thread (a blocked read is cancelled) and frees it all. The callback is not called after this returns. */
-DL_EXPORT void dl_src_close(dl_src *s)
+/* Stops the thread (a blocked read is cancelled); what has been read stays where it is, for a sink that may still be
+ * writing from it, until dl_src_free. The callback is not called after this returns. */
+DL_EXPORT void dl_src_stop(dl_src *s)
 {
-    if (!s)
+    if (!s || !s->started)
         return;
     s->cb = NULL;
     pipe_cancel(&s->pipe);
-    if (s->started)
-        thread_join(s->thread);
+    thread_join(s->thread);
+    s->started = 0;
     pipe_close(&s->pipe);
+}
+
+/* Frees it all (after dl_src_stop, once nothing reads its frames). */
+DL_EXPORT void dl_src_free(dl_src *s)
+{
+    if (!s)
+        return;
+    dl_src_stop(s);
     for (int i = 0; i < SRC_BUFFERS; i++)
         free(s->buf[i]);
     mutex_free(&s->m);
     free(s);
 }
+
+/* Both at once. */
+DL_EXPORT void dl_src_close(dl_src *s) { dl_src_free(s); }
 
 /* ------------------------------------------------------------------ a sink of frames */
 
@@ -415,7 +427,9 @@ typedef struct {
     dl_pipe pipe;
     int64_t size;
     uint8_t *buf[2];
-    int filling, pending, writing; /* buffer indexes, -1 none */
+    int filling, pending, writing; /* buffer indexes (0, 1, or 2: ext), -1 none */
+    int last;                      /* the buffer the last committed frame is in, -1 none */
+    const uint8_t *ext;            /* a frame written from where it is (dl_sink_post) */
     int64_t written;
     volatile int state; /* 0 waiting for ffmpeg, 1 running, 2 ended */
     volatile int stop;
@@ -444,8 +458,9 @@ static THREAD_RET sink_main(void *arg)
         s->writing = s->pending;
         s->pending = -1;
         int w = s->writing;
+        const uint8_t *from = w == 2 ? s->ext : s->buf[w];
         mutex_unlock(&s->m);
-        int64_t n = pipe_full(&s->pipe, s->buf[w], s->size, 1);
+        int64_t n = pipe_full(&s->pipe, (uint8_t *)from, s->size, 1);
         mutex_lock(&s->m);
         s->writing = -1;
         if (n == s->size)
@@ -466,7 +481,7 @@ DL_EXPORT dl_sink *dl_sink_open(const char *path, int64_t size)
     if (!s)
         return NULL;
     s->size = size;
-    s->filling = s->pending = s->writing = -1;
+    s->filling = s->pending = s->writing = s->last = -1;
     mutex_init(&s->m);
     cond_init(&s->c);
     for (int i = 0; i < 2; i++) {
@@ -513,10 +528,52 @@ DL_EXPORT void dl_sink_commit(dl_sink *s)
     mutex_lock(&s->m);
     if (s->filling >= 0) {
         s->pending = s->filling;
+        s->last = s->filling;
         s->filling = -1;
         cond_signal(&s->c);
     }
     mutex_unlock(&s->m);
+}
+
+/* 1 if nothing is being filled, waiting or written: a frame can be posted or repeated now (only the caller starts one,
+ * so it stays so until it does). */
+DL_EXPORT int32_t dl_sink_idle(dl_sink *s)
+{
+    mutex_lock(&s->m);
+    int idle = s->filling < 0 && s->pending < 0 && s->writing < 0;
+    mutex_unlock(&s->m);
+    return idle;
+}
+
+/* Writes the frame at [frame] (of the sink's size) from where it is, with no copy: it must stay as it is until the
+ * sink is idle again (a dl_src_take slot's frame does, until that slot takes another). 1 posted, 0 not (busy). */
+DL_EXPORT int32_t dl_sink_post(dl_sink *s, const uint8_t *frame)
+{
+    int ok = 0;
+    mutex_lock(&s->m);
+    if (frame && s->filling < 0 && s->pending < 0 && s->writing < 0) {
+        s->ext = frame;
+        s->pending = 2;
+        s->last = -1;
+        ok = 1;
+        cond_signal(&s->c);
+    }
+    mutex_unlock(&s->m);
+    return ok;
+}
+
+/* Writes the frame committed last once more, with no copy. 1 queued, 0 not (busy, or none committed since a post). */
+DL_EXPORT int32_t dl_sink_repeat(dl_sink *s)
+{
+    int ok = 0;
+    mutex_lock(&s->m);
+    if (s->last >= 0 && s->filling < 0 && s->pending < 0 && s->writing != s->last) {
+        s->pending = s->last;
+        ok = 1;
+        cond_signal(&s->c);
+    }
+    mutex_unlock(&s->m);
+    return ok;
 }
 
 DL_EXPORT int32_t dl_sink_state(dl_sink *s) { return s->state; }

@@ -7,6 +7,7 @@
 /// Without the library (anywhere it isn't built) [NativeFrames.instance] is null and the sources use Dart's pipes.
 library;
 
+import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
@@ -28,6 +29,8 @@ typedef _I64 = int Function(Pointer<Void>);
 typedef _I32C = Int32 Function(Pointer<Void>);
 typedef _I32 = int Function(Pointer<Void>);
 typedef _VoidC = Void Function(Pointer<Void>);
+typedef _PostC = Int32 Function(Pointer<Void>, Pointer<Uint8>);
+typedef _Post = int Function(Pointer<Void>, Pointer<Uint8>);
 typedef _UdpOpenC = Pointer<Void> Function(Int32);
 typedef _UdpOpen = Pointer<Void> Function(int);
 typedef _UdpSendC = Int32 Function(Pointer<Void>, Uint32, Int32, Pointer<Uint8>, Int32);
@@ -44,10 +47,14 @@ class NativeFrames {
         _srcGen = l.lookupFunction<_I64C, _I64>('dl_src_generation'),
         _srcState = l.lookupFunction<_I32C, _I32>('dl_src_state'),
         _srcTake = l.lookupFunction<_TakeC, _Take>('dl_src_take'),
-        _srcClose = l.lookupFunction<_VoidC, _Void>('dl_src_close'),
+        _srcStop = l.lookupFunction<_VoidC, _Void>('dl_src_stop'),
+        _srcFree = l.lookupFunction<_VoidC, _Void>('dl_src_free'),
         _openSink = l.lookupFunction<_OpenSinkC, _OpenSink>('dl_sink_open'),
         _sinkBegin = l.lookupFunction<_PtrC, _Ptr>('dl_sink_begin'),
         _sinkCommit = l.lookupFunction<_VoidC, _Void>('dl_sink_commit'),
+        _sinkIdle = l.lookupFunction<_I32C, _I32>('dl_sink_idle'),
+        _sinkPost = l.lookupFunction<_PostC, _Post>('dl_sink_post'),
+        _sinkRepeat = l.lookupFunction<_I32C, _I32>('dl_sink_repeat'),
         _sinkState = l.lookupFunction<_I32C, _I32>('dl_sink_state'),
         _sinkWritten = l.lookupFunction<_I64C, _I64>('dl_sink_written'),
         _sinkClose = l.lookupFunction<_VoidC, _Void>('dl_sink_close'),
@@ -60,9 +67,10 @@ class NativeFrames {
 
   final _OpenSrc _openSrc;
   final _I64 _srcGen, _sinkWritten;
-  final _I32 _srcState, _sinkState;
+  final _I32 _srcState, _sinkState, _sinkIdle, _sinkRepeat;
+  final _Post _sinkPost;
   final _Take _srcTake;
-  final _Void _srcClose, _sinkCommit, _sinkClose;
+  final _Void _srcStop, _srcFree, _sinkCommit, _sinkClose;
   final _OpenSink _openSink;
   final _Ptr _sinkBegin;
   final _UdpOpen _udpOpen;
@@ -156,8 +164,7 @@ class NativeSource {
   final int size;
   int _addr = 0;
   Uint8List? _view;
-  Pointer<Uint8> _ptr = nullptr;
-  Pointer<Uint8> _ptr1 = nullptr;
+  final List<Pointer<Uint8>> _ptrs = [nullptr, nullptr, nullptr];
 
   /// Frames completed so far.
   int get generation => _h == nullptr ? 0 : _n._srcGen(_h);
@@ -170,11 +177,7 @@ class NativeSource {
   Uint8List? take([int slot = 0]) {
     if (_h == nullptr) return null;
     final p = _n._srcTake(_h, slot);
-    if (slot == 0) {
-      _ptr = p;
-    } else {
-      _ptr1 = p;
-    }
+    _ptrs[slot] = p;
     if (p == nullptr) return null;
     if (p.address != _addr) {
       _addr = p.address;
@@ -183,9 +186,18 @@ class NativeSource {
     return _view;
   }
 
-  /// Where the frame last returned by [take] is (for the mixer), or null.
+  /// The newest complete frame's address, held for [slot] (2: a sink writing from it) until it takes another, or null
+  /// before the first. Nothing is copied.
+  Pointer<Uint8>? hold(int slot) {
+    if (_h == nullptr) return null;
+    final p = _n._srcTake(_h, slot);
+    _ptrs[slot] = p;
+    return p == nullptr ? null : p;
+  }
+
+  /// Where the frame last returned by [take] for [slot] is (for the mixer), or null.
   Pointer<Uint8>? pointer([int slot = 0]) {
-    final p = slot == 0 ? _ptr : _ptr1;
+    final p = _ptrs[slot];
     return p == nullptr ? null : p;
   }
 
@@ -196,14 +208,18 @@ class NativeSource {
     }
   }
 
-  /// Stops reading and frees the buffers: nothing from [take] may be used after this.
+  /// Stops reading. The buffers are freed a little later, not now: a sink may still be writing a frame from one (it
+  /// was posted from where it is), and a view from [take] stays good for that while.
   void close() {
     final h = _h;
+    if (h == nullptr) return;
     _h = nullptr;
     _view = null;
-    _ptr = nullptr;
-    _ptr1 = nullptr;
-    if (h != nullptr) _n._srcClose(h);
+    for (var i = 0; i < _ptrs.length; i++) {
+      _ptrs[i] = nullptr;
+    }
+    _n._srcStop(h);
+    Timer(const Duration(seconds: 2), () => _n._srcFree(h));
   }
 }
 
@@ -241,6 +257,16 @@ class NativeSink {
 
   /// Where the buffer from [begin] is (for the mixer to write into), or null.
   Pointer<Uint8>? get begunPointer => _begun == nullptr ? null : _begun;
+
+  /// Nothing is being filled, waiting or written: a frame can be posted or repeated.
+  bool get idle => _h != nullptr && _n._sinkIdle(_h) == 1;
+
+  /// Writes the frame at [frame] from where it is, without a copy (it must stay as it is until the sink is idle
+  /// again: a source's `hold` does). False if the sink is busy.
+  bool post(Pointer<Uint8> frame) => _h != nullptr && _n._sinkPost(_h, frame) == 1;
+
+  /// Writes the frame committed last once more, without a copy. False if busy or there is none.
+  bool repeat() => _h != nullptr && _n._sinkRepeat(_h) == 1;
 
   /// Hands the filled buffer to the writing thread.
   void commit() {
