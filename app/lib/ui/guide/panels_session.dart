@@ -409,19 +409,30 @@ class _SenderTabState extends State<SenderTab> {
       if (_audio)
         row(
           'Microphone',
-          DropdownButton<String>(
-            isExpanded: true,
-            value: _mic.isEmpty || _mic == HiveSightGuide.unitSource || g.mics.any((m) => m.name == _mic) ? _mic : null,
-            items: [
-              const DropdownMenuItem(value: '', child: Text('Default')),
-              const DropdownMenuItem(value: HiveSightGuide.unitSource, child: Text("Display unit's microphone")),
-              for (final m in g.mics)
-                DropdownMenuItem(
-                  value: m.name,
-                  child: Text(m.label, overflow: TextOverflow.ellipsis),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: _mic.isEmpty || _mic == HiveSightGuide.unitSource || g.mics.any((m) => m.name == _mic) ? _mic : null,
+                  items: [
+                    const DropdownMenuItem(value: '', child: Text('Default')),
+                    const DropdownMenuItem(value: HiveSightGuide.unitSource, child: Text("Display unit's microphone")),
+                    for (final m in g.mics)
+                      DropdownMenuItem(
+                        value: m.name,
+                        child: Text(m.label, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (m) => setState(() => _mic = m ?? ''),
                 ),
+              ),
+              IconButton(
+                tooltip: 'Look for microphones again (after plugging one in)',
+                icon: const Icon(Icons.refresh, size: 20),
+                onPressed: g.listDevices,
+              ),
             ],
-            onChanged: (m) => setState(() => _mic = m ?? ''),
           ),
         ),
       if (_audio && _mic == HiveSightGuide.unitSource)

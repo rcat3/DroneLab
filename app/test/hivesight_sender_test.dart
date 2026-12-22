@@ -278,6 +278,50 @@ void main() {
     expect(packets.length, n);
   }, skip: haveFx ? false : 'build tools/hivesight-sender/build_fx.sh first');
 
+  test('a voice preset chosen by the Guide changes the voice', () async {
+    final rx = await RawDatagramSocket.bind(InternetAddress.loopbackIPv4, 0);
+    var packets = <Uint8List>[];
+    rx.listen((e) {
+      Datagram? d;
+      while ((d = rx.receive()) != null) {
+        packets.add(d!.data);
+      }
+    });
+    final s = await startSender();
+    addTearDown(() async {
+      await s.stop();
+      rx.close();
+    });
+    final v = await vessel(s, audioPort: rx.port);
+    await v.next('state');
+    final g = await guide(s);
+    // the tone is 300 Hz; the rate of its upward crossings of zero, on the left channel
+    double hz(List<Uint8List> ps) {
+      var z = 0, n = 0;
+      int? last;
+      for (final q in ps) {
+        final d = ByteData.sublistView(q);
+        for (var i = 12; i < q.length; i += 4) {
+          final y = d.getInt16(i, Endian.big);
+          if (last != null && last < 0 && y >= 0) z++;
+          last = y;
+          n++;
+        }
+      }
+      return z / (n / 48000);
+    }
+
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    packets = [];
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(hz(packets), closeTo(300, 15));
+    g.say({'type': 'set', 'path': 'voice.preset', 'value': 'deep'});
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    packets = [];
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    expect(hz(packets), closeTo(300 * 0.78, 20), reason: 'the preset moved the pitch');
+  }, skip: haveFx ? false : 'build tools/hivesight-sender/build_fx.sh first');
+
   test('H.264: pictures split out of a byte stream, packetized, and put back together', () {
     Uint8List nal(int header, int n, {int first = 0x80}) =>
         Uint8List.fromList([header, first, ...List.generate(n, (i) => (i % 250) + 1)]);

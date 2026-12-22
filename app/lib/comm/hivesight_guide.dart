@@ -1013,7 +1013,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         // What each built-in voice preset comes to, to compare the voice with
         presetStore.setBuiltInVoice({
           for (final e in (m['presets'] as Map<String, dynamic>).entries)
-            e.key: {for (final v in (e.value as Map<String, dynamic>).entries) v.key: v.value as Object},
+            e.key: {for (final v in (e.value as Map<String, dynamic>).entries) 'voice.${v.key}': v.value as Object},
         });
       case 'notice':
         notices.add(m['text'] as String? ?? '');
