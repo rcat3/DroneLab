@@ -8,7 +8,7 @@ Before you start: **headphones on, the phone in the headset, and somewhere comfo
 
 On the phone, tap the **HiveSight** tab in the bottom bar.  Its page has what you need:
 
-<p align="center"><img src="../images/hivesight/vessel_page.png" width="280" alt="The HiveSight page on the phone: Join a session, Scan a Guide's code, Recordings, Get a recording from a code, and Settings"></p>
+<p align="center"><img src="../images/hivesight/vessel_page.png" width="280" alt="The HiveSight tab on the phone: Join the last session again, Scan a Guide's code, Recordings, Get a recording from a code and Settings"></p>
 
 | | |
 |---|---|

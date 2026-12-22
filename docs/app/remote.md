@@ -4,7 +4,7 @@ The Remote tab puts your unit's own controls on the phone: what its display show
 
 <p>
 <img src="../images/app/remote_screen.png" width="220" alt="The Remote tab's Screen tab: a picture of the display, arrows to move around, and what to show on it">
-<img src="../images/app/remote_sound.png" width="220" alt="The Sound tab: Voice Effects, Visualizer and Playback, with Play on speaker, Effect volume and Loud room">
+<img src="../images/app/remote_sound.png" width="220" alt="The Sound tab: Voice Effects, Visualizer, Playback and Recording, with Play on speaker, Effect volume and Loud room">
 <img src="../images/app/remote_toys.png" width="220" alt="The Toys tab: the toys to connect, patterns, speed and STOP">
 <img src="../images/app/remote_terminal.png" width="220" alt="The Terminal tab: a box to type a message onto the display, and the letter size">
 </p>
