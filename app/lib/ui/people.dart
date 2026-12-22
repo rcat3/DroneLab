@@ -12,8 +12,7 @@ import '../comm/mumble_client.dart';
 final appTab = ValueNotifier<int>(tabVoice);
 const tabVoice = 0;
 const tabText = 1;
-const tabRecord = 2;
-const tabRemote = 3;
+const tabRemote = 2;
 
 /// Someone in the hive: on the server, in our channel, or a board heard over
 /// direct comms.
