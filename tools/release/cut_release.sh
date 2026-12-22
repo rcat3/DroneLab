@@ -22,8 +22,8 @@
 #      the split-per-ABI APKs, and names them DroneLab.apk (arm64) and
 #      DroneLab-armv7.apk
 #   5. makes the notes (release_notes.sh) and creates the GitHub release with
-#      the two APKs, which starts the Firmware, Models and Linux workflows
-#   6. waits for them, and checks the release ends up with all seven files
+#      the two APKs, which starts the Firmware, Models, Linux and Windows workflows
+#   6. waits for them, and checks the release ends up with all eight files
 #
 # Options:
 #   --dry-run       check everything and show the notes and the steps; change
@@ -47,7 +47,7 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 GH_REPO=rcat3/DroneLab
 PUBSPEC=$REPO/app/pubspec.yaml
-EXPECTED_ASSETS="DroneLab.apk DroneLab-armv7.apk DroneLab-firmware-1.75.bin DroneLab-linux-x64.tar.gz DroneLab-linux-arm64.tar.gz DroneLab-speaker-model-stl.zip DroneLab-low-profile-model-stl.zip"
+EXPECTED_ASSETS="DroneLab.apk DroneLab-armv7.apk DroneLab-firmware-1.75.bin DroneLab-linux-x64.tar.gz DroneLab-linux-arm64.tar.gz DroneLab-windows-x64.zip DroneLab-speaker-model-stl.zip DroneLab-low-profile-model-stl.zip"
 
 die() { echo "cut_release: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
@@ -139,7 +139,7 @@ echo "    tag $TAG, push the tag$([ "$RESUME_TAG" = 1 ] && echo '   [skipped, do
 echo "    build the firmware, bundle it into the app"
 echo "    build the APKs (split per ABI), name them DroneLab.apk and DroneLab-armv7.apk"
 echo "    gh release create $TAG, with the notes and the two APKs"
-echo "    wait for the Firmware, Models and Linux workflows; check the seven files"
+echo "    wait for the Firmware, Models, Linux and Windows workflows; check the eight files"
 echo
 
 if [ "$DRY" = 1 ]; then
@@ -197,7 +197,7 @@ args=(--repo "$GH_REPO" --title "$TITLE" --notes-file "$NOTES")
 gh release create "$TAG" "${args[@]}" "$WORK/DroneLab.apk" "$WORK/DroneLab-armv7.apk"
 
 if [ "$WAIT" = 0 ]; then
-    say "published. The workflows are running; check them, and the seven files, in about 10 minutes"
+    say "published. The workflows are running; check them, and the eight files, in about 10 minutes"
     exit 0
 fi
 
@@ -221,6 +221,6 @@ while :; do
     if [ "$SECONDS" -gt "$deadline" ]; then die "gave up waiting; missing:${missing:- nothing, but workflows still running}"; fi
 done
 
-say "done: $TAG has all seven files"
+say "done: $TAG has all eight files"
 echo "https://github.com/$GH_REPO/releases/tag/$TAG"
 echo "The web installer (https://rcat3.github.io/DroneLab/) should now say $TAG."
