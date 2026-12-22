@@ -41,7 +41,9 @@ When you join, the view opens: put the phone into the headset.  Your Guide takes
 
 <p align="center"><img src="../images/hivesight/headset_words.png" width="560" alt="The view in the headset: two copies of the picture side by side, with the DroneLab logo, a spiral and a few words over it"></p>
 
-**Leaving.**  Long-press the screen and choose Leave HiveSight, or press Back.  The volume buttons change the phone's volume (so does the slider in that menu).  The view closes, and your toys stop.  A Guide can end the session, too.
+The phone's own messages (the connection dropping, waiting for video, what a recording is before it starts, the end) are drawn in the view the same way, so they can be read in the headset.
+
+**Leaving.**  Long-press the screen (or use the controller's Menu button) and choose Leave HiveSight, or press Back.  The volume buttons change the phone's volume (so does the slider in that menu).  The view closes, and your toys stop.  A Guide can end the session, too.
 
 **While you're in a session**, your toys answer only your Guide: nobody else's HiveMind commands play, and HiveMind Control is paused until you leave.  **STOP** (the floating button, the Control page, your unit's remote or a controller button) stops every toy, pauses a recording that's playing, and keeps your Guide and any recording from starting anything until you allow commands again: tap *TAP TO ALLOW*, or hold STOP for 5 seconds on a remote or controller.  An invitation is good for 12 hours, which is as long as a session can last.
 
@@ -59,10 +61,10 @@ A recording is a file someone made: a session that plays itself, with no Guide a
    - if it uses **E-stim**, an *E-stim* line saying whether it can run your box.  It can only if its author is on your E-stim list and your box is connected and set up.  Ticking *Use my toys* never puts them on the list.
 
    <p align="center"><img src="../images/hivesight/vessel_play.png" width="280" alt="The box before a recording plays: who it's from, the author's note, how long it is, and that it uses words and video"></p>
-4. **Put the headset on.**  The view shows what's about to play, with a countdown, so you have time to put the phone in the headset and settle.  How long is up to you, in *Settings* (half a minute to begin with, from none up to five minutes).
+4. **Put the headset on.**  The view shows what's about to play, with a countdown (and a line down the middle, where the two eyes meet, to line the phone up in the headset), so you have time to put the phone in the headset and settle.  How long is up to you, in *Settings* (half a minute to begin with, from none up to five minutes).
 5. It begins a few seconds after the countdown ends.
 
-A long press on the phone's screen while a recording plays brings up its controls: back to the start, back 5 seconds, play or pause, forward 5 seconds, to the end, a bar to drag, a loop switch (the same as the one in *Settings*) and an exit button.  While the countdown shows, it offers **+15 s** and a play button (start now) instead.
+A long press on the phone's screen while a recording plays brings up its controls on the phone.  A controller's **Menu** button (Start, to begin with) puts them up in the headset instead, as panels you move between with the direction buttons and pick with **Select** (looking at them does nothing, so nothing is picked by accident): back 5 seconds, forward 5 seconds, play or pause, restart, loop and exit, and **Close** (or **Menu** again) to put them away.  On the phone they are: back to the start, back 5 seconds, play or pause, forward 5 seconds, to the end, a bar to drag, a loop switch (the same as the one in *Settings*) and an exit button.  While the countdown shows, it offers **+15 s** and a play button (start now) instead.
 
 When it ends, the picture fades to black and the view waits ("End of Recording") until you leave.  In *Settings* you can choose **Loop** instead, with a gap of 2 to 60 seconds (5 to begin with): the recording fades out, waits, and begins again from the start, until you leave.  A recording its author made to loop doesn't wait at all: it starts again at once, whatever you chose.
 
