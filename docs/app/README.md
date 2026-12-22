@@ -19,7 +19,7 @@ The DroneLab app is where DroneLab happens.  It links you to the rest of the hiv
 - **[Permissions](permissions.md)**: choose who can control your display, speaker and toys, accept or decline their requests, and see a log of every command that came.
 - **[Record](record.md)**: record your voice effect to the phone as WAV files, from the unit's mic or the phone's, for videos, with a beep to line it up with the camera, or to send to play from someone's speaker.
 - **[Remote](remote.md)**: everything on the unit's display, from the phone, so nobody has to reach the display in the mask.
-- **[HiveSight](../hivesight/README.md)**: put the phone in a headset and be guided, live or by a recording.  It's under the status strip's links sheet, not a tab; a computer runs the Guide.  See [Being guided](../hivesight/being-guided.md).
+- **[HiveSight](../hivesight/README.md)**: put the phone in a headset and be guided, live or by a recording.  It's the HiveSight tab in the bottom bar; a computer's tab has the Guide (a live session) and the recordings to make and manage.  See [Being guided](../hivesight/being-guided.md).
 - **[Firmware updates](firmware-updates.md)**: the app carries the latest firmware for your unit and offers to put it on.
 
 ## Getting started
