@@ -1,0 +1,12 @@
+ffmpeg and ffprobe, in this folder, are FFmpeg (https://ffmpeg.org), which is free software.
+This build is licensed under the GNU General Public License (see LICENSE.txt here); DroneLab runs
+these programs separately and is not part of them.
+
+Build:   FFmpeg n8.1.4-43-gfc652537fd (gpl), by BtbN
+         https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-12-19-13-21
+Source:  https://github.com/FFmpeg/FFmpeg (commit fc652537fd) and the build scripts at
+         https://github.com/BtbN/FFmpeg-Builds, which also list the libraries linked in (libx264 and others,
+         each with its own license). The source for any of it is also offered by the DroneLab authors
+         on request: https://github.com/rcat3/DroneLab
+
+You may replace these programs with your own builds of FFmpeg.

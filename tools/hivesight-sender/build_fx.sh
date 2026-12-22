@@ -32,4 +32,8 @@ $CC $CFLAGS -shared -o "$OUT/libdronelab_fx.so" "$ROOT/app/native/voice_studio_a
     $STUDIO $RNN_OBJ -lm
 # shellcheck disable=SC2086
 $CC $CFLAGS -shared -o "$OUT/libstudio_test.so" "$HERE/tests/studio_test.c" $STUDIO $RNN_OBJ -lm
+# The frame pipes to ffmpeg (a part of the Windows app's dronelab_fx; here alone, for the Dart sender's tests)
+# shellcheck disable=SC2086
+$CC $CFLAGS -shared -o "$OUT/libdl_frames.so" "$ROOT/app/native/dl_frames.c" -lpthread
 echo "built $OUT/libdronelab_fx.so"
+echo "built $OUT/libdl_frames.so"

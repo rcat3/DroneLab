@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Smoke test for the virtual unit: the firmware's core/ built for Linux
 (platforms/host), started headless, and spoken to the way the app does, over
-its Unix socket. It can't tell you the ESP32 build works (the board's HAL is
+its loopback TCP port. It can't tell you the ESP32 build works (the board's HAL is
 not here), but it runs the same comm, rules, remote API and UI code.
 
     cmake -S platforms/host -B build-host && cmake --build build-host -j
@@ -9,7 +9,7 @@ not here), but it runs the same comm, rules, remote API and UI code.
 
 It needs a display for the unit's window: it starts the unit under xvfb-run
 (sudo apt install xvfb), or on DISPLAY if there's no xvfb-run. It's a unit of its own (--unit 9), with a
-folder of its own for the socket, the settings and the SD card, so it leaves
+folder of its own for the endpoint file, the settings and the SD card, so it leaves
 a unit you're running, and your settings, alone.
 
 Framing, from hal_peer.c and board_protocol.dart: every message follows its
@@ -47,12 +47,14 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
 
 
 class Link:
-    """One connection to the unit's socket."""
+    """One connection to the unit's port: its endpoint file says "PORT TOKEN", and the token goes first."""
 
     def __init__(self, path: str, timeout: float = 15.0):
-        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        port, token = Path(path).read_text().split()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.settimeout(timeout)
-        self.sock.connect(path)
+        self.sock.connect(("127.0.0.1", int(port)))
+        self.sock.sendall(token.encode())
         self.buf = b""
         self.next_id = 1
         self.others: list[bytes] = []      # what came that wasn't an answer: status and the like
@@ -126,7 +128,7 @@ def start_unit(binary: Path, tmp: Path) -> tuple[subprocess.Popen, str, Path]:
     log = open(tmp / "unit.log", "w")
     # a session of its own, so xvfb-run and the unit under it can be stopped together
     proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    return proc, str(runtime / f"dronelab-unit-{UNIT}.sock"), tmp / "unit.log"
+    return proc, str(runtime / "dronelab-units" / f"unit-{UNIT}.ep"), tmp / "unit.log"
 
 
 def stop(proc: subprocess.Popen) -> int | None:
@@ -335,7 +337,7 @@ def main() -> int:
         deadline = time.time() + 40
         while time.time() < deadline and not os.path.exists(sock_path) and proc.poll() is None:
             time.sleep(0.2)
-        if not check("it starts and listens on its socket", os.path.exists(sock_path), sock_path):
+        if not check("it starts and listens on its port", os.path.exists(sock_path), sock_path):
             return report(log, True)
         link = Link(sock_path)
         scenario(link, sock_path, proc)
@@ -343,7 +345,7 @@ def main() -> int:
         link = None
         code = stop(proc)
         proc = None
-        check("it stops when told to, and takes its socket away", code is not None and not os.path.exists(sock_path),
+        check("it stops when told to, and takes its endpoint file away", code is not None and not os.path.exists(sock_path),
               f"exit {code}")
     except Exception as e:      # noqa: BLE001
         check("the test ran to the end", False, f"{type(e).__name__}: {e}")

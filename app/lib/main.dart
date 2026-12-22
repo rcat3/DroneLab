@@ -12,6 +12,7 @@ import 'comm/notifier.dart';
 import 'comm/release_check.dart';
 import 'ui/estim_stop_overlay.dart';
 import 'ui/focus_outline.dart';
+import 'comm/windows_pairing.dart';
 import 'ui/firmware_ui.dart';
 import 'ui/incoming_recording.dart';
 import 'ui/pairing_code.dart';
@@ -50,6 +51,10 @@ void main(List<String> args) {
     comm.board.letGo = pairing.letGo;
     comm.board.servicesReady = pairing.servicesReady;
     comm.phoneToys.useBluez(servicesReady: pairing.servicesReady, letGo: pairing.letGo);
+  }
+  if (Platform.isWindows) {
+    final pairing = WindowsPairing();
+    comm.board.pairFirst = (id) async => await pairing.pair(id);
   }
   comm.notifier.opens.listen((key) => _openConversation(comm, key));
   comm.incomingCalls.listen((call) => showIncomingCall(comm, call.personId));

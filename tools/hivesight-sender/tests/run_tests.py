@@ -644,6 +644,8 @@ def main():
     recorder_test.run(check)
     import trim_test
     trim_test.run(check)
+    import defaults_test
+    defaults_test.run(check)
     try:
         import composite_test
     except ImportError:          # torch is not installed everywhere

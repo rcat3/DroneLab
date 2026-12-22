@@ -37,13 +37,10 @@ def eye_regions(layout: str, w: int, h: int):
 FITS = ("fit", "fill", "stretch")
 
 
-def render_eye(im: Image.Image, region, stretch: bool, eye_w: int, eye_h: int,
-               zoom: float, px: float, py: float, fit: str = "fit") -> Image.Image:
-    """One eye: [region] of [im] fitted into the eye (zoom 1: all of it
-    showing), magnified by [zoom] about the middle, and moved by [px], [py]
-    in -1..1: at either end the picture's edge is at the eye's. [fit]: "fit"
-    shows all of it, "fill" covers the eye (some is cut off), "stretch" fills
-    the eye whatever the shape."""
+def eye_box(region, stretch: bool, eye_w: int, eye_h: int,
+            zoom: float, px: float, py: float, fit: str = "fit"):
+    """Where [region] lands in an eye, as (cx0, cy0, cx1, cy1, ux0, uy0, ux1, uy1): the part of the eye
+    the picture covers and the part of the source (floats) that is under it; None if none shows."""
     x0, y0, rw, rh = region
     zoom = max(0.05, min(zoom, 40.0))
     if stretch or fit == "stretch":
@@ -56,19 +53,33 @@ def render_eye(im: Image.Image, region, stretch: bool, eye_w: int, eye_h: int,
     # Where its top left lands in the eye: centred, then moved
     tx = (eye_w - dw) / 2 + max(-1.0, min(px, 1.0)) * abs(dw - eye_w) / 2
     ty = (eye_h - dh) / 2 + max(-1.0, min(py, 1.0)) * abs(dh - eye_h) / 2
-    out = Image.new("RGB", (eye_w, eye_h))
     # The part of the eye the picture covers, and what of the source is under it
     cx0, cy0 = max(0, int(np.floor(tx))), max(0, int(np.floor(ty)))
     cx1, cy1 = min(eye_w, int(np.ceil(tx + dw))), min(eye_h, int(np.ceil(ty + dh)))
     if cx1 <= cx0 or cy1 <= cy0:
-        return out
+        return None
     ux0, uy0 = x0 + (cx0 - tx) / sx, y0 + (cy0 - ty) / sy
     ux1, uy1 = x0 + (cx1 - tx) / sx, y0 + (cy1 - ty) / sy
     ux0, uy0 = max(x0, ux0), max(y0, uy0)
     ux1, uy1 = min(x0 + rw, ux1), min(y0 + rh, uy1)
     if ux1 - ux0 < 1e-3 or uy1 - uy0 < 1e-3:
+        return None
+    return cx0, cy0, cx1, cy1, ux0, uy0, ux1, uy1
+
+
+def render_eye(im: Image.Image, region, stretch: bool, eye_w: int, eye_h: int,
+               zoom: float, px: float, py: float, fit: str = "fit") -> Image.Image:
+    """One eye: [region] of [im] fitted into the eye (zoom 1: all of it
+    showing), magnified by [zoom] about the middle, and moved by [px], [py]
+    in -1..1: at either end the picture's edge is at the eye's. [fit]: "fit"
+    shows all of it, "fill" covers the eye (some is cut off), "stretch" fills
+    the eye whatever the shape."""
+    out = Image.new("RGB", (eye_w, eye_h))
+    box = eye_box(region, stretch, eye_w, eye_h, zoom, px, py, fit)
+    if box is None:
         return out
-    part = im.resize((cx1 - cx0, cy1 - cy0), Image.BILINEAR if zoom > 1 else Image.LANCZOS,
+    cx0, cy0, cx1, cy1, ux0, uy0, ux1, uy1 = box
+    part = im.resize((cx1 - cx0, cy1 - cy0), Image.BILINEAR if max(0.05, min(zoom, 40.0)) > 1 else Image.LANCZOS,
                      box=(ux0, uy0, ux1, uy1))
     out.paste(part, (cx0, cy0))
     return out
@@ -85,6 +96,19 @@ def render_program(im: Image.Image, layout: str, eye_w: int, eye_h: int,
     else:
         frame.paste(render_eye(im, right, stretch, eye_w, eye_h, zoom, px, py, fit), (eye_w, 0))
     return np.asarray(frame)
+
+
+def render_eq(im: Image.Image, layout: str, w: int, h: int) -> np.ndarray:
+    """A 360 session's frame (h x w x 3, uint8) for an equirectangular picture: the picture whole, filling the frame
+    (a stereo pair gives its left eye); a 180 one fills the middle half of the frame (the front half of the sphere),
+    black either side."""
+    x, y, rw, rh = eye_regions(layout, im.width, im.height)[0]
+    if layout.startswith("eq180"):
+        part = np.asarray(im.crop((x, y, x + rw, y + rh)).resize((w // 2, h), Image.LANCZOS))
+        rgb = np.zeros((h, w, 3), np.uint8)
+        rgb[:, w // 4:w // 4 + w // 2] = part
+        return rgb
+    return np.asarray(im.crop((x, y, x + rw, y + rh)).resize((w, h), Image.LANCZOS))
 
 
 def solid(rgb: int, w: int, h: int) -> np.ndarray:

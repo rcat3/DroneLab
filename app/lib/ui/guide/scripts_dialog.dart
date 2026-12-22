@@ -3,11 +3,14 @@
 /// the truth; this shows it and sends the Guide's commands.
 library;
 
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_api.dart';
 import '../../comm/hivesight_guide.dart';
+import '../../comm/windows_firewall.dart';
 import '../theme.dart';
 
 Future<void> showScripts(BuildContext context, HiveSightGuide g) =>
@@ -44,6 +47,7 @@ class ScriptsDialog extends StatelessWidget {
                       child: Text(s.error, style: const TextStyle(color: Kc.softRed)),
                     ),
                   if (s.mode != ScriptsMode.off) ...[const SizedBox(height: 12), _Where(g, s)],
+          if (Platform.isWindows && s.mode == ScriptsMode.network) ...[const SizedBox(height: 8), const _Firewall()],
                   for (final h in s.held) _Held(g, h),
                   if (g.newToken != null) _NewToken(g, g.newToken!),
                   const SizedBox(height: 16),
@@ -415,6 +419,58 @@ class _Limits extends StatelessWidget {
       'a second; light pulses never faster than ${(l['photic_max_hz'] ?? 0)} Hz. If a script drops, the session '
       'fades out and its toys stop, and you choose whether it resumes.',
       style: const TextStyle(color: Kc.dim, fontSize: 12),
+    );
+  }
+}
+
+/// Windows only: lets other computers reach the Network port through the Windows Firewall (one rule for this program).
+class _Firewall extends StatefulWidget {
+  const _Firewall();
+
+  @override
+  State<_Firewall> createState() => _FirewallState();
+}
+
+class _FirewallState extends State<_Firewall> {
+  bool? _allowed;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    firewallRuleExists().then((v) {
+      if (mounted) setState(() => _allowed = v);
+    });
+  }
+
+  Future<void> _allow() async {
+    setState(() => _busy = true);
+    final ok = await allowThroughFirewall();
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _allowed = ok;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_allowed == null) return const SizedBox.shrink();
+    if (_allowed!) {
+      return const Text('Allowed in Windows Firewall.', style: TextStyle(color: Kc.muted, fontSize: 12));
+    }
+    return Row(
+      children: [
+        const Expanded(
+          child: Text(
+            "Windows may stop other computers reaching this address. Allow this program in Windows Firewall (asks for administrator rights).",
+            style: TextStyle(color: Kc.muted, fontSize: 12),
+          ),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton(onPressed: _busy ? null : _allow, child: Text(_busy ? 'Waiting…' : 'Allow in Firewall')),
+      ],
     );
   }
 }
