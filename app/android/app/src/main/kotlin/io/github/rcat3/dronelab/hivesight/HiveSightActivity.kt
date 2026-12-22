@@ -364,7 +364,7 @@ class HiveSightActivity : Activity() {
             ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
             ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)
             ButtonIntent.RECENTER -> head.recenter()
-            ButtonIntent.MENU, ButtonIntent.BACK -> if (playing) showTransport() else showSettings()
+            ButtonIntent.MENU, ButtonIntent.BACK -> if (playing) toggleViewerMenu() else showSettings()
         }
         return true
     }
@@ -498,6 +498,60 @@ class HiveSightActivity : Activity() {
     private fun flutterPrefs() = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
 
     private fun playPosition(): Double = (if (paused) pausedAt else player?.position() ?: 0.0).coerceIn(0.0, player?.duration ?: 0.0)
+
+    // ------------------------------------------------------- the controls, in the viewer
+    // A controller's menu button puts the controls up in the headset, as options to look at (the way a story's choices are);
+    // a long press on the screen still brings up the phone's own. Looking at one for a moment does it.
+    private var viewerActions: List<() -> Unit> = emptyList()
+    private var viewerMenuOpen = false
+
+    private val viewerMenuTick = object : Runnable {
+        override fun run() {
+            if (!viewerMenuOpen) return
+            val menu = renderer.menu
+            val picked = menu.takePicked()
+            if (picked in viewerActions.indices) {
+                viewerMenuOpen = false
+                menu.close()
+                viewerActions[picked]()
+                return
+            }
+            if (menu.idle) { viewerMenuOpen = false; return } // faded out (or taken by something else)
+            ui.postDelayed(this, 100)
+        }
+    }
+
+    private fun toggleViewerMenu() {
+        val menu = renderer.menu
+        if (viewerMenuOpen) { viewerMenuOpen = false; menu.close(); return }
+        val p = player ?: return showTransport()
+        // Nothing to look with, or a choice from the recording is up: the phone's controls instead
+        if (!menu.available() || !menu.idle) return showTransport()
+        val items = ArrayList<Pair<AskedOption, () -> Unit>>()
+        fun add(label: String, icon: String?, act: () -> Unit) { items.add(AskedOption(items.size, label, icon, null, null) to act) }
+        if (counting && !started) {
+            add("Start now", "play") { startNow() }
+            add("+15 s", null) { addCountdown() }
+        } else {
+            add(if (paused) "Play" else "Pause", if (paused) "play" else "stop") { togglePlayback() }
+            add("Back 5 s", "left") { jumpTo(playPosition() - 5) }
+            add("Forward 5 s", "right") { jumpTo(playPosition() + 5) }
+            add("Restart", null) { restartAll() }
+        }
+        if (!p.loops) {
+            val on = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
+            add(if (on) "Loop: on" else "Loop: off", null) {
+                flutterPrefs().edit().putBoolean("flutter.hiveSightLoop", !on).apply()
+                loopGap = if (!on) flutterPrefs().getLong("flutter.hiveSightLoopGap", 5).toInt() else 0
+            }
+        }
+        add("Exit", "door") { leaveSession() }
+        add("Close", "no") {}
+        viewerActions = items.map { it.second }
+        viewerMenuOpen = true
+        menu.open(Asking(0.0, Double.MAX_VALUE, ASK_DWELL_DEFAULT, "grid", items.map { it.first }, JSONObject()))
+        ui.postDelayed(viewerMenuTick, 100)
+    }
 
     private fun showTransport() {
         val p = player ?: return
