@@ -153,9 +153,10 @@ DEFAULT_STATE = {
     # How the picture changes over: fade (out to black, then in), dissolve, or cut
     "switch": {"effect": "fade", "secs": 1.5},
     "color": {"rgb": 0x202020},
-    # A still picture: laid out for the eyes (mono: the same in both; or a stereo pair: sbs, hsbs,
-    # tb, htb), fitted (fit: all of it, fill: covers, stretch), then zoomed; x, y -1..1
-    "image": {"layout": "mono", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0},
+    # A still picture: laid out for the eyes (auto: guessed from its shape in a 360 session, else mono; mono: the
+    # same in both; or a stereo pair: sbs, hsbs, tb, htb; or 360: eq, eqtb, eqsbs), fitted (fit: all of it, fill: covers, stretch), then zoomed; x, y -1..1
+    "image": {"layout": "auto", "fit": "fit", "zoom": 1.0, "x": 0.0, "y": 0.0,
+              "heading_yaw": 0.0, "heading_pitch": 0.0, "carry_yaw": False, "carry_pitch": True},
     # The music: volume, how long one track crossfades into the next, and what's
     # done when the queue is empty: stop or loop
     "music": {"vol": 0.8, "xfade_s": 4.0, "at_end": "stop"},
@@ -469,7 +470,11 @@ class Sender:
         """What the Vessels are told about the stream: always the program,
         both eyes side by side."""
         what = "black" if src is None else (src.name if src.kind == "camera" else f"{src.kind}: {src.name}")
-        self.state["stream"] = {"layout": "sbs", "width": switcher.W, "height": switcher.H, "fps": switcher.FPS,
+        layout = "sbs"
+        if switcher.PROGRAM_360:        # eq: a 360 picture fills the frame; psbs: eyes side by side along its top
+            sw = getattr(self, "switcher", None)
+            layout = sw.packing(sw.shown()) if sw is not None else "psbs"
+        self.state["stream"] = {"layout": layout, "width": switcher.W, "height": switcher.H, "fps": switcher.FPS,
                                 "encoder": self.encoder, "source": what}
 
     def _switch_changed(self):
@@ -575,6 +580,13 @@ class Sender:
         layout = self.state["media"]["layout"]
         if layout not in media.LAYOUTS:
             layout = media.guess_layout(name, mi.width, mi.height)
+        if note := media.shape_note(layout, mi.width, mi.height):
+            await self.notify(f"{name}: {note}")
+        if layout.startswith("eq") and not switcher.PROGRAM_360:
+            await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
+            layout = {"eqtb": "tb", "eqsbs": "sbs", "eq180tb": "tb", "eq180sbs": "sbs"}.get(layout, "mono")
+        elif layout in ("eqtb", "eqsbs", "eq180tb", "eq180sbs"):
+            await self.notify(f"{name} is a stereo 360/180 video: a live session shows one eye of it, for now")
         # Back where it was left, unless it had come to the end
         start = spec["start"] if isinstance(spec.get("start"), (int, float)) else self.switcher.resume.get(name, 0.0)
         if mi.duration_s and start > mi.duration_s - 1.5:
@@ -590,9 +602,16 @@ class Sender:
             await self.notify(f"not found in media folder: {name}")
             return None
         im = self.state["image"]
+        layout = im["layout"]
+        if layout.startswith("eq") and not switcher.PROGRAM_360:
+            await self.broadcast({"type": "offer_360", "file": name}, roles={"guide"})
+            layout = {"eqtb": "tb", "eqsbs": "sbs", "eq180tb": "tb", "eq180sbs": "sbs"}.get(layout, "mono")
         try:
-            return await asyncio.get_running_loop().run_in_executor(
-                None, lambda: switcher.ImageSource(name, p, im["layout"], im["zoom"], im["x"], im["y"], im["fit"]))
+            src = await asyncio.get_running_loop().run_in_executor(
+                None, lambda: switcher.ImageSource(name, p, layout, im["zoom"], im["x"], im["y"], im["fit"]))
+            if note := media.shape_note(src.layout, src.im.width, src.im.height):
+                await self.notify(f"{name}: {note}")
+            return src
         except Exception as e:
             await self.notify(f"can't show {name}: {e}")
             return None
@@ -1460,13 +1479,18 @@ class Sender:
         elif t == "stats":
             info["stats"] = msg.get("stats")
         elif t == "toys_state":
-            # What a Vessel's unit and permissions allow the Guide, as it says
+            # What a Vessel's toys (on their unit, or run by their phone) and permissions allow the Guide, as it says
+            host = str(msg.get("host", "none"))
             info["toys"] = {
-                "unit": bool(msg.get("unit")),
+                "host": host if host in ("unit", "phone") else "none",
                 "mapped": int(msg.get("mapped", 0)) & 0x3F,
                 "allowed": bool(msg.get("allowed")),
                 "why": str(msg.get("why", ""))[:40],
             }
+            est = msg.get("estim")      # their E-stim box, if their app says (not a recording's player)
+            if isinstance(est, dict):
+                info["toys"]["estim"] = {"ready": bool(est.get("ready")), "allowed": bool(est.get("allowed")),
+                                         "why": str(est.get("why", ""))[:40]}
             await self.broadcast(self.summary(), roles={"guide"})
 
     # ------------------------------------------------------------ commands
@@ -1660,12 +1684,17 @@ class Sender:
         if self.session_token is not None:
             log.info("session ended")
         self.session_token, self.session_expires = None, 0.0
+        await self.drop_vessels(4001, b"the session has ended")
+
+    async def drop_vessels(self, code: int, message: bytes):
+        """Everything running for the Vessels stops and they are disconnected. With 4001 they give up for good; any
+        other code and they keep trying to come back (the sender restarting, with the session still on)."""
         self.cancel_ramps()
         self.word_cues.clear()
         self._set_live(False)
         for w, i in list(self.clients.items()):
             if i.get("role") == "vessel":
-                await w.close(code=4001, message=b"the session has ended")
+                await w.close(code=code, message=message)
 
     def _ws_handler(self, site):
         async def handler(request):
@@ -1805,7 +1834,9 @@ class Sender:
         status = asyncio.create_task(self.status_task())
         await self.stopped.wait()
         status.cancel()
-        await self.end_session()
+        # Stopping isn't ending the session: the app says that itself first (end_session), and a restart that keeps
+        # it needs the Vessels to try again, so they're let go with "going away", not "ended"
+        await self.drop_vessels(1001, b"the sender is restarting")
         await self.api.set_mode("off")
         await guide_runner.cleanup()
         await vessel_runner.cleanup()
@@ -1964,8 +1995,16 @@ def main():
     ap.add_argument("--layout", choices=["sbs", "mono"], default="sbs",
                     help="sbs: left half = left eye; mono: same image to both eyes")
     ap.add_argument("--test-pattern", action="store_true", help="synthetic SBS source instead of a camera")
+    ap.add_argument("--no-camera-calibration", action="store_true",
+                    help="don't line up the eyes of a stereo camera that has a calibration "
+                         "(tools/hivesight-sender/calibrate_stereo.py)")
     ap.add_argument("--encoder", choices=["auto"] + ENCODER_ORDER, default="auto")
-    ap.add_argument("--bitrate", type=int, default=8000, help="video kbit/s")
+    ap.add_argument("--bitrate", type=int, default=None, help="video kbit/s (default 8000; 20000 for a 360 session)")
+    ap.add_argument("--program", choices=["stereo", "360"], default="stereo",
+                    help="stereo: the usual two eyes side by side (2560x720); 360: one mono equirectangular "
+                         "picture, which the Vessel looks into by turning its head (--program-size)")
+    ap.add_argument("--program-size", default="3840x1920", metavar="WxH",
+                    help="the size of a 360 session's picture (2:1; default 3840x1920)")
     ap.add_argument("--mic", default=None,
                     help="PulseAudio/PipeWire source name (default source if omitted), or @unit for the display "
                          "unit's microphone, sent by the Guide page")
@@ -1997,8 +2036,29 @@ def main():
     ap.add_argument("--list-devices", action="store_true")
     ap.add_argument("--list-devices-json", action="store_true",
                     help="cameras and microphones as one JSON line, for the Guide page")
+    ap.add_argument("--camera-controls", metavar="DEVICE",
+                    help="a camera's controls (exposure, brightness, power line frequency...) as one JSON line")
+    ap.add_argument("--camera-set", nargs=3, metavar=("DEVICE", "ID", "VALUE"),
+                    help="set one of a camera's controls, then print them all as --camera-controls does")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
+    if args.camera_controls or args.camera_set:
+        import v4l2ctl
+        dev = args.camera_controls or args.camera_set[0]
+        if args.camera_set:
+            v4l2ctl.set_control(dev, args.camera_set[1], args.camera_set[2])
+        print(json.dumps(v4l2ctl.list_controls(dev)))
+        return
+    if args.program == "360":
+        try:
+            pw, ph = (int(x) for x in args.program_size.lower().split("x"))
+            if pw < 640 or ph < 320 or pw % 4 or ph % 4:
+                raise ValueError
+        except ValueError:
+            ap.error("--program-size is WxH, both multiples of 4 (3840x1920)")
+        switcher.configure_program(pw, ph)
+    if args.bitrate is None:
+        args.bitrate = 20000 if args.program == "360" else 8000
 
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%H:%M:%S")

@@ -33,6 +33,7 @@ static rules_person_t *people;      // RULES_PEOPLE_MAX of them
 static int people_count;
 static uint8_t policy[RULES_CLASS_MAX + 1];
 static uint8_t ignoring[RULES_CLASS_MAX + 1];
+static turns_rules_t sharing;
 static uint32_t hash;
 static uint32_t changes;
 
@@ -49,6 +50,16 @@ static uint32_t fnv1a(const uint8_t *p, size_t len)
         h = (h ^ p[i]) * 16777619u;
     }
     return h;
+}
+
+/* A rule for taking turns, from its 4 bytes: the mode, the seconds and the senders allowed, kept in
+ * what the rules can mean. */
+static void read_turn_rule(turns_rule_t *r, const uint8_t *b)
+{
+    uint16_t seconds = le16(b + 1);
+    r->mode = b[0] <= TURNS_TIMED ? b[0] : TURNS_OPEN;
+    r->seconds = seconds < 5 ? 5 : seconds > 3600 ? 3600 : seconds;
+    r->senders = b[3] < 1 ? 1 : b[3] > TURNS_SENDERS_MAX ? TURNS_SENDERS_MAX : b[3];
 }
 
 /* Each section of a document in turn: false once there are no more, or if
@@ -101,6 +112,8 @@ static bool read_doc(const uint8_t *doc, size_t len, bool apply)
     toys_control_t controls[TOYS_SCREEN_CONTROLS];
     int control_count = 0;
     int count = 0;
+    turns_rules_t new_sharing;
+    turns_rules_defaults(&new_sharing);
 
     sections_t s;
     sections_start(&s, doc, len);
@@ -189,6 +202,24 @@ static bool read_doc(const uint8_t *doc, size_t len, bool apply)
             break;
         }
 
+        case RULES_SECTION_SHARING:
+            if (n < RULES_SHARING_LEN)
+            {
+                return false;
+            }
+            new_sharing.one_rule = (b[0] & 0x01) != 0;
+            new_sharing.stop_from_others = (b[0] & 0x02) != 0;
+            read_turn_rule(&new_sharing.all, b + 1);
+            for (size_t i = 5; i + 5 <= RULES_SHARING_LEN; i += 5)
+            {
+                int ci = turns_class_index(b[i]);
+                if (ci >= 0)
+                {
+                    read_turn_rule(&new_sharing.own[ci], b + i + 1);
+                }
+            }
+            break;
+
         default:
             break;      // for another host, or from a newer app
         }
@@ -201,6 +232,7 @@ static bool read_doc(const uint8_t *doc, size_t len, bool apply)
     {
         memcpy(policy, new_policy, sizeof(policy));
         memcpy(ignoring, new_ignoring, sizeof(ignoring));
+        sharing = new_sharing;
         people_count = count;
         toys_set_maps(maps, map_count);
         toys_set_screen_controls(controls, control_count);
@@ -220,6 +252,7 @@ static void defaults(void)
         policy[c] = c == RULES_CLASS_ESTIM ? RULES_OFF : RULES_ASK;
     }
     people_count = 0;
+    turns_rules_defaults(&sharing);
     hash = 0;
     toys_set_maps(NULL, 0);
     toys_set_screen_controls(NULL, 0);
@@ -306,6 +339,11 @@ uint8_t rules_policy(uint8_t class_id)
 uint8_t rules_ignoring(uint8_t class_id)
 {
     return class_id <= RULES_CLASS_MAX ? ignoring[class_id] : 0;
+}
+
+const turns_rules_t *rules_sharing(void)
+{
+    return &sharing;
 }
 
 const rules_person_t *rules_person(const uint8_t key[RULES_KEY_LEN])

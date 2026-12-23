@@ -51,6 +51,8 @@ Cloud mode needs one [Mumble](https://www.mumble.info) server for the whole hive
 
 Whichever you use, everyone needs its **address**, its **port** (64738, unless it says otherwise) and its **password**, if it has one.  The server should be Mumble 1.4 or newer for the app's *Terminal* and *Control* tabs.  Channels are made from Mumble on a computer, logged in as the server's *SuperUser*.
 
+To let someone besides the SuperUser manage a channel, including naming who may [command it](../app/control.md#commands-to-a-channel) from the app's channel details, make them an admin: log in as the *SuperUser* in Mumble on a computer and **register** them (they need to be connected: right-click them, *Register*), then, in the root channel's *Edit* ‣ *Groups*, add them to the **admin** group.  The app asks the server what each person may do, so it shows the editor only to those it lets write to the channel.  The group of a channel below the root gives its admins the same for that channel alone.
+
 ## On the display
 
 | ![The status screen](../images/screens/comm_status.png) | ![HiveMind Setup](../images/screens/comm_setup.png) |
@@ -91,10 +93,12 @@ If nobody would hear you (the server isn't connected or nobody else is in your c
 
 A Bluetooth camera shutter remote can be the talk button: hold it to talk, in either mode.  It has to be a Bluetooth LE one, which shows up as a keyboard, and one that reports the button being held, not just pressed.  The cheap *AB Shutter3* remotes work.  The ATUMTEK one pairs, but only sends a press, so it can't hold the channel open.
 
-1. On the *Talk Button* page, after *HiveMind Setup*, tap *Pair a button*.
+1. In the app, Setup → Display Unit → General Setup → **Remote button** → *Pair* (the unit does the pairing, with the app connected), or on the unit's *Talk Button* page, after *HiveMind Setup*, tap *Pair a button*.
 2. Put the remote in pairing mode: switch it on, or hold its button until it blinks.  The unit pairs with the nearest one it finds, and shows its name.
 
 The unit remembers it.  The remote goes to sleep after a minute or so; pressing it wakes it, the unit connects again, and that press counts, a moment late.  It's only used while the Phone App is on.  *Forget it* unpairs it.  A remote usually remembers only the last thing it paired with, so pairing it with the unit unpairs it from a computer or phone it was used with.
+
+The same remote can instead be a **STOP for every toy** (E-stim and vibes): switch on *STOP for E-stim* on the same **Remote button** page.  With two buttons, tap **Choose** next to *Talk button* and press the one that should talk, and **Choose** next to *Which button stops* and press the other: each does only its own job.  If you only choose one, the rest do the other (choose the talk button and every other button stops; choose STOP and the others talk).  With none chosen, every button stops and none talks.  The remote has to be awake and connected: press it first.  Hold a STOP button for 5 seconds to allow commands again after it (the phone buzzes once).  (A remote paired with the phone itself, or a gamepad, works too: see [E-stim](e-stim.md).)
 
 The headphones' play/pause button talks too, while the app's connected.  Headphones send a press rather than a hold, so a press starts talking and another stops it, with a rising chirp in your ear as it starts and a falling one as it stops.  It stops by itself after two minutes, in case it's been left on.  Holding the button down usually starts the phone's voice assistant instead.
 

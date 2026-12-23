@@ -26,6 +26,9 @@ gi.require_version("Gst", "1.0")
 from gi.repository import GLib, Gst  # noqa: E402
 
 import audiomix  # noqa: E402
+import numpy as np  # noqa: E402
+from PIL import Image  # noqa: E402
+import stereo_calibration  # noqa: E402
 import stills  # noqa: E402
 
 log = logging.getLogger("hivesight")
@@ -34,6 +37,18 @@ EYE_W, EYE_H, FPS = 1280, 720, 30
 W, H = EYE_W * 2, EYE_H
 PROGRAM_CAPS = f"video/x-raw,format=I420,width={W},height={H},framerate={FPS}/1"
 TICK_MS = 33
+PROGRAM_360 = False     # a 360 session: the program is one equirectangular picture, not two eyes side by side
+
+
+def configure_program(w: int, h: int) -> None:
+    """Makes the program one mono 360 picture of w x h (an equirectangular frame is 2:1) instead of the two eyes
+    side by side. Call it before anything is built; the sources then fit what they play to it."""
+    global EYE_W, EYE_H, W, H, PROGRAM_CAPS, PROGRAM_360
+    # A 360 video fills the frame. Anything else (flat, or a stereo pair) is two 16:9 eyes side by side along its
+    # top, as big as they go, and the Vessel crops to them (layout "psbs")
+    EYE_W, W, H, PROGRAM_360 = w // 2, w, h, True
+    EYE_H = EYE_W * 9 // 16 // 2 * 2
+    PROGRAM_CAPS = f"video/x-raw,format=I420,width={W},height={H},framerate={FPS}/1"
 
 
 # ---------------------------------------------------------- transitions
@@ -109,13 +124,31 @@ def program_desc(encoder_chain: str, dscp: int, latency_ms: int = 60) -> str:
     )
 
 
-def arrange(layout: str, sw: int, sh: int) -> str:
+def arrange(layout: str, sw: int, sh: int, windows=None) -> str:
     """Pipeline text from a decoded I420 picture of sw x sh to one program
-    frame, ending in the appsink 'vsink' (the caller sets its sync)."""
-    left, right, stretch = stills.eye_regions(layout, sw, sh)
+    frame, ending in the appsink 'vsink' (the caller sets its sync).
+    [windows]: where each eye's picture is cut, as two (x, y, w, h), when it
+    isn't the layout's own: a stereo camera's correction
+    (stereo_calibration.py). They're whole pixels, in the eye's shape, and
+    used as they are."""
+    if PROGRAM_360 and layout.startswith("eq"):     # one picture for both eyes, whole: the phone looks into it
+        # (a stereo one plays as its left eye: the live frame has room for one)
+        x, y, w, h = {"eqtb": (0, 0, sw, sh // 2), "eqsbs": (0, 0, sw // 2, sh),
+                      "eq180tb": (0, 0, sw, sh // 2), "eq180sbs": (0, 0, sw // 2, sh)}.get(layout, (0, 0, sw, sh))
+        # a 180 picture takes the middle half of the frame (the front half of the sphere), black either side
+        fw = W // 2 if layout.startswith("eq180") else W
+        pad = f"videobox left=-{(W - fw) // 2} right=-{(W - fw) // 2} ! " if fw != W else ""
+        return (f"queue max-size-buffers=3 ! videocrop right={max(0, sw - x - w) // 2 * 2} bottom={max(0, sh - y - h) // 2 * 2} ! "
+                f"videoscale add-borders=true ! "
+                f"video/x-raw,width={fw},height={H},pixel-aspect-ratio=1/1 ! {pad}")
+    if windows:
+        left, right = windows
+        stretch = True
+    else:
+        left, right, stretch = stills.eye_regions(layout, sw, sh)
 
     def eye(r, n):
-        x, y, w, h = (v // 2 * 2 for v in r)
+        x, y, w, h = r if windows else (v // 2 * 2 for v in r)
         return (f"queue max-size-buffers=3 ! videocrop left={x} right={max(0, sw - x - w)} top={y} "
                 f"bottom={max(0, sh - y - h)} ! videoscale {'' if stretch else 'add-borders=true '}! "
                 f"video/x-raw,width={EYE_W},height={EYE_H},pixel-aspect-ratio=1/1 ! eyes.sink_{n}")
@@ -276,7 +309,11 @@ class CameraSource(_PipelineSource):
 
     def __init__(self, args, on_error):
         self.name = "test pattern" if args.test_pattern else args.device
-        if args.test_pattern:
+        if args.test_pattern and PROGRAM_360:
+            desc = (f"videotestsrc is-live=true pattern=ball ! video/x-raw,width={W},height={H},framerate={FPS}/1 ! "
+                    "textoverlay text=360 font-desc=\"Sans 72\" valignment=center ! timeoverlay font-desc=\"Sans 48\" ! "
+                    f"videoconvert ! {PROGRAM_CAPS} ! appsink name=vsink")
+        elif args.test_pattern:
             eyes = "".join(
                 f" videotestsrc is-live=true pattern=ball ! video/x-raw,width={EYE_W},height={EYE_H},"
                 f"framerate={FPS}/1 ! textoverlay text={label} font-desc=\"Sans 36\" valignment=top ! "
@@ -286,14 +323,31 @@ class CameraSource(_PipelineSource):
                     f"appsink name=vsink{eyes}")
         else:
             w, h, fps = args.width, args.height, args.fps
+            windows = self._calibrated_windows(args, w, h)
             if args.format == "mjpeg":
                 caps, dec = f"image/jpeg,width={w},height={h},framerate={fps}/1", "jpegdec ! "
             else:
                 caps, dec = f"video/x-raw,format=YUY2,width={w},height={h},framerate={fps}/1", ""
             desc = (f"v4l2src device={args.device} do-timestamp=true ! {caps} ! {dec}videoconvert ! "
                     f"video/x-raw,format=I420 ! videorate drop-only=true max-rate={FPS} ! "
-                    f"{arrange(args.layout, w, h)}appsink name=vsink")
+                    f"{arrange(args.layout, w, h, windows)}appsink name=vsink")
         self._build(desc, sync=False, on_error=on_error)
+
+    @staticmethod
+    def _calibrated_windows(args, w, h):
+        """The eyes' windows from this camera's calibration, if it has one for this mode."""
+        if args.layout != "sbs" or getattr(args, "no_camera_calibration", False):
+            return None
+        cal = stereo_calibration.load(args.device)
+        if cal is None:
+            return None
+        windows = stereo_calibration.windows(cal, w, h)
+        if windows is None:
+            log.info("camera calibration %s is for %dx%d, not used at %dx%d", cal["file"], *cal["frame"], w, h)
+        else:
+            log.info("camera calibration %s: left eye moved %+.1f, %+.1f, right %+.1f, %+.1f pixels",
+                     cal["file"], *cal["shift"]["left"], *cal["shift"]["right"])
+        return windows
 
     clip = None     # a ClipWriter while a recording is being made: what the camera shows is kept
 
@@ -496,19 +550,37 @@ class ImageSource(Source):
     def __init__(self, name: str, path: Path, layout: str, zoom: float, x: float, y: float, fit: str = "fit"):
         self.name = self.ident = name
         self.im = stills.load(path)
-        self.layout = layout
+        self.layout = self._resolve(layout)
         self.fit = fit
         self.zoom, self.x, self.y = zoom, x, y
         self.buf = None
         self._timer = None
         self._render()
 
+    def _resolve(self, layout: str) -> str:
+        """The layout "auto" comes to: in a 360 session a 2:1 picture is a 360 one and a square one a stereo pair of
+        them; otherwise the same in both eyes."""
+        if layout != "auto":
+            return layout
+        ratio = self.im.width / self.im.height
+        if PROGRAM_360:
+            return "eq" if 1.95 <= ratio <= 2.05 else ("eqtb" if 0.95 < ratio < 1.05 else "mono")
+        return "mono"
+
     def _render(self):
-        rgb = stills.render_program(self.im, self.layout, EYE_W, EYE_H, self.zoom, self.x, self.y, self.fit)
+        if PROGRAM_360 and self.layout.startswith("eq"):
+            # a 360 picture fills the frame (a stereo pair gives its left eye: the frame has room for one)
+            rgb = stills.render_eq(self.im, self.layout, W, H)
+        else:
+            rgb = stills.render_program(self.im, self.layout, EYE_W, EYE_H, self.zoom, self.x, self.y, self.fit)
+        if rgb.shape[0] < H:        # a 360 session's frame is taller than the eyes: black below them
+            rgb = np.vstack([rgb, np.zeros((H - rgb.shape[0], rgb.shape[1], 3), np.uint8)])
+        if rgb.shape[1] < W:
+            rgb = np.hstack([rgb, np.zeros((rgb.shape[0], W - rgb.shape[1], 3), np.uint8)])
         self.buf = Gst.Buffer.new_wrapped(stills.to_i420(rgb))
 
     def place(self, zoom: float, x: float, y: float, layout: str | None = None, fit: str | None = None):
-        layout, fit = layout or self.layout, fit or self.fit
+        layout, fit = self._resolve(layout) if layout else self.layout, fit or self.fit
         if (zoom, x, y, layout, fit) == (self.zoom, self.x, self.y, self.layout, self.fit):
             return
         self.zoom, self.x, self.y, self.layout, self.fit = zoom, x, y, layout, fit
@@ -607,7 +679,7 @@ class Switcher:
         return False
 
     # ---- a look at the program ----
-    PROGRAM_JPEG_STEP = 2               # every 2nd pixel: 1280x360, both eyes
+    PROGRAM_JPEG_STEP = 2               # every 2nd pixel: 1280x360, both eyes (a 360 program: every 4th)
     PROGRAM_JPEG_QUALITIES = (70, 55, 40)
 
     def program_jpeg(self, max_bytes: int, timeout_s: float = 0.4) -> bytes | None:
@@ -626,7 +698,7 @@ class Switcher:
             return None
         try:
             for q in self.PROGRAM_JPEG_QUALITIES:
-                jpeg = stills.i420_to_jpeg(info.data, W, H, step=self.PROGRAM_JPEG_STEP, quality=q)
+                jpeg = stills.i420_to_jpeg(info.data, W, H, step=self.PROGRAM_JPEG_STEP * (2 if PROGRAM_360 else 1), quality=q)
                 if len(jpeg) <= max_bytes:
                     break
             return jpeg
@@ -650,10 +722,26 @@ class Switcher:
                 "transition": None if t is None else {"to": t["src"].spec(), "phase": t["phase"],
                                                      "progress": round(t.get("p", 0.0), 2)}}
 
+    @staticmethod
+    def packing(src: "Source | None") -> str:
+        """How a source fills the program in a 360 session: eq (the whole frame) or psbs (eyes along the top)."""
+        return "eq" if PROGRAM_360 and str(getattr(src, "layout", "")).startswith("eq") else "psbs"
+
+    def shown(self) -> "Source | None":
+        """The source whose picture is on screen now, for telling the Vessels how it is packed: the new one once a
+        fade has gone through black."""
+        t = self.trans
+        if t is not None and t["phase"] == "ramp" and (t["p"] >= 0.5 or t["effect"] != "fade"):
+            return t["src"]
+        return self.on_air
+
     def take(self, src: Source, effect: str | None = None, secs: float | None = None):
         """Put [src] on air by [effect]. Nothing on air yet: a cut."""
         effect = effect if effect in EFFECTS else self.effect
         secs = self.secs if secs is None else max(0.0, float(secs))
+        cur_src = self.slots[self.program].source
+        if PROGRAM_360 and cur_src is not None and self.packing(cur_src) != self.packing(src):
+            effect, secs = "fade", max(secs, 0.6)      # the frame is packed another way: through black, never mixed
         if self.pv is not None and (src.kind == "camera" or self.pv.kind == src.kind == "camera"):
             self.preview(None)          # the camera's wanted for the program
         if self.trans is not None:
@@ -704,6 +792,9 @@ class Switcher:
         p = 1.0 if secs <= 0 else min(1.0, (now - t["t0"]) / secs)
         t["p"] = p
         TRANSITIONS[t["effect"]].apply(p, cur, free)
+        if PROGRAM_360 and p >= 0.5 and not t.get("flipped"):
+            t["flipped"] = True
+            self.on_change()                        # halfway through the fade: the Vessels are told the new packing
         if p >= 1.0:
             self._finish()
             return False

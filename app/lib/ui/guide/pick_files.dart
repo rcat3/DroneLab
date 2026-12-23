@@ -7,6 +7,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../comm/hivesight_guide.dart';
+import '../windows_file_dialog.dart';
 import 'guide_widgets.dart';
 
 const _exts = {
@@ -22,20 +23,19 @@ const _names = {'file': 'Videos', 'image': 'Pictures', 'music': 'Sound'};
 Future<List<String>> chooseFiles(HiveSightGuide g, String kind) async {
   final list = _exts[kind]!;
   final group = XTypeGroup(label: _names[kind], extensions: [...list, ...list.map((e) => e.toUpperCase())]);
-  final files = await openFiles(
-    acceptedTypeGroups: [
+  final paths = await openFilesSafe(
+    groups: [
       group,
       const XTypeGroup(label: 'Any file'),
     ],
   );
-  final paths = [for (final f in files) f.path];
   if (paths.isNotEmpty) g.choose(kind, paths);
   return paths;
 }
 
 /// The folder the sender lists [kind] from, picked.
 Future<void> chooseFolder(HiveSightGuide g, String kind) async {
-  final dir = await getDirectoryPath(confirmButtonText: 'Use this folder');
+  final dir = await directoryPathSafe(confirmButtonText: 'Use this folder');
   if (dir == null) return;
   await g.setOptions(kind == 'music' ? g.options.copyWith(musicDir: dir) : g.options.copyWith(mediaDir: dir));
 }

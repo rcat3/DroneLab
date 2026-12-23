@@ -26,7 +26,7 @@ Some things to try:
 No recording is ever written over: if the file's there already, the new one gets `-2`, `-3` and so on before the `.wav`.
 
 
-For recording the voice effect for videos, the DroneLab app's *Record* tab is the easier way: see [Record](../app/record.md).
+For recording the voice effect for videos, the DroneLab app's *Remote → Sound → Recording* is the easier way: see [Record](../app/record.md).
 
 ## Recording for video
 
@@ -66,11 +66,11 @@ The Voice Lab is off whenever the board starts, and WiFi is off while it's off. 
 
 ## Recording in the app
 
-The DroneLab app's *Record* tab records the voice effect straight to the phone, over Bluetooth, with no computer or WiFi, and a sync beep for lining it up with video: see [Record](../app/record.md).
+The DroneLab app's *Remote → Sound → Recording* records the voice effect straight to the phone, over Bluetooth, with no computer or WiFi, and a sync beep for lining it up with video: see [Record](../app/record.md).
 
 ## Recording over Bluetooth
 
-`tools/ble_record.py` does what the app's Record tab does on a computer, over Bluetooth, so the computer stays on its own network, with no hotspot to join:
+`tools/ble_record.py` does what the app's Remote → Sound → Recording does on a computer, over Bluetooth, so the computer stays on its own network, with no hotspot to join:
 
 ```
 python3 tools/ble_record.py --beep --take intro      # to intro.wav, with a sync beep

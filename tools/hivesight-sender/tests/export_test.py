@@ -123,6 +123,13 @@ def run(check):
         st3d = subprocess.run(["ffprobe", "-v", "error", "-show_streams", str(s_out)], capture_output=True, text=True).stdout
         check("export: a stereo file is marked side by side for YouTube and 3D players, and still plays through", "side by side" in st3d
               and ff("-i", str(s_out), "-f", "null", "-").returncode == 0, st3d[-300:])
+        eq_in, eq_out = d / "eq_in.mp4", d / "eq.mp4"
+        ff("-f", "lavfi", "-i", "testsrc=size=640x640:rate=10:duration=1", "-pix_fmt", "yuv420p", str(eq_in))
+        import stereo3d
+        stereo3d.tag_stereo(eq_in, "tb", equirect=True)
+        meta = subprocess.run(["ffprobe", "-v", "error", "-show_streams", str(eq_in)], capture_output=True, text=True).stdout
+        check("a 360 file is marked equirectangular and top-bottom, and still plays through",
+              "equirectangular" in meta and "top and bottom" in meta and ff("-i", str(eq_in), "-f", "null", "-").returncode == 0, meta[-400:])
         h_out = d / "h.mp4"
         export.export(rec3, h_out, size=(320, 180), fps=10, jobs=1, eye="both", layout="htb")
         hi = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "json", str(h_out)],
@@ -130,3 +137,30 @@ def run(check):
         check("export: a squeezed top-bottom file is the size of one eye, and marked top-bottom",
               (hi["width"], hi["height"]) == (320, 180) and "top and bottom" in subprocess.run(["ffprobe", "-v", "error", "-show_streams", str(h_out)],
                                                                                                capture_output=True, text=True).stdout, hi)
+
+        # ---- a 360 export: the sphere is the frame, words sit in front
+        eqv = d / "eqv.mp4"
+        ff("-f", "lavfi", "-i", "testsrc2=size=960x480:rate=10:duration=2", "-pix_fmt", "yuv420p", str(eqv))
+        tl4 = {"events": [{"t": 0.0, "type": "picture", "source": {"kind": "file", "file": "media/eqv.mp4", "layout": "eq", "from_s": 0.0},
+                           "transition": {"effect": "cut", "s": 0}}, dict(words, text="HELLO", size=0.3), {"t": 1.0, "type": "end"}]}
+        rec4 = d / "q.hivesight"
+        recording.build(rec4, title="q", author=key, author_name="q", timeline=tl4, media={"media/eqv.mp4": eqv})
+        q_out = d / "q.mp4"
+        export.export(rec4, q_out, size=(480, 240), fps=10, jobs=1, projection="equirect")
+        qi = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "json", str(q_out)],
+                                       capture_output=True, text=True).stdout)["streams"][0]
+        meta = subprocess.run(["ffprobe", "-v", "error", "-show_streams", str(q_out)], capture_output=True, text=True).stdout
+        check("360 export: a 2:1 file marked equirectangular", (qi["width"], qi["height"]) == (480, 240) and "equirectangular" in meta, (qi, meta[-200:]))
+        q = frame_of(q_out, 0.5).reshape(240, 480, 3)
+        ref = frame_of(eqv, 0.5).reshape(480, 960, 3)
+        refs = np.asarray(Image.fromarray(ref.astype(np.uint8)).resize((480, 240), Image.Resampling.LANCZOS), float)
+        away = np.abs(q[:, :120] - refs[:, :120]).mean()        # the far left of the sphere: nothing in front of it
+        front = np.abs(q[100:140, 200:280] - refs[100:140, 200:280]).mean()
+        check("360 export: the picture fills the frame as it is, and words sit in front of it, over the middle", away < 12 and front > away + 3, (away, front))
+        st = d / "st.hivesight"
+        recording.build(st, title="st", author=key, author_name="s", timeline=tl4, media={"media/eqv.mp4": eqv})
+        sb = d / "sb.mp4"
+        export.export(st, sb, size=(480, 240), fps=10, jobs=1, projection="equirect", eye="both", layout="tb", end=0.5)
+        si = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "json", str(sb)],
+                                       capture_output=True, text=True).stdout)["streams"][0]
+        check("360 export: both eyes top-bottom is two whole pictures, one above the other", (si["width"], si["height"]) == (480, 480), si)

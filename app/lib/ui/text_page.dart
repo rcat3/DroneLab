@@ -631,6 +631,37 @@ class _Entry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (e.kind == ConversationEntry.photo) return _photoBubble(context);
+    if (e.kind == ConversationEntry.control) {
+      // A HiveMind Control session started or ended: the log has every command
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          const Icon(Icons.tune, size: 14, color: Kc.muted),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('${e.mine ? 'You' : from} ${e.body}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Kc.muted, fontSize: 13, fontStyle: FontStyle.italic)),
+              InkWell(
+                key: const ValueKey('control-log-link'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => CommandLogPage(comm: comm))),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Text('Every command is in the command log ›',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          color: Kc.pink, fontSize: 13, decoration: TextDecoration.underline, decorationColor: Kc.pink)),
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(width: 6),
+          Text(time, style: const TextStyle(color: Kc.dim, fontSize: 11)),
+        ]),
+      );
+    }
     if (e.kind != ConversationEntry.text) {
       // A command: what it did, in the middle
       final what = '${e.mine ? 'You' : from} ${e.body}';
@@ -642,6 +673,7 @@ class _Entry extends StatelessWidget {
               switch (e.kind) {
                 ConversationEntry.display => Icons.monitor,
                 ConversationEntry.sound => Icons.volume_up_outlined,
+                ConversationEntry.estim => Icons.bolt,
                 _ => Icons.vibration,
               },
               size: 14,

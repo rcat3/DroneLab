@@ -48,11 +48,15 @@ abstract final class Kc {
       outline: line,
       outlineVariant: line,
     );
+    final focusRing = WidgetStateProperty.resolveWith<BorderSide?>(
+        (s) => s.contains(WidgetState.focused) ? const BorderSide(color: text, width: 3) : null);
     final stadium = WidgetStatePropertyAll<OutlinedBorder>(const StadiumBorder());
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: bg,
+      // What a controller or keyboard has selected: easy to see
+      focusColor: pink.withValues(alpha: 0.4),
       canvasColor: bg,
       dividerColor: line,
       dividerTheme: const DividerThemeData(color: line, space: 1, thickness: 1),
@@ -94,6 +98,7 @@ abstract final class Kc {
           foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? dim : bg),
           textStyle: const WidgetStatePropertyAll(TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
           minimumSize: const WidgetStatePropertyAll(Size(64, 44)),
+          side: focusRing,
           shape: stadium,
         ),
       ),
@@ -101,7 +106,8 @@ abstract final class Kc {
         style: ButtonStyle(
           foregroundColor: const WidgetStatePropertyAll(text),
           backgroundColor: const WidgetStatePropertyAll(panel),
-          side: const WidgetStatePropertyAll(BorderSide(color: line)),
+          side: WidgetStateProperty.resolveWith((s) =>
+              s.contains(WidgetState.focused) ? const BorderSide(color: text, width: 3) : const BorderSide(color: line)),
           minimumSize: const WidgetStatePropertyAll(Size(64, 40)),
           shape: stadium,
         ),

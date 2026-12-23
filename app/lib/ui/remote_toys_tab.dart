@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../comm/capabilities.dart';
 import '../comm/comm_controller.dart';
 import '../comm/remote_model.dart';
+import 'control_page.dart';
 import 'remote_widgets.dart';
+import 'estim_stop_overlay.dart';
+import 'people.dart' show appTab, tabRemote;
 import 'theme.dart';
 import 'toys_setup_page.dart';
 import 'widgets.dart';
@@ -12,7 +16,10 @@ import 'widgets.dart';
 class RemoteToysTab extends StatefulWidget {
   final RemoteModel model;
   final CommController comm;
-  const RemoteToysTab({super.key, required this.model, required this.comm});
+  /// The tabs it's one of, and its place: its STOP only counts while it's the tab showing.
+  final TabController? tabs;
+  final int index;
+  const RemoteToysTab({super.key, required this.model, required this.comm, this.tabs, this.index = 0});
 
   @override
   State<RemoteToysTab> createState() => _RemoteToysTabState();
@@ -56,11 +63,23 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
     final modes = (m.info['modes'] as List? ?? const []);
     final react = s['react'] as int? ?? 0;
     final devices = _devices;
-    return Column(children: [
+    return ListenableBuilder(
+        listenable: widget.comm,
+        builder: (context, _) => Column(children: [
+      if (widget.comm.inVesselView)
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Text('In a HiveSight session: the Guide runs your toys, STOP still stops them',
+              style: TextStyle(color: Kc.muted, fontSize: 13)),
+        ),
       Expanded(
-        child: ListView(
+        child: IgnorePointer(
+          ignoring: widget.comm.inVesselView,
+          child: Opacity(
+            opacity: widget.comm.inVesselView ? 0.45 : 1,
+            child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          children: [
+          children: collapsibleSections('toys', [
             const SectionHeader('Channels'),
             if (controls.isEmpty)
               const Panel(children: [PanelRow(title: 'Nothing connected yet', subtitle: 'Search for toys below')])
@@ -115,6 +134,30 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
                   child: Text('${s['status']}', style: const TextStyle(color: Kc.muted)),
                 ),
             ],
+            // The phone's own box, whatever the unit has (it's the phone's, not the unit's)
+            if (widget.comm.phoneEstim != null) ...[
+              const SectionHeader('E-stim'),
+              ListenableBuilder(
+                listenable: widget.comm.phoneEstim!,
+                builder: (context, _) {
+                  final e = widget.comm.phoneEstim!;
+                  return Panel(children: [
+                    PanelRow(
+                      leading: Icon(Icons.bolt, color: e.ready ? Kc.pink : Kc.muted),
+                      title: 'Coyote 3, run by this phone',
+                      subtitle: e.ready ? 'Ready' : 'Connect the box and set your limits in Setup → E-stim',
+                      trailing: [
+                        TextButton(
+                          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => ToysPage(comm: widget.comm, kind: Capabilities.estim))),
+                          child: const Text('Control'),
+                        ),
+                      ],
+                    ),
+                  ]);
+                },
+              ),
+            ],
             SectionHeader('Toys',
                 trailing: TextButton(
                   onPressed: () => Navigator.of(context)
@@ -133,30 +176,56 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
               icon: Icon(s['scan'] == 1 ? Icons.stop : Icons.search),
               label: Text(s['scan'] == 1 ? 'Searching… tap to stop' : 'Search'),
             ),
-          ],
+          ]),
+            ),
+          ),
         ),
       ),
-      // Docked, so it's always there, and reacts the moment it's touched
-      SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: SizedBox(
-            width: double.infinity,
-            height: 56,
-            child: Listener(
-              onPointerDown: (_) => m.stop(),
-              child: Container(
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: Kc.red, borderRadius: BorderRadius.circular(28)),
-                child: const Text('STOP',
-                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white)),
+      // Docked, so it's always there, and reacts the moment it's touched. It stops the unit's toys and this phone's
+      // (the box too); after that it's "tap to allow", as commands are held off until then. It's the screen's STOP,
+      // so the floating one stays away.
+      AnimatedBuilder(
+        animation: Listenable.merge([appTab, if (widget.tabs != null) widget.tabs!]),
+        builder: (context, _) =>
+        HasStopButton(
+          // Built all the time, but only the screen's STOP while the Remote tab, and this tab of it, is showing
+        active: appTab.value == tabRemote && (widget.tabs == null || widget.tabs!.index == widget.index),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: ListenableBuilder(
+                listenable: widget.comm,
+                builder: (context, _) {
+                  final locked = widget.comm.stopLocked;
+                  return SizedBox(
+                    width: double.infinity,
+                    height: 56,
+                    child: Listener(
+                      onPointerDown: (_) {
+                        if (locked) return;
+                        m.stop();
+                        widget.comm.stopEverything();
+                      },
+                      child: GestureDetector(
+                        onTap: locked ? widget.comm.allowCommands : null,
+                        child: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(color: locked ? Kc.warn : Kc.red, borderRadius: BorderRadius.circular(28)),
+                          child: Text(locked ? 'TAP TO ALLOW' : 'STOP',
+                              style: TextStyle(
+                                  fontSize: 22, fontWeight: FontWeight.w800, color: locked ? Colors.black : Colors.white)),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ),
         ),
       ),
-    ]);
+    ]));
   }
 
   Widget _control(Map<String, dynamic> c) {

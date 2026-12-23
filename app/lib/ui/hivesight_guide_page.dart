@@ -28,6 +28,8 @@ class HiveSightGuidePage extends StatefulWidget {
 class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
   late final HiveSightGuide g = HiveSightGuide.of(widget.comm);
   StreamSubscription<String>? _notices;
+  StreamSubscription<String>? _offer360;
+  StreamSubscription<String>? _presence;
   final _focus = FocusNode();
   bool _ptt = false; // push-to-talk mode: the mic's live only while held
 
@@ -45,6 +47,38 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     super.initState();
     _notices = g.notices.stream.listen((t) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
+    });
+    _offer360 = g.offer360.stream.listen((file) async {
+      if (!mounted) return;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('A 360° picture or video'),
+          content: Text(
+            '$file looks like a 360° picture or video. A 360° session lets the Vessels look round it by turning their '
+            'heads; flat and 3D ones still play in it. The sender restarts, and your Vessels reconnect by themselves in '
+            'a few seconds. Pick it again afterwards.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Play it flat')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Start a 360° session')),
+          ],
+        ),
+      );
+      if (go == true) await g.setOptions(g.options.copyWith(program360: true));
+    });
+    _presence = g.presence.stream.listen((t) {
+      if (!mounted) return;
+      // Brief and out of the way: a small floating note at the bottom left
+      final m = ScaffoldMessenger.of(context);
+      m.removeCurrentSnackBar();
+      m.showSnackBar(SnackBar(
+        content: Text(t),
+        duration: const Duration(milliseconds: 2500),
+        behavior: SnackBarBehavior.floating,
+        width: 280,
+        dismissDirection: DismissDirection.none,
+      ));
     });
     g.addListener(_offerPrep);
     g.addListener(_offerSave);
@@ -68,6 +102,8 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
     g.removeListener(_offerPrep);
     g.removeListener(_offerSave);
     _notices?.cancel();
+    _offer360?.cancel();
+    _presence?.cancel();
     _focus.dispose();
     final was = _windowBefore;
     if (was != null) DesktopWindow.resize(was);
@@ -169,7 +205,7 @@ class _HiveSightGuidePageState extends State<HiveSightGuidePage> {
               child: GuideTopBar(
                 g,
                 ptt: _ptt,
-                compact: MediaQuery.sizeOf(context).width < 1100,
+                compact: MediaQuery.sizeOf(context).width < 1400,
                 onTalk: _talk,
                 onPttMode: (on) {
                   setState(() => _ptt = on);

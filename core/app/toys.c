@@ -14,6 +14,14 @@
 
 #define STOP_SETTLE_MS      200     // time for the stop to go out before disconnecting
 
+/* Toys the wearer has connected come back by themselves when they're turned
+ * on, as with their makers' apps: a short scan now and then, while one's
+ * missing. Disconnecting one by hand forgets it. */
+#define REMEMBER_MAX        8
+#define REMEMBER_STORE      "toys_auto"
+#define AUTO_SCAN_MS        3000    // each look, and how often one's made:
+#define AUTO_EVERY_MS       15000   // about a fifth of the time
+
 static const toy_driver_t *const drivers[] = {
     &toy_lovense,
     &toy_wevibe,
@@ -57,6 +65,16 @@ static bool scanning;
 static uint32_t now;                // the time of the last poll
 static uint32_t last_poll;
 
+static uint8_t remembered[REMEMBER_MAX][6];
+static int remembered_count;
+static bool auto_enabled = true;    // whether they come back by themselves
+#define AUTO_HOLD_MS        600000  // how long the unit leaves handed-over toys alone
+static bool auto_held;              // they've been handed to the phone, not to be taken back by itself yet
+static uint32_t auto_hold_until;
+static bool auto_scanning;          // a look for remembered toys is going
+static uint32_t auto_until;         // when it ends
+static uint32_t auto_next;          // when the next one may start
+
 const char *toys_output_name(toy_output_kind_t kind)
 {
     switch (kind)
@@ -70,6 +88,58 @@ const char *toys_output_name(toy_output_kind_t kind)
 
 /* ----- The mapping and the screen's controls ----- */
 
+/* ----- Remembered toys ----- */
+
+static void remember_save(void)
+{
+    // How many, their addresses, then whether they come back by themselves
+    uint8_t block[1 + REMEMBER_MAX * 6 + 1];
+    block[0] = (uint8_t)remembered_count;
+    memcpy(block + 1, remembered, (size_t)remembered_count * 6);
+    block[1 + remembered_count * 6] = auto_enabled ? 1 : 0;
+    rcat_hal_store_write(REMEMBER_STORE, block, 2 + (size_t)remembered_count * 6);
+}
+
+static int remember_find(const uint8_t addr[6])
+{
+    for (int i = 0; i < remembered_count; i++)
+    {
+        if (memcmp(remembered[i], addr, 6) == 0)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void remember(const uint8_t addr[6])
+{
+    if (remember_find(addr) >= 0)
+    {
+        return;
+    }
+    if (remembered_count == REMEMBER_MAX)
+    {
+        // The oldest goes
+        memmove(remembered[0], remembered[1], (size_t)(REMEMBER_MAX - 1) * 6);
+        remembered_count--;
+    }
+    memcpy(remembered[remembered_count++], addr, 6);
+    remember_save();
+}
+
+static void forget(const uint8_t addr[6])
+{
+    int i = remember_find(addr);
+    if (i < 0)
+    {
+        return;
+    }
+    memmove(remembered[i], remembered[i + 1], (size_t)(remembered_count - i - 1) * 6);
+    remembered_count--;
+    remember_save();
+}
+
 void toys_init(void)
 {
     for (int c = 0; c < TOYS_CHANNELS; c++)
@@ -77,6 +147,29 @@ void toys_init(void)
         channels[c].pub.pattern = -1;
         channels[c].pub.speed = 100;
     }
+    uint8_t block[1 + REMEMBER_MAX * 6 + 1];
+    size_t n = rcat_hal_store_read(REMEMBER_STORE, block, sizeof(block));
+    if (n >= 1 && block[0] <= REMEMBER_MAX && n == 2 + (size_t)block[0] * 6)
+    {
+        remembered_count = block[0];
+        memcpy(remembered, block + 1, (size_t)remembered_count * 6);
+        auto_enabled = block[1 + remembered_count * 6] != 0;
+    }
+}
+
+void toys_set_auto(bool on)
+{
+    auto_held = false;      // the app's been in touch again
+    if (on != auto_enabled)
+    {
+        auto_enabled = on;
+        remember_save();
+    }
+}
+
+bool toys_auto(void)
+{
+    return auto_enabled;
 }
 
 static const toys_map_t *find_map(const uint8_t addr[6])
@@ -548,14 +641,14 @@ static const toy_driver_t *driver_for(const char *name)
     return NULL;
 }
 
-static void add_found(void)
+static void add_found(bool only_remembered)
 {
     rcat_hal_ble_device_t found[16];
     size_t count = rcat_hal_ble_scan_results(found, sizeof(found) / sizeof(found[0]));
     for (size_t i = 0; i < count; i++)
     {
         const toy_driver_t *driver = driver_for(found[i].name);
-        if (driver == NULL)
+        if (driver == NULL || (only_remembered && remember_find(found[i].addr) < 0))
         {
             continue;
         }
@@ -593,6 +686,7 @@ static void add_found(void)
 
 bool toys_scan_start(void)
 {
+    auto_held = false;
     if (!rcat_hal_ble_scan_start())
     {
         return false;
@@ -632,6 +726,155 @@ static toy_link_t link_of(slot_t *s)
     return (toy_link_t){ .toy = &s->pub, .link = s->link, .now = now, .state = s->state.bytes };
 }
 
+/* Start connecting to a toy that isn't. False if it can't now: too many
+ * connected, or one is still connecting. */
+static bool start_connect(slot_t *s)
+{
+    if (linked_count() >= TOYS_MAX_CONNECTED)
+    {
+        return false;
+    }
+    s->link = rcat_hal_ble_connect(&s->ble, s->driver->service, s->driver->characteristic);
+    if (s->link < 0)
+    {
+        return false;
+    }
+    s->pub.state = TOY_CONNECTING;
+    s->pub.battery = -1;
+    s->pub.output_count = 0;
+    s->pub.model = s->pub.name;
+    s->identified = false;
+    s->stop_ms = 0;
+    memset(&s->state, 0, sizeof(s->state));
+    return true;
+}
+
+/* ----- Coming back by themselves ----- */
+
+/* Whether a remembered toy isn't connected or on its way. */
+static bool remembered_missing(void)
+{
+    for (int i = 0; i < remembered_count; i++)
+    {
+        bool linked = false;
+        for (size_t j = 0; j < TOYS_MAX_DEVICES; j++)
+        {
+            const slot_t *s = &slots[j];
+            if (s->used && memcmp(s->pub.addr, remembered[i], 6) == 0
+                && (s->pub.state == TOY_CONNECTING || s->pub.state == TOY_CONNECTED))
+            {
+                linked = true;
+            }
+        }
+        if (!linked)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Connect to remembered toys the scan has just seen. */
+static void auto_connect(void)
+{
+    rcat_hal_ble_device_t seen[16];
+    size_t count = rcat_hal_ble_scan_results(seen, sizeof(seen) / sizeof(seen[0]));
+    for (size_t i = 0; i < count; i++)
+    {
+        if (remember_find(seen[i].addr) < 0)
+        {
+            continue;
+        }
+        for (size_t j = 0; j < TOYS_MAX_DEVICES; j++)
+        {
+            slot_t *s = &slots[j];
+            if (s->used && memcmp(s->pub.addr, seen[i].addr, 6) == 0
+                && (s->pub.state == TOY_FOUND || s->pub.state == TOY_FAILED || s->pub.state == TOY_LOST))
+            {
+                s->ble = seen[i];       // as it's advertising now
+                start_connect(s);
+            }
+        }
+    }
+}
+
+static void auto_poll(void)
+{
+    if (auto_held && now - auto_hold_until < 0x80000000u)
+    {
+        auto_held = false;
+    }
+    if (!auto_enabled || auto_held)
+    {
+        if (auto_scanning)
+        {
+            rcat_hal_ble_scan_stop();
+            auto_scanning = false;
+        }
+        return;
+    }
+    if (scanning)
+    {
+        // The wearer's looking: remembered toys it finds connect too
+        auto_scanning = false;
+        if (remembered_count > 0)
+        {
+            auto_connect();
+        }
+        return;
+    }
+    if (auto_scanning)
+    {
+        add_found(true);
+        auto_connect();
+        if (now - auto_until < 0x80000000u)     // its time's up
+        {
+            rcat_hal_ble_scan_stop();
+            auto_scanning = false;
+        }
+        return;
+    }
+    if (remembered_count > 0 && now - auto_next < 0x80000000u && remembered_missing())
+    {
+        auto_next = now + AUTO_EVERY_MS;
+        if (rcat_hal_ble_scan_start())
+        {
+            auto_scanning = true;
+            auto_until = now + AUTO_SCAN_MS;
+        }
+    }
+}
+
+void toys_release_all(void)
+{
+    for (size_t i = 0; i < TOYS_MAX_DEVICES; i++)
+    {
+        slot_t *s = &slots[i];
+        if (!s->used)
+        {
+            continue;
+        }
+        if (s->pub.state == TOY_CONNECTING)
+        {
+            rcat_hal_ble_disconnect(s->link);
+            s->link = -1;
+            s->pub.state = TOY_FOUND;
+        }
+        else if (s->pub.state == TOY_CONNECTED && s->stop_ms == 0)
+        {
+            toy_link_t t = link_of(s);
+            s->driver->stop(&t);
+            for (uint8_t o = 0; o < s->pub.output_count; o++)
+            {
+                s->pub.outputs[o].level = 0;
+            }
+            s->stop_ms = now | 1;   // toys_poll() disconnects once the stop has gone out
+        }
+    }
+    auto_held = true;
+    auto_hold_until = now + AUTO_HOLD_MS;
+}
+
 bool toys_toggle(size_t slot)
 {
     if (slot >= TOYS_MAX_DEVICES || !slots[slot].used)
@@ -642,12 +885,14 @@ bool toys_toggle(size_t slot)
     switch (s->pub.state)
     {
     case TOY_CONNECTING:
+        forget(s->pub.addr);
         rcat_hal_ble_disconnect(s->link);
         s->link = -1;
         s->pub.state = TOY_FOUND;
         return true;
 
     case TOY_CONNECTED:
+        forget(s->pub.addr);
         if (s->stop_ms == 0)
         {
             toy_link_t t = link_of(s);
@@ -661,22 +906,12 @@ bool toys_toggle(size_t slot)
         return true;
 
     default:
-        if (linked_count() >= TOYS_MAX_CONNECTED)
+        auto_held = false;
+        if (!start_connect(s))
         {
             return false;
         }
-        s->link = rcat_hal_ble_connect(&s->ble, s->driver->service, s->driver->characteristic);
-        if (s->link < 0)
-        {
-            return false;
-        }
-        s->pub.state = TOY_CONNECTING;
-        s->pub.battery = -1;
-        s->pub.output_count = 0;
-        s->pub.model = s->pub.name;
-        s->identified = false;
-        s->stop_ms = 0;
-        memset(&s->state, 0, sizeof(s->state));
+        remember(s->pub.addr);
         return true;
     }
 }
@@ -728,6 +963,7 @@ static void poll_toy(slot_t *s)
         }
         if (s->stop_ms != 0)
         {
+            s->driver->poll(&t);    // sends its zeros again, if one was refused
             if (now - s->stop_ms >= STOP_SETTLE_MS)
             {
                 rcat_hal_ble_disconnect(s->link);
@@ -753,8 +989,9 @@ void toys_poll(uint32_t now_ms)
     now = now_ms;
     if (scanning)
     {
-        add_found();
+        add_found(false);
     }
+    auto_poll();
     run_channels(now - last_poll);
     for (size_t i = 0; i < TOYS_MAX_DEVICES; i++)
     {

@@ -644,12 +644,24 @@ def main():
     recorder_test.run(check)
     import trim_test
     trim_test.run(check)
+    import defaults_test
+    defaults_test.run(check)
+    try:
+        import composite_test
+    except ImportError:          # torch is not installed everywhere
+        pass
+    else:
+        composite_test.run(check)
     import api_test
     api_test.run(check)
     import mcp_test
     mcp_test.run(check)
     import author_test
     author_test.run(check)
+    import story_test
+    story_test.run(check)
+    import story_author_test
+    story_author_test.run(check)
     import preview_test
     preview_test.run(check)
     import export_test
@@ -658,6 +670,8 @@ def main():
     assets_test.run(check)
     import jobs_test
     jobs_test.run(check)
+    import stereo_calibration_test
+    stereo_calibration_test.run(check)
     if "--no-switcher" not in sys.argv:
         import switcher_test
         switcher_test.run(check)

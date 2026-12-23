@@ -207,7 +207,7 @@ class _ToysSetupPageState extends State<ToysSetupPage> {
           title: t.model,
           subtitle: switch (t.state) {
             'connected' => '${t.name == t.model ? 'Connected' : '${t.name} · Connected'}'
-                '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''}',
+                '${t.battery >= 0 ? ' · Battery ${t.battery}%' : ''} · Controlled through the display unit',
             'connecting' => 'Connecting…',
             'lost' => 'Lost: reconnecting',
             'failed' => "Couldn't connect",
@@ -215,7 +215,13 @@ class _ToysSetupPageState extends State<ToysSetupPage> {
           },
           trailing: [
             TextButton(
-              onPressed: _up ? () => _post('connect', {'d': t.slot}) : null,
+              onPressed: _up
+                  ? () {
+                      // Disconnected by hand: the phone doesn't take it over either
+                      if (t.connected && t.addr.length == 12) widget.comm.phoneToys.forgetFromUnit(t.addr.toLowerCase());
+                      _post('connect', {'d': t.slot});
+                    }
+                  : null,
               child: Text(t.connected || t.state == 'connecting' ? 'Disconnect' : 'Connect'),
             ),
           ],
@@ -351,6 +357,21 @@ class _ToysSetupPageState extends State<ToysSetupPage> {
                   onPressed: () => _post('scan', {'on': _scanning ? 0 : 1}),
                 ),
               ),
+              const SizedBox(height: 8),
+              Panel(children: [
+                Explained(
+          help: 'Toys you have connected come back by themselves when you turn them on, as with their '
+              "maker's app: while one's missing, your unit looks for it for a few seconds every 15 seconds or so. "
+              'Turn this off to save battery; you can still connect them by hand. Disconnecting a toy by hand '
+              'makes it forget it either way.',
+          builder: (context, info) => PanelRow(
+            leading: const Icon(Icons.autorenew, color: Kc.muted),
+            title: 'Reconnect toys automatically',
+            subtitle: 'When you turn a connected toy back on',
+            trailing: [info, Switch(value: widget.comm.autoReconnectToys, onChanged: widget.comm.setAutoReconnectToys)],
+          ),
+        ),
+              ]),
               Text(
                   _mapped == 0
                       ? "No connected toy follows a channel: others can't control your toys."

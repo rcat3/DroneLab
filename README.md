@@ -16,7 +16,7 @@ DroneLab makes the drone experience real, as far as it can be, and gives you new
 | <img src="docs/images/icons/hivesight.svg" width="72" alt="HiveSight icon"><br>**[HiveSight](docs/hivesight/README.md)**<br>*Be guided* | Put a phone in a "Cardboard style" VR headset and let someone, or something, take you somewhere: a friend or partner running a live session, a recording made by someone else, or a computer or an AI as your Guide.  Make experiences for others, play theirs, or have one made just for you. |
 | <img src="docs/images/icons/display-unit.svg" width="72" alt="The display unit icon"><br>**[The display unit](#the-display-unit)**<br>*Wear it* | A glowing round touch screen that screws into the voice port on a compatible MSA Millenium¹ gas mask: it shows your designation, images and animations, lights up as you speak, and in the speaker model gives you a new voice.  It's the hive's face and voice on the outside of the mask, and an accessory to both HiveMind and HiveSight. |
 
-All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android phone or a Linux computer.  The display unit is the part you build.
+All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android phone, or a Linux or Windows computer.  The display unit is the part you build.
 
 **Who it's for:** latex and rubber drones that require an upgrade to the latest hive networking protocols and speech coding units... and anyone else who wants to feel connected, guided or looked after: partners, friends, cosplayers, costume and prop makers, and anyone with a compatible mask who needs some tech bling.
 
@@ -50,7 +50,7 @@ All of it runs from the **[DroneLab app](docs/app/README.md)**: on an Android ph
 
 The Guide can be:
 
-- **A person**, running a live session from a Linux computer, with a camera, videos, a microphone and a panel of controls: a partner in the same room, or a friend in the next room on the same network.
+- **A person**, running a live session from a Linux or Windows computer, with a camera, videos, a microphone and a panel of controls: a partner in the same room, or a friend in the next room on the same network.
 - **A recording**: a session someone made, which plays by itself on the Vessel's phone with no Guide and no network.  Record a session as you run it, edit it on a timeline, and share it with a QR code.  The recording is downloaded for offline playback.  Make experiences for other people, or sample theirs.
 - **A script or an AI**, which can run a session live, or build a whole recording from an idea.
 
@@ -99,9 +99,18 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td width="190" align="center"><a href="docs/features/toys.md"><img src="docs/images/screens/lovense_control.png" width="170" alt="The Toys Control page"></a></td>
 <td>
 <h3>HiveMind Control for Toys</h3>
-<p>Take orders from the hive.  With your consent, other drones can run your toys from their phones, wherever they are: one drone, a channel of them, or the whole hive at once.  You choose who has such control.  DroneLab's consent model means someone new must always get your permission first.</p>
-<p>Lovense toys are supported and tested.  We-Vibe, Magic Motion and Kiiroo toys should work too, but they're untested, so please <a href="docs/features/toys.md#does-yours-work">tell us whether yours does</a>.  Up to three run at once, straight from the unit over Bluetooth, with no manufacturer's app.  The <a href="docs/features/toys.md#supported-toys">full list, and the exceptions</a>, are on the toys page.  Support for additional toys of all kinds is in the works.  Toys run by channel, so every drone's toys can be different and still obey the same orders: levels, patterns (including your own), and reactions to your voice, movement or stillness.</p>
+<p>Take orders from the hive.  With your consent, other drones can run your toys from their phones, wherever they are: one drone, or a group of them.  You choose who has such control, and whether several people share it or take turns.  DroneLab's consent model puts you in control of how you want to be controlled.</p>
+<p>Lovense toys are supported and tested.  Magic Motion has been tried with the Candy, and We-Vibe and Kiiroo toys should work too, but they're untested, so please <a href="docs/features/toys.md#does-yours-work">tell us whether yours does</a>.  Up to three run at once, straight from the unit over Bluetooth, with no manufacturer's app.  The <a href="docs/features/toys.md#supported-toys">full list, and the exceptions</a>, are on the toys page.  Support for additional toys of all kinds is in the works.  Toys run by channel, so every drone's toys can be different and still obey the same orders: levels, patterns (including your own), and reactions to your voice, movement or stillness.</p>
 <p><a href="docs/features/toys.md">HiveMind Control for Toys →</a></p>
+</td>
+</tr>
+<tr>
+<td width="190" align="center"><a href="docs/features/e-stim.md"><img src="docs/images/app/estim_find_limits.png" width="170" alt="Finding your limits: a step button, I FEEL IT and THIS IS MY LIMIT for each channel"></a></td>
+<td>
+<h3>HiveMind Control for E-stim</h3>
+<p>Surrender the controls of your compatible E-stim box to the hive (if you like).  Set your limits with an easy calibration procedure.  You pick your minimum and maximum intensity.  All commands are then scaled to your calibrated range, so nothing exceeds your limits.  You choose who has this control, with the capability turned off by default.  Multiple options (including physical buttons) for "emergency stop".  Currently supports the DG-LAB Coyote 3, with plans to support the MK-312BT in the future.</p>
+<p>E-stim can hurt you if it's used carelessly, and some people must not use it at all.  Read all <a href="docs/app/e-stim-safety.md">safety notes</a> and understand the risks before using this feature.</p>
+<p><a href="docs/features/e-stim.md">HiveMind Control for E-stim →</a></p>
 </td>
 </tr>
 <tr>
@@ -124,7 +133,7 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 
 #### Also on board
 
-- **Remote operation:** the app runs the whole display unit from a phone over Bluetooth, so you don't need to see the screen to operate the unit.  While only Android and Linux are supported today, devices without the app (including iPhones) can access some functions through the display unit's own WiFi hotspot, in a web browser.  [The app's Remote](docs/app/remote.md) · [Hotspot remote](docs/features/phone-remote.md)
+- **Remote operation:** the app runs the whole display unit from a phone over Bluetooth, so you don't need to see the screen to operate the unit.  While only Android, Linux and Windows are supported today, devices without the app (including iPhones) can access some functions through the display unit's own WiFi hotspot, in a web browser.  [The app's Remote](docs/app/remote.md) · [Hotspot remote](docs/features/phone-remote.md)
 
 <p align="center">
 <a href="docs/app/remote.md"><img src="docs/images/app_remote.png" width="270" alt="The DroneLab app's Remote tab, with the unit's sound and voice effect controls"></a>
@@ -163,7 +172,7 @@ Each unit is built around one off-the-shelf board, the [Waveshare ESP32-S3-Touch
 | Storage | Micro SD card for images and sounds |
 | Battery | 2000 mAh (speaker model, about 13.5 h) or 700-850 mAh (low-profile, about 4.5-5.5 h), charged over USB-C |
 | Fits | The voice port of compatible gas masks: made to fit the MSA Millennium's¹ |
-| Apps | Android phone app, and a Linux computer app (iPhone users can run the unit with the WiFi hotspot remote) |
+| Apps | Android phone app, and a Linux and Windows computer app (iPhone users can run the unit with the WiFi hotspot remote) |
 
 ## Get started
 
@@ -229,4 +238,4 @@ KatCorp is fictional and is not a real company.  DroneLab is a hobby project by 
 
 ¹ MSA and Millennium are trademarks of MSA Safety Incorporated.  DroneLab is an independent project.  It isn't made, licensed, approved, sponsored or endorsed by MSA, and its housings aren't MSA products, parts or accessories.  The name is used only to say which mask's voice port the housings are made to fit: "compatible" means that, and nothing more.
 
-**Not protective equipment.**  Fitting DroneLab puts a 3D printed part in the mask's voice port, so a mask with it fitted is a costume, not a respirator: don't rely on it for protection from anything.  Likewise, Waveshare, Lovense, WeVibe, Magic Motion, Kiiroo, Mumble and the other product and company names here are trademarks of their owners.  They're used only to say what the project is built on or works with, and none of those companies makes, sponsors or endorses DroneLab.
+**Not protective equipment.**  Fitting DroneLab puts a 3D printed part in the mask's voice port, so a mask with it fitted is a costume, not a respirator: don't rely on it for protection from anything.  Likewise, Waveshare, DG-LAB, Lovense, WeVibe, Magic Motion, Kiiroo, Mumble and the other product and company names here are trademarks of their owners.  They're used only to say what the project is built on or works with, and none of those companies makes, sponsors or endorses DroneLab.

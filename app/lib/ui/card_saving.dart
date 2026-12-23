@@ -1,4 +1,5 @@
 import 'package:file_selector/file_selector.dart';
+import 'windows_file_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -349,7 +350,7 @@ Future<void> _saveSound(BuildContext context, RemoteModel m) async {
   );
   final XFile? file;
   try {
-    file = await openFile(acceptedTypeGroups: [sounds]);
+    file = await openFileSafe(groups: [sounds]);
   } catch (e) {
     messenger.showSnackBar(SnackBar(content: Text("Couldn't open a file: $e")));
     return;

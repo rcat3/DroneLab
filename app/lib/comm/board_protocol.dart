@@ -64,7 +64,12 @@ const fromPhoneUuid = 'efe06e1d-a7ff-4823-bfbb-b3a82ea05849';
 const commVersion = 3;
 const commVersionCommands = 4;
 const commVersionRemote = 2;
+const commVersionDirectShare = 30; // E-stim and sharing messages heard over direct comms are passed up (Heard.estim, Heard.share)
+const commVersionTurns = 29;      // taking turns decided on the unit (0x21 to 0x23): the rules' section 0x05, the wearer's STOP locks it, who holds turns
+const commVersionButtonStop = 28; // the talk button as E-stim's STOP: it doesn't talk (0x18 flag 8), and says it's down (0x18 flag 2)
+const commVersionShots = 27;     // the SD card's screenshots: GET /api/shots, GET /api/shot, POST /api/shots?del=
 const commVersionDryRecord = 26; // recording the microphone dry (0x0A flag 8), for the HiveSight Guide's own effects
+const commVersionToyLock = 31;   // 0x1F with 2: the toys take no one's commands (a HiveSight session)
 const commVersionHold = 26;      // HiveMind voice held (0x1F): the unit doesn't talk, direct comms stay up
 const commVersionLease = 25;     // a lease on the toys (0x1E): they stop if it lapses, for HiveSight
 const commVersionStorage = 24;   // pictures and sounds saved to the unit's SD card (0x1D), GET and POST /api/storage
@@ -121,6 +126,11 @@ const _msgPairs = 0x14;
 const _msgCopy = 0x15;        // from the board: a copy of a command heard over direct comms
 const _msgDirectVoice = 0x16; // to it: voice for it to send over direct comms
 const _msgDirectCaps = 0x17;  // from it: what a board's wearer lets others control
+const _msgShare = 0x21;       // from the unit: what to tell a sender watching the toys (the phone signs and sends it)
+const _msgStop = 0x22;        // both ways: the wearer's STOP and allowing; from the unit, whether it's on
+const _msgEstim = 0x24;       // to it: the phone offers E-stim (1) or not (0), for its hello over direct comms
+const _msgTurns = 0x23;       // both ways: who holds turns on that side, with one rule for all
+const _msgButton = 0x20;      // both ways: the unit's remote button: pair, cancel or forget it; and its state
 const _msgMic = 0x18;         // to it: which mic talks, its or the phone's
 const _msgTalkHeld = 0x18;    // from it: its talk button or screen held, for the phone's mic
 const _msgDirectAvatar = 0x0D;
@@ -229,7 +239,7 @@ class DirectAvatarPiece {
 /// What someone sent the board, passed on as it came (commVersion 8): a
 /// text, or a command for its display or Vibe toys, done or not.
 class Heard {
-  static const text = 0, display = 1, vibe = 2, textPart = 3, call = 4, invite = 5, reaction = 6, sound = 7;    // comm_heard_t
+  static const text = 0, display = 1, vibe = 2, textPart = 3, call = 4, invite = 5, reaction = 6, sound = 7, estim = 8, share = 9;    // comm_heard_t
   final bool direct;        // heard over direct comms, not the server
   final bool done;          // a command: taken, by the permission for its kind
   final int what;
@@ -280,10 +290,32 @@ class AnswerPiece {
 /// A notification from the board: a [BoardSound], a [BoardStatus], an
 /// [AnswerPiece], an [AvatarAck], or null.
 Object? parseBoardMessage(Uint8List data) {
-  if (data.length == 2 && data[0] == _msgTalkHeld) return TalkHeld(data[1] != 0);
+  if ((data.length == 2 || data.length == 6) && data[0] == _msgTalkHeld) {
+    final key = data.length == 6 ? data[2] | data[3] << 8 | data[4] << 16 | data[5] << 24 : 0;
+    return TalkHeld(data[1] & 1 != 0, button: data[1] & 2 != 0, key: key);
+  }
   if (data.length == 2 && data[0] == _msgLevel) return VoiceLevel(data[1].toSigned(8).toDouble());
   if (data.length >= 3 && data[0] == _msgTalked) {
     return Talked(data[1], data[2] & 1 != 0, data[2] & 2 != 0, data[2] & 4 != 0);
+  }
+  if (data.length >= 2 && data[0] == _msgStop) return UnitStop(data[1] & 1 != 0, playing: data[1] & 2 != 0);
+  if (data.length >= 1 + 32 + 1 && data[0] == _msgShare) {
+    return UnitShare(Uint8List.fromList(data.sublist(1, 33)), Uint8List.fromList(data.sublist(33)));
+  }
+  if (data.length >= 3 && data[0] == _msgTurns) {
+    final list = <TurnHolder>[];
+    var at = 3;
+    for (var i = 0; i < data[2]; i++) {
+      if (at + 33 > data.length || at + 33 + data[at + 32] > data.length) return null;
+      list.add(TurnHolder(Uint8List.fromList(data.sublist(at, at + 32)),
+          utf8.decode(data.sublist(at + 33, at + 33 + data[at + 32]), allowMalformed: true)));
+      at += 33 + data[at + 32];
+    }
+    return UnitTurns(data[1] & 1 != 0, data[1] & 2 != 0, list);
+  }
+  if (data.length >= 2 && data[0] == _msgButton) {
+    final state = data[1] < RemoteButtonState.values.length ? RemoteButtonState.values[data[1]] : RemoteButtonState.none;
+    return RemoteButton(state, utf8.decode(data.sublist(2).takeWhile((b) => b != 0).toList(), allowMalformed: true));
   }
   if (data.length < 4) return null;
   switch (data[0]) {
@@ -393,14 +425,122 @@ Uint8List talkMessage(bool talk) => Uint8List.fromList([_msgTalk, talk ? 1 : 0])
 /// no voice mode. The board goes back to its own when the phone goes.
 /// [sending] and [refused] (just now) are the phone mic's, for the
 /// board's screen to show as its own.
-Uint8List micMessage({required bool phone, bool sending = false, bool refused = false}) =>
-    Uint8List.fromList([_msgMic, (phone ? 1 : 0) | (sending ? 2 : 0) | (refused ? 4 : 0)]);
+///
+/// [buttonStop]: its talk button is E-stim's STOP, [stopKey] the key of it that is (0: any), and [learn]: no key
+/// talks while the phone learns which one that is, and [talkKey] the key that talks (0: any) (commVersionButtonStop).
+Uint8List micMessage(
+        {required bool phone,
+        bool sending = false,
+        bool refused = false,
+        bool buttonStop = false,
+        bool learn = false,
+        int stopKey = 0,
+        int talkKey = 0}) =>
+    Uint8List.fromList([
+      _msgMic,
+      (phone ? 1 : 0) | (sending ? 2 : 0) | (refused ? 4 : 0) | (buttonStop ? 8 : 0) | (learn ? 16 : 0),
+      stopKey & 255,
+      stopKey >> 8 & 255,
+      stopKey >> 16 & 255,
+      stopKey >> 24 & 255,
+      talkKey & 255,
+      talkKey >> 8 & 255,
+      talkKey >> 16 & 255,
+      talkKey >> 24 & 255,
+    ]);
+
+/// The unit's remote button (a Bluetooth camera remote), as talk_button_state_t.
+enum RemoteButtonState { none, off, waiting, connecting, connected, finding, pairing, notFound, failed }
+
+class RemoteButton {
+  final RemoteButtonState state;
+  final String name;
+  const RemoteButton(this.state, this.name);
+
+  /// Looking for one or pairing with it.
+  bool get pairing => state == RemoteButtonState.finding || state == RemoteButtonState.pairing;
+
+  /// One is paired (whether or not it's awake).
+  bool get paired => const [
+        RemoteButtonState.off,
+        RemoteButtonState.waiting,
+        RemoteButtonState.connecting,
+        RemoteButtonState.connected
+      ].contains(state);
+}
+
+/// What the unit tells a sender watching its toys (turns.h 0x59 or 0x5A), for [key] (32 bytes) to be sent it.
+class UnitShare {
+  final Uint8List key, what;
+  const UnitShare(this.key, this.what);
+}
+
+/// The wearer's STOP is on (or off) on the unit, and whether one of its toys is set to do something.
+class UnitStop {
+  final bool locked, playing;
+  const UnitStop(this.locked, {this.playing = false});
+}
+
+/// Someone holding a turn: their key and their name.
+class TurnHolder {
+  final Uint8List key;
+  final String name;
+  const TurnHolder(this.key, this.name);
+}
+
+/// A piece of the list of who holds turns on the unit, with one rule for all.
+class UnitTurns {
+  final bool first, last;
+  final List<TurnHolder> holders;
+  const UnitTurns(this.first, this.last, this.holders);
+}
+
+/// The wearer stopped here (the unit does too, and with [locks] keeps others' commands out), allowed commands again,
+/// or has a sender's turns ended (and what they set stopped).
+Uint8List unitStopMessage({bool locks = true}) => Uint8List.fromList([_msgStop, 1, locks ? 1 : 0]);
+Uint8List unitAllowMessage() => Uint8List.fromList([_msgStop, 2]);
+/// Tell the unit whether this phone offers E-stim, which it says to boards nearby (commVersionDirectShare).
+Uint8List unitEstimMessage(bool offered) => Uint8List.fromList([_msgEstim, offered ? 1 : 0]);
+
+Uint8List unitEndTurnMessage(List<int> key) => Uint8List.fromList([_msgStop, 3, ...key]);
+
+/// Who holds turns here, with one rule for all, in pieces of four, for the unit to count (names cut to what it keeps).
+List<Uint8List> unitTurnsMessages(List<TurnHolder> holders) {
+  final out = <Uint8List>[];
+  final list = holders.take(8).toList();
+  for (var at = 0; at == 0 || at < list.length; at += 4) {
+    final part = list.skip(at).take(4).toList();
+    out.add(Uint8List.fromList([
+      _msgTurns,
+      (at == 0 ? 1 : 0) | (at + 4 >= list.length ? 2 : 0),
+      part.length,
+      for (final h in part) ..._holderBytes(h),
+    ]));
+  }
+  return out;
+}
+
+List<int> _holderBytes(TurnHolder h) {
+  final name = _cut(utf8.encode(h.name), 15);
+  return [...h.key, name.length, ...name];
+}
+
+/// Ask the unit to pair its remote button (1), stop trying (2) or forget it (3).
+enum RemoteButtonAction { pair, cancel, forget }
+
+Uint8List buttonMessage(RemoteButtonAction a) => Uint8List.fromList([_msgButton, a.index + 1]);
 
 /// The board's talk button or screen held, or let go, while the phone's mic
 /// talks: sent again each second while held.
+///
+/// [button]: its talk button is down while it's set as E-stim's STOP (commVersionButtonStop).
 class TalkHeld {
   final bool held;
-  const TalkHeld(this.held);
+  final bool button;
+
+  /// Which key of its remote is down (the same number each time that key is pressed), 0 for none.
+  final int key;
+  const TalkHeld(this.held, {this.button = false, this.key = 0});
 }
 
 /// A packet of voice for the board to send over direct comms as its own
@@ -481,8 +621,10 @@ Uint8List recordMessage(bool on, {int? preset, bool beep = false, bool speakerOn
 /// HiveMind voice held, for a HiveSight session (commVersion 26): the board
 /// doesn't talk (its button, voice mode, screen or the phone's talk), on the
 /// server or direct comms, but a recording (the Guide's dry microphone) goes
-/// on, and direct comms stay up. Let go when the phone goes.
-Uint8List holdMessage(bool on) => Uint8List.fromList([_msgHold, on ? 1 : 0]);
+/// on, and direct comms stay up. Let go when the phone goes. With [toysLocked]
+/// (commVersion 31) the toys take no one's commands either, except a STOP.
+Uint8List holdMessage(bool on, {bool toysLocked = false}) =>
+    Uint8List.fromList([_msgHold, !on ? 0 : toysLocked ? 2 : 1]);
 
 /// A lease on the board's toys (commVersion 25): they all stop if it isn't
 /// given again within [seconds], as they do if the phone or the link to it
@@ -744,6 +886,32 @@ class OthersCommand {
   static const vibeSet = 0x41;
   static const vibePart = 0x45;
 
+  /// E-stim (0x50 to 0x5F), which only the app's own box runs, never a unit: a stop, and a set
+  /// ([levelA], [levelB] in % of what the wearer accepts, the preset by its MK-312 mode number, 0 to
+  /// keep the one playing, and the effect 0 to 255).
+  static const estimStop = 0x50;
+  static const estimSet = 0x51;
+
+  /// Sharing the toys (0x58 to 0x5F), between apps only, never a unit's: a sender's watch of the wearer's toys
+  /// (and its keepalive, and leaving), and what the wearer's app tells its watchers (toys/share_messages.dart).
+  static const shareWatch = 0x58;
+  static const shareState = 0x59;
+  static const shareAccess = 0x5A;
+
+  /// A state and the access that goes with it, in one message: over direct comms, where each command costs the
+  /// unit's radio 300 ms (made and taken apart by the apps; a unit only passes it up).
+  static const shareBoth = 0x5C;
+
+  /// A sender asking the wearer to allow them a class of toys (the class id follows): the wearer's app lists it as a
+  /// permission request.
+  static const shareRequest = 0x5B;
+
+  /// Whether [op] is one a whole channel may be sent: a command for the toys, the display or the speaker (texts, calls,
+  /// reactions and invitations are not, and the sharing messages are to one person).
+  static bool isChannelCommand(int op) =>
+      op == message || op == clear || op == picture || op == sound || (op >= vibeStop && op <= vibePart) ||
+      op == estimStop || op == estimSet;
+
   /// A picture's from: one sent, by its SHA-256, or one built into the
   /// firmware, by its name.
   static const pictureSent = 0, pictureBuiltIn = 1;
@@ -820,8 +988,19 @@ class OthersCommand {
   static List<int> signedPart(List<int> context, List<int> body) =>
       [...utf8.encode(_signedPrefix), ...context, ...body];
 
+  /// A sharing message's bytes (toys/share_messages.dart), as they go.
+  static OthersCommand sharing(List<int> what) => _make(what);
+
   /// Stop every channel, and any reaction.
   static OthersCommand stopAll() => _make([vibeStop]);
+
+  /// Stop the e-stim box: strength 0 and no pulses.
+  static OthersCommand stopEstim() => _make([estimStop]);
+
+  /// Set the e-stim box: a level for each channel (0 to 100, % of what the wearer accepts), the preset by
+  /// its MK-312 mode number (0 keeps the one playing), and the effect (0 to 255, the multi-adjust).
+  static OthersCommand setEstim({required int levelA, required int levelB, int preset = 0, int effect = 128}) =>
+      _make([estimSet, levelA.clamp(0, 100), levelB.clamp(0, 100), preset.clamp(0, 255), effect.clamp(0, 255)]);
 
   /// Set [channels] (a bit for each) as a whole: a level for each, from
   /// [levels] (V1's first, 0 to 20), how fast their pattern plays (25 to

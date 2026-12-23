@@ -14,7 +14,9 @@ What this license does not cover:
 - Third-party code, which keeps its own license. This includes the submodules
   in third_party/ (LVGL, dr_libs), the ESP-IDF components the build
   fetches, and any file whose header carries its own copyright and
-  license notice, such as the Waveshare driver files.
+  license notice, such as the Waveshare driver files. It also includes the
+  FFmpeg programs the Windows zip carries in its ffmpeg folder (GNU GPL; see
+  app/windows/ffmpeg-notice.txt).
 
 -------------------------------------------------------------------------------
 

@@ -65,7 +65,7 @@ Things it shows:
 
 Before tuning anything, find out which it is:
 
-- **Record the effect with the speaker on** (the app's Record tab, or `tools/ble_record.py`).  Feedback is in the recording, and so is overload.  Then record with the speaker off.  If that recording is clean, the cause is the speaker: feedback, or the CPU the speaker path adds.
+- **Record the effect with the speaker on** (the app's Remote → Sound → Recording, or `tools/ble_record.py`).  Feedback is in the recording, and so is overload.  Then record with the speaker off.  If that recording is clean, the cause is the speaker: feedback, or the CPU the speaker path adds.
 - **Turn the Effect Volume down.**  Feedback goes away.  Overload doesn't.
 - **Change what's on the screen.**  If it gets worse with the [Voice Ring](../features/voice-ring.md) or the [Sound Visualizer](../features/visualizer.md) up, it's overload.
 

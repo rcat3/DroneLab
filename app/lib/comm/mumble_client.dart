@@ -31,11 +31,20 @@ const _userRemove = 8;
 const _userState = 9;
 const _textMessage = 11;
 const _permissionDenied = 12;
+const _permissionQuery = 20;
 const _cryptSetup = 15;
 const _voiceTarget = 19;
 const _requestBlob = 23;
 const _serverConfig = 24;
 const _pluginData = 26;
+
+// ChannelState's description: the text, or its hash when it's too long to send to everyone (RequestBlob fetches it)
+const _fieldChannelDescription = 5;
+const _fieldChannelDescriptionHash = 10;
+// RequestBlob's channel descriptions
+const _blobChannelDescription = 3;
+/// Mumble's Write permission on a channel (the server's ACL): who may change its description.
+const permissionWrite = 0x01;
 
 // UserState's avatar ("texture"): the picture, or its hash when it's too big
 // to send to everyone, which RequestBlob fetches
@@ -130,6 +139,14 @@ class MumbleClient {
   final Map<int, String> channels = {};
   final Map<int, int> channelParents = {};
 
+  /// Each channel's description, as the server last said it (HTML or plain text); none for one not known yet,
+  /// such as a long one still being fetched.
+  final Map<int, String> channelDescriptions = {};
+  final Map<int, List<int>> _descriptionHashes = {};
+
+  /// What we may do in a channel (permission bits, as the server answers a query), where it's said.
+  final Map<int, int> channelPermissions = {};
+
   /// The longest text message with a picture in it that the server takes,
   /// in characters (its imagemessagelength; 0 for no limit), and whether it
   /// takes HTML at all, as its ServerConfig says.
@@ -219,7 +236,11 @@ class MumbleClient {
   void _sendUdp(Uint8List plain) {
     final socket = _udp, address = _udpAddress;
     if (socket == null || address == null || !_crypt.ready) return;
-    socket.send(_crypt.encrypt(plain), address, port);
+    try {
+      socket.send(_crypt.encrypt(plain), address, port);
+    } on SocketException {
+      // No route (the network went): the connection going quiet sends the voice back over TCP
+    }
   }
 
   void _onUdp(Uint8List data) {
@@ -427,6 +448,29 @@ class MumbleClient {
         .toBytes());
   }
 
+  /// Ask what we may do in a channel: the server answers (see [channelPermissions]).
+  void queryPermissions(int channel) {
+    if (state != MumbleState.connected) return;
+    _send(_permissionQuery, (ProtoWriter()..int_(1, channel)).toBytes());
+  }
+
+  /// Whether a long description is still being fetched: what we have of it isn't all of it.
+  bool descriptionPending(int channel) =>
+      _descriptionHashes.containsKey(channel) && !channelDescriptions.containsKey(channel);
+
+  /// Whether the server lets us change [channel] (as far as it's said).
+  bool canWrite(int channel) => (channelPermissions[channel] ?? 0) & permissionWrite != 0;
+
+  /// Change a channel's description. The server says no (see [denied]) if we may not.
+  void setChannelDescription(int channel, String description) {
+    if (state != MumbleState.connected) return;
+    denied = null;
+    _send(_channelState, (ProtoWriter()
+          ..int_(1, channel)
+          ..string(_fieldChannelDescription, description))
+        .toBytes());
+  }
+
   /// How many are in each channel.
   Map<int, int> get channelCounts {
     final out = <int, int>{};
@@ -528,9 +572,35 @@ class MumbleClient {
         final id = m.int_(1);
         if (id != null && m.has(3)) channels[id] = m.string(3)!;
         if (id != null && m.has(2)) channelParents[id] = m.int_(2)!;
+        if (id != null && m.has(_fieldChannelDescription)) {
+          channelDescriptions[id] = m.string(_fieldChannelDescription)!;
+          _descriptionHashes.remove(id);
+        }
+        if (id != null && m.has(_fieldChannelDescriptionHash)) {
+          // Too long to come with the rest: ask for it, unless it's the one we have
+          final h = m.bytes(_fieldChannelDescriptionHash)!;
+          final have = _descriptionHashes[id];
+          if (have == null || !_same(have, h)) {
+            _descriptionHashes[id] = List<int>.from(h);
+            channelDescriptions.remove(id);
+            _send(_requestBlob, (ProtoWriter()..int_(_blobChannelDescription, id)).toBytes());
+          }
+        }
         _changes.add(null);
+      case _permissionQuery:
+        final m = ProtoMessage.parse(payload);
+        final id = m.int_(1);
+        if (id != null && m.has(2)) {
+          channelPermissions[id] = m.int_(2)!;
+          _changes.add(null);
+        }
       case _channelRemove:
         final id = ProtoMessage.parse(payload).int_(1);
+        if (id != null) {
+          channelDescriptions.remove(id);
+          _descriptionHashes.remove(id);
+          channelPermissions.remove(id);
+        }
         channels.remove(id);
         channelParents.remove(id);
         _changes.add(null);
@@ -630,6 +700,9 @@ class MumbleClient {
     users.clear();
     channels.clear();
     channelParents.clear();
+    channelDescriptions.clear();
+    _descriptionHashes.clear();
+    channelPermissions.clear();
     mySession = null;
     if (wasUp) _changes.add(null);
   }
