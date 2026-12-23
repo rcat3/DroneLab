@@ -34,3 +34,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Dependabot follows the default branch, which is Mbed TLS 4.x (a different
+      # build, not a drop-in). We stay on the 3.6 line and move its tag by hand.
+      - dependency-name: "third_party/mbedtls"
