@@ -38,6 +38,8 @@ class Transport(private val a: Activity, private val h: Host) {
         val authorLoops: Boolean
         fun togglePause()
         fun seekTo(seconds: Double)
+        /** Begins the whole recording again, from its entry point (a story goes back to its first scene). */
+        fun restart()
         fun addCountdown()
         fun startNow()
         fun loopOn(): Boolean
@@ -135,6 +137,9 @@ class Transport(private val a: Activity, private val h: Host) {
                     override fun onStartTrackingTouch(s: SeekBar) { dragging = true }
                     override fun onStopTrackingTouch(s: SeekBar) { dragging = false; h.seekTo(s.progress / 10.0) }
                 })
+                // A controller: Select picks it up, Left and Right move it in steps of 2 %, Select seeks there
+                keyProgressIncrement = (max / 50).coerceAtLeast(1)
+                tag = Controls.SliderEdit({ dragging = true }, { dragging = false; h.seekTo(progress / 10.0) })
             }
             box.addView(timeLabel)
             box.addView(bar)
@@ -156,7 +161,12 @@ class Transport(private val a: Activity, private val h: Host) {
                 override fun run() {
                     if (d.isShowing) {
                         if (!dragging) {
-                            bar?.progress = (h.position * 10).toInt().coerceIn(0, bar?.max ?: 0)
+                            // a story's scenes have their own lengths, and the one playing changes at a jump
+                            bar?.let { b ->
+                                val m = (h.duration * 10).toInt().coerceAtLeast(1)
+                                if (b.max != m) b.max = m
+                                b.progress = (h.position * 10).toInt().coerceIn(0, m)
+                            }
                             timeLabel?.text = "${clock(h.position)} / ${clock(h.duration)}"
                         }
                         ui.postDelayed(this, 250)
@@ -164,6 +174,12 @@ class Transport(private val a: Activity, private val h: Host) {
                 }
             }
         }
+        box.addView(LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(6), dp(8), 0)
+            addView(label("🔊", 20f).apply { contentDescription = "Volume" })
+            addView(volumeBar(a), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        })
         // Loop (its symbol with the switch right beside it), the display settings and Exit, in both
         val loopGroup = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -185,13 +201,24 @@ class Transport(private val a: Activity, private val h: Host) {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6), 0, 0)
             addView(loopGroup)
-            addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))   // pushes the other two to the right
+            addView(View(a), LinearLayout.LayoutParams(0, 1, 1f))   // pushes the others to the right
+            if (!h.counting) addView(button(label("Restart", 14f), desc = "Restart the recording from its beginning", weight = 0f) { d.dismiss(); h.restart() }.apply {
+                layoutParams = LinearLayout.LayoutParams(dp(84), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) }
+            })
             addView(button(label("⚙", 22f), desc = "Display settings", weight = 0f) { d.dismiss(); h.displaySettings() }.apply {
                 layoutParams = LinearLayout.LayoutParams(dp(56), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) }
             })
             addView(button(icon(android.R.drawable.ic_menu_close_clear_cancel, 24), desc = "Exit", weight = 0f) { d.dismiss(); h.exit() }.apply {
                 layoutParams = LinearLayout.LayoutParams(dp(56), dp(48)).apply { setMargins(dp(3), 0, dp(3), 0) }
             })
+        })
+
+        // A controller is connected: say how it works here
+        val pad = android.view.InputDevice.getDeviceIds().any { id ->
+            android.view.InputDevice.getDevice(id)?.let { it.isExternal && !it.isVirtual } == true
+        }
+        if (pad) box.addView(label("Controller: arrows move, Select presses, Back closes", 11f).apply {
+            setTextColor(Color.GRAY); setPadding(0, dp(6), 0, 0)
         })
 
         d.setContentView(box)
@@ -204,9 +231,27 @@ class Transport(private val a: Activity, private val h: Host) {
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
         dialog = d
+        Controls.drive(d)
         d.show()
         if (!h.counting) { timeLabel?.text = "${clock(h.position)} / ${clock(h.duration)}"; ui.post(ticker) }
     }
 
     fun dismiss() { dialog?.dismiss() }
+}
+
+/** A slider for the phone's media volume (what the session's sound plays on), kept level with the volume buttons. */
+fun volumeBar(c: android.content.Context): SeekBar {
+    val am = c.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    return SeekBar(c).apply {
+        max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        progress = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        contentDescription = "Volume"
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar, p: Int, fromUser: Boolean) {
+                if (fromUser) am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, p, 0)
+            }
+            override fun onStartTrackingTouch(s: SeekBar) {}
+            override fun onStopTrackingTouch(s: SeekBar) {}
+        })
+    }
 }

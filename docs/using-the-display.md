@@ -17,7 +17,7 @@ On boards with WiFi, the whole display can also be run from a phone, with the [W
 
 ## Screenshots
 
-Hold `PWR` and press `BOOT` to save a picture of the screen to the SD card, exactly as it's shown, as a BMP file in a `screenshots` folder (`shot_0001.bmp` and on).  Its name shows at the bottom of the screen for a moment, or *No SD card*.  Holding `PWR` for a screenshot doesn't turn the unit off: let go of both, and it carries on.  `BOOT` on its own still switches the voice effect's speaker off and on.
+Hold `PWR` and press `BOOT` to save a picture of the screen to the SD card, exactly as it's shown, as a PNG file in a `screenshots` folder (`shot_0001.png` and on).  Its name shows at the bottom of the screen for a moment, or *No SD card*.  Holding `PWR` for a screenshot doesn't turn the unit off: let go of both, and it carries on.  `BOOT` on its own still switches the voice effect's speaker off and on.
 
 The screenshots in this documentation were taken over USB instead, with `tools/screenshots.py` (see [Developing](development/README.md#screenshots)).
 

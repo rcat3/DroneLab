@@ -11,6 +11,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'media_tools.dart';
+
 class MediaInfo {
   /// Seconds (null: it has none, as a picture).
   final double? duration;
@@ -117,7 +119,7 @@ class MediaProbe extends ChangeNotifier {
 
   /// How long it is and how big. [key] names the file for later; [path] is a file ffprobe can open.
   Future<MediaInfo?> info(String key, String path) => _info.putIfAbsent(key, () async {
-    final r = await _run('ffprobe', [
+    final r = await _run(mediaTool('ffprobe'), [
       '-v',
       'error',
       '-select_streams',
@@ -156,9 +158,12 @@ class MediaProbe extends ChangeNotifier {
     final interval = math.max(minInterval, d / maxFrames);
     final dir = await Directory('${(await _tmp()).path}${Platform.pathSeparator}t${_thumbs.length}').create();
     final r = await _slot(
-      () => _run('ffmpeg', [
+      () => _run(mediaTool('ffmpeg'), [
         '-v',
         'error',
+        // A big picture (a 4K or 8K 360 video) takes minutes to decode in full for a strip of small frames: only its
+        // key frames are decoded (the fps filter below fills the gaps), without the loop filter, on all cores
+        if ((i.width ?? 0) * (i.height ?? 0) > 4000000) ...['-skip_frame', 'nokey', '-skip_loop_filter', 'all', '-threads', '0'],
         '-i',
         path,
         '-vf',
@@ -183,7 +188,7 @@ class MediaProbe extends ChangeNotifier {
     return _slot(() async {
       final Process p;
       try {
-        p = await Process.start('ffmpeg', [
+        p = await Process.start(mediaTool('ffmpeg'), [
           '-v',
           'error',
           '-i',

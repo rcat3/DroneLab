@@ -9,10 +9,10 @@ import '../../comm/hivesight_api.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_invite.dart';
 import '../theme.dart';
+import 'camera_settings.dart';
 import 'guide_layout.dart';
 import 'recordings_manager.dart';
 import 'scripts_dialog.dart';
-import 'timeline_editor.dart';
 
 class GuideTopBar extends StatelessWidget {
   final HiveSightGuide g;
@@ -134,19 +134,44 @@ class GuideTopBar extends StatelessWidget {
         const SizedBox(width: 8),
         _ScriptsButton(g, compact: compact),
         const SizedBox(width: 4),
-        IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
-        IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
-        PopupMenuButton<String>(
-          tooltip: 'Recordings: manage, edit or make one',
-          icon: const Icon(Icons.edit_note),
-          onSelected: (v) =>
-              v == 'manage' ? showRecordingsManager(context, g) : startEditor(context, g, create: v == 'new'),
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'manage', child: Text('My recordings…')),
-            PopupMenuItem(value: 'open', child: Text('Open a recording to edit…')),
-            PopupMenuItem(value: 'new', child: Text('Make a new recording')),
-          ],
-        ),
+        if (compact)
+          // Too narrow for the row of icons: they go in a menu, so the ones at the end aren't pushed off the window
+          PopupMenuButton<String>(
+            tooltip: 'Undo, redo, camera settings, my recordings',
+            icon: const Icon(Icons.more_vert),
+            onSelected: (v) {
+              switch (v) {
+                case 'undo':
+                  g.undo();
+                case 'redo':
+                  g.redo();
+                case 'camera':
+                  showCameraSettings(context, g);
+                case 'recordings':
+                  showRecordingsManager(context, g);
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'undo', enabled: g.canUndo, child: const Text('Undo')),
+              PopupMenuItem(value: 'redo', enabled: g.canRedo, child: const Text('Redo')),
+              PopupMenuItem(value: 'camera', enabled: g.options.camera.isNotEmpty, child: const Text('Camera settings')),
+              const PopupMenuItem(value: 'recordings', child: Text('My recordings')),
+            ],
+          )
+        else ...[
+          IconButton(tooltip: 'Undo (Ctrl+Z)', icon: const Icon(Icons.undo), onPressed: g.canUndo ? g.undo : null),
+          IconButton(tooltip: 'Redo (Ctrl+Shift+Z)', icon: const Icon(Icons.redo), onPressed: g.canRedo ? g.redo : null),
+          IconButton(
+            tooltip: g.options.camera.isEmpty ? 'Camera settings (pick a camera on the Source tab first)' : 'Camera settings: exposure, brightness, line frequency...',
+            icon: const Icon(Icons.tune),
+            onPressed: g.options.camera.isEmpty ? null : () => showCameraSettings(context, g),
+          ),
+          IconButton(
+            tooltip: 'My recordings: open, make or manage them',
+            icon: const Icon(Icons.edit_note),
+            onPressed: () => showRecordingsManager(context, g),
+          ),
+        ],
         const SizedBox(width: 4),
         LayoutMenu(compact: compact),
       ],

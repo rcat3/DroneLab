@@ -6,7 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -74,6 +74,12 @@ class BoardLink extends ChangeNotifier {
   Stream<HeardCopy> get copies => _copies.stream;
   final _talked = StreamController<Talked>.broadcast();
   Stream<Talked> get talked => _talked.stream;
+  final _unitShares = StreamController<UnitShare>.broadcast();
+  Stream<UnitShare> get unitShares => _unitShares.stream;
+  final _unitStops = StreamController<UnitStop>.broadcast();
+  Stream<UnitStop> get unitStops => _unitStops.stream;
+  final _unitTurns = StreamController<UnitTurns>.broadcast();
+  Stream<UnitTurns> get unitTurns => _unitTurns.stream;
   final _talkHeld = StreamController<TalkHeld>.broadcast();
   Stream<TalkHeld> get talkHeld => _talkHeld.stream;
   final _directAvatars = StreamController<DirectAvatarPiece>.broadcast();
@@ -105,6 +111,9 @@ class BoardLink extends ChangeNotifier {
   set servicesReady(Future<bool> Function(String id, Duration timeout)? f) => _ble.servicesReady = f;
   String? name;
   BoardStatus? status;
+
+  /// The unit's remote button, as it last said (commVersionButtonStop); null before it has.
+  RemoteButton? button;
   int get mtu => _transport.mtu;
   final Map<String, FoundBoard> found = {};
 
@@ -113,7 +122,7 @@ class BoardLink extends ChangeNotifier {
   late BoardTransport _transport = _ble;
   bool _scanning = false;
 
-  /// Whether virtual units are looked for too (Linux).
+  /// Whether virtual units are looked for too (Linux, Windows).
   bool get _socketsToo => socketDirectory() != null;
 
   BoardTransport _transportFor(String id) => id.startsWith(socketIdPrefix) ? _socket : _ble;
@@ -130,10 +139,31 @@ class BoardLink extends ChangeNotifier {
   Completer<RemoteAnswer>? _answer;
   int _answerId = -1;
   BytesBuilder? _answerBytes;
+  int _answerPieces = 0, _answerSize = 0;
+final _answerClock = Stopwatch();
+int _firstPieceMs = -1;   // for saying what came of a slow request
   bool _askingVersion = false;   // the version swap's request is out
 
   bool _wanted = false;     // keep reconnecting
   Timer? _retry;
+  DateTime? _failingSince;  // when the tries in a row that didn't get a link began
+  int _slowTries = 0;       // of them, the ones since the quick start ended
+
+  /// How long to wait before the next try: 3 s for the first 2 minutes, while
+  /// someone's likely getting set up, then doubling to 2 minutes while the unit
+  /// stays away (off, or out of range), since each try scans for up to 10 s.
+  Duration _retryDelay() {
+    final since = _failingSince ??= DateTime.now();
+    if (DateTime.now().difference(since) < const Duration(minutes: 2)) return const Duration(seconds: 3);
+    final seconds = 6 << _slowTries.clamp(0, 5);
+    _slowTries++;
+    return Duration(seconds: seconds > 120 ? 120 : seconds);
+  }
+
+  void _linked() {
+    _failingSince = null;
+    _slowTries = 0;
+  }
 
   /// Look for boards with Comm switched on, and virtual units where there
   /// can be any. Bluetooth being off only stops the first.
@@ -160,7 +190,8 @@ class BoardLink extends ChangeNotifier {
     if (b == null) {
       found[f.id] = f;
     } else {
-      b.rssi = f.rssi;
+      // Smoothed: a board heard a few times a second jumps by several dB each time
+      b.rssi = b.rssi == 0 || f.rssi == 0 ? f.rssi : ((b.rssi * 3 + f.rssi) / 4).round();
       b.inUse = f.inUse;
     }
     notifyListeners();
@@ -190,6 +221,7 @@ class BoardLink extends ChangeNotifier {
       _transport = t;
     }
     _wanted = true;
+    _linked();
     _retry?.cancel();
     deviceId = id;
     name = boardName;
@@ -224,7 +256,9 @@ class BoardLink extends ChangeNotifier {
     try {
       await t.open(id, onMessage: _onValue, onDropped: dropped, overtaken: overtaken);
       if (overtaken()) return;
+      _linked();
       state = BoardState.connected;
+      _lastHeard = DateTime.now();
       _watchSignal();
       notifyListeners();
     } on PairingDeclined {
@@ -266,6 +300,22 @@ class BoardLink extends ChangeNotifier {
   final signal = ValueNotifier<int?>(null);
   Timer? _signalTimer;
 
+  /// When the board last said anything. The board sends its status every
+  /// 5 s while a phone is connected, so a link that's said nothing for much
+  /// longer is dead even if the system still calls it connected: on Windows
+  /// it was, right after pairing, and every request went nowhere until the
+  /// app was restarted. Only Windows is watched so far.
+  DateTime _lastHeard = DateTime.now();
+  static const _silenceLimit = Duration(seconds: 30);
+
+  void _checkSilence() {
+    if (state != BoardState.connected || local || defaultTargetPlatform != TargetPlatform.windows) return;
+    if (DateTime.now().difference(_lastHeard) > _silenceLimit) {
+      debugPrint('board: nothing heard for ${_silenceLimit.inSeconds} s, connecting again');
+      _lost('The board stopped answering');
+    }
+  }
+
   void _watchSignal() {
     _signalTimer?.cancel();
     if (local) return;
@@ -275,7 +325,10 @@ class BoardLink extends ChangeNotifier {
     }
 
     read();
-    _signalTimer = Timer.periodic(const Duration(seconds: 5), (_) => read());
+    _signalTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _checkSilence();
+      read();
+    });
   }
 
   void _stopSignal() {
@@ -285,9 +338,16 @@ class BoardLink extends ChangeNotifier {
   }
 
   void _lost(String why) {
+    // A virtual unit whose window's been closed isn't coming back: stop trying
+    final id = deviceId;
+    if (_wanted && id != null && id.startsWith(socketIdPrefix) && !File(id.substring(socketIdPrefix.length)).existsSync()) {
+      _wanted = false;
+      why = 'The virtual unit has closed';
+    }
     state = _wanted ? BoardState.connecting : BoardState.off;
     error = why;
     status = null;
+    button = null;
     _stopSignal();
     firmware = model = null;
     canUpdate = false;
@@ -299,11 +359,12 @@ class BoardLink extends ChangeNotifier {
     // Stop hearing about this link, and let go of what's left of it
     _transport.close();
     if (_wanted) {
-      _retry = Timer(const Duration(seconds: 3), _connect);
+      _retry = Timer(_retryDelay(), _connect);
     }
   }
 
   void _onValue(Uint8List data) {
+    _lastHeard = DateTime.now();
     final msg = parseBoardMessage(data);
     if (msg is BoardSound) {
       _sounds.add(msg);
@@ -335,10 +396,19 @@ class BoardLink extends ChangeNotifier {
       _talked.add(msg);
     } else if (msg is TalkHeld) {
       _talkHeld.add(msg);
+    } else if (msg is UnitShare) {
+      _unitShares.add(msg);
+    } else if (msg is UnitStop) {
+      _unitStops.add(msg);
+    } else if (msg is UnitTurns) {
+      _unitTurns.add(msg);
     } else if (msg is DirectGroupHeard) {
       _directGroups.add(msg);
     } else if (msg is RecordedSound) {
       _recorded.add(msg.sound);
+    } else if (msg is RemoteButton) {
+      button = msg;
+      notifyListeners();
     } else if (msg is BoardStatus) {
       final old = status;
       status = msg;
@@ -346,7 +416,7 @@ class BoardLink extends ChangeNotifier {
         // Paired and talking: swap versions. Asked again at the next status
         // until it's answered, as the first can come before the link's up.
         _askingVersion = true;
-        request('GET', '/version?app=${Uri.encodeQueryComponent(appVersion)}&os=${Platform.isIOS ? 'iPhone' : Platform.isLinux ? 'Linux' : 'Android'}').then((a) {
+        request('GET', '/version?app=${Uri.encodeQueryComponent(appVersion)}&os=${Platform.isIOS ? 'iPhone' : Platform.isLinux ? 'Linux' : Platform.isWindows ? 'Windows' : 'Android'}').then((a) {
           if (a.status == 200) {
             final v = jsonDecode(a.body) as Map<String, dynamic>;
             firmware = v['firmware'] as String?;
@@ -380,6 +450,9 @@ class BoardLink extends ChangeNotifier {
 
   void _onAnswerPiece(AnswerPiece p) {
     if (p.id != _answerId || _answer == null) return;
+    _answerPieces++;
+    if (_firstPieceMs < 0) _firstPieceMs = _answerClock.elapsedMilliseconds;
+    _answerSize += p.data.length;
     if (p.first) _answerBytes = BytesBuilder();
     final b = _answerBytes;
     if (b == null) return;
@@ -419,12 +492,27 @@ class BoardLink extends ChangeNotifier {
     final answer = _answer = Completer<RemoteAnswer>();
     _answerId = _requestId;
     _answerBytes = null;
+    _answerPieces = 0;
+    _answerSize = 0;
+    final clock = Stopwatch()..start();
+    _answerClock..reset()..start();
+    _firstPieceMs = -1;
     final text = Uint8List.fromList(utf8.encode('$method $target\n$body'));
     for (final m in requestMessages(_requestId, text, maxWrite)) {
       await _transport.write(m);
     }
+    final sent = clock.elapsedMilliseconds;
     try {
-      return await answer.future.timeout(timeout);
+      final a = await answer.future.timeout(timeout);
+      if (clock.elapsedMilliseconds > 1000) {
+        debugPrint('board: $method $target answered in ${clock.elapsedMilliseconds} ms '
+            '(sent in $sent, first piece at $_firstPieceMs, $_answerPieces pieces, $_answerSize bytes, mtu $mtu)');
+      }
+      return a;
+    } on TimeoutException {
+      debugPrint('board: $method $target got no answer in ${timeout.inSeconds} s '
+          '(sent in $sent ms, $_answerPieces pieces and $_answerSize bytes came, mtu $mtu)');
+      rethrow;
     } finally {
       _answer = null;
     }
@@ -454,6 +542,7 @@ class BoardLink extends ChangeNotifier {
     await _transport.close();
     state = BoardState.off;
     status = null;
+    button = null;
     _stopSignal();
     firmware = model = null;
     canUpdate = false;

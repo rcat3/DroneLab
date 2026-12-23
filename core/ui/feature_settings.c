@@ -1133,6 +1133,9 @@ void ui_offer_first_pairing(void)
     lv_obj_set_style_border_width(offer_panel, 0, 0);
     lv_obj_set_style_radius(offer_panel, 0, 0);
     lv_obj_set_scrollable(offer_panel, false);
+    // The top layer isn't under the theme, so it'd draw in the small default font
+    lv_obj_set_style_text_font(offer_panel, lv_obj_get_style_text_font(lv_screen_active(), LV_PART_MAIN), 0);
+    lv_obj_set_style_text_color(offer_panel, lv_color_white(), 0);
 
     lv_obj_t *title = lv_label_create(offer_panel);
     lv_label_set_text(title, "Pair a phone?");

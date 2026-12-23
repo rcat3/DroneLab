@@ -14,8 +14,11 @@ import 'package:flutter/services.dart';
 
 import '../../comm/hivesight_clips.dart';
 import '../../comm/hivesight_media_probe.dart';
+import '../../comm/hivesight_story_edit.dart' show storyCueSummary;
+import '../../comm/hivesight_timeline.dart' show TimelineDoc;
 import '../theme.dart';
 import 'eye_box.dart';
+import 'story_forms.dart' show storyCueIcon;
 import 'timeline_util.dart';
 
 const timelineLabelWidth = 112.0;
@@ -31,6 +34,7 @@ Color clipColor(ClipKind k) => switch (k) {
   ClipKind.music => const Color(0xFF7E57C2),
   ClipKind.voice => const Color(0xFFAD4FA0),
   ClipKind.toys => const Color(0xFFC2185B),
+  ClipKind.estim => const Color(0xFFD84315),
 };
 
 IconData clipIcon(ClipKind k) => switch (k) {
@@ -41,6 +45,7 @@ IconData clipIcon(ClipKind k) => switch (k) {
   ClipKind.music => Icons.music_note,
   ClipKind.voice => Icons.mic_none,
   ClipKind.toys => Icons.vibration,
+  ClipKind.estim => Icons.bolt,
 };
 
 /// What a clip shows behind its label: frames along a video, a still picture repeated, or the shape of a sound.
@@ -148,6 +153,22 @@ class TimelineView extends StatelessWidget {
   /// Zoom by [factor] with the time at [dx] pixels in staying where it is (Ctrl and the wheel).
   final void Function(double factor, double dx) onZoom;
 
+  /// A story's cues (marker, set_var, jump, choice) in the scene being edited: flags on the ruler, the chosen one
+  /// lit, and a click on one. They are cues of the recording, not clips.
+  final List<Map<String, dynamic>> storyCues;
+  final Map<String, dynamic>? selectedStoryCue;
+  final void Function(Map<String, dynamic> cue)? onStoryCue;
+
+  /// A story cue's flag is being dragged along the ruler: by how many seconds since the last call, and when it lets go.
+  final void Function(Map<String, dynamic> cue, double seconds)? onStoryCueDrag;
+
+  /// A right click on a clip (its index) or on a story cue's flag: where the pointer is, and the time on the timeline there.
+  final void Function(int? clip, Map<String, dynamic>? cue, Offset at, double time)? onItemMenu;
+
+  /// A right click on empty space on the tracks: where the pointer is, and the time there.
+  final void Function(Offset at, double time)? onEmptyMenu;
+  final VoidCallback? onStoryCueDragEnd;
+
   const TimelineView({
     super.key,
     required this.doc,
@@ -176,6 +197,13 @@ class TimelineView extends StatelessWidget {
     this.onEndStart,
     this.onEndDrag,
     this.onEndEnd,
+    this.storyCues = const [],
+    this.selectedStoryCue,
+    this.onStoryCue,
+    this.onStoryCueDrag,
+    this.onItemMenu,
+    this.onEmptyMenu,
+    this.onStoryCueDragEnd,
   });
 
   /// How far apart the ruler's labels are, seconds, for [zoom] pixels a second.
@@ -233,6 +261,7 @@ class TimelineView extends StatelessWidget {
                           children: [
                             _ruler(width),
                             for (final m in markers) _marker(m),
+                            for (final c in storyCues) _storyCue(c),
                             for (var i = 0; i < rows; i++) _rowBackground(i, width),
                             Positioned(
                               left: 0,
@@ -244,6 +273,7 @@ class TimelineView extends StatelessWidget {
                                 zoom: zoom,
                                 length: length,
                                 onClear: () => onSelect(null, false),
+                                onSecondary: onEmptyMenu,
                                 onStart: onMarqueeStart,
                                 onPick: onMarquee,
                               ),
@@ -395,6 +425,49 @@ class TimelineView extends StatelessWidget {
       ),
     ),
   );
+
+  Widget _storyCue(Map<String, dynamic> c) {
+    final at = TimelineDoc.timeOf(c);
+    final sel = identical(c, selectedStoryCue);
+    return Positioned(
+      left: at * zoom - 2,
+      top: 3,
+      height: timelineRulerHeight - 8,
+      child: Tooltip(
+        message: '${clock(at)}  ${storyCueSummary(c)}  (drag to move)',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onStoryCue?.call(c),
+          onSecondaryTapDown: (d) => onItemMenu?.call(null, c, d.globalPosition, at + (d.localPosition.dx - 2) / zoom),
+          onHorizontalDragUpdate: (d) => onStoryCueDrag?.call(c, d.delta.dx / zoom),
+          onHorizontalDragEnd: (_) => onStoryCueDragEnd?.call(),
+          onHorizontalDragCancel: () => onStoryCueDragEnd?.call(),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: BoxDecoration(
+              color: sel ? Kc.pink : Kc.raised,
+              border: Border.all(color: Kc.pink, width: 1),
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(storyCueIcon('${c['type']}'), size: 12, color: sel ? Colors.black : Kc.pink),
+                if (c['type'] == 'marker')
+                  Padding(
+                    padding: const EdgeInsets.only(left: 2),
+                    child: Text(
+                      '${c['name'] ?? ''}',
+                      style: TextStyle(fontSize: 10, color: sel ? Colors.black : Kc.text),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _ruler(double width) {
     final step = labelStep(zoom);
@@ -629,6 +702,7 @@ class TimelineView extends StatelessWidget {
               child: _DragZone(
                 cursor: SystemMouseCursors.grab,
                 onTap: () => onSelect(i, _additive),
+                onSecondary: (at, local) => onItemMenu?.call(i, null, at, c.start + local.dx / zoom),
                 onStart: () => onDragStart(i, DragKind.move),
                 onUpdate: (d) => onDrag(i, DragKind.move, d.dx / zoom, (d.dy / timelineRowHeight).round()),
                 onEnd: onDragEnd,
@@ -792,6 +866,7 @@ class _MarqueeLayer extends StatefulWidget {
   final VoidCallback onClear;
   final void Function(bool add)? onStart;
   final void Function(Set<int>)? onPick;
+  final void Function(Offset at, double time)? onSecondary;
   const _MarqueeLayer({
     required this.doc,
     required this.zoom,
@@ -799,6 +874,7 @@ class _MarqueeLayer extends StatefulWidget {
     required this.onClear,
     required this.onStart,
     required this.onPick,
+    this.onSecondary,
   });
 
   @override
@@ -830,6 +906,7 @@ class _MarqueeLayerState extends State<_MarqueeLayer> {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onClear,
+      onSecondaryTapDown: widget.onSecondary == null ? null : (d) => widget.onSecondary!(d.globalPosition, d.localPosition.dx / widget.zoom),
       onPanDown: (d) => _from = d.localPosition,
       onPanStart: (d) {
         widget.onStart?.call(_additive);
@@ -954,6 +1031,9 @@ class _DragZone extends StatefulWidget {
   /// How far the pointer has gone since the drag began, pixels.
   final void Function(Offset) onUpdate;
   final VoidCallback onEnd;
+
+  /// A right click, where the pointer is.
+  final void Function(Offset at, Offset local)? onSecondary;
   const _DragZone({
     required this.child,
     required this.cursor,
@@ -961,6 +1041,7 @@ class _DragZone extends StatefulWidget {
     required this.onUpdate,
     required this.onEnd,
     this.onTap,
+    this.onSecondary,
   });
 
   @override
@@ -977,6 +1058,7 @@ class _DragZoneState extends State<_DragZone> {
     child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
+      onSecondaryTapDown: widget.onSecondary == null ? null : (d) => widget.onSecondary!(d.globalPosition, d.localPosition),
       // measured from where the pointer went down, so the clip doesn't lag behind it by the slop
       onPanDown: (d) => _down = d.globalPosition,
       onPanStart: (d) {

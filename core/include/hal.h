@@ -346,6 +346,10 @@ rcat_hal_ble_button_state_t rcat_hal_ble_button_state(void);
  * held. Safe to call from any task. */
 uint32_t rcat_hal_ble_button_held(void);
 
+/* Which key is down, as a number that is the same each time that key is
+ * pressed (never 0), or 0 when nothing's held. Safe to call from any task. */
+uint32_t rcat_hal_ble_button_key(void);
+
 /*
  * Bluetooth LE, as a peripheral that one phone connects to, alongside the
  * central links above. The board offers one service with two
@@ -415,6 +419,12 @@ size_t rcat_hal_ble_peer_receive(void *data, size_t max);
  * update), or go back to the usual one, which spares the battery and keeps
  * its range. */
 void rcat_hal_ble_peer_fast(bool fast);
+
+/* While the phone's asking for things (the remote's screen and jumps), ask for
+ * a link whose events the board doesn't skip: each message of an answer would
+ * otherwise wait for the next one it's awake for. Back to the usual one when
+ * it's off. Unlike rcat_hal_ble_peer_fast() it leaves the radio's rate alone. */
+void rcat_hal_ble_peer_responsive(bool on);
 
 /* Run fn(arg) on a task of its own, for work that mustn't hold up the UI loop
  * or the audio, such as encoding sound. stack_size is in bytes; the board may

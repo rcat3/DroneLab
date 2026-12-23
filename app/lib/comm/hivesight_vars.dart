@@ -40,6 +40,8 @@ const wordsVariables = <WordsVariable>[
     '{{toys[0]}} and {{toys[1]}}',
   ),
   WordsVariable('toy_count', 'How many toys are connected', '{{toy_count}} toys'),
+  WordsVariable('vibe_count', 'How many vibrating toys the Guide could use now', '{{vibe_count}} to play with'),
+  WordsVariable('estim_count', 'Whether the E-stim box is ready for the Guide: 1 or 0', '{{estim_count}}'),
   WordsVariable('toy_level', 'How hard their toys are running, 0 to 100', 'Now at {{toy_level}}%'),
   WordsVariable('battery', "Their phone's battery, in percent", '{{battery}}% left'),
   WordsVariable('charging', '"charging" when it is on the charger', '{{charging}}'),
@@ -47,15 +49,32 @@ const wordsVariables = <WordsVariable>[
   WordsVariable('author', "The recording's author", 'by {{author}}'),
 ];
 
+/// The variables of the story being edited, with the value each starts with (null: none), so words can use them
+/// (`{{score}}`) without being flagged, and show that value in the preview. The story editor sets it.
+Map<String, Object?> storyWordsVariables = {};
+
+/// A story variable as words: a whole number without its ".0", true/false, or the text; null for no value.
+String? storyVariableText(Object? x) {
+  if (x == null) return null;
+  if (x is num && x == x.roundToDouble() && x.abs() < 1e15) return '${x.toInt()}';
+  return '$x';
+}
+
 /// What a phone knows, for filling in. [now] is a parameter so a test can fix it.
 class VarsFacts {
   final String name, guide, title, author;
   final List<String> toys;
   final int toyLevel, battery;
+
+  /// How many Vibe toys and E-stim boxes (0 or 1) the Guide could drive now: connected and allowed, not just paired.
+  final int vibeCount, estimCount;
   final bool charging;
   final double? elapsed, remaining;
   final double sessionSeconds;
   final DateTime now;
+
+  /// A story's variables; one of these wins over a built-in of the same name.
+  final Map<String, Object?> vars;
 
   const VarsFacts({
     this.name = '',
@@ -63,6 +82,8 @@ class VarsFacts {
     this.toys = const [],
     this.toyLevel = -1,
     this.battery = -1,
+    this.vibeCount = 0,
+    this.estimCount = 0,
     this.charging = false,
     this.title = '',
     this.author = '',
@@ -70,6 +91,7 @@ class VarsFacts {
     this.remaining,
     this.sessionSeconds = 0,
     required this.now,
+    this.vars = const {},
   });
 
   /// Made-up values, for the Guide's preview and a phrase's check.
@@ -79,12 +101,14 @@ class VarsFacts {
     toys: const ['Lush', 'Hush'],
     toyLevel: 60,
     battery: 72,
+    vibeCount: 2,
     title: 'Your recording',
     author: 'The author',
     elapsed: elapsed,
     remaining: length == null ? null : (length - elapsed).clamp(0, length).toDouble(),
     sessionSeconds: elapsed,
     now: now ?? DateTime.now(),
+    vars: storyWordsVariables,
   );
 }
 
@@ -110,6 +134,11 @@ String fillWordsVariables(String text, VarsFacts f) {
     final head = (bar < 0 ? body : body.substring(0, bar)).trim();
     final fallback = bar < 0 ? '' : body.substring(bar + 1).trim();
     final e = _expr.firstMatch(head);
+    // a story variable is found by its own name exactly, whatever its case (MyChoice)
+    if (e != null && f.vars.containsKey(e[1])) {
+      final x = storyVariableText(f.vars[e[1]]);
+      return x == null || x.isEmpty ? fallback : x;
+    }
     final w = e == null ? null : _written(e[1]!);
     final v = w == null ? null : _value(w.$1, e![2], e[3], f);
     final out = v == null || v.isEmpty ? fallback : v;
@@ -119,13 +148,14 @@ String fillWordsVariables(String text, VarsFacts f) {
 
 /// The variables [text] uses that aren't known ones, to warn about a typo.
 List<String> unknownWordsVariables(String text) {
-  final known = {for (final v in wordsVariables) v.name};
+  final known = {for (final v in wordsVariables) v.name, ...storyWordsVariables.keys};
   final bad = <String>[];
   for (final m in _tag.allMatches(text)) {
     final bar = m[1]!.indexOf('|');
     final head = (bar < 0 ? m[1]! : m[1]!.substring(0, bar)).trim();
     final e = _expr.firstMatch(head);
     final name = e == null ? null : _written(e[1]!)?.$1;
+    if (e != null && storyWordsVariables.containsKey(e[1])) continue;
     if ((name == null || !known.contains(name)) && !bad.contains(head)) {
       bad.add(head);
     }
@@ -134,6 +164,7 @@ List<String> unknownWordsVariables(String text) {
 }
 
 String? _value(String v, String? index, String? format, VarsFacts f) {
+  if (f.vars.containsKey(v)) return storyVariableText(f.vars[v]);
   switch (v) {
     case 'name':
       return f.name.trim().isEmpty ? null : f.name;
@@ -166,6 +197,10 @@ String? _value(String v, String? index, String? format, VarsFacts f) {
       return pickWords(f.toys, index);
     case 'toy_count':
       return '${f.toys.length}';
+    case 'vibe_count':
+      return '${f.vibeCount}';
+    case 'estim_count':
+      return '${f.estimCount}';
     case 'toy_level':
       return f.toys.isEmpty || f.toyLevel < 0 ? null : '${f.toyLevel}';
     case 'battery':

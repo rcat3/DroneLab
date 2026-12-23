@@ -7,8 +7,11 @@ import '../comm/board_protocol.dart';
 import '../comm/built_in_pictures.dart';
 import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
+import '../comm/capabilities.dart';
 import 'avatar_crop.dart';
+import 'channel_note.dart';
 import 'theme.dart';
+import 'turn_note.dart';
 import 'widgets.dart';
 
 /// HiveMind Control's Display: words for their displays' Terminals, as our
@@ -38,10 +41,14 @@ Future<void> showDisplaySheet(BuildContext context, CommController comm, Convers
   DisplayCrop? crop;        // the part of it to fill their display with; null to fit it whole
   var cropping = false;
   var sending = false;
+  // Where we stand with their turn rules, while the sheet is open
+  final share = c.kind == ConversationKind.person ? comm.watchShared(CommController.personOf(c)) : null;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (sheet) => StatefulBuilder(
+    builder: (sheet) => ListenableBuilder(
+      listenable: Listenable.merge([comm, ?share]),
+      builder: (sheet, _) => StatefulBuilder(
       builder: (sheet, setState) {
         const sizes = ['AUTO', '8', '16', '24', '32', '40', '48'];
         final seconds = _durations[_howLong];
@@ -277,7 +284,12 @@ Future<void> showDisplaySheet(BuildContext context, CommController comm, Convers
                     "${c.kind == ConversationKind.person ? "${c.title}'s display" : 'the displays of ${c.audience}'}, "
                     'if allowed by their permissions.  It will be visible to other people.',
                     style: const TextStyle(color: Kc.muted, fontSize: 13)),
+                TurnNote(view: share, cls: Capabilities.display, audience: c.audience),
+                ChannelRulesNote(comm: comm, conversation: c),
                 const SizedBox(height: 10),
+                LockedOut(
+                  locked: (share?.locked(Capabilities.display) ?? false) || comm.commandsBlocked(c),
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 SegmentedButton<bool>(
                   showSelectedIcon: false,
                   segments: const [
@@ -320,11 +332,16 @@ Future<void> showDisplaySheet(BuildContext context, CommController comm, Convers
                     },
                   ),
                 ),
+                  ]),
+                ),
               ]),
             ),
           ),
         );
       },
+      ),
     ),
-  );
+  ).whenComplete(() {
+    if (share != null) comm.unwatchShared(share);
+  });
 }

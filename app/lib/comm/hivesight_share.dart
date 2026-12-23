@@ -130,6 +130,28 @@ class Download {
 
   /// All of it has come, and every file in it is being checked (this can take a while for a big one).
   bool checking = false;
+
+  /// While checking: how many bytes of the files have been, and how many there are.
+  int checked = 0, checkTotal = 0;
+  final Stopwatch _clock = Stopwatch();
+  // (milliseconds, bytes received) as it went, the last few seconds of it
+  final List<(int, int)> _samples = [];
+
+  /// How fast it's coming, in bytes a second, over the last few seconds; 0 until it can tell.
+  double get bytesPerSecond {
+    if (_samples.length < 2) return 0;
+    final (t0, b0) = _samples.first;
+    final (t1, b1) = _samples.last;
+    return t1 <= t0 ? 0 : (b1 - b0) * 1000 / (t1 - t0);
+  }
+
+  /// How long the rest should take at the speed it's coming; null if it can't tell.
+  Duration? get timeLeft {
+    final speed = bytesPerSecond;
+    if (total <= 0 || speed < 1) return null;
+    return Duration(seconds: ((total - received) / speed).ceil());
+  }
+
   Download(this.link);
 
   void cancel() {
@@ -153,7 +175,7 @@ class Download {
       final sink = part.openWrite();
       try {
         // addStream holds the network back when the disk is behind, so nothing piles up in memory
-        final clock = Stopwatch()..start();
+        final clock = _clock..start();
         var lastTold = -1000;
         await sink.addStream(
           res.map((c) {
@@ -161,6 +183,10 @@ class Download {
             // told a few times a second, not for every piece
             if (clock.elapsedMilliseconds - lastTold >= 200) {
               lastTold = clock.elapsedMilliseconds;
+              _samples.add((lastTold, received));
+              while (_samples.length > 2 && lastTold - _samples.first.$1 > 4000) {
+                _samples.removeAt(0);
+              }
               progress();
             }
             return c;
@@ -176,7 +202,18 @@ class Download {
       if (total != 0 && received != total) throw const RecordingException('The download was cut short');
       checking = true;
       progress();
-      return await Recording.importDownloaded(part.path);
+      var lastChecked = -1000;
+      return await Recording.importDownloaded(
+        part.path,
+        onProgress: (done, all) {
+          checked = done;
+          checkTotal = all;
+          if (_clock.elapsedMilliseconds - lastChecked >= 200 || done >= all) {
+            lastChecked = _clock.elapsedMilliseconds;
+            progress();
+          }
+        },
+      );
     } on SocketException {
       throw RecordingException(_cancelled ? 'Cancelled' : "The download couldn't be finished");
     } on HttpException {

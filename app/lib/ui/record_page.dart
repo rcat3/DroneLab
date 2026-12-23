@@ -6,7 +6,7 @@ import '../comm/board_protocol.dart' show soundMaxMs;
 import '../comm/comm_controller.dart';
 import '../comm/phone_mic.dart' show thisDevice;
 import '../comm/recorder.dart';
-import 'people.dart' show appTab, tabRecord;
+import 'people.dart' show appTab, tabRemote;
 import 'phone_mic_ui.dart';
 import 'setup_page.dart';
 import 'sound_sheet.dart';
@@ -18,9 +18,13 @@ import 'widgets.dart';
 /// (Setup's Mic, chosen here too), through the effect picked here, with the
 /// unit's speaker on or off. Comms stop while it records. The record button
 /// stays put at the bottom, as the Voice tab's talk button does.
+///
+/// It lives in Remote → Sound ([embedded]: no bar of its own, and only live while Remote is in front), and
+/// is also opened on its own from Remote when no unit is connected, for the phone's mic.
 class RecordPage extends StatefulWidget {
   final CommController comm;
-  const RecordPage({super.key, required this.comm});
+  final bool embedded;
+  const RecordPage({super.key, required this.comm, this.embedded = false});
 
   @override
   State<RecordPage> createState() => _RecordPageState();
@@ -52,7 +56,7 @@ class _RecordPageState extends State<RecordPage> with WidgetsBindingObserver {
   /// that records, as it changes.
   void _watch() {
     final front = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    comm.watchRecordLevel(mounted && front && appTab.value == tabRecord);
+    comm.watchRecordLevel(mounted && front && (!widget.embedded || appTab.value == tabRemote));
   }
 
   static String _time(Duration d) {
@@ -122,7 +126,7 @@ class _RecordPageState extends State<RecordPage> with WidgetsBindingObserver {
         final effects = comm.recordEffects;
         final effect = comm.recordEffectShown;
         return Scaffold(
-          appBar: AppBar(
+          appBar: widget.embedded ? null : AppBar(
             // The tab's own icon, as on the others
             title: Row(children: [
               const Icon(Icons.fiber_manual_record_outlined, color: Kc.green, size: 22),
@@ -257,7 +261,8 @@ class _RecordPageState extends State<RecordPage> with WidgetsBindingObserver {
     return Container(
       width: double.infinity,
       decoration: const BoxDecoration(color: Kc.dock, border: Border(top: BorderSide(color: Kc.line))),
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      // On its own (no tab bar under it) it clears the phone's navigation buttons itself
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 8 + (widget.embedded ? 0 : MediaQuery.paddingOf(context).bottom)),
       child: MediaQuery.removePadding(
         context: context,
         removeBottom: true,

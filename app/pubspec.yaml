@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 0.10.1+21
+version: 0.11.0+29
 
 environment:
   sdk: ^3.13.7
@@ -35,7 +35,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   bluez: ^0.9.0         # Linux: pairing with the board (linux_pairing.dart)
-  dbus: ^0.8.0
+  dbus: ^0.8.1
   ffi: ^2.1.0           # desktop: sound out (native/audio_out.c)
   universal_ble: ^3.3.0
   opus_codec: ^3.0.5
@@ -49,13 +49,13 @@ dependencies:
   image: ^4.13.1
   image_picker: ^1.2.4
   share_plus: ^13.3.1
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   url_launcher: ^6.3.3
   flutter_local_notifications: ^22.3.3  # 23 needs Android SDK 37
   cryptography: ^2.9.0
   flutter_secure_storage: ^11.2.0
   qr_flutter: ^4.1.0         # Setup, Display unit: the hotspot's QR code
-  mobile_scanner: ^7.5.0     # Vessel: scanning a Guide's HiveSight code (bundled model, works offline)
+  mobile_scanner: ^7.5.1     # Vessel: scanning a Guide's HiveSight code (bundled model, works offline)
   record: ^7.2.0            # no unit: talking from the phone's microphone (phone_mic.dart)
   file_selector: ^1.1.0      # HiveMind Control: a sound file to send (sound_sheet.dart)
   fvp: ^0.40.0
@@ -91,11 +91,16 @@ flutter:
   assets:
     # The logo, cut from core/ui/assets/dronelab_logo.png, for the About page
     - assets/dronelab_logo.png
+    # The e-stim presets, played by lib/toys/estim_generator.dart
+    - lib/toys/estim_presets.json
     # The firmware it carries, put there by tools/release/bundle_firmware.sh
     - assets/firmware/
     # Thumbnails of the pictures built into the firmware, by
     # tools/gen_app_pictures.py
     - assets/pictures/
+    # The sender's settings tree for the Dart sender (Windows), written from the Python's by
+    # tools/hivesight-sender/export_defaults.py
+    - assets/hivesight/
 
   # The board's Terminal letters: unscii 8, public domain
   # (http://viznut.fi/unscii/), from third_party/lvgl

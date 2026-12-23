@@ -11,10 +11,23 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show HapticFeedback, rootBundle;
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
+import '../toys/arbiter.dart';
+import '../toys/channel_state.dart';
+import 'channel_rules.dart';
+import 'password_plan.dart';
+import '../toys/estim_generator.dart';
+import '../toys/estim_inbox.dart';
+import '../toys/phone_estim.dart';
+import '../toys/share_host.dart';
+import '../toys/share_messages.dart';
+import '../toys/share_view.dart';
+import '../toys/phone_toys.dart';
 import 'audio_out.dart';
 import 'auto_responder.dart';
 import 'avatars.dart';
@@ -24,9 +37,11 @@ import 'unit_storage.dart';
 import 'board_protocol.dart';
 import 'calls.dart';
 import 'capabilities.dart';
+import 'rules.dart';
 import 'invites.dart';
 import 'sent_sounds.dart';
 import 'hivesight_invite.dart';
+import 'hivesight_power.dart';
 import 'server_invites.dart';
 import 'conversations.dart';
 import 'notifier.dart';
@@ -229,6 +244,16 @@ class CommController extends ChangeNotifier {
   final Conversations conversations = Conversations();
   final PatternLibrary patterns = PatternLibrary();
 
+  /// The toys the phone runs itself, when there's no unit to (toys/phone_toys.dart).
+  final PhoneToys phoneToys = PhoneToys();
+
+  /// The e-stim box the phone runs, once its presets are loaded (toys/phone_estim.dart): units know nothing of
+  /// e-stim, so it takes its commands whether or not one is connected.
+  PhoneEstim? phoneEstim;
+
+  /// The shared presets (toys/estim_presets.json), for sending and for playing.
+  EstimLibrary? estimLibrary;
+
   /// Who may control what of ours, and the requests to (permissions.dart).
   late final Permissions permissions = Permissions(board);
 
@@ -336,6 +361,13 @@ class CommController extends ChangeNotifier {
     channel = p.getString('channel');
     _talkTo = TalkTarget.fromPref(p.getString('talkTo'));
     talkTones = p.getBool('talkTones') ?? true;
+    autoReconnectToys = p.getBool('autoReconnectToys') ?? true;
+    phoneToys.autoReconnect = autoReconnectToys;
+    autoOffMinutes = p.getInt('autoOffMinutes') ?? 0;
+    _audio.stopWhenIdle = p.getBool('powerIdleAudio') ?? true;
+    holdWakeLock = p.getBool('powerWakeLock') ?? true;
+    holdWifiLock = p.getBool('powerWifiLock') ?? false;
+    hsPower = HiveSightPower.load(p);
     developerOptions = p.getBool('developerOptions') ?? false;
     voiceResponder.on = developerOptions && (p.getBool('voiceResponder') ?? false);
     textResponder.on = developerOptions && (p.getBool('textResponder') ?? false);
@@ -346,6 +378,9 @@ class CommController extends ChangeNotifier {
     micSource = MicSource.values.asNameMap()[p.getString('micSource')] ??
         ((p.getBool('headsetMic') ?? false) ? MicSource.headset : MicSource.unit);
     _unitVoiceKept = p.getBool('unitVoiceKept') ?? false;
+    buttonStopsEstim = p.getBool('estimButtonStop') ?? false;
+    buttonStopKey = p.getInt('estimButtonStopKey') ?? 0;
+    buttonTalkKey = p.getInt('buttonTalkKey') ?? 0;
     phoneVoice = p.getString('phoneVoice');
     _phoneMic.voicePreset = phoneVoice == null ? -1 : VoiceFx.presets.indexOf(phoneVoice!);
     textTone = p.getBool('textTone') ?? true;
@@ -367,7 +402,35 @@ class CommController extends ChangeNotifier {
       ])];
       return who != null && nameClash(who) != null;
     };
-    permissions.onRulesChanged = permissions.syncUnit;
+    phoneToys.mapping = () => permissions.rules.toys;
+    phoneToys.unitUp = () => board.state == BoardState.connected;
+    phoneToys.radioFree = () => board.state != BoardState.scanning && board.state != BoardState.connecting;
+    phoneToys.onRememberedChanged = (ids) => p.setStringList('phoneToysRemembered', ids.toList());
+    phoneToys.loadRemembered(p.getStringList('phoneToysRemembered') ?? const []);
+    permissions.onRulesChanged = () {
+      // New rules for taking turns: everyone starts over
+      final turns = jsonEncode(permissions.rules.sharing.toJson());
+      if (turns != _turnsJson) {
+        _turnsJson = turns;
+        arbiter.reset();
+        shareHost.tick();
+      }
+      permissions.syncUnit();
+      phoneToys.remap();
+      if (permissions.rules.policy(RuleClass.estim) == Policy.off) phoneEstim?.disable();
+      _syncPhoneCaps();
+    };
+    _turnsJson = jsonEncode(permissions.rules.sharing.toJson());
+    _shareTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _tellUnitTurns();
+      _tellUnitEstim();
+    });
+    // A push held back by its gap goes as soon as the gap's over
+    _pushTimer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      if (shareHost.hasWatchers) shareHost.tick();
+    });
+    phoneToys.addListener(_syncPhoneCaps);
+    await _loadEstim(p);
     try {
       final saved = jsonDecode(p.getString('unitSounds') ?? '{}') as Map<String, dynamic>;
       for (final e in UnitSoundEvent.values) {
@@ -406,10 +469,18 @@ class CommController extends ChangeNotifier {
       _unitVoiceState(json);
     });
     _directAvatarSub = board.directAvatars.listen(_onDirectAvatar);
-    _heardSub = board.heard.listen(_onHeard);
+    _heardSub = board.heard.listen(_onBoardHeard);
+    _unitShareSub = board.unitShares.listen(_onUnitShare);
+    _unitStopSub = board.unitStops.listen(_onUnitStop);
+    _unitTurnsSub = board.unitTurns.listen(_onUnitTurns);
     _copySub = board.copies.listen(_onCopy);
     _talkedSub = board.talked.listen(_onTalked);
-    _talkHeldSub = board.talkHeld.listen((t) => _onUnitTalkHeld(t.held));
+    _talkHeldSub = board.talkHeld.listen((t) {
+      final learning = _learningButton;
+      if (learning != null && t.key != 0 && !learning.isCompleted) learning.complete(t.key);
+      _onUnitTalkHeld(t.held);
+      _onUnitButton(t.button);
+    });
     _callTimer = Timer.periodic(const Duration(seconds: 1), (_) => _callTick());
     if (Headset.supported) {
       _findHeadset();
@@ -425,6 +496,7 @@ class CommController extends ChangeNotifier {
     _talkingTimer ??= Timer.periodic(const Duration(milliseconds: 100), (_) {
       final now = DateTime.now().millisecondsSinceEpoch;
       _updateTalking(now);
+      _checkAutoOff(now);
       _fixTalkTo();
       // The phone's mic, as links come and go (direct switched on or off)
       _checkPhoneTalk();
@@ -432,6 +504,7 @@ class CommController extends ChangeNotifier {
       _sendMic();
       // The unit went while its button was held: let go
       if (_unitHeld && board.state != BoardState.connected) _onUnitTalkHeld(false);
+      if (_unitButtonDown && board.state != BoardState.connected) _onUnitButton(false);
       if (_headsetMicWanted != (Headset.active != null)) _updateHeadsetMic();
       nearby.removeWhere((_, b) => now - b.seenMs > _nearbyFor);
       // Groups on other channels are only heard while scanning: keep them a while
@@ -546,6 +619,16 @@ class CommController extends ChangeNotifier {
     await _updateBackground();
   }
 
+  /// Hand the unit's toys to the phone: the unit lets them go, still remembered, and the phone looks
+  /// for them straight away. Call it before disconnecting the unit.
+  Future<void> handToysToPhone() async {
+    if (board.state != BoardState.connected) return;
+    try {
+      await board.request('POST', '/api/releasetoys');
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(seconds: 1)); // for their stop to go out
+  }
+
   Future<void> disconnectBoard() async {
     await _prefs?.setBool('boardWanted', false);
     await board.disconnect();
@@ -580,9 +663,10 @@ class CommController extends ChangeNotifier {
       _settingsTimer = null;
       boardSettings = null;
       _boardNameSent = null;
-      _setMyCaps(null);
+      _setMyCaps(board.state == BoardState.connected ? null : _phoneCaps());
       myVibeChannels = 0;
       myToys = const [];
+      _autoToysSent = null;
       permissions.boardGone();
       _unitFavourites = null;
       _sentFavourites = null;
@@ -668,6 +752,9 @@ class CommController extends ChangeNotifier {
   StreamSubscription<DirectCaps>? _directCapsSub;
   StreamSubscription<String>? _statesSub;
   StreamSubscription<Heard>? _heardSub;
+  StreamSubscription<UnitShare>? _unitShareSub;
+  StreamSubscription<UnitStop>? _unitStopSub;
+  StreamSubscription<UnitTurns>? _unitTurnsSub;
   StreamSubscription<Talked>? _talkedSub;
   StreamSubscription<HeardCopy>? _copySub;
   StreamSubscription<DirectAvatarPiece>? _directAvatarSub;
@@ -887,8 +974,45 @@ class CommController extends ChangeNotifier {
     board.request('GET', '/api/state').catchError((_) => RemoteAnswer(0, ''));
   }
 
+  /// What we let others control with no unit: our Vibe toys, the phone's own, as the rules say (the
+  /// unit says it from its own state). Null for none connected, or Vibe off.
+  Capabilities? _phoneCaps() {
+    if (inVesselView || phoneToys.connected.isEmpty) return null;
+    final how = switch (permissions.rules.policy(RuleClass.vibe)) {
+      Policy.off => null,
+      Policy.ask => CapOpen.ask,
+      Policy.anyone => CapOpen.open,
+    };
+    if (how == null) return null;
+    final mapped = phoneToys.channelsMapped;
+    return Capabilities({Capabilities.vibe: how}, {Capabilities.vibe: mapped | Capabilities.noReact});
+  }
+
+  void _syncPhoneCaps() {
+    if (board.state != BoardState.connected) {
+      _setMyCaps(_phoneCaps());
+    } else {
+      _publishCaps(); // the unit's own are kept; e-stim is the phone's, so it's added to them
+    }
+  }
+
+  /// What the unit or the phone's toys offer, before e-stim is added.
+  Capabilities? _baseCaps;
+
   void _setMyCaps(Capabilities? c) {
-    if (c == myCaps) return;
+    _baseCaps = c;
+    _publishCaps();
+  }
+
+  /// E-stim is offered while the box is connected, the wearer has calibrated, and it isn't Off: by
+  /// asking only, never open.
+  Capabilities? _withEstim(Capabilities? c) =>
+      Capabilities.withEstim(c, ready: phoneEstim?.ready ?? false, on: permissions.rules.policy(RuleClass.estim) != Policy.off);
+
+  void _publishCaps({bool force = false}) {
+    // Nothing is offered while a session's view is open: our toys are the Guide's alone
+    final c = inVesselView ? null : _withEstim(_baseCaps);
+    if (c == myCaps && !force) return;
     myCaps = c;
     _capsSentTo.clear();
     final m = mumble;
@@ -1206,11 +1330,96 @@ class CommController extends ChangeNotifier {
     return true;
   }
 
+  // ----- Power saving (experimental) -----
+
+  bool get stopAudioWhenIdle => _audio.stopWhenIdle;
+
+  Future<void> setStopAudioWhenIdle(bool on) async {
+    _audio.stopWhenIdle = on;
+    await _prefs?.setBool('powerIdleAudio', on);
+    notifyListeners();
+  }
+
+  Future<void> setHoldWakeLock(bool on) async {
+    holdWakeLock = on;
+    await _prefs?.setBool('powerWakeLock', on);
+    await applyBackgroundLocks();
+    await _updateBackground();
+    notifyListeners();
+  }
+
+  Future<void> setHoldWifiLock(bool on) async {
+    holdWifiLock = on;
+    await _prefs?.setBool('powerWifiLock', on);
+    await applyBackgroundLocks();
+    await _updateBackground();
+    notifyListeners();
+  }
+
+  // ----- HiveSight view power saving (experimental) -----
+
+  /// What the Vessel view (a recording or a session, on this phone) does to save power; it reads them
+  /// from the saved settings as it opens, so a change shows from the next time it opens.
+  HiveSightPower hsPower = const HiveSightPower();
+
+  Future<void> setHiveSightPower(HiveSightPower p) async {
+    hsPower = p;
+    final prefs = _prefs;
+    if (prefs != null) await p.save(prefs);
+    notifyListeners();
+  }
+
+  // ----- Switching off when forgotten -----
+
+  /// Minutes without anything happening (the app not on screen, nobody
+  /// talking, no texts) after which HiveMind switches itself off, so a
+  /// forgotten app doesn't run the battery down. 0: never.
+  int autoOffMinutes = 0;
+  int _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
+
+  Future<void> setAutoOffMinutes(int minutes) async {
+    autoOffMinutes = minutes;
+    _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
+    await _prefs?.setInt('autoOffMinutes', minutes);
+    notifyListeners();
+  }
+
+  void _checkAutoOff(int now) {
+    if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed || talking.isNotEmpty || sendingNow) {
+      _lastActiveMs = now;
+      return;
+    }
+    if (autoOffMinutes <= 0 || now - _lastActiveMs < autoOffMinutes * 60000) return;
+    _lastActiveMs = now;
+    if (_serverWanted) unawaited(disconnectServer());
+    if (board.state != BoardState.off) unawaited(disconnectBoard());
+  }
+
   // ----- Tones for talking -----
 
   /// Two short notes up as talking starts, and down as it ends, in the
   /// headphones, for push to talk (not voice mode). Kept for next time.
   bool talkTones = true;
+
+  /// Whether toys connected by hand come back by themselves when turned on, on the phone and on the
+  /// unit (it costs some battery to look for them). The app keeps it and tells the unit. On to start with.
+  bool autoReconnectToys = true;
+  bool? _autoToysSent;
+
+  Future<void> setAutoReconnectToys(bool on) async {
+    autoReconnectToys = on;
+    phoneToys.autoReconnect = on;
+    await _prefs?.setBool('autoReconnectToys', on);
+    _syncAutoToys();
+    notifyListeners();
+  }
+
+  /// The unit has it as it's set here.
+  void _syncAutoToys() {
+    if (board.state != BoardState.connected || _autoToysSent == autoReconnectToys) return;
+    _autoToysSent = autoReconnectToys;
+    board.request('POST', '/api/autotoys?on=${autoReconnectToys ? 1 : 0}').catchError((_) => RemoteAnswer(0, ''));
+  }
 
   Future<void> setTalkTones(bool on) async {
     talkTones = on;
@@ -2430,7 +2639,7 @@ class CommController extends ChangeNotifier {
   /// Why HiveMind voice is held: 'vessel' (a Vessel's view is open here),
   /// 'guide' (this computer's Guide has a HiveSight session on).
   final Set<String> _hush = {};
-  bool _boardHeld = false;  // the unit's been told (holdMessage), on this connection
+  int _boardHold = 0;       // what the unit's been told (holdMessage: 0 not held, 1 held, 2 held and toys locked), on this connection
   final Set<String> _heldCalls = {};    // calls turned down while held, "person:call id"
 
   /// HiveMind voice held: nothing's played (voices, from the server or
@@ -2462,18 +2671,68 @@ class CommController extends ChangeNotifier {
   /// The unit held while HiveMind voice is, told again when it reconnects.
   Future<void> _syncBoardHold() async {
     if (board.state != BoardState.connected) {
-      _boardHeld = false;
+      _boardHold = 0;
       return;
     }
-    if ((board.status?.version ?? 0) < commVersionHold || _boardHeld == hushed) return;
-    _boardHeld = hushed;
-    await board.send(holdMessage(hushed));
+    final version = board.status?.version ?? 0;
+    if (version < commVersionHold) return;
+    final want = !hushed ? 0 : (inVesselView && version >= commVersionToyLock) ? 2 : 1;
+    if (_boardHold == want) return;
+    _boardHold = want;
+    await board.send(holdMessage(hushed, toysLocked: want == 2));
   }
 
+  /// A unit too old to lock its own toys (before [commVersionToyLock]) still takes Vibe from direct comms in a
+  /// session: the app can only say so.
+  bool get unitToysUnlockable =>
+      inVesselView && board.state == BoardState.connected && (board.status?.version ?? 0) < commVersionToyLock;
+
+  /// A HiveSight session's view is open: no toy of ours takes commands from anyone on HiveMind, whatever the rules
+  /// say, a STOP included (it comes from people with no eyes on the wearer, or for some other channel); only the
+  /// session's Guide (HiveSight toys) and the wearer's own buttons drive and stop them. What others were running stops as it
+  /// opens (not the wearer's STOP: no lock-out, the Guide must be able to play), and nothing is offered to them.
   void setVesselView(bool on) {
     if (on == inVesselView) return;
     inVesselView = on;
+    viewStopped = false; // a STOP before this view, or in the last one, isn't this one's
+    if (on) {
+      _stopVibes();
+      _stopEstim();
+    }
+    _publishCaps(force: true);
     unawaited(hush('vessel', on));
+    unawaited(_syncBoardHold());
+    notifyListeners();
+  }
+
+  /// Whether a command is for a toy, the screen or the speaker, and so not taken in a session: a set, a pattern's
+  /// part or a STOP, words, a picture, a sound.
+  static bool _playsToys(int op) =>
+      op == OthersCommand.message ||
+      op == OthersCommand.clear ||
+      op == OthersCommand.picture ||
+      op == OthersCommand.sound ||
+      op == OthersCommand.vibeSet ||
+      op == OthersCommand.vibePart ||
+      op == OthersCommand.estimSet ||
+      op == OthersCommand.vibeStop ||
+      op == OthersCommand.estimStop;
+
+  /// Whether [h] is a toy, Display or Sounds command that wasn't done because a session's view is open.
+  bool _refusedInSession(Heard h) =>
+      inVesselView && !h.done && const [Heard.vibe, Heard.estim, Heard.display, Heard.sound].contains(h.what) &&
+      h.data.isNotEmpty && _playsToys(h.data[0]);
+
+  /// A toy command that came while a session's view is open: not done, and said so in the command log (not as a
+  /// request for permission, and no conversation line).
+  void _refuseInSession(bool direct, int scope, String from, Uint8List key, Uint8List what, int? counter) {
+    final heard = switch (what[0]) {
+      OthersCommand.estimSet || OthersCommand.estimStop => Heard.estim,
+      OthersCommand.message || OthersCommand.clear || OthersCommand.picture => Heard.display,
+      OthersCommand.sound => Heard.sound,
+      _ => Heard.vibe,
+    };
+    _onHeard(Heard(direct, false, heard, scope, from, key, what, counter));
   }
 
   void _onHeadsetPress() {
@@ -2585,11 +2844,174 @@ class CommController extends ChangeNotifier {
   /// The unit's talk button (or screen) is held, for the phone's mic.
   bool _unitHeld = false;
 
+  /// The unit's talk button is the phone's E-stim STOP, not a talk button (Setup → E-stim). Kept for next time.
+  bool buttonStopsEstim = false;
+
+  Future<void> setButtonStopsEstim(bool on) async {
+    buttonStopsEstim = on;
+    await _prefs?.setBool('estimButtonStop', on);
+    _sendMic();
+    notifyListeners();
+  }
+
+  /// Which key of the unit's remote is STOP and which talks, from learning them; 0 for any of them. Kept for next time.
+  int buttonStopKey = 0, buttonTalkKey = 0;
+
+  Completer<int>? _learningButton;
+
+  /// Whether the next press on the unit's remote is being waited for.
+  bool get learningButton => _learningButton != null;
+
+  /// Waits for a key on the unit's remote to be pressed (none talks or stops meanwhile) and makes it STOP, or the
+  /// talk button with [forStop] false; the other loses it if it had the same. Returns its number, or 0 if it timed
+  /// out or [cancelLearn] was called.
+  Future<int> learnButton({required bool forStop, Duration wait = const Duration(seconds: 20)}) async {
+    final done = _learningButton = Completer<int>();
+    _sendMic();
+    notifyListeners();
+    final key = await done.future.timeout(wait, onTimeout: () => 0);
+    _learningButton = null;
+    if (key != 0) {
+      if (forStop) {
+        buttonStopKey = key;
+        if (buttonTalkKey == key) buttonTalkKey = 0;
+      } else {
+        buttonTalkKey = key;
+        if (buttonStopKey == key) buttonStopKey = 0;
+      }
+      await _prefs?.setInt('estimButtonStopKey', buttonStopKey);
+      await _prefs?.setInt('buttonTalkKey', buttonTalkKey);
+    }
+    _sendMic();
+    notifyListeners();
+    return key;
+  }
+
+  void cancelLearn() {
+    final c = _learningButton;
+    if (c != null && !c.isCompleted) c.complete(0);
+  }
+
+  /// Every key does it again: STOP's, or talking's.
+  Future<void> forgetButtonKey({required bool stop}) async {
+    if (stop) {
+      buttonStopKey = 0;
+      await _prefs?.setInt('estimButtonStopKey', 0);
+    } else {
+      buttonTalkKey = 0;
+      await _prefs?.setInt('buttonTalkKey', 0);
+    }
+    _sendMic();
+    notifyListeners();
+  }
+
+  /// Pair the unit's remote button, stop trying, or forget it: the unit does it, as from its own screen.
+  void remoteButton(RemoteButtonAction a) {
+    if (board.state == BoardState.connected) board.send(buttonMessage(a));
+  }
+
+  bool _unitButtonDown = false;
+
+  /// Its talk button went down or up while it's set as STOP: down is a STOP, once per press.
+  void _onUnitButton(bool down) {
+    if (down == _unitButtonDown) return;
+    _unitButtonDown = down;
+    // Pressing it to choose it is not a STOP
+    if (down && (!buttonStopsEstim || _learningButton != null)) return;
+    stopPressed(down);
+  }
+
+  // ----- The wearer's STOP -----
+
+  /// Everything the wearer's own phone runs, toys and box: whether any was playing and has been stopped since.
+  bool get stopLocked => phoneToys.locked || (phoneEstim?.locked ?? false) || _unitLocked;
+
+  /// Something of ours is playing, or about to: the floating STOP shows.
+  bool get stopActive => phoneToys.active || (phoneEstim?.active ?? false) || (unitArbitrates && _unitPlaying);
+
+  /// Bumped at every STOP and allow: a screen with levels of its own sets them to 0 then.
+  int stopEpoch = 0;
+
+  /// How many times the wearer has pressed STOP (not allowed): a HiveSight recording that is playing pauses on each.
+  int wearerStops = 0;
+
+  /// The wearer pressed STOP while a HiveSight view was open and hasn't allowed commands since. Unlike the toys' own
+  /// locks (which only engage if something was playing) this holds either way, so the Guide or a recording can't
+  /// start anything after a STOP, and it covers the unit's toys, which take the view's commands as the wearer's own.
+  bool viewStopped = false;
+
+  /// A STOP of the wearer's is standing, whichever of the toys it was pressed for.
+  bool get toysStopped => stopLocked || viewStopped;
+
+  /// The wearer's STOP, from the screen, the unit's button or a controller: every toy stops, and commands from
+  /// others don't play until [allowCommands].
+  void stopEverything() => _stopEverything(true);
+
+  void _stopEverything(bool tellUnit) {
+    wearerStops++;
+    if (inVesselView) viewStopped = true;
+    phoneToys.stopByWearer();
+    phoneEstim?.stopByWearer();
+    // A unit stops too and keeps commands out until allowed (it asked the phone to, if it was the unit's STOP)
+    if (unitArbitrates) {
+      _unitLocked = true;
+      if (tellUnit) board.send(unitStopMessage());
+    }
+    // Every turn ends, and the state says everything is off
+    arbiter.stopByWearer(locks: stopLocked);
+    shareHost.record(Capabilities.estim,
+        ShareHost.estimBody(shareHost.body(Capabilities.estim), Uint8List.fromList([OthersCommand.estimStop])));
+    shareHost.record(Capabilities.vibe, Uint8List(0));
+    stopEpoch++;
+    notifyListeners();
+    // Heard as well as felt: a tablet doesn't buzz. Out of the headphones if they're on, else the speaker
+    if (!hushed) _tone(_callTones.stopped());
+  }
+
+  /// The wearer allows commands again: from 0, so nothing jumps to where it was.
+  void allowCommands() => _allowCommands(true);
+
+  void _allowCommands(bool tellUnit) {
+    final was = stopLocked || viewStopped;
+    viewStopped = false;
+    if (_unitLocked) {
+      _unitLocked = false;
+      if (tellUnit && unitArbitrates) board.send(unitAllowMessage());
+    }
+    phoneToys.allow();
+    phoneEstim?.allow();
+    arbiter.allow();
+    shareHost.tick();
+    stopEpoch++;
+    notifyListeners();
+    if (was && !hushed) _tone(_callTones.allowed());
+  }
+
+  /// A STOP button went down or up (the unit's remote, or a controller's button): down stops everything, and held
+  /// for [estimAllowHold] allows commands again, without getting the phone out.
+  void stopPressed(bool down) {
+    _allowHold?.cancel();
+    _allowHold = null;
+    if (!down) return;
+    stopEverything();
+    _allowHold = Timer(estimAllowHold, () {
+      if (stopLocked) {
+        allowCommands();
+        HapticFeedback.heavyImpact();
+      }
+    });
+  }
+
+  Timer? _allowHold;
+
+  /// How long the STOP is held to allow commands again.
+  static const estimAllowHold = Duration(seconds: 5);
+
   /// Tell the unit which mic talks (commVersion 15), when it changes and
   /// as it connects: with the phone's, its talk button talks from it.
   /// And whether the phone's mic is sending, for the unit's screen to show
   /// it as its own (TX, the ring), and a refusal to show once.
-  (bool, bool)? _sentPhoneMic;
+  (bool, bool, bool, bool, int, int)? _sentPhoneMic;
   bool _refusedToSend = false;
 
   void _sendMic() {
@@ -2600,10 +3022,12 @@ class CommController extends ChangeNotifier {
       return;
     }
     final phone = phoneMicTalks;
-    final now = (phone, phone && phoneSending);
+    final stop = buttonStopsEstim && board.status!.version >= commVersionButtonStop;
+    final now = (phone, phone && phoneSending, stop, _learningButton != null, buttonStopKey, buttonTalkKey);
     if (_sentPhoneMic == now && !_refusedToSend) return;
     _sentPhoneMic = now;
-    board.send(micMessage(phone: phone, sending: now.$2, refused: _refusedToSend && phone));
+    board.send(micMessage(
+        phone: phone, sending: now.$2, refused: _refusedToSend && phone, buttonStop: stop, learn: now.$4, stopKey: now.$5, talkKey: now.$6));
     _refusedToSend = false;
   }
 
@@ -2924,6 +3348,76 @@ class CommController extends ChangeNotifier {
   List<int> _serverChannelContext(MumbleClient m) =>
       OthersCommand.contextServerChannel(_unhex(m.fingerprint ?? ''), m.myChannel);
 
+  // ----- Who may command a server channel (HiveMind Control, phase 4b) -----
+
+  /// The rules of the server channel we're in, from its description: open if it isn't known or can't be read.
+  ChannelRules get serverChannelRules => mumble == null ? ChannelRules.open : _rulesOf(mumble!);
+
+  /// The rules of the channel [m] is in: none taken while its description is still being fetched.
+  static ChannelRules _rulesOf(MumbleClient m) =>
+      m.descriptionPending(m.myChannel) ? ChannelRules.loading : ChannelRules.parse(m.channelDescriptions[m.myChannel]);
+
+  /// Whether we may send commands to the whole server channel we're in.
+  bool get mayCommandServerChannel {
+    final r = serverChannelRules;
+    final me = identity;
+    return me == null ? r.isOpen : r.allows(me.id);
+  }
+
+  /// Whether the channel's rules keep us from sending commands to the conversation [c] (a server channel).
+  bool commandsBlocked(Conversation c) => c.kind == ConversationKind.server && !mayCommandServerChannel;
+
+  /// What a commander is called here: who we know them as, or the name in the description, or their id.
+  String commanderName(Commander c) {
+    if (identity?.id == c.id) return 'you';
+    final known = people['k:${c.id}']?.name ?? '';
+    return known.isNotEmpty ? known : (c.name.isNotEmpty ? c.name : c.id.substring(0, 8));
+  }
+
+  /// Whether the server lets us change the channel's description, and so who may command it.
+  bool get canEditServerChannelRules {
+    final m = mumble;
+    return m != null && _serverUp && m.canWrite(m.myChannel);
+  }
+
+  /// Make the channel's rules these, in its description (the server says no if we may not, see [MumbleClient.denied]).
+  /// Returns false if we couldn't try: its description isn't all here yet.
+  bool setServerChannelRules(ChannelRules rules) {
+    final m = mumble;
+    if (m == null || !_serverUp || m.descriptionPending(m.myChannel)) return false;
+    m.setChannelDescription(m.myChannel, rules.applyTo(m.channelDescriptions[m.myChannel]));
+    return true;
+  }
+
+  int _permissionsAsked = -1;
+  final Map<String, int> _dropLogged = {};
+
+  /// Whether a command to the whole channel is taken: not from someone the channel's rules keep out. One dropped is
+  /// logged (a line for each sender and reason in 10 s, not one for each step of a slider) and is no request.
+  bool _channelTakes(MumbleClient m, ReadCommand cmd, String name) {
+    const at = OthersCommand.headerLength;
+    if (cmd.body.length <= at || !OthersCommand.isChannelCommand(cmd.body[at])) return true;
+    final rules = _rulesOf(m);
+    if (rules.allows(Identity.idOf(cmd.key))) return true;
+    final why = rules.unknown
+        ? "Not done: this channel's settings aren't known yet"
+        : rules.blocked
+            ? 'Not done: this channel takes no commands sent to it'
+            : "Not done: only this channel's commanders can send to it";
+    final hex = _hexOf(cmd.key);
+    final now = _nowMs();
+    if (now - (_dropLogged['$hex:$why'] ?? 0) > 10000) {
+      _dropLogged['$hex:$why'] = now;
+      permissions.log(LogEntry(DateTime.now(), name, describeCommand(Uint8List.sublistView(cmd.body, at), mine: false),
+          key: hex, via: 'Cloud', scope: 'To the channel', outcome: why));
+    }
+    return false;
+  }
+
+  /// Lets a test hand a command to [_onPluginData] without a server.
+  @visibleForTesting
+  void handlePluginData(MumbleClient m, MumblePluginData d) => _onPluginData(m, d);
+
   /// A command from someone on the server: checked, then on to the board,
   /// which decides whether to do it.
   void _onPluginData(MumbleClient m, MumblePluginData d) {
@@ -2972,9 +3466,484 @@ class CommController extends ChangeNotifier {
         if (cmd.scope == OthersCommand.scopeOne) _onInvitation(who, Uint8List.sublistView(cmd.body, at + 1));
         return;
       }
-      if (!boardTakesCommands) return;
-      board.send(commandFromServer(u.name, cmd.body));
+      // A broadcast is for texts (and their reactions): it carries no command
+      if (cmd.scope == OthersCommand.scopeEveryone) return;
+      if (cmd.scope == OthersCommand.scopeChannel && !_channelTakes(m, cmd, u.name)) return;
+      if (inVesselView && cmd.body.length > at && _playsToys(cmd.body[at])) {
+        _refuseInSession(false, cmd.scope, u.name, cmd.key, Uint8List.sublistView(cmd.body, at), cmd.counter);
+        return;
+      }
+      if (cmd.body.length > at && (cmd.body[at] == OthersCommand.estimStop || cmd.body[at] == OthersCommand.estimSet)) {
+        _estimCommand(u.name, cmd);
+        return;
+      }
+      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareRequest) {
+        if (cmd.scope == OthersCommand.scopeOne) {
+          _onShare(who, u.name, cmd.key, cmd.counter, Uint8List.sublistView(cmd.body, OthersCommand.headerLength),
+              server: cmd);
+        }
+        return;
+      }
+      if (boardTakesCommands) {
+        board.send(commandFromServer(u.name, cmd.body));
+      } else if (board.state != BoardState.connected) {
+        _phoneCommand(u.name, cmd);
+      }
     });
+  }
+
+  Future<void> _loadEstim(SharedPreferences p) async {
+    try {
+      final lib = EstimLibrary.parse(await rootBundle.loadString('lib/toys/estim_presets.json'));
+      estimLibrary = lib;
+      final e = PhoneEstim(lib)
+        ..remembered = p.getString('estimBox')
+        ..onRememberedChanged = ((id) => id == null ? p.remove('estimBox') : p.setString('estimBox', id))
+        ..safetyVersion = p.getInt('estimSafety') ?? 0
+        ..onSafetyChanged = ((v) => p.setInt('estimSafety', v))
+        ..feelFreq = p.getInt('estimFeelFreq') ?? coyoteFreqBalance
+        ..feelWidth = p.getInt('estimFeelWidth') ?? coyoteWidthBalance
+        ..onFeelChanged = (f, w) {
+          p.setInt('estimFeelFreq', f);
+          p.setInt('estimFeelWidth', w);
+        };
+      e.addListener(_syncPhoneCaps);
+      phoneEstim = e;
+    } catch (err) {
+      debugPrint('estim: no presets: $err');
+    }
+  }
+
+  /// An e-stim command, taken whether or not a unit is connected (it's ours alone): decided by the rules
+  /// (E-stim starts Off, and never goes to Anyone), played on the box, and said like any other heard.
+  void _estimCommand(String from, ReadCommand cmd) {
+    const at = OthersCommand.headerLength;
+    if (cmd.body.length <= at) return;
+    _estimTake(from, cmd.key, cmd.counter, cmd.scope, Uint8List.sublistView(cmd.body, at), direct: false);
+  }
+
+  /// An e-stim command, from the server or, [direct]ly, passed up by the unit (which has checked its signature).
+  void _estimTake(String from, Uint8List key, int counter, int scope, Uint8List what, {required bool direct}) {
+    if (inVesselView && what.isNotEmpty && _playsToys(what[0])) {
+      _refuseInSession(direct, scope, from, key, what, counter);
+      return;
+    }
+    final hex = _hexOf(key);
+    final done = _estimInbox.take(hex, counter, scope, what, name: from);
+    if (done == null) return;
+    _onHeard(Heard(direct, done, Heard.estim, scope, from, key, what, counter));
+  }
+
+  /// How long a command heard over direct comms took, by the sender's clock (its counter): in the log, to see where
+  /// the time goes (the clocks of two devices agree to some tens of ms).
+  void _logLatency(Heard h) {
+    final c = h.counter;
+    if (c == null) return;
+    final what = h.data.isEmpty ? 0 : h.data[0];
+    debugPrint('direct: 0x${what.toRadixString(16)} from ${h.from} took ${_nowMs() - c} ms');
+  }
+
+  /// What the unit heard: E-stim and sharing messages that came over direct comms are the phone's to answer, and
+  /// the rest is as it always was.
+  void _onBoardHeard(Heard h) {
+    if (h.direct && (h.what == Heard.estim || h.what == Heard.share)) {
+      _logLatency(h);
+      final who = people.byKey(h.key, h.from);
+      if (who.muted || h.counter == null) return;
+      if (h.what == Heard.estim) {
+        _estimTake(h.from, h.key, h.counter!, h.scope, h.data, direct: true);
+      } else if (h.scope == OthersCommand.scopeOne) {
+        _onShare(who, h.from, h.key, h.counter!, h.data);
+      }
+      return;
+    }
+    _onHeard(h);
+  }
+
+  late final EstimInbox _estimInbox = EstimInbox(() => permissions.rules, () => phoneEstim,
+      arbiter: arbiter,
+      now: _nowMs,
+      onApplied: (key, what) {
+        shareHost.record(Capabilities.estim, ShareHost.estimBody(shareHost.body(Capabilities.estim), what),
+            fromKey: key);
+        // A STOP from someone allowed stops every class of toy
+        if (what.isNotEmpty && what[0] == OthersCommand.estimStop) _stopVibes();
+      });
+
+  /// The box stops (not locking, and costing nobody a turn), as when a Vibe STOP from someone allowed comes.
+  void _stopEstim() {
+    final e = phoneEstim;
+    if (e == null) return;
+    e.stopAll();
+    shareHost.record(Capabilities.estim,
+        ShareHost.estimBody(shareHost.body(Capabilities.estim), Uint8List.fromList([OthersCommand.estimStop])));
+  }
+
+  /// Every Vibe toy stops, on the unit or the phone, as when an E-stim STOP from someone allowed comes.
+  void _stopVibes() {
+    final stop = Uint8List.fromList([OthersCommand.vibeStop]);
+    if (board.state == BoardState.connected) board.send(commandOwn(stop));
+    phoneToys.apply(stop);
+    shareHost.record(Capabilities.vibe, Uint8List(0));
+  }
+
+  static int _nowMs() => DateTime.now().millisecondsSinceEpoch;
+
+  /// Commands already taken or refused here (by whose and which), so one that comes again isn't done twice.
+  final Set<String> _phoneSeen = {};
+  final Map<String, int> _phoneCounters = {};
+
+  /// A command for our toys with no unit to take it, decided as the unit does (core/app/others.c):
+  /// by the rules, then done on the phone's own toys, and said like any other heard. Only Vibe
+  /// toys: the display and sounds are the unit's.
+  void _phoneCommand(String from, ReadCommand cmd) {
+    const at = OthersCommand.headerLength;
+    if (cmd.body.length <= at) return;
+    final what = Uint8List.sublistView(cmd.body, at);
+    final op = what[0];
+    if (op != OthersCommand.vibeStop && op != OthersCommand.vibeSet && op != OthersCommand.vibePart) return;
+    final hex = cmd.key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    if (!_phoneSeen.add('$hex:${cmd.counter}')) return;
+    if (_phoneSeen.length > 128) _phoneSeen.remove(_phoneSeen.first);
+    if (op != OthersCommand.vibePart) {
+      // Newer than the last, or it's an old one played back
+      if (cmd.counter <= (_phoneCounters[hex] ?? 0)) return;
+      _phoneCounters[hex] = cmd.counter;
+    }
+    final done = permissions.rules.decide(RuleClass.vibe, hex,
+            muted: false,
+            channel: cmd.scope == OthersCommand.scopeChannel) ==
+        Decision.taken;
+    var taken = done;
+    // Someone else's turn: not taken (a part is only the definition of a pattern, and goes with its set)
+    if (taken && op != OthersCommand.vibePart &&
+        arbiter.admit(Capabilities.vibe, hex, from, _nowMs(),
+                stop: op == OthersCommand.vibeStop, channel: cmd.scope == OthersCommand.scopeChannel) ==
+            Verdict.locked) {
+      taken = false;
+    }
+    if (taken && op != OthersCommand.vibePart && !phoneToys.rejects(what)) {
+      phoneToys.apply(what);
+      shareHost.record(Capabilities.vibe, ShareHost.vibeBody(shareHost.body(Capabilities.vibe), what), fromKey: hex);
+    }
+    // A STOP from someone allowed stops every class of toy, and takes or costs no turn
+    if (taken && op == OthersCommand.vibeStop) _stopEstim();
+    _onHeard(Heard(false, taken, Heard.vibe, cmd.scope, from, cmd.key, what, cmd.counter));
+  }
+
+  // ----- Sharing the toys' state with senders (toys/share_*.dart) -----
+
+  /// Who may send to our toys now, and what they're doing as the senders watching are told it.
+  late final Arbiter arbiter = Arbiter(() => permissions.rules.sharing);
+  late final ShareHost shareHost = ShareHost(arbiter,
+      send: _shareToPerson, clock: _nowMs, pushGap: (h) => serverUser(h) != null ? ShareHost.pushEvery : directPushEvery,
+      log: debugPrint);
+  Timer? _shareTimer, _pushTimer;
+  String _turnsJson = '';
+
+  /// A sharing message to someone: over the server if they're on it, and otherwise over direct comms, to their board
+  /// (in the room a direct command has, so a long one is cut down, and paced: see [_directShares]). One way, not
+  /// both: these come often.
+  void _shareToPerson(String personId, Uint8List what) {
+    final key = _keyOf(personId);
+    if (key == null) return;
+    final u = serverUser(personId);
+    final m = mumble;
+    if (u != null && m != null) {
+      _toServer(m, newCommand(OthersCommand.sharing(what)).withScope(OthersCommand.scopeOne), [u.session], theirKey: key);
+      return;
+    }
+    final b = directBoard(personId);
+    if (b == null || b.key == null || !boardTakesCommands) {
+      debugPrint('share: no way to reach ${people[personId]?.name ?? personId} (server ${u != null}, direct ${b != null})');
+      return;
+    }
+    const room = OthersCommand.whatMax - 1;
+    var fit = fitting(what, room);
+    // A state and the access for the same revision go as one command: each costs the unit's radio 300 ms
+    final isState = what[0] == OthersCommand.shareState, isAccess = what[0] == OthersCommand.shareAccess;
+    if (isState || isAccess) {
+      for (final q in _directShares) {
+        final other = q.what;
+        if (q.person != personId || other.length < 6 || other[1] != what[1]) continue;
+        if (other[0] != (isState ? OthersCommand.shareAccess : OthersCommand.shareState)) continue;
+        if (!_sameBytes(other, 2, what, 2, 4)) continue;
+        final both = isState ? ShareBoth.combine(what, other, room) : ShareBoth.combine(other, what, room);
+        if (both != null) {
+          _directShares.remove(q);
+          fit = both;
+        }
+        break;
+      }
+    }
+    if (fit == null) return;
+    // A newer one of the same kind for the same person takes the place of one still waiting: a
+    // state, an access and the two together are one kind
+    int kind(Uint8List w) => w[0] == OthersCommand.shareAccess || w[0] == OthersCommand.shareBoth ? OthersCommand.shareState : w[0];
+    final fitKind = kind(fit);
+    bool same(String person, Uint8List w) =>
+        person == personId && kind(w) == fitKind && (fitKind == OthersCommand.shareWatch || w[1] == fit![1]);
+    _directShares.removeWhere((q) => same(q.person, q.what));
+    _directShares.add((person: personId, what: fit));
+    _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
+    // Now, if the radio's had its turn since the last: after this call's other messages are in (a state's access)
+    // (a unit's state and its access reach us as two messages, so a lone one waits a moment for the other)
+    final alone = fit[0] == OthersCommand.shareState || fit[0] == OthersCommand.shareAccess;
+    Timer(alone ? const Duration(milliseconds: 60) : Duration.zero, () {
+      if (_nowMs() - _directShareAt >= directShareEvery.inMilliseconds) _sendDirectShare();
+    });
+  }
+
+  int _directShareAt = 0;
+
+  static bool _sameBytes(Uint8List a, int ai, Uint8List b, int bi, int n) {
+    for (var i = 0; i < n; i++) {
+      if (a[ai + i] != b[bi + i]) return false;
+    }
+    return true;
+  }
+
+  /// Sharing messages waiting to go over direct comms, one at a time: the unit that hears them checks each one's
+  /// signature, which takes a while, and holds only a few.
+  final List<({String person, Uint8List what})> _directShares = [];
+  Timer? _directShareTimer;
+  /// A unit sends one copy of one command every 100 ms and each goes out three times (direct.c), so it can take a
+  /// command every 300 ms; more only waits in its queue of 8, where nothing can be taken back.
+  static const directShareEvery = Duration(milliseconds: 300);
+
+  /// Pushes to a watcher over direct comms: a state with its access is one command, 300 ms of the unit's time (it was
+  /// two, and 2 s, before 0x5C).
+  static const directPushEvery = 500;
+
+  void _sendDirectShare() {
+    final now = _nowMs();
+    if (_directShares.isEmpty) {
+      _directShareTimer?.cancel();
+      _directShareTimer = null;
+      return;
+    }
+    final q = _directShares.removeAt(0);
+    _directShareAt = now;
+    final b = directBoard(q.person);
+    if (b == null || b.key == null || !boardTakesCommands) return;
+    _toDirect(newCommand(OthersCommand.sharing(q.what)).withScope(OthersCommand.scopeOne), to: b);
+  }
+
+  /// End [keyHex]'s turns now, and stop what they set in the classes they held. Returns whether they held any.
+  bool endTurn(String keyHex) {
+    if (unitArbitrates) board.send(unitEndTurnMessage(_unhexKey(keyHex)));
+    final held = arbiter.remove(keyHex);
+    if (held.isEmpty) return false;
+    if (held.contains(Capabilities.estim)) {
+      phoneEstim?.stopAll();
+      shareHost.record(Capabilities.estim,
+          ShareHost.estimBody(shareHost.body(Capabilities.estim), Uint8List.fromList([OthersCommand.estimStop])));
+    }
+    if (held.contains(Capabilities.vibe) && board.state != BoardState.connected) {
+      phoneToys.apply(Uint8List.fromList([OthersCommand.vibeStop]));
+      shareHost.record(Capabilities.vibe, Uint8List(0));
+    }
+    shareHost.tick();
+    notifyListeners();
+    return true;
+  }
+
+  /// Whether a unit decides who may send to Vibe, Display and Sounds (commVersionTurns): the phone keeps E-stim.
+  bool get unitArbitrates => board.state == BoardState.connected && (board.status?.version ?? 0) >= commVersionTurns;
+
+  /// The wearer's STOP is on at the unit: as it last said, or as we told it.
+  bool _unitLocked = false;
+
+  /// One of the unit's toys is set to do something, as it last said: the floating STOP shows for it.
+  bool _unitPlaying = false;
+
+  /// Who is watching, by key: how to reach them when the unit has something to tell them.
+  final Map<String, String> _shareHandles = {};
+
+  /// The unit has something for a sender watching its toys: it can't sign it, so we do, and send it.
+  void _onUnitShare(UnitShare s) {
+    final handle = _shareHandles[_hexOf(s.key)];
+    if (handle != null) _shareToPerson(handle, s.what);
+  }
+
+  /// The unit's STOP, or allowing: ours too, for what we run (and the unit isn't told what it said).
+  void _onUnitStop(UnitStop s) {
+    if (s.playing != _unitPlaying) {
+      _unitPlaying = s.playing;
+      notifyListeners();
+    }
+    if (s.locked == _unitLocked) return;
+    if (s.locked) {
+      _unitLocked = true;
+      _stopEverything(false);
+    } else {
+      _allowCommands(false);
+    }
+  }
+
+  List<TurnHolder> _unitHolders = [];
+
+  /// Who holds turns on the unit, with one rule for all, in pieces: when all have come, they count against ours, and
+  /// the unit wins if we've given the last slot away too.
+  void _onUnitTurns(UnitTurns t) {
+    if (t.first) _unitHolders = [];
+    _unitHolders.addAll(t.holders);
+    if (!t.last) return;
+    arbiter.yields = true;
+    final ended = arbiter.setMirror([for (final h in _unitHolders) (key: _hexOf(h.key), name: h.name)], _nowMs());
+    if (ended.isNotEmpty) {
+      // Their turns are gone: what they set stops
+      _stopEstim();
+      shareHost.tick();
+    }
+    notifyListeners();
+  }
+
+  bool? _estimTold;
+  int _estimToldAt = 0;
+
+  /// With a unit, whether this phone offers E-stim, for it to say to boards nearby over direct comms (the server
+  /// hears it from us): when it changes and every 30 s while we do (the unit stops saying it after 90 s).
+  void _tellUnitEstim() {
+    if (board.state != BoardState.connected || (board.status?.version ?? 0) < commVersionDirectShare) {
+      _estimTold = null;
+      return;
+    }
+    final offered = myCaps?.has(Capabilities.estim) ?? false;
+    final now = _nowMs();
+    if (offered == _estimTold && (!offered || now - _estimToldAt < 30000)) return;
+    _estimTold = offered;
+    _estimToldAt = now;
+    board.send(unitEstimMessage(offered));
+  }
+
+  String _lastHolders = '';
+  int _holdersAt = 0;
+
+  /// With a unit, and one rule for all: tell it who holds turns here, when that changes and every 30 s while any.
+  void _tellUnitTurns() {
+    final now = _nowMs();
+    if (!unitArbitrates) {
+      if (_lastHolders.isNotEmpty || _unitHolders.isNotEmpty) {
+        _unitHolders = [];
+        arbiter.setMirror(const [], now);
+      }
+      _lastHolders = '';
+      _holdersAt = 0;
+      _unitPlaying = false;
+      _unitLocked = false;
+      return;
+    }
+    final mine = arbiter.localHolders();
+    final sig = mine.map((h) => h.key).join(',');
+    if (sig == _lastHolders && _holdersAt != 0 && (mine.isEmpty || now - _holdersAt < 30000)) return;
+    // The unit forgets a list after 90 s, and we first have to have said one
+    if (sig.isEmpty && _lastHolders.isEmpty && _holdersAt != 0) return;
+    _lastHolders = sig;
+    _holdersAt = now;
+    for (final m in unitTurnsMessages([for (final h in mine) TurnHolder(Uint8List.fromList(_unhexKey(h.key)), h.name)])) {
+      board.send(m);
+    }
+  }
+
+  static String _hexOf(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  static List<int> _unhexKey(String hex) => [for (var i = 0; i + 1 < hex.length; i += 2) int.parse(hex.substring(i, i + 2), radix: 16)];
+
+  /// The sharing messages taken lately, by who and which: once each, whatever order they come in (a direct one's
+  /// repeat can come after the next message). Older state is dropped by its revision, not here.
+  final Set<String> _shareSeen = {};
+
+  /// A sharing message from [who], on the server or (no [server]) heard by the unit over direct comms (which has
+  /// answered a watch for what it decides itself): a watch is ours to answer; state and access are the wearer's, for
+  /// a page we have open for them.
+  void _onShare(KnownPerson who, String name, Uint8List key, int counter, Uint8List what, {ReadCommand? server}) {
+    if (what.isEmpty) return;
+    final hex = _hexOf(key);
+    if (!_shareSeen.add('$hex:$counter')) return;
+    if (_shareSeen.length > 128) _shareSeen.remove(_shareSeen.first);
+    switch (what[0]) {
+      case OthersCommand.shareWatch:
+        final w = ShareWatch.parse(what);
+        if (w == null) return;
+          if (w.have.isEmpty) _controlLeft(who.id);
+        final rules = permissions.rules;
+        bool may(int cls) =>
+            rules.decide(cls, hex, muted: false, channel: false) == Decision.taken;
+        // Vibe is the phone's to arbitrate only while no unit runs the toys
+        final allowed = {
+          if (may(Capabilities.estim)) Capabilities.estim,
+          if (may(Capabilities.vibe) && board.state != BoardState.connected) Capabilities.vibe,
+        };
+        // What the unit answers for (Vibe, once there's one) isn't said here, nor is it for a class they may have
+        final mine = {Capabilities.estim, if (!unitArbitrates) Capabilities.vibe};
+        shareHost.onWatch(hex, who.id, name, w, allowed, mine: mine);
+        // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's); one that
+        // told us of the watch has it already, and is to reach them through us
+        if (w.have.isEmpty || w.have.keys.any((c) => c != Capabilities.estim)) {
+          if (unitArbitrates) {
+            _shareHandles[hex] = who.id;
+            if (server != null) board.send(commandFromServer(name, server.body));
+          }
+        }
+      case OthersCommand.shareRequest:
+        // The sender's button: listed as a request, as a command that wasn't allowed would be
+        final r = ShareRequest.parse(what);
+        if (r == null || !const [Capabilities.estim, Capabilities.vibe, Capabilities.display, Capabilities.sounds].contains(r.cls)) {
+          return;
+        }
+        permissions.refused(r.cls, key, name, who.id,
+            channel: false, what: 'Asked for permission to control your toys');
+      case OthersCommand.shareState:
+        final s = ShareState.parse(what);
+        if (s != null) _shareViews[hex]?.view.onState(s);
+      case OthersCommand.shareAccess:
+        final a = ShareAccess.parse(what);
+        if (a != null) _shareViews[hex]?.view.onAccess(a);
+      case OthersCommand.shareBoth:
+        final both = ShareBoth.split(what);
+        if (both != null) {
+          _shareViews[hex]?.view.onState(both.$1);
+          _shareViews[hex]?.view.onAccess(both.$2);
+        }
+    }
+  }
+
+  final Map<String, ({ShareView view, int pages})> _shareViews = {};
+
+  /// What was last commanded to each channel, heard or sent (not the wearers' state: see toys/channel_state.dart).
+  final ChannelStates channelStates = ChannelStates();
+
+  /// A Toys page for [personId] is open: watch their toys, and be told what they do and who may send. Null if we can't
+  /// (no key of theirs, or the server isn't there). Give it back with [unwatchShared].
+  ShareView? watchShared(String personId) {
+    final key = _keyOf(personId);
+    if (key == null || identity == null) return null;
+    final hex = key.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final have = _shareViews[hex];
+    if (have != null) {
+      _shareViews[hex] = (view: have.view, pages: have.pages + 1);
+      return have.view;
+    }
+    final view = ShareView(
+      wearerKey: hex,
+      send: (w) => _shareToPerson(personId, w.encode()),
+      every: () => serverUser(personId) != null ? ShareWatch.watchEvery : ShareWatch.watchEveryDirect,
+      sendRequest: (r) => _shareToPerson(personId, r.encode()),
+    );
+    _shareViews[hex] = (view: view, pages: 1);
+    view.start();
+    return view;
+  }
+
+  void unwatchShared(ShareView view) {
+    final have = _shareViews[view.wearerKey];
+    if (have == null || have.view != view) return;
+    if (have.pages > 1) {
+      _shareViews[view.wearerKey] = (view: view, pages: have.pages - 1);
+      return;
+    }
+    _shareViews.remove(view.wearerKey);
+    view.dispose();
   }
 
   // ----- Conversations -----
@@ -3447,6 +4416,15 @@ class CommController extends ChangeNotifier {
   /// conversation: everyone in it, whichever ways reach them. Returns false
   /// if it couldn't go anywhere.
   bool sendCommandTo(Conversation c, OthersCommand command, {bool log = true, bool serverOnly = false}) {
+    // A broadcast is for texts: only a reaction to one goes with it
+    if (c.kind == ConversationKind.everyone && command.what.isNotEmpty && command.what[0] != OthersCommand.reaction) {
+      return false;
+    }
+    // A server channel that doesn't have us among its commanders, or takes no commands: nothing is sent to it
+    if (c.kind == ConversationKind.server && command.what.isNotEmpty &&
+        OthersCommand.isChannelCommand(command.what[0]) && !mayCommandServerChannel) {
+      return false;
+    }
     final cmd = command.withScope(_scopeOf(c));
     final m = mumble;
     var sent = false;
@@ -3478,12 +4456,71 @@ class CommController extends ChangeNotifier {
         if (u != null && key != null) toServer([u.session], theirKey: key);
         if (b != null && b.key != null) toDirect(to: b);
     }
+    // What we told a channel (also a slider's many small commands, which aren't logged)
+    if (sent && c.kind != ConversationKind.person) {
+      final k = _kindOf(cmd.what);
+      if (k == ConversationEntry.vibe || k == ConversationEntry.estim) {
+        channelStates.record(c.key, k == ConversationEntry.estim ? Capabilities.estim : Capabilities.vibe, cmd.what, '',
+            _nowMs(), mine: true);
+      }
+    }
     if (sent && log) {
       final op = cmd.what;
-      conversations.add(c, ConversationEntry(
-          from: '', mine: true, kind: _kindOf(op), body: describeCommand(op, mine: true)));
+      final kind = _kindOf(op);
+      if (kind == ConversationEntry.vibe || kind == ConversationEntry.estim) {
+        _controlActivity(c, '', '', mine: true);
+      } else {
+        conversations.add(c, ConversationEntry(from: '', mine: true, kind: kind, body: describeCommand(op, mine: true)));
+      }
     }
     return sent;
+  }
+
+  // ----- HiveMind Control sessions in the conversations -----
+
+  /// Who is sending toy commands (or whom we are), by conversation and person: noted in the conversation when it
+  /// starts, and when it ends (they leave the controls, or send nothing for [_controlIdle]).
+  final Map<String, _ControlSession> _controlSessions = {};
+  Timer? _controlTimer;
+  static const _controlIdle = Duration(minutes: 2);
+
+  void _controlActivity(Conversation c, String who, String from, {required bool mine}) {
+    final key = '${c.key}\n${mine ? '' : who}';
+    final s = _controlSessions[key];
+    if (s != null) {
+      s.last = DateTime.now();
+      return;
+    }
+    _controlSessions[key] = _ControlSession(c, who, from, mine);
+    conversations.add(c, ConversationEntry(
+        from: from, who: who, mine: mine, kind: ConversationEntry.control, body: 'started a HiveMind Control session'));
+    _controlTimer ??= Timer.periodic(const Duration(seconds: 5), (_) => _controlTick());
+  }
+
+  void _controlTick() {
+    final now = DateTime.now();
+    for (final k in [..._controlSessions.keys]) {
+      if (now.difference(_controlSessions[k]!.last) >= _controlIdle) _controlEnd(k);
+    }
+  }
+
+  void _controlEnd(String key) {
+    final s = _controlSessions.remove(key);
+    if (s == null) return;
+    conversations.add(s.c, ConversationEntry(
+        from: s.from, who: s.who, mine: s.mine, kind: ConversationEntry.control, body: 'ended the HiveMind Control session'));
+    if (_controlSessions.isEmpty) {
+      _controlTimer?.cancel();
+      _controlTimer = null;
+    }
+  }
+
+  /// [who] has left the controls: their sessions end now.
+  void _controlLeft(String who) {
+    for (final k in [..._controlSessions.keys]) {
+      final s = _controlSessions[k]!;
+      if (!s.mine && s.who == who) _controlEnd(k);
+    }
   }
 
   // ----- Following along, on our own toys -----
@@ -3501,11 +4538,18 @@ class CommController extends ChangeNotifier {
       final j = jsonDecode(json);
       if (j is! Map<String, dynamic> || j['mapped'] is! num) return;
       final mapped = (j['mapped'] as num).toInt() & OthersCommand.allChannels;
+      // The unit's own look for toys is as it's set here
+      if (_autoToysSent == null || (j['auto'] is num && ((j['auto'] as num) != 0) != autoReconnectToys)) {
+        _autoToysSent = null;
+        _syncAutoToys();
+      }
       final toys = <(String, int)>[];
       for (final d in (j['devices'] as List? ?? const [])) {
         if (d is! Map || d['state'] != 'connected') continue;
         final name = '${d['model'] ?? d['name'] ?? ''}'.trim();
         if (name.isEmpty) continue;
+        // The phone can take it over when the unit's gone
+        if (d['addr'] case final String addr when addr.length == 12) phoneToys.rememberFromUnit(addr.toLowerCase());
         var level = 0;
         for (final o in (d['outputs'] as List? ?? const [])) {
           if (o is! Map) continue;
@@ -3548,6 +4592,24 @@ class CommController extends ChangeNotifier {
   /// along.
   void runOwn(OthersCommand cmd) {
     if (followingAlong) board.send(commandOwn(cmd.what));
+  }
+
+  /// A Vibe or E-stim command from this phone's own Toys page, played on the phone's own toys and box with no
+  /// one's say: the wearer is the sender. E-stim still waits for the limits to be set and the box to be there.
+  void runOnPhone(OthersCommand cmd) {
+    final what = cmd.what;
+    if (what.isEmpty) return;
+    switch (what[0]) {
+      case OthersCommand.vibeStop || OthersCommand.vibeSet:
+        phoneToys.apply(what);
+        shareHost.record(Capabilities.vibe, ShareHost.vibeBody(shareHost.body(Capabilities.vibe), what));
+      case OthersCommand.estimStop:
+        stopEverything();   // the wearer's own STOP on this phone: every toy
+      case OthersCommand.estimSet:
+        if (phoneEstim?.apply(what) ?? false) {
+          shareHost.record(Capabilities.estim, ShareHost.estimBody(shareHost.body(Capabilities.estim), what));
+        }
+    }
   }
 
   // ----- Favourite patterns, on the unit -----
@@ -3652,6 +4714,8 @@ class CommController extends ChangeNotifier {
 
   static String _kindOf(Uint8List op) => op.isEmpty
       ? ConversationEntry.vibe
+      : op[0] == OthersCommand.estimStop || op[0] == OthersCommand.estimSet
+          ? ConversationEntry.estim
       : op[0] == OthersCommand.message || op[0] == OthersCommand.clear || op[0] == OthersCommand.picture
           ? ConversationEntry.display
           : op[0] == OthersCommand.sound
@@ -3664,6 +4728,7 @@ class CommController extends ChangeNotifier {
         Heard.display => Capabilities.display,
         Heard.vibe => Capabilities.vibe,
         Heard.sound => Capabilities.sounds,
+        Heard.estim => Capabilities.estim,
         _ => null,
       };
 
@@ -3763,6 +4828,7 @@ class CommController extends ChangeNotifier {
 
   /// A text's come in: a notification, unless its conversation's on screen.
   void _notifyText(Conversation c) {
+    _lastActiveMs = DateTime.now().millisecondsSinceEpoch;
     // A HiveSight session: it's there, unread, with nothing to say so meanwhile
     if (hushed) return;
     // In the headphones, whether it's on screen or not; and on the unit
@@ -3926,10 +4992,19 @@ class CommController extends ChangeNotifier {
   }
 
   void _onHeard(Heard h) {
+    // A Vibe STOP the unit did, from someone allowed: the box stops too
+    if (h.what == Heard.vibe && h.done && h.data.isNotEmpty && h.data[0] == OthersCommand.vibeStop) _stopEstim();
     // A part of a pattern played on our toys: kept, once it's all here, not
     // said in the conversation (the set that plays it is)
     if (h.what == Heard.vibe && h.data.isNotEmpty && h.data[0] == OthersCommand.vibePart) {
-      if (h.done) patterns.heardPart(Uint8List.sublistView(h.data, 1), h.from);
+      if (h.done) {
+        patterns.heardPart(Uint8List.sublistView(h.data, 1), h.from);
+      } else if (inVesselView) {
+        final who = people.byKey(h.key, h.from);
+        permissions.heard(Capabilities.vibe, h.key, h.from, who.id,
+            done: false, muted: who.muted, direct: h.direct, scope: h.scope, session: true,
+            what: describeCommand(h.data, mine: false));
+      }
       return;
     }
     if (h.what == Heard.textPart) {
@@ -3966,9 +5041,9 @@ class CommController extends ChangeNotifier {
           muted: false,
           direct: h.direct,
           scope: h.scope,
-          // To the open direct channel is to anyone nearby, as the board takes it
-          openChannel: h.scope == OthersCommand.scopeChannel && h.direct && !(boardSettings?.direct?.keyed ?? true),
+          session: _refusedInSession(h),
           what: describeCommand(h.data, mine: false));
+      if (_refusedInSession(h)) return;     // in the command log only: nothing breaks into a session
     }
     final c = switch (h.scope) {
       OthersCommand.scopeOne => personConversation(who.id),
@@ -3983,6 +5058,16 @@ class CommController extends ChangeNotifier {
             : MessageRoute(MessageRoute.server, DateTime.now().millisecondsSinceEpoch, bytes: h.data.length);
     if (h.what == Heard.text && _seenText(who.id, h.textOf, id: h.counter == null ? null : ref)) {
       _addRoute(ref, route!);
+      return;
+    }
+    // Toy commands aren't lines here (the command log has each): a session of them is noted when it starts and ends
+    if (h.what == Heard.vibe || h.what == Heard.estim) {
+      // What a channel was last told, whether or not our toys took it
+      if (h.scope != OthersCommand.scopeOne) {
+        channelStates.record(c.key, h.what == Heard.estim ? Capabilities.estim : Capabilities.vibe, h.data, h.from, _nowMs());
+      }
+      if (h.done) _controlActivity(c, who.id, h.from, mine: false);
+      if (h.done && h.what == Heard.vibe) playUnitSound(UnitSoundEvent.vibe);
       return;
     }
     final e = h.what == Heard.text
@@ -4040,11 +5125,13 @@ class CommController extends ChangeNotifier {
     if (!_serverWanted) return;
     _closeMumble();
     refusedName = null;
+    final planKey = PasswordPlan.keyOf(server.host, server.port, server.username);
+    final sendsPassword = _passwordPlan.sends(planKey);
     final m = MumbleClient(
         host: server.host,
         port: server.port,
         username: server.username,
-        password: server.password,
+        password: sendsPassword ? server.password : '',
         identity: identity)
       ..avatar = avatar;
     mumble = m;
@@ -4058,6 +5145,7 @@ class CommController extends ChangeNotifier {
       _heard(v.session, v.last, alone: v.alone);
       if (!heard) return;
       if (talkTo.kind == TalkTo.server) voiceResponder.heard(v.session, direct: false, opus: v.opus, last: v.last);
+      _audio.start();   // it stops after a minute of quiet
       mixer.receive(v.session, v.seq, v.opus, v.last, DateTime.now().millisecondsSinceEpoch);
     }));
     _mumbleSubs.add(m.texts.listen(_onServerText));
@@ -4068,12 +5156,23 @@ class CommController extends ChangeNotifier {
       await _audio.start();
 
     } on MumbleException catch (e) {
+      // A registered name has no password, and one in the settings keeps it out: once more without it
+      if (_passwordPlan.rejected(planKey, m.rejectType,
+          sentPassword: sendsPassword && server.password.isNotEmpty,
+          hasPassword: server.password.isNotEmpty,
+          hasIdentity: identity != null)) {
+        return _connectServer();
+      }
       serverError = e.message;
       _checkNameRefused(m);
       _scheduleReconnect();
     }
     notifyListeners();
   }
+
+  /// Which servers and names go without the password: the server turned it away for a registered name.
+  late final PasswordPlan _passwordPlan = PasswordPlan(
+      _prefs?.getStringList('noPassword') ?? const [], (s) => _prefs?.setStringList('noPassword', s.toList()));
 
   /// The name the server turned away, when it did: not tried again, as
   /// trying again won't help. Changing the name (setName) tries that.
@@ -4121,6 +5220,13 @@ class CommController extends ChangeNotifier {
   void _onMumbleChanged(MumbleClient m) {
     if (m != mumble) return;
     if (m.state != MumbleState.connected) _channelTried = false;
+    // What we may do in the channel we're in (the server says it as we join, and when it changes)
+    if (m.state != MumbleState.connected) {
+      _permissionsAsked = -1;
+    } else if (m.mySession != null && m.users[m.mySession] != null && m.myChannel != _permissionsAsked) {
+      _permissionsAsked = m.myChannel;
+      m.queryPermissions(m.myChannel);
+    }
     _joinPickedChannel(m);
     _announce(m);
     _advertiseCaps(m);
@@ -4195,6 +5301,15 @@ class CommController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _shareTimer?.cancel();
+    _pushTimer?.cancel();
+    _directShareTimer?.cancel();
+    _controlTimer?.cancel();
+    for (final v in _shareViews.values) {
+      v.view.dispose();
+    }
+    phoneToys.dispose();
+    phoneEstim?.dispose();
     _callTimer?.cancel();
     _soundSub?.cancel();
     _directSoundSub?.cancel();
@@ -4205,6 +5320,9 @@ class CommController extends ChangeNotifier {
     _levelAsk?.cancel();
     _levelSub?.cancel();
     _heardSub?.cancel();
+    _unitShareSub?.cancel();
+    _unitStopSub?.cancel();
+    _unitTurnsSub?.cancel();
     _copySub?.cancel();
     _talkedSub?.cancel();
     _talkHeldSub?.cancel();
@@ -4229,3 +5347,12 @@ enum FirmwareStanding {
   newer,            // newer than the app's: the app wants updating
 }
 
+
+/// A run of toy commands from one person (or ours to them), as the conversation notes it.
+class _ControlSession {
+  final Conversation c;
+  final String who, from;
+  final bool mine;
+  DateTime last = DateTime.now();
+  _ControlSession(this.c, this.who, this.from, this.mine);
+}

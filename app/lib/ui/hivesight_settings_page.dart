@@ -1,4 +1,7 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'theme.dart';
@@ -90,7 +93,8 @@ class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
       body: delay == null
           ? const SizedBox.shrink()
           : ListView(
-              padding: const EdgeInsets.all(16),
+              // Clear of the system navigation buttons at the bottom
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewPaddingOf(context).bottom),
               children: [
                 const Text(
                   'Wait before a recording starts',
@@ -188,6 +192,25 @@ class _HiveSightSettingsPageState extends State<HiveSightSettingsPage> {
                       setState(() => _gap = v ?? _gap);
                       HiveSightSettings.setLoopGap(_gap);
                     },
+                  ),
+                ],
+                if (Platform.isAndroid) ...[
+                  const SizedBox(height: 28),
+                  const Text(
+                    'Controller',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    "A Bluetooth gamepad or remote can pick the options a recording puts to you and work the player's controls. "
+                    "Pair it in Android's Bluetooth settings first, then choose which button does what.",
+                    style: TextStyle(color: Kc.muted),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => const MethodChannel('dronelab/hivesight').invokeMethod('controllerSetup'),
+                    icon: const Icon(Icons.gamepad),
+                    label: const Text('Controller buttons…'),
                   ),
                 ],
               ],
