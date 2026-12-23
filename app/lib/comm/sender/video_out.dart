@@ -881,9 +881,11 @@ class VideoProgram {
     if (f != null) _last = _on is NativeFrameSource && !identical(f, _scratch) ? _out : f;
     if (f != null && !_writing) {
       _out.setRange(0, frameBytes, f);
-      _writing = true;
       final enc = _enc;
+      // (no encoder, as while one is started again for a new bitrate: nothing is being written, so nothing may
+      // be left waiting to finish, or every picture after it would be dropped for good)
       if (enc != null) {
+        _writing = true;
         try {
           enc.stdin.add(_out);
           enc.stdin.flush().then((_) => _writing = false, onError: (Object _) => _writing = false);
