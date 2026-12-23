@@ -2,6 +2,9 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../comm/comm_controller.dart';
+import '../comm/phone_mic.dart' show thisDevice;
+
 import 'theme.dart';
 
 /// "> A HEADING", in the Terminal's letters, with anything after it on the
@@ -9,24 +12,87 @@ import 'theme.dart';
 class SectionHeader extends StatelessWidget {
   final String text;
   final Widget? trailing;
-  const SectionHeader(this.text, {super.key, this.trailing});
+
+  /// Set by [collapsibleSections]: whether the section shows, and what a tap does.
+  final bool? expanded;
+  final VoidCallback? onToggle;
+  const SectionHeader(this.text, {super.key, this.trailing, this.expanded, this.onToggle});
 
   @override
   Widget build(BuildContext context) {
+    final title = Semantics(
+      header: true,
+      child: Text('> ${text.toUpperCase()}', style: Kc.term(16, color: Kc.green)),
+    );
     return Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 4),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 32),
         child: Row(children: [
           Expanded(
-            child: Semantics(
-              header: true,
-              child: Text('> ${text.toUpperCase()}', style: Kc.term(16, color: Kc.green)),
-            ),
+            child: onToggle == null
+                ? title
+                : InkWell(
+                    onTap: onToggle,
+                    child: Row(children: [
+                      Flexible(child: title),
+                      Icon(expanded == false ? Icons.chevron_right : Icons.expand_more, color: Kc.green, size: 20),
+                    ]),
+                  ),
           ),
           ?trailing,
         ]),
       ),
+    );
+  }
+}
+
+/// The headings the wearer has folded away, by name, for as long as the app
+/// runs. Everything starts open.
+final _folded = ValueNotifier<Set<String>>(<String>{});
+
+/// A page's widgets with each [SectionHeader] made a fold: tapping it hides
+/// what follows, up to the next header. [scope] keeps one page's folds apart
+/// from another's with the same heading.
+List<Widget> collapsibleSections(String scope, List<Widget> flat) {
+  final out = <Widget>[];
+  for (var i = 0; i < flat.length;) {
+    final w = flat[i++];
+    if (w is! SectionHeader) {
+      out.add(w);
+      continue;
+    }
+    final body = <Widget>[];
+    while (i < flat.length && flat[i] is! SectionHeader) {
+      body.add(flat[i++]);
+    }
+    out.add(_Fold(key: ValueKey('$scope/${w.text}'), id: '$scope/${w.text}', header: w, body: body));
+  }
+  return out;
+}
+
+class _Fold extends StatelessWidget {
+  final String id;
+  final SectionHeader header;
+  final List<Widget> body;
+  const _Fold({super.key, required this.id, required this.header, required this.body});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: _folded,
+      builder: (context, folded, _) {
+        final open = !folded.contains(id);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SectionHeader(
+            header.text,
+            trailing: header.trailing,
+            expanded: open,
+            onToggle: () => _folded.value = open ? {...folded, id} : ({...folded}..remove(id)),
+          ),
+          if (open) ...body,
+        ]);
+      },
     );
   }
 }
@@ -231,7 +297,9 @@ class SignalBars extends StatelessWidget {
 class StopBar extends StatelessWidget {
   final VoidCallback? onPressed;
   final String label;
-  const StopBar({super.key, required this.onPressed, this.label = 'STOP'});
+  final IconData icon;
+  final Color color;   // while enabled
+  const StopBar({super.key, required this.onPressed, this.label = 'STOP', this.icon = Icons.stop_rounded, this.color = Kc.red});
 
   @override
   Widget build(BuildContext context) {
@@ -241,17 +309,41 @@ class StopBar extends StatelessWidget {
         height: 64,
         child: FilledButton.icon(
           style: ButtonStyle(
-            backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.line : Kc.red),
-            foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.dim : Colors.white),
+            backgroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.line : color),
+            foregroundColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.disabled) ? Kc.dim : (color == Kc.red ? Colors.white : Colors.black)),
             shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(14)))),
             elevation: const WidgetStatePropertyAll(0),
             shadowColor: const WidgetStatePropertyAll(Colors.transparent),
           ),
           onPressed: onPressed,
-          icon: const Icon(Icons.stop_rounded, size: 32),
-          label: Text(label, style: Kc.term(32, color: onPressed == null ? Kc.dim : Colors.white)),
+          icon: Icon(icon, size: 32),
+          label: Text(label, style: Kc.term(label.length > 12 ? 24 : 32, color: onPressed == null ? Kc.dim : (color == Kc.red ? Colors.white : Colors.black))),
         ),
       ),
     );
   }
+}
+
+
+/// Disconnect the unit, asking first, when it has toys connected, whether it keeps them (others can
+/// still control them while the phone's away) or hands them to the phone.
+Future<void> disconnectUnit(BuildContext context, CommController comm) async {
+  if (comm.myToys.isEmpty) return comm.disconnectBoard();
+  final keep = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Your unit has toys connected'),
+      content: Text('Keep them on the unit, so others can still control them while your $thisDevice is away, '
+          'or give them to your $thisDevice, which runs them itself.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Keep on unit')),
+        FilledButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: Text('Give to $thisDevice')),
+      ],
+    ),
+  );
+  if (keep == null) return;
+  if (!keep) await comm.handToysToPhone();
+  await comm.disconnectBoard();
+  if (!keep) comm.phoneToys.lookSoon();
 }

@@ -50,6 +50,7 @@ button android DroneLab.apk "Android app, most phones"
 button android-older DroneLab-armv7.apk "Android app, older 32-bit phones"
 button linux-x64 DroneLab-linux-x64.tar.gz "Linux app, PC"
 button linux-arm64 DroneLab-linux-arm64.tar.gz "Linux app, Raspberry Pi 4 or 5"
+button windows-x64 DroneLab-windows-x64.zip "Windows app, 64-bit Windows 10 or 11"
 echo '</p>'
 subheading subheading_firmware "Display Unit Firmware"
 echo '<p align="center">'

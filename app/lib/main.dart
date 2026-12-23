@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import 'dart:io' show Platform;
@@ -9,14 +10,18 @@ import 'comm/comm_controller.dart';
 import 'comm/linux_pairing.dart';
 import 'comm/notifier.dart';
 import 'comm/release_check.dart';
+import 'ui/estim_stop_overlay.dart';
+import 'ui/focus_outline.dart';
+import 'comm/windows_pairing.dart';
 import 'ui/firmware_ui.dart';
+import 'ui/incoming_recording.dart';
 import 'ui/pairing_code.dart';
 import 'ui/call_ui.dart';
 import 'ui/splash.dart';
 import 'ui/hivemind_page.dart';
 import 'ui/people.dart';
 import 'ui/permissions_page.dart';
-import 'ui/record_page.dart';
+import 'ui/hivesight_button.dart' show HiveSightTab;
 import 'ui/release_banner.dart';
 import 'ui/remote_page.dart';
 import 'ui/status_strip.dart';
@@ -45,6 +50,11 @@ void main(List<String> args) {
     comm.board.pairFirst = (id) async => await pairing.pair(id) ? true : pairing.cancelled ? null : false;
     comm.board.letGo = pairing.letGo;
     comm.board.servicesReady = pairing.servicesReady;
+    comm.phoneToys.useBluez(servicesReady: pairing.servicesReady, letGo: pairing.letGo);
+  }
+  if (Platform.isWindows) {
+    final pairing = WindowsPairing();
+    comm.board.pairFirst = (id) async => await pairing.pair(id);
   }
   comm.notifier.opens.listen((key) => _openConversation(comm, key));
   comm.incomingCalls.listen((call) => showIncomingCall(comm, call.personId));
@@ -66,6 +76,13 @@ void main(List<String> args) {
       comm.clearMissed(personId);     // a missed call's notification: seen
     }
   });
+  // A button the wearer picked as E-stim's STOP (Setup → E-stim): a gamepad, a keyboard-mode remote, any key
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    const MethodChannel('dronelab/controls').setMethodCallHandler((call) async {
+      // A controller's STOP button, down or up (held for 5 seconds, it allows commands again)
+      if (call.method == 'estimStop') comm.stopPressed(call.arguments != false);
+    });
+  }
   final started = DateTime.now();
   // Not held up by a board that's slow to connect, either
   Future.delayed(splashAtMost, () => appStarted.value = true);
@@ -79,6 +96,7 @@ void main(List<String> args) {
     comm.notifier.askPermission();
   });
   releaseCheck.start();
+  listenForIncomingRecordings();
   runApp(DroneLabApp(comm: comm));
 }
 
@@ -110,12 +128,23 @@ class DroneLabApp extends StatelessWidget {
       theme: Kc.theme(),
       darkTheme: Kc.theme(),
       themeMode: ThemeMode.dark,
+      builder: (context, child) => FocusOutline(
+          child: EstimStopOverlay(
+              changes: comm,
+              listen: () => Listenable.merge([comm.phoneToys, if (comm.phoneEstim != null) comm.phoneEstim!]),
+              // Not in a HiveSight session: it would sit over the view (the session's own STOP is the Guide's, the
+              // wearer's physical button, and later one in the world)
+              active: () => !comm.inVesselView && comm.stopActive,
+              locked: () => !comm.inVesselView && comm.stopLocked,
+              stop: comm.stopEverything,
+              allow: comm.allowCommands,
+              child: child ?? const SizedBox.shrink())),
       home: WithForegroundTask(child: Splash(child: HomePage(comm: comm))),
     );
   }
 }
 
-/// Voice, Text, Record and Remote, each kept running while another shows,
+/// Voice, Text, HiveSight and Remote, each kept running while another shows,
 /// under the links' status strip.
 class HomePage extends StatelessWidget {
   final CommController comm;
@@ -143,7 +172,7 @@ class HomePage extends StatelessWidget {
                       children: [
                         HiveMindPage(comm: comm),
                         TextPage(comm: comm),
-                        RecordPage(comm: comm),
+                        HiveSightTab(comm: comm),
                         RemotePage(comm: comm),
                       ],
                     ),
@@ -166,7 +195,7 @@ class HomePage extends StatelessWidget {
                   ),
                   label: 'TEXT',
                 ),
-                const NavigationDestination(icon: Icon(Icons.fiber_manual_record_outlined), label: 'RECORD'),
+                const NavigationDestination(icon: Icon(Icons.visibility_outlined), label: 'HIVESIGHT'),
                 const NavigationDestination(icon: Icon(Icons.phone_android), label: 'REMOTE'),
               ],
             ),

@@ -12,7 +12,7 @@ const _groups = <(String, List<String>)>[
   ('The person', ['name', 'greeting']),
   ('The date and time', ['weekday', 'date', 'time', 'now']),
   ('This recording', ['elapsed', 'remaining', 'recording_title', 'author', 'guide', 'session_time']),
-  ('Toys and phone', ['toys', 'toy_count', 'toy_level', 'battery', 'charging']),
+  ('Toys and phone', ['toys', 'toy_count', 'vibe_count', 'estim_count', 'toy_level', 'battery', 'charging']),
 ];
 
 /// Asks which variable to put in. Returns the text to insert (`{{name}}`, or the variable's example if that was

@@ -215,6 +215,52 @@ def run(check):
           and base64.b64decode(c[0]["data"])[:2] == b"\xff\xd8" and c[1]["type"] == "text", c[0]["type"])
     check("preview mcp: from_t, to_t and count space the times; no times is an error with the reason",
           not rep[2]["isError"] and rep[3]["isError"] and "when" in rep[3]["content"][0]["text"], rep[3])
+    # ---- 360 pictures
+    import media
+    from PIL import Image
+    tb = Image.new("RGB", (640, 640))
+    tb.paste((255, 0, 0), (0, 0, 640, 320))
+    tb.paste((0, 0, 255), (0, 320, 640, 640))
+    seen = {}
+    for eye in ("left", "right"):
+        r = preview.Renderer({}, (160, 90), eye=eye, stereo=True)
+        seen[eye] = tuple(int(v * 255) for v in r._equirect(tb.crop(preview.eye_box("eqtb", *tb.size, eye)))[0][45, 80])
+    check("360: each eye of a top-bottom stereo picture looks into its own half", seen == {"left": (255, 0, 0), "right": (0, 0, 255)}, seen)
+    wide = Image.new("RGB", (1440, 720))
+    wide.paste((255, 255, 255), (0, 0, 1440, 180))
+    r = preview.Renderer({}, (160, 90))
+    r.view = (0, 0)
+    ahead = r._equirect(wide)[0]
+    r.view = (0, 60)
+    up = r._equirect(wide)[0]
+    check("360: looking straight ahead shows the middle, looking up shows the top", ahead[45, 80].mean() < 0.1 and up[:20, 80].mean() > 0.5,
+          (ahead[45, 80], up[:20, 80].mean()))
+    check("360: a 2:1 file is guessed to be 360, a square one a stereo pair, a 16:9 one flat",
+          [media.guess_layout("a.mp4", w, h) for w, h in ((3840, 1920), (2880, 2880), (1920, 1080))] == ["eq", "eqtb", "mono"], "")
+    ev = [{"t": 0, "type": "picture", "source": {"kind": "image", "file": "media/a.png", "layout": "eqtb"}}]
+    try:
+        import recording
+        recording.check_timeline(tl(ev))
+        allowed = True
+    except RecordingError:
+        allowed = False
+    check("360: a layout that doesn't fit the picture's shape is explained, and a right one isn't",
+          "isn't 2:1" in (media.shape_note("eq", 2880, 2880) or "")
+          and media.shape_note("eqtb", 3840, 1920) and media.shape_note("eqsbs", 5760, 1440) is None
+          and media.shape_note("eq", 3840, 1920) is None and media.shape_note("mono", 100, 100) is None, "")
+    check("360: a still can be 360, and is drawn looked into like a video", allowed, "")
+    sph = Image.new("RGB", (1440, 720))
+    sph.paste((255, 255, 255), (0, 0, 1440, 180))
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as td:
+        sph.save(Path(td) / "sph.png")
+        rr = preview.Renderer({"media/sph.png": str(Path(td) / "sph.png")}, (160, 90))
+        rr.view = (0, 60)
+        pic = tl([{"t": 0, "type": "picture", "source": {"kind": "image", "file": "media/sph.png", "layout": "eq"}}])
+        img = rr.render(pic, 1.0)[0]
+        px = img.convert("L")
+        check("360: a 360 still looked up at shows its top", px.getpixel((80, 10)) > 200 and px.getpixel((80, 80)) < 60,
+              (px.getpixel((80, 10)), px.getpixel((80, 80))))
     d.set_start({"fx.fade": 0.5})
     d.events.append({"t": 1, "type": "explode"})
     check("preview: a draft with errors is not drawn", "fix these first" in (_raises(d.preview, [1]) or ""), "")

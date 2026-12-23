@@ -38,12 +38,12 @@ typedef enum
     SEAL_FEEDBACK,  // the feedback check
 } seal_phase_t;
 
+/* The values are what the phone remote's API and the app use (0 was a quick
+ * test, which the full test replaced). */
 typedef enum
 {
-    SEAL_TEST_QUICK,
-    SEAL_TEST_FULL,
-    SEAL_TEST_FEEDBACK,
-    SEAL_TEST_MODES
+    SEAL_TEST_FULL = 1,
+    SEAL_TEST_FEEDBACK = 2,
 } seal_mode_t;
 
 typedef enum
@@ -74,7 +74,7 @@ typedef struct
     float balance_db;       // microphone 1 against microphone 2, on the voice
     seal_grade_t leak, cancelled, balance;     // leak and cancelled against a sealed housing (SEAL_REF_*)
     float spare_db;         // how far over full volume Natural can go before it feeds back:
-                            // from the bands in the full test, the whole noise in the quick one
+                            // from the bands (or, if the room was too loud for every one, the whole noise)
     seal_grade_t spare;
     const char *advice;     // a short line for the screen
 
@@ -85,7 +85,7 @@ typedef struct
     seal_grade_t loud;      // how much worse echo cancelling does loud
     seal_band_t bands[SEAL_BAND_COUNT];
     int worst_band;         // the one that feeds back first, or -1
-    float broadband_spare_db;   // the spare as the quick test works it out, to compare
+    float broadband_spare_db;   // the spare worked out from the whole noise, to compare
 
     // The feedback check: dB over full volume where Natural fed back, or NAN
     // if it didn't by SEAL_FEEDBACK_TOP_DB

@@ -3,10 +3,13 @@
 This is for working on the firmware itself: how it's put together, and how to add to it.
 
 - [Adding a feature](adding-a-feature.md): a new section of the display, like Images or Level.
+- [The app's own toys](phone-toys.md), for running toys with no display unit: drivers, the engine, who runs a toy, and remembering them.
+- [E-stim: presets, engine and the Coyote 3](e-stim.md): the shared presets measured from the MK-312BT, the engine that owns strength, and the Coyote protocol and safety rules.
 - [The hardware abstraction layer](hardware-abstraction.md): how the application reaches the hardware, and how to give it something new.
 - [Adding a board](adding-a-board.md): supporting another display, in the firmware and with a housing.
 - [Voice effects and the processor](voice-effects-cpu.md): keeping the voice effects in time on the 1.75", how to measure them, and what's been learned.
 - [Saving to the SD card](saving-to-the-card.md): how the app puts pictures and sounds on the unit's card, and how they join its lists.
+- [The Windows app](windows-app.md): what building it showed about Windows and the unit's Bluetooth, and what's still open.
 - [Contributing](contributing.md): sending a change as a pull request, and how contributions are licensed.
 - [Releases](#releases): how the firmware, the web installer and the printable parts are published, and the [checklist](#release-checklist) for making one.
 
@@ -48,6 +51,7 @@ The user's guide is in [HiveSight](../hivesight/README.md).  For developers:
 - [The sender's switcher](hivesight-switcher.md), where a Guide's picture is made, and [the cue dispatcher](hivesight-dispatcher.md).
 - [The Guide API](hivesight-api.md) and [its examples](hivesight-examples.md), for scripts and AI clients.
 - [Making recordings offline](hivesight-authoring.md), the authoring server.
+- [Interactive recordings](hivesight-interactive.md), stories: the graph format, the player, the editor; the user's guide is [Stories](../hivesight/stories.md).
 
 ## Project layout
 
@@ -73,7 +77,7 @@ The user's guide is in [HiveSight](../hivesight/README.md).  For developers:
 - `tools/prepare_sd.py` - Resizes and re-encodes images for an SD card (see [Images on the SD card](../features/images.md#images-on-the-sd-card)).
 - `tools/voice_monitor.py` - Plays and records the microphone stream from the [Voice Lab](../features/voice-lab.md), with voice effects.
 - `tools/gen_remote_page.py` - Turns `core/app/remote_page.html`, the [WiFi Hotspot Remote](../features/phone-remote.md)'s page, into the C file that's built in.  Run it after changing the page.  The app's own Remote tab is written in Dart (`app/lib/ui/remote_*.dart`, `app/lib/comm/remote_model.dart`) and talks to the unit's remote API (`core/app/remote.c`) over Bluetooth, so a change to one may want the other.
-- `tools/ble_record.py` - Records the board's voice effect on a computer over Bluetooth, as the app's Record tab does, or plays it to a sound device (a video call's microphone, through a virtual audio cable), with no hotspot to join (see [Recording over Bluetooth](../features/voice-lab.md#recording-over-bluetooth)).
+- `tools/ble_record.py` - Records the board's voice effect on a computer over Bluetooth, as the app's Remote → Sound → Recording does, or plays it to a sound device (a video call's microphone, through a virtual audio cable), with no hotspot to join (see [Recording over Bluetooth](../features/voice-lab.md#recording-over-bluetooth)).
 - `tools/ble_pair.py` - Pairs a Linux computer with a board over Bluetooth, asking for the code the board shows, for `ble_record.py` and `comm_bridge.py`.
 - `tools/comm_bridge.py` - Stands in for the phone app on a computer, for trying the [comms](../features/comms.md): plays or saves what the board sends, or passes it on to a Mumble server.
 - `tools/mumble/` - Runs comms' [Mumble](https://www.mumble.info) server with Docker.

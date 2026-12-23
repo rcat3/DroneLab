@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../comm/comm_controller.dart';
 import '../comm/hivesight_recording.dart';
@@ -10,10 +13,11 @@ import '../comm/hivesight_vessel_facts.dart' show VesselFacts;
 import '../comm/hivesight_vessel_toys.dart';
 import '../comm/permissions.dart';
 import '../comm/rules.dart' show RuleClass;
-import 'hivesight_button.dart' show hiveSightSupported, offerHiveSightQuiet;
+import 'hivesight_button.dart' show hiveSightSupported, joinEstimLine, offerHiveSightQuiet;
 import 'hivesight_get_recording.dart' show scanForRecording;
 import 'hivesight_settings_page.dart';
 import 'hivesight_share_dialog.dart';
+import 'pick_big_files.dart';
 import 'theme.dart';
 
 const _channel = MethodChannel('dronelab/hivesight');
@@ -30,8 +34,7 @@ class HiveSightRecordingsPage extends StatefulWidget {
 
 class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
   List<Recording>? _all;
-  bool _busy = false;
-
+  
   @override
   void initState() {
     super.initState();
@@ -43,20 +46,70 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
     if (mounted) setState(() => _all = r);
   }
 
+  /// What an import is doing, for the panel at the top: null when idle.
+  String? _stage;
+  String _what = '';
+
+  /// How far along the stage is, 0 to 1; null when it can't say.
+  double? _fraction;
+  DateTime _shown = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Shows [stage] at once, and its progress at most every 100 ms.
+  void _progress(String stage, double? fraction, {String? what}) {
+    final now = DateTime.now();
+    final changed = stage != _stage;
+    if (!mounted || (!changed && now.difference(_shown).inMilliseconds < 100)) return;
+    _shown = now;
+    setState(() {
+      _stage = stage;
+      _fraction = fraction;
+      if (what != null) _what = what;
+    });
+  }
+
   Future<void> _import() async {
     final messenger = ScaffoldMessenger.of(context);
-    final file = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Any file')]);
-    if (file == null) return;
-    setState(() => _busy = true);
+    final String? path;
     try {
-      final r = await Recording.import(file.path);
+      path = await _pick();
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => _stage = null);
+      messenger.showSnackBar(SnackBar(content: Text("Can't read that file: ${e.message}")));
+      return;
+    }
+    if (path == null) {
+      if (mounted) setState(() => _stage = null);
+      return;
+    }
+    final name = path.split(Platform.pathSeparator).last;
+    _progress('Checking', 0, what: name);
+    try {
+      final r = await Recording.import(
+        path,
+        onProgress: (done, total) =>
+            _progress(done >= total ? 'Saving' : 'Checking', total == 0 ? null : done / total),
+      );
       messenger.showSnackBar(SnackBar(content: Text('Imported "${r.title}"')));
     } on RecordingException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text("Can't import that: $e")));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      // On Android the picked file is a copy in the cache, and can be gigabytes
+      if (Platform.isAndroid) await File(path).parent.delete(recursive: true);
+      if (mounted) setState(() => _stage = null);
     }
     await _load();
+  }
+
+  /// A path to read the chosen file from. On Android the system's file picker hands over the file by
+  /// copying it into the cache in pieces (the file_selector plugin holds a whole file in memory, so
+  /// recordings of a few hundred MB crash it).
+  Future<String?> _pick() async {
+    final r = await pickBigFiles(
+      groups: const [XTypeGroup(label: 'Any file')],
+      // The copy into the cache is the first wait, and the longest for a big file
+      onCopy: (name, done, total) => _progress('Copying', total > 0 ? done / total : null, what: name),
+    );
+    return r.isEmpty ? null : r.first;
   }
 
   Future<void> _remove(Recording r) async {
@@ -75,6 +128,33 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
     await r.remove();
     await _load();
   }
+
+  bool get _busy => _stage != null;
+
+  /// Where an import has got to: what it's doing to which file, with a bar.
+  Widget _importStatus() => Material(
+    color: Kc.panel,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${_stage == 'Copying'
+                ? 'Copying'
+                : _stage == 'Saving'
+                ? 'Saving'
+                : 'Checking'}${_what.isEmpty ? '' : ' $_what'}'
+            '${_fraction == null ? '…' : ' (${(_fraction! * 100).floor()}%)'}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          LinearProgressIndicator(value: _stage == 'Saving' ? null : _fraction),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -119,11 +199,21 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
             icon: _busy
                 ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                 : const Icon(Icons.file_open_outlined),
-            label: Text(_busy ? 'Checking…' : 'Import…'),
+            label: Text(_busy ? '${_stage ?? 'Checking'}…' : 'Import…'),
           ),
         ],
       ),
-      body: all == null
+      body: Column(
+        children: [
+          if (_busy) _importStatus(),
+          Expanded(child: _list(all)),
+        ],
+      ),
+    );
+  }
+
+  Widget _list(List<Recording>? all) {
+    return all == null
           ? const Center(child: CircularProgressIndicator())
           : all.isEmpty
           ? const Padding(
@@ -137,8 +227,7 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
           : ListView(
               padding: const EdgeInsets.only(bottom: 88),
               children: [for (final r in all) _card(r)],
-            ),
-    );
+            );
   }
 
   Widget _card(Recording r) {
@@ -156,15 +245,48 @@ class _HiveSightRecordingsPageState extends State<HiveSightRecordingsPage> {
         onSelected: (v) => switch (v) {
           'remove' => _remove(r),
           'share' => showShareDialog(context, r),
+          'sharefile' => _shareFile(r),
           _ => _play(r),
         },
         itemBuilder: (_) => const [
           PopupMenuItem(value: 'play', child: Text('Play')),
           PopupMenuItem(value: 'share', child: Text('Share with a code…')),
+          PopupMenuItem(value: 'sharefile', child: Text('Share the file…')),
           PopupMenuItem(value: 'remove', child: Text('Remove')),
         ],
       ),
     );
+  }
+
+  /// Hands the file to the system's share panel (mail, Drive, Dropbox, a messenger...), under its title: the
+  /// stored file is named by the recording's id, which means nothing to the person who gets it. A copy is shared,
+  /// and the last one is cleared away first.
+  Future<void> _shareFile(Recording r) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final dir = Directory('${(await getTemporaryDirectory()).path}/shared_recordings');
+      if (await dir.exists()) await dir.delete(recursive: true);
+      await dir.create(recursive: true);
+      final title = r.title
+          .trim()
+          .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
+          .replaceAll(RegExp(r'\s+'), ' ');
+      final name = title.isEmpty ? 'Recording' : (title.length > 80 ? title.substring(0, 80) : title);
+      final copy = '${dir.path}/$name.hivesight';
+      messenger.showSnackBar(const SnackBar(content: Text('Getting it ready to share…')));
+      await File(r.path).copy(copy);
+      messenger.hideCurrentSnackBar();
+      await SharePlus.instance.share(
+        // The subject is what Drive and mail name the file by, so it carries the extension too
+        ShareParams(
+          files: [XFile(copy, mimeType: 'application/octet-stream')],
+          title: '$name.hivesight',
+          subject: '$name.hivesight',
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text("Couldn't share it: $e")));
+    }
   }
 
   Future<void> _play(Recording r) async {
@@ -193,6 +315,7 @@ String _uses(Recording r) {
     if (r.features.contains('voice')) 'voice',
     if (r.features.contains('music')) 'music',
     if (r.features.contains('toys')) 'toys',
+    if (r.features.contains('estim')) 'E-stim',
     if (r.usesLightPulse) 'light pulse',
   ];
   return u.isEmpty ? 'settings only' : u.join(', ');
@@ -212,12 +335,20 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   final allowed = rules.allows(r.authorHex, RuleClass.hiveSight);
   final pulseOk = r.usesLightPulse && rules.rule(RuleClass.hiveSight).ignore & ignoreLightPulse == 0;
   if (!context.mounted) return null;
-  final usesToys = r.features.contains('toys');
+  final usesVibe = r.features.contains('toys');
+  final usesEstim = r.features.contains('estim');
+  final usesToys = usesVibe || usesEstim;
   final toysIgnored = rules.rule(RuleClass.hiveSight).ignore & ignoreToys != 0;
   final vibeOff = rules.policy(RuleClass.vibe) == Policy.off;
-  final toysPossible = usesToys && !toysIgnored && !vibeOff;
-  // Ticked to begin with for an author already allowed on Vibe (anyone who's been given it before)
-  var withToys = toysPossible && rules.allows(r.authorHex, RuleClass.vibe);
+  final estimOff = rules.policy(RuleClass.estim) == Policy.off;
+  final vibePossible = usesVibe && !toysIgnored && !vibeOff;
+  final estimPossible = usesEstim && !toysIgnored && !estimOff;
+  final toysPossible = vibePossible || estimPossible;
+  // Why the box would or wouldn't play it: the same reasons as in a live session (E-stim is never granted by ticking)
+  final estimWhy = VesselToys.estimWhy(rules, r.authorHex, comm.phoneEstim).$2;
+  // Ticked to begin with for an author already allowed on what it uses (anyone who's been given it before)
+  var withToys = (vibePossible && rules.allows(r.authorHex, RuleClass.vibe)) ||
+      (estimPossible && rules.allows(r.authorHex, RuleClass.estim));
   // null: cancel; otherwise whether the light pulse is shown
   final choice = await showDialog<bool>(
     context: context,
@@ -268,7 +399,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
                   onChanged: (v) => setState(() => withToys = v ?? false),
                   title: const Text('Use my toys'),
                   subtitle: Text(
-                    'It drives toys on your unit. Ticking this allows $author on Vibe in Setup → Permissions. '
+                    '${vibePossible ? 'It drives toys on your unit. Ticking this allows $author on Vibe in Setup → Permissions. ' : ''}'
                     'Whatever it has playing stops when it ends or you leave.',
                   ),
                 )
@@ -276,12 +407,25 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
                 Text(
                   toysIgnored
                       ? 'It uses toys, but "Ignore toys" is on in Setup → Permissions → HiveSight, so they won\'t play.'
-                      : 'It uses toys, but Vibe is set to Nobody in Setup → Permissions, so they won\'t play.',
+                      : usesVibe
+                      ? 'It uses toys, but Vibe is set to Nobody in Setup → Permissions, so they won\'t play.'
+                      : 'It uses your E-stim box, but E-stim is set to Nobody in Setup → Permissions, so it won\'t play.',
                   style: const TextStyle(color: Kc.muted),
                 ),
+              if (usesEstim && !toysIgnored) ...[
+                const SizedBox(height: 4),
+                const Text('E-stim', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(
+                  estimWhy == ''
+                      ? 'It runs your E-stim box if you tick Use my toys: $author is on your E-stim list. Your own maximum '
+                          'and ramp limit still apply, and STOP stops it.'
+                      : '${joinEstimLine(estimWhy, author)} It will not run your E-stim box.',
+                  style: TextStyle(color: estimWhy == '' ? Kc.warn : Kc.muted),
+                ),
+              ],
             ],
             const SizedBox(height: 8),
-            const Text('Holding volume-down leaves it.', style: TextStyle(color: Kc.muted)),
+            const Text('Long-press for the controls, which include leaving.', style: TextStyle(color: Kc.muted)),
           ],
         ),
       ),
@@ -323,15 +467,25 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   if (!await offerHiveSightQuiet(context)) return null;
   if (!allowed) await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.hiveSight});
   withToys = withToys && toysPossible;
-  if (withToys && !rules.allows(r.authorHex, RuleClass.vibe)) {
+  if (withToys && vibePossible && !rules.allows(r.authorHex, RuleClass.vibe)) {
     await comm.permissions.grant(r.authorHex, known.isNotEmpty ? known : r.authorShort, {RuleClass.vibe});
   }
   // Toys go to our unit as this author's, under the Vibe permissions, with the unit's lease
-  final toys = withToys ? VesselToys(comm, r.authorHex, _channel) : null;
-  final facts = VesselFacts(comm, _channel);
+  final toys = withToys ? VesselToys(comm, r.authorHex, _channel, estim: true) : null;
+  final facts = VesselFacts(comm, _channel, toys);
+  // The wearer's STOP (screen, unit or controller button) stops every toy and also pauses the recording
+  var stopsSeen = comm.wearerStops;
+  void onWearerStop() {
+    if (comm.wearerStops == stopsSeen) return;
+    stopsSeen = comm.wearerStops;
+    _channel.invokeMethod<void>('pauseNow').catchError((_) {});
+  }
+
+  comm.addListener(onWearerStop);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':
+        comm.removeListener(onWearerStop);
         toys?.dispose();
         facts.dispose();
         comm.setVesselView(false);
@@ -344,6 +498,7 @@ Future<String?> playRecording(BuildContext context, CommController comm, Recordi
   try {
     await _channel.invokeMethod<void>('play', {
       'timeline': await r.stageTimeline(),
+      'story': r.isStory,
       'id': r.id,
       'from': from,
       'file': r.path,

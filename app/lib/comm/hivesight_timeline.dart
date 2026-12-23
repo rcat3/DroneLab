@@ -22,6 +22,11 @@ const timelineEventTypes = [
   'video',
   'toys',
   'end',
+  // an interactive recording's (hivesight_story.dart)
+  'marker',
+  'set_var',
+  'jump',
+  'choice',
 ];
 
 class TimelineDoc {
@@ -155,10 +160,26 @@ class TimelineDoc {
       if (type == 'audio' && !media.contains(e['file'])) out.add('Cue ${n + 1}: ${e['file']} isn\'t in the recording');
       if (type == 'toys' && !(e['v'] is String && (e['v'] as String).isNotEmpty && (e['v'] as String).length <= 400)) {
         out.add('Cue ${n + 1}: a toys cue needs a command');
+      } else if (isEstimCue(e)) {
+        final b = base64Decode(e['v'] as String);
+        if (!((b[0] == 0x50 && b.length == 1) || (b[0] == 0x51 && b.length == 5 && b[1] <= 100 && b[2] <= 100))) {
+          out.add('Cue ${n + 1}: an E-stim cue is a stop, or a set with levels 0 to 100');
+        }
       }
     }
     return out;
   }
 
   static double _round(double v) => (v * 1000).round() / 1000;
+}
+
+/// Whether [e] is a toys cue for the E-stim box (a stop 0x50 or a set 0x51) rather than for Vibe toys.
+bool isEstimCue(Map e) {
+  if (e['type'] != 'toys' || e['v'] is! String) return false;
+  try {
+    final b = base64Decode(e['v'] as String);
+    return b.isNotEmpty && (b[0] == 0x50 || b[0] == 0x51);
+  } on FormatException {
+    return false;
+  }
 }

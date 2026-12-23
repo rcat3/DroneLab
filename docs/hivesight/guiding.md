@@ -1,12 +1,12 @@
 # Guiding
 
-You're the **Guide**: you decide what a Vessel sees and hears.  The Guide runs in the [DroneLab app for Linux](../app/installing.md#on-a-linux-computer), on a computer on the same network as the Vessel.  Back to [HiveSight](README.md).
+You're the **Guide**: you decide what a Vessel sees and hears.  The Guide runs in the DroneLab app for [Linux](../app/installing.md#on-a-linux-computer) or [Windows](../app/installing.md#on-a-windows-computer), on a computer on the same network as the Vessel.  Back to [HiveSight](README.md).
 
 ## Setting up
 
-1. **Install the Linux app**, and open it.  In the links sheet that pulls down from the status strip, tap **HiveSight Guide**.  The window grows to fit.
-2. **Install what it asks for.**  The Guide's *sender*, the part that makes the picture and sound, uses Python with GStreamer and a few more packages.  If something's missing, the Guide lists it and offers **Set up this computer**, which installs it for you after asking for your password (or **Copy the commands instead**, to run in a terminal yourself).  See [installing](../app/installing.md#on-a-linux-computer).  Then *Start sender*.
-3. **Pick your inputs.**  The Session panel's *Sender* tab has *Send my voice*, the *Microphone* to use (the computer's, or your display unit's if it's connected), and the *Media* and *Music* folders your videos, pictures and tracks are in (`~/Videos` and `~/Music` to begin with).  A camera is chosen under *Picture → Source*.  None of it is needed: a session can run on videos, pictures and words alone.
+1. **Install the app** for [Linux](../app/installing.md#on-a-linux-computer) or [Windows](../app/installing.md#on-a-windows-computer), and open it.  Tap the **HiveSight** tab in the bottom bar, then **Start a live session**.  The window grows to fit.  (**Create and manage recordings** is under it.)
+2. **Install what it asks for.**  On Windows the app carries everything the Guide needs, so there is nothing to install: go on to *Start sender*.  On Linux, the Guide's *sender*, the part that makes the picture and sound, uses Python with GStreamer and a few more packages.  If something's missing, the Guide lists it and offers **Set up this computer**, which installs it for you after asking for your password (or **Copy the commands instead**, to run in a terminal yourself).  See [installing](../app/installing.md#on-a-linux-computer).  Then *Start sender*.
+3. **Pick your inputs.**  The Session panel's *Sender* tab has *Send my voice*, the *Microphone* to use (the computer's, or your display unit's if it's connected), and the *Media* and *Music* folders your videos, pictures and tracks are in (`~/Videos` and `~/Music` to begin with).  A camera is chosen under *Picture → Source*.  Once one is chosen, the sliders button in the top bar opens its own settings (power line frequency, exposure, brightness, saturation and whatever else that camera offers), which change live.  None of it is needed: a session can run on videos, pictures and words alone.
 4. **Get the Vessel on the same network.**  A router, with or without the internet, or a phone's hotspot (if it's the Vessel's phone, the computer joins it).  Start the session after you've joined it, so the invitation carries the right addresses.  The display unit's own WiFi hotspot is too slow for the picture.
 
 ## Starting a session and inviting the Vessel
@@ -18,7 +18,11 @@ In the **Session** panel, *Start a session*.  Then:
 
 A session stays open for 12 hours, shown beside it ("Open until...").  The *Vessels* tab lists who's joined, with how their connection is doing (frames a second, bit rate, lost packets and delay), their battery, and whether they allow the light pulse, and removes anyone.  **End** closes the session for everyone.  The Vessel has the last word: they can always leave, whatever you do.
 
-Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.
+Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.  Before the view opens a Vessel is also told what you could do with their toys, and can join without them, so a Vessel's toys can be unavailable for one session only.
+
+## Playing 360° pictures and videos live
+
+A 360° video or picture has to be played in a **360° session**: turn on *360° session* in the Session panel's *Sender* tab.  (If you play a 2:1 file in an ordinary session, the Guide offers to switch.)  Switching restarts the sender, so the Vessels drop and reconnect by themselves within a minute or so.  In a 360 session a 2:1 video or picture is a 360° one, a square one is a stereo pair of them (only one eye is shown), and ordinary and 3D video and pictures still play, in a corner of the frame.  The Vessel looks around with the phone's motion, and a double tap recenters.  The picture's *Shown as* setting is *Guess* to begin with: if a picture looks stretched or has a seam, check it isn't set to a stereo layout.  A 360 session uses a bigger picture, so it needs a faster network (the bit rate defaults to 20 Mb/s).
 
 ## The Guide's page
 
@@ -39,7 +43,7 @@ The window is built to stay open for a whole session, and everything important i
 | Panel | What's in it |
 |---|---|
 | **Session** | *Session* (start, invite, end), *Vessels*, *Sender* (voice, microphone, folders, restart) and *Calibrate* (see below). |
-| **Picture** | *Source*: what's on air, with a next one cued.  Black, Camera, Color, Image, File and Built-in (a test pattern, the KatCorp and DroneLab logos), with a Fade or a dissolve between them, and a file's play, pause and seek.  *Look*: color treatment and dimming.  *Screen and video*: the stereo layout and quality. |
+| **Picture** | *Source*: what's on air (a 360° video or picture too: see below), with a next one cued.  Black, Camera, Color, Image, File and Built-in (a test pattern, the KatCorp and DroneLab logos), with a Fade or a dissolve between them, and a file's play, pause and seek.  *Look*: color treatment and dimming.  *Screen and video*: the stereo layout and quality. |
 | **Sound** | *Voice*: your voice, through a voice effect preset or your own adjustments (pitch, formant, robot, echo, reverb), with noise suppression.  *Mix*: the levels and left–right balance.  *Beats*: binaural beats and noise.  *Music*: tracks from a folder, crossfaded. |
 | **Visuals** | *Spiral*: how much, how fast, how many arms, its color.  *Light pulse*: rate, depth and color, off by default and shown only to Vessels who allow it. |
 | **Words** | *Cues*: phrase lists you step through; *Phrase*: how one looks and moves (typed out like a terminal, drifting, fading, pulsing), with where it floats in depth, and what should come next after a pause. |
@@ -56,17 +60,33 @@ Each panel shows its main controls, and keeps the rest in sections that fold ope
 
 The *Calibrate* tab sets how the picture is drawn for the Vessel's headset: **lens spacing** and **height**, the **distortion** of the lenses, **zoom**, **convergence** and **vertical** alignment of the two eyes.  The settings are saved on the Vessel's phone, so you only need to do it once for a headset.  *Grid* draws a grid to line things up by, and *Stats on the Vessel* shows the connection's numbers in their view.  With several Vessels, every phone takes the same values.
 
+### Lining up a stereo camera's eyes
+
+A stereo USB camera's two lenses are never quite level with each other, and the difference makes the picture hard to look at in the headset.  The sender can measure it once and then crop the eyes to line up, by itself, every time that camera is used.  It needs OpenCV (on Debian or Ubuntu, `sudo apt install python3-opencv`) and the checkerboard in `tools/hivesight-sender/checkerboard/`, printed at 100% on A4 or US Letter and stuck flat on something stiff.  Measure the 100 mm bar printed under it: if it isn't 100 mm, give the real size of a square with `--square-mm`.
+
+1. `tools/hivesight-sender/calibrate_stereo.py capture POSES --device /dev/v4l/by-id/...-video-index0` opens the camera's picture and keeps a frame each time the board is seen in both eyes, held still, in a pose unlike the ones kept.  Move the board about, near and far, tilted every way and towards the edges, until it chimes (about 20 poses).
+2. `calibrate_stereo.py solve POSES --install` works out how far each eye has to move and saves it where the sender looks.  If it names a pose with a badly found corner, leave that one out with `--skip` and solve again.
+3. `calibrate_stereo.py verify POSES` says how far apart vertically the eyes' corners are before and after.  Some is left for a board close to the camera and off to the side; that is the lenses' distortion, not a fault.
+
+The correction belongs to that camera, so it is only needed once.
+
 ## Voice
 
 Your voice goes to the Vessel through the effect you pick, made on your computer.  The effects include the display unit's own presets (Natural, Female, Robot, Dalek and the rest, the same sound as on a mask), with more you can shape in the *Adjust* section.  Whichever microphone you choose, the Vessel hears you through the effect, and *Mic live* and *Push-to-talk* in the top bar control when you're heard.
 
 ## Toys
 
-The Vessel's toys run through their display unit, nearby and on, under the permissions they've set.  Pick a Vessel in the Toys panel, then a level per channel or a pattern with a speed.  Toys stop when the session ends, the Vessel leaves, or the link drops, and **STOP TOYS** stops every Vessel's at once.  See [Toys](../features/toys.md) for the channels.
+The Vessel's toys run through their display unit, nearby and on, or, with no unit, from their phone, under the permissions they've set.  Pick a Vessel in the Toys panel, then a level per channel or a pattern with a speed.  Toys stop when the session ends, the Vessel leaves, or the link drops, and **STOP TOYS** stops every Vessel's at once.  See [Toys](../features/toys.md) for the channels.
+
+**E-stim.**  If the Vessel has an E-stim box, the Toys panel has an *E-stim* section for it: two levels (A and B), a preset, an effect, and STOP.  The levels are a *share* of what the Vessel accepts, never a strength: 100 % is the most they've set for themselves, and it climbs at their own ramp limit.  The same rules apply as for a preset sent in HiveMind: E-stim is off until the Vessel turns it on, *Anyone* only means they're asked, and you have to be on their E-stim list.  When the section is greyed out it says why (the box isn't connected, they haven't set their limits, you aren't on their list...).  While you hold a level above zero the app sends it again every couple of seconds, and if you go quiet for a few seconds (the sender stops, the link drops, you leave) the box stops by itself.
+
+**STOP.**  *STOP* in a Vessel's Toys section stops one kind of toy: Vibe's stops the vibrating toys, E-stim's stops the box.  **STOP TOYS** stops both, for every Vessel.  When the *Vessel* presses their own STOP, everything stops, a recording they're playing pauses, and you can't start anything again until they allow commands.
+
+**Only you.**  While a HiveSight view is open, nobody else's HiveMind commands play on that Vessel's toys, and HiveMind Control is paused until the view closes.
 
 ## Recording what you do
 
-**RECORD** keeps everything you set, show and say from that moment, with the media you used.  Stop, and the Guide asks for a title and a note for whoever plays it, and saves a signed `.hivesight` recording, by default in `~/Documents/HiveSight`.  See [Recordings](recordings.md).
+**RECORD** keeps everything you set, show and say from that moment, with the media you used.  Stop, and the Guide asks for a title and a note for whoever plays it, and saves a signed `.hivesight` recording, by default in `~/Documents/HiveSight`.  See [Recordings](recordings.md).  A recording can branch on choices too: see [Stories](stories.md).
 
 ## Variables in your words
 
