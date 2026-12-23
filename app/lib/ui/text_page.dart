@@ -295,7 +295,7 @@ class _ConversationPageState extends State<ConversationPage> {
         child: Container(
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(shape: BoxShape.circle, color: mine ? Kc.pink.withValues(alpha: 0.25) : null),
-          child: Text(r, style: const TextStyle(fontSize: 28)),
+          child: Text(r, style: Kc.emoji(28)),
         ),
       );
 
@@ -323,7 +323,7 @@ class _ConversationPageState extends State<ConversationPage> {
                         decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: e.reactions[''] == r ? Kc.pink.withValues(alpha: 0.25) : null),
-                        child: Text(r, style: const TextStyle(fontSize: 30)),
+                        child: Text(r, style: Kc.emoji(30)),
                       ),
                     ),
                 ]),
@@ -948,7 +948,7 @@ class _Reactions extends StatelessWidget {
                   border: Border.all(color: who.contains('') ? Kc.pink : Kc.line),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Text(who.length == 1 ? emoji : '$emoji ${who.length}', style: const TextStyle(fontSize: 14)),
+                child: Text(who.length == 1 ? emoji : '$emoji ${who.length}', style: Kc.emoji(14)),
               ),
             ),
           ),
