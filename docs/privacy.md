@@ -84,7 +84,7 @@ HiveSight sessions run on **your local network** (or a hotspot), with no server 
 
 ## The one call the app makes by itself
 
-On start, and then once a day while it's open, the app asks GitHub for the **latest release** of this project, over HTTPS, to show an "update available" banner.  GitHub, like any website, sees your IP address and that your app asked.  Nothing else about you is sent.  The web installer for the firmware is a page on GitHub Pages and works the same way.
+On start, and then once a day while it's open, the app asks GitHub for the **latest release** of this project, over HTTPS, to show an "update available" banner.  GitHub, like any website, sees your IP address and that your app asked.  Nothing else about you is sent.  The web installer for the firmware is a page on GitHub Pages and works the same way; it also loads its installer script (esp-web-tools) from unpkg.com, so unpkg sees your IP address too.
 
 Updating a unit's firmware from the app sends the release's firmware file to the unit over Bluetooth; it isn't uploaded anywhere.
 
