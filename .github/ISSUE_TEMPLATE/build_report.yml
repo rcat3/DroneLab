@@ -1,0 +1,51 @@
+name: Build or assembly problem
+description: Trouble printing, fitting, assembling or flashing a display unit
+title: "Build: "
+labels: ["build"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [Build Guide](https://github.com/rcat3/DroneLab/blob/master/docs/build/README.md) is meant to be followable by someone who has never built a unit, so when it isn't, that's a fault in the guide, and we'd like to know.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Which model?
+      options:
+        - Speaker model
+        - Low-profile model
+        - Travel case
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Where did it go wrong?
+      options:
+        - Ordering the parts
+        - Printing
+        - Assembly or fit
+        - Flashing the firmware
+        - First start and setup
+        - Pairing with the app
+        - Battery or charging
+        - Sound, microphone or echo
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Which step of the guide, what you expected, and what you saw.  Photos help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: parts
+    attributes:
+      label: Your parts and printing
+      description: Where the parts came from if they differ from the guide's list; and for printing, the printer, material, nozzle and layer height.
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
