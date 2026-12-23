@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -132,6 +133,13 @@ class _AboutPageState extends State<AboutPage> {
                   trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
                   onTap: _shareApp,
                 ),
+                PanelRow(
+                  leading: const Icon(Icons.description_outlined, color: Kc.pink),
+                  title: 'Open source licenses',
+                  subtitle: 'The code and fonts DroneLab is built on',
+                  trailing: const [Icon(Icons.chevron_right, color: Kc.muted)],
+                  onTap: _showLicenses,
+                ),
               ]),
               const SectionHeader('Display unit'),
               Panel(children: [
@@ -180,6 +188,29 @@ class _AboutPageState extends State<AboutPage> {
   /// developer options in Setup; the last few count down.
   int _taps = 0;
   static const _tapsToReveal = 10;
+
+  static bool _noticesAdded = false;
+
+  /// Flutter's own list has every package the app uses; the code built into the firmware and the native parts
+  /// aren't Dart packages, so they get an entry of their own, pointing at the full list.
+  void _showLicenses() {
+    if (!_noticesAdded) {
+      _noticesAdded = true;
+      LicenseRegistry.addLicense(() => Stream.value(const LicenseEntryWithLineBreaks(
+          ['DroneLab'],
+          'DroneLab is licensed under the PolyForm Noncommercial License 1.0.0.\n\n'
+          'It also contains or is built on LVGL, Opus, RNNoise, Mbed TLS, Monocypher, miniaudio, dr_libs, '
+          'Unscii, ESP-IDF and its components, and FFmpeg (a separate program in the Windows download), each '
+          'under its own license. The full list, with each one\'s license, is in THIRD_PARTY_NOTICES.md at '
+          'https://github.com/rcat3/DroneLab')));
+    }
+    showLicensePage(
+      context: context,
+      applicationName: 'DroneLab',
+      applicationVersion: _app?.version,
+      applicationLegalese: 'PolyForm Noncommercial 1.0.0. Third-party notices: github.com/rcat3/DroneLab',
+    );
+  }
 
   void _versionTapped() {
     final comm = widget.comm;
