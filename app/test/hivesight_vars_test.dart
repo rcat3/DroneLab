@@ -61,6 +61,8 @@ void main() {
     expect(fill('{{toys[2:1]|none}}'), 'none');
     expect(fill('{{toy_count}}'), '3');
     expect(fill('{{toy_level}}%'), '40%');
+    expect(fill('{{vibe_count}} {{estim_count}}', VarsFacts(now: now, vibeCount: 2, estimCount: 1)), '2 1');
+    expect(fill('{{vibe_count}} {{estim_count}}', VarsFacts(now: now)), '0 0');
     final none = facts(toys: const []);
     expect(fill('{{toys|nothing connected}}', none), 'nothing connected');
     expect(fill('{{toy_count}} {{toy_level|-}}', none), '0 -');
@@ -71,6 +73,18 @@ void main() {
     expect(fill('{{remaining:m}} min {{elapsed:s}} s'), '57 min 125 s');
     expect(fill('{{battery}}% {{charging|on battery}}'), '18% on battery');
     expect(fill('{{elapsed|-}}', VarsFacts(now: now)), '-');
+  });
+
+  test("a story's variables fill in like the built-in ones, and are not unknown", () {
+    final now = DateTime(2026, 3, 5, 9, 4);
+    final f = VarsFacts(now: now, vars: {'score': 3.0, 'path': 'left', 'flag': true, 'half': 2.5, 'empty': null});
+    expect(fillWordsVariables('{{score}} {{path}} {{flag}} {{half}}', f), '3 left true 2.5');
+    expect(fillWordsVariables('{{PATH}} [{{empty|none}}] [{{gone|nothing}}]', f), 'LEFT [none] [nothing]');
+    expect(fillWordsVariables('{{date:%Y}}', VarsFacts(now: now, vars: {'date': 'mine'})), 'mine');
+    expect(fillWordsVariables('{{MyChoice}} {{MyChoice|x}}', VarsFacts(now: now, vars: {'MyChoice': 1})), '1 1');
+    storyWordsVariables = {'score': 0, 'MyChoice': 1};
+    expect(unknownWordsVariables('{{score}} {{MyChoice}} {{Mychoice}} {{nope}}'), ['Mychoice', 'nope']);
+    storyWordsVariables = {};
   });
 
   test('unknown variables are found', () {

@@ -1,11 +1,11 @@
 /// Plays the mixer to the phone's audio output (Bluetooth headphones, as
-/// media). It keeps playing silence between voices: Bluetooth headphones take
-/// a moment to wake up, which would cut off the start of what's said.
+/// media). It keeps playing silence between voices, for a minute: Bluetooth
+/// headphones take a moment to wake up, which would cut off the start of
+/// what's said. After that it stops, to save the battery.
 library;
 
 import 'dart:async';
 import 'dart:ffi';
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -15,6 +15,7 @@ import 'package:opus_codec/opus_flutter.dart' as opus_flutter;
 import 'package:opus_codec_dart/opus_dart.dart';
 
 import 'jitter.dart';
+import 'native_lib.dart';
 
 const outputRate = 48000;
 const _blockMs = 10;
@@ -25,6 +26,10 @@ const _thresholdMs = 20;
 // On a computer, kept on top of the most its sound card takes at once
 const _marginMs = 30;
 const _mostAheadMs = 200;
+// On a phone, the silence is only kept playing this long: it keeps the CPU
+// waking 50 times a second, and the radios up, for hours. Whatever plays next
+// starts it again.
+const _idleStopMs = 60 * 1000;
 
 bool _opusLoaded = false;
 
@@ -101,12 +106,16 @@ class AudioOut {
     if (on == _voiceCall) return;
     _voiceCall = on;
     await _starting;
-    if (!_running || Platform.isLinux) return;
+    if (!_running || nativeAudio) return;
     await stop();
     await start();
   }
 
   Future<void>? _starting;
+
+  /// Stop playing silence after a minute of nothing (Android). Off keeps it
+  /// playing as long as the server's connected.
+  bool stopWhenIdle = true;
 
   /// Start playing. Called again while it's starting, it waits for the same
   /// start: the server and direct comms can both ask at once, and setting the
@@ -117,7 +126,7 @@ class AudioOut {
   }
 
   Future<void> _start() async {
-    if (Platform.isLinux) return _startNative();
+    if (nativeAudio) return _startNative();
     await FlutterPcmSound.setLogLevel(LogLevel.error);
     await FlutterPcmSound.setup(
         sampleRate: outputRate,
@@ -127,6 +136,7 @@ class AudioOut {
         androidVoiceCall: _voiceCall);
     await FlutterPcmSound.setFeedThreshold(outputRate * _thresholdMs ~/ 1000);
     FlutterPcmSound.setFeedCallback(_feed);
+    _idleFromMs = 0;
     _running = true;
     FlutterPcmSound.start();
   }
@@ -146,6 +156,28 @@ class AudioOut {
       out.setRange(b * _block, (b + 1) * _block, mixer.pull(_block, _clockMs));
     }
     FlutterPcmSound.feed(PcmArrayInt16(bytes: out.buffer.asByteData()));
+    _watchIdle();
+  }
+
+  int _idleFromMs = 0;
+  bool _idleStopping = false;
+
+  void _watchIdle() {
+    if (!stopWhenIdle || !mixer.idle) {
+      _idleFromMs = 0;
+      return;
+    }
+    if (_idleFromMs == 0) _idleFromMs = _clockMs;
+    if (_clockMs - _idleFromMs < _idleStopMs || _idleStopping) return;
+    _idleStopping = true;
+    // Not from inside the player's own callback
+    Future(() async {
+      try {
+        if (mixer.idle) await stop();
+      } finally {
+        _idleStopping = false;
+      }
+    });
   }
 
   // On a computer: the mixer into native/audio_out.c's ring, kept ahead by
@@ -247,8 +279,7 @@ class _NativeAudio {
         stopTones = lib.lookupFunction<Void Function(), void Function()>('dl_audio_tones_stop');
 
   factory _NativeAudio.open() {
-    final dir = File(Platform.resolvedExecutable).parent.path;
-    return _NativeAudio._(DynamicLibrary.open('$dir/lib/libdronelab_audio.so'));
+    return _NativeAudio._(DynamicLibrary.open(nativeLibraryPath('dronelab_audio')));
   }
 
   /// A native buffer of [frames], seen from Dart: what [write] sends.

@@ -37,12 +37,12 @@ The cases' STL files come with each model's parts, in the `travel_case/` folder 
 
 1. Line up the lid's knuckles between the bottom's.
 2. Push a length of 1.75 mm filament through all five, and cut it off flush at both ends.  The holes are 2.1 mm, a snug fit.  Horizontal holes can print a little small, so if the filament won't go through, open them up with a 2 mm drill.  A touch of a soldering iron or a drop of glue on each end keeps the pin from working out.
-3. Put the clasp between the lid's ears, the C at the bottom with its mouth towards the case, and push filament through the ears and the clasp the same way.  The ears' holes are 2.1 mm, and the clasp's 2.3 mm, so it turns freely.
+3. Put the clasp between the lid's ears, the C at the bottom with its mouth towards the case, and push filament through the ears and the clasp the same way.  The ears' holes are 2.1 mm, and the clasp's 2.3 mm, so the clasp turns freely and the filament goes through it easily.
 4. Close the lid, swing the clasp in, and press the C onto the bar until it snaps on.  If it's too stiff, or it doesn't hold, try the `clasp_test`'s clasps, or set `snap` at the top of `hardware/common/travel_case.scad` and print a clasp.
 
 ### Cases printed before the springy clasp
 
-The first speaker case's clasp had short, stiff jaws, so how firmly it held depended on a few tenths of a millimeter of the print, and it could come undone.  Its bar is the same, so just print the new clasp (or the `clasp_test`), push the old pin out, and fit it.  Its hole is 2.1 mm now, so it turns on the filament without rattling.
+The first speaker case's clasp had short, stiff jaws, so how firmly it held depended on a few tenths of a millimeter of the print, and it could come undone.  Its bar is the same, so just print the new clasp (or the `clasp_test`), push the old pin out, and fit it.  Its hole is 2.3 mm now, so the filament goes through easily.
 
 Its plunger notches stop just 0.5 mm past the 1.8 mm plungers' ends, so with the case on that side, the housing could rest on the plungers, and with longer plungers, press the power button and turn the board on.  If you'd rather not reprint the bottom, use the 1.8 mm plungers (`plunger_proud`, not the 2.3 mm test ones), and file or carve each notch's end about 1 mm deeper.  The notches are at the top of the bottom's wall, by the seam, so it's easy to get at.
 

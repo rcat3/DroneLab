@@ -67,6 +67,7 @@ def generated_dir(o: Options) -> Path:
 
 def new_path(o: Options, stem: str, ext: str, explicit: bool) -> Path:
     """A new file in generated/. With an explicit name an existing file is an error (never over another)."""
+    stem = re.sub(r"\.(mp4|webm|mov|mkv|png|jpe?g|webp|ogg|wav|mp3|flac|m4a|opus)$", "", stem, flags=re.I)  # the extension is added
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", stem).strip("._") or "asset"
     d = generated_dir(o)
     d.mkdir(parents=True, exist_ok=True)
@@ -527,6 +528,10 @@ def guess_layout(name: str, w: int | None, h: int | None) -> dict:
             return {"layout": lay, "why": f"'{token}' in the name"}
     if w and h and w / h >= 3.0:
         return {"layout": "sbs", "why": f"{w}x{h} is wide enough to be two pictures side by side"}
+    if w and h and 1.95 <= w / h <= 2.05:
+        return {"layout": "eq", "why": f"{w}x{h} is exactly 2:1: a 360 picture (equirectangular)"}
+    if w and h and 0.95 < w / h < 1.05:
+        return {"layout": "eqtb", "why": f"{w}x{h} is square: probably two 360 pictures (one per eye), top and bottom"}
     return {"layout": "mono", "why": "nothing says otherwise (a half side-by-side file can't be told from a flat one by its shape: check with look_at_media)"}
 
 

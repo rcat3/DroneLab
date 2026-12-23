@@ -28,7 +28,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 import effects
 import recording
-from recording import EVENT_TYPES, LAYOUTS, TRANSITIONS, RecordingError
+import story as storymod
+from recording import EVENT_TYPES, STORY_EVENT_TYPES, LAYOUTS, TRANSITIONS, RecordingError
 
 # ---------------------------------------------------------------- the vocabulary
 # What a recording may set (path -> kind, default, range or choices). The sections
@@ -97,11 +98,15 @@ SETTINGS: dict[str, dict] = {
     "photic.sat": _n(0.8, 0, 1),
     "photic.hue_cycle_s": _n(0.0, 0, 120),
     "photic.alternate": _b(False),
-    "image.layout": _c("mono", LAYOUTS, "how a still is laid out for the eyes"),
+    "image.layout": _c("auto", ("auto",) + tuple(LAYOUTS), "how a still is laid out for the eyes (auto: guessed in a 360 session)"),
     "image.fit": _c("fit", ("fit", "fill", "stretch")),
     "image.zoom": _n(1.0, 0.2, 8),
     "image.x": _n(0.0, -1, 1),
     "image.y": _n(0.0, -1, 1),
+    "image.heading_yaw": _n(0.0, -180, 180, "a 360 picture: where its action is, degrees to the right of the file's middle; live sessions only (a recording puts heading_yaw in the picture's source)"),
+    "image.heading_pitch": _n(0.0, -90, 90, "a 360 picture: where its action is, degrees up"),
+    "image.carry_yaw": _b(False, "a 360 picture keeps the viewer's sideways place from the last one instead of facing its action"),
+    "image.carry_pitch": _b(True, "a 360 picture keeps the viewer's up/down place from the last one (looking up is never taken as straight ahead)"),
     "color.rgb": {"kind": "color", "default": 0x202020, "doc": "the colour picture: 0xRRGGBB, or \"#rrggbb\""},
 }
 LIVE_ONLY = ("mix.jitter_ms", "fx.delay_ms")
@@ -224,6 +229,36 @@ def toy_command(e: dict) -> str:
     return base64.b64encode(bytes(out)).decode()
 
 
+# the E-stim presets by name -> MK-312 mode number (app/lib/toys/estim_presets.json)
+ESTIM_PRESETS = {"waves": 118, "stroke": 119, "climb": 120, "combo": 121, "intense": 122, "rhythm": 123,
+                 "random1": 128, "random2": 129, "toggle": 130, "orgasm": 131, "torment": 132}
+
+
+def estim_command(e: dict) -> str:
+    """The base64 E-stim command for a friendly cue: `estim_stop: true`, or `estim: {a, b, preset?, effect?}`
+    (levels 0..100, a share of what the wearer accepts; preset a name or a mode number, none keeps the one playing)."""
+    if e.get("estim_stop"):
+        return base64.b64encode(bytes([0x50])).decode()
+    x = e.get("estim")
+    if not isinstance(x, dict) or set(x) - {"a", "b", "preset", "effect"}:
+        raise RecordingError("an E-stim cue is `estim_stop: true` or `estim: {a, b, preset?, effect?}`")
+    out = []
+    for k in ("a", "b"):
+        n = _num(x.get(k, 0))
+        if n is None or n != int(n) or not 0 <= n <= 100:
+            raise RecordingError("E-stim levels a and b are whole numbers from 0 to 100 (a share of what the wearer accepts)")
+        out.append(int(n))
+    p = x.get("preset", 0)
+    if isinstance(p, str):
+        if p.lower() not in ESTIM_PRESETS:
+            raise RecordingError(f"E-stim preset is one of {', '.join(ESTIM_PRESETS)} or a mode number")
+        p = ESTIM_PRESETS[p.lower()]
+    eff = _num(x.get("effect", 128))
+    if _num(p) is None or not 0 <= p <= 255 or eff is None or eff != int(eff) or not 0 <= eff <= 255:
+        raise RecordingError("E-stim preset is a name or 0..255, effect is 0..255")
+    return base64.b64encode(bytes([0x51, *out, int(p), int(eff)])).decode()
+
+
 def toy_summary(v: str) -> dict:
     """What a toys cue's `v` says, for listings."""
     try:
@@ -234,6 +269,10 @@ def toy_summary(v: str) -> dict:
         return {"kind": "unreadable"}
     if b[0] == VIBE_STOP:
         return {"kind": "stop"}
+    if b[0] == 0x50:
+        return {"kind": "estim_stop"}
+    if b[0] == 0x51 and len(b) == 5:
+        return {"kind": "estim", "level_a": b[1], "level_b": b[2], "preset": b[3], "effect": b[4]}
     if b[0] != VIBE_SET or len(b) < 2:
         return {"kind": "other"}
     mask, at, levels = b[1], 2, {}
@@ -248,6 +287,22 @@ def toy_summary(v: str) -> dict:
         out["pattern"] = b[at + 4:].decode(errors="replace")
         out["speed"] = b[at] | (b[at + 1] << 8)
     return out
+
+
+def toys_left_on(events: list) -> bool:
+    """Whether the cues leave Vibe toys or the E-stim box running at the end (each is stopped by its own stop cue)."""
+    vibe = estim = False
+    for e in events:
+        if e["type"] != "toys":
+            continue
+        k = toy_summary(e["v"])
+        if k["kind"] == "estim_stop":
+            estim = False
+        elif k["kind"] == "estim":
+            estim = k["level_a"] > 0 or k["level_b"] > 0
+        else:
+            vibe = k["kind"] != "stop"
+    return vibe or estim
 
 
 # ---------------------------------------------------------------- options
@@ -388,6 +443,7 @@ class Draft:
         self.effects: list[dict] = []        # effect clips (effects.effect_clip): made into cues by all_events()
         self.media: dict[str, str] = {}      # "media/x.mp4" -> the file it comes from
         self.lib = Library(o)
+        self.story = False                   # one scene of a story (StoryDraft): the story cues are allowed
 
     # ---- keeping a draft between runs
     def path(self) -> Path:
@@ -446,7 +502,17 @@ class Draft:
         return self.start
 
     def add_media(self, file: str, name: str | None = None) -> dict:
-        src = self.lib.resolve(file)
+        if isinstance(file, str):                        # already in the draft (a make_* with add_to_draft): nothing to do
+            key = file if file.startswith("media/") else f"media/{file}"
+            if key in self.media:
+                src = Path(self.media[key])
+                return {"name": key, "kind": media_kind(key), "size": src.stat().st_size, "already_in_draft": True, **probe(src)}
+        try:
+            src = self.lib.resolve(file)
+        except RecordingError:                           # a draft-style name for a generated file
+            if not (isinstance(file, str) and file.startswith("media/")):
+                raise
+            src = self.lib.resolve("generated/" + file[len("media/"):])
         base = re.sub(r"[^A-Za-z0-9._ -]", "_", name or src.name)
         if not media_kind(base):
             raise RecordingError(f"{base!r} needs the extension of what it is (.mp4, .png, .ogg ...)")
@@ -463,7 +529,11 @@ class Draft:
             raise RecordingError("a file is the name add_media gave")
         key = ref if ref.startswith("media/") else f"media/{ref}"
         if key not in self.media:
-            raise RecordingError(f"{ref!r} hasn't been added: add_media first ({', '.join(self.media) or 'none yet'})")
+            try:                                   # a library name used straight in a cue: bring it into the draft
+                key = self.add_media(ref)["name"]
+            except RecordingError:
+                raise RecordingError(f"{ref!r} isn't in the draft or the library: see list_library, then add_media "
+                                     f"(in the draft now: {', '.join(self.media) or 'none yet'})") from None
         if media_kind(key) not in kinds:
             raise RecordingError(f"{key} is {media_kind(key)}, not {' or '.join(kinds)}")
         return key
@@ -474,8 +544,11 @@ class Draft:
             raise RecordingError("a cue is an object")
         e = dict(e)
         ty = e.get("type")
-        if ty not in EVENT_TYPES:
-            raise RecordingError(f"unknown cue type {ty!r}; types are {', '.join(EVENT_TYPES)}")
+        allowed = EVENT_TYPES + (STORY_EVENT_TYPES if self.story else ())
+        if ty not in allowed:
+            extra = (f" ({ty} is a story cue: make a story with new_story, and give its scene)"
+                     if ty in STORY_EVENT_TYPES else "")
+            raise RecordingError(f"unknown cue type {ty!r}; types are {', '.join(allowed)}{extra}")
         t = _num(e.get("t"))
         if t is None or t < 0 or t > 86400:
             raise RecordingError("t is the time in seconds (0 or more)")
@@ -521,7 +594,10 @@ class Draft:
                 raise RecordingError(f"words {k} is true or false")
         for k, ok in (("font", WORD_FONTS), ("mode", WORD_MODES), ("distort", WORD_DISTORT)):
             if k in e and e[k] not in ok:
-                raise RecordingError(f"words {k} is one of {', '.join(ok)}")
+                hint = ""
+                if isinstance(e[k], str) and e[k] in WORD_BOOL:
+                    hint = f" ({e[k]} is not a {k}: it is a true/false field, so write \"{e[k]}\": true next to the others)"
+                raise RecordingError(f"words {k} is one of {', '.join(ok)}{hint}")
         if "color" in e and parse_color(e["color"]) is None:
             raise RecordingError("words color is \"#rrggbb\"")
         if isinstance(e.get("color"), (int, float)):
@@ -566,8 +642,20 @@ class Draft:
             src["file"] = self.media_name(src.get("file"), ("image",) if kind == "image" else ("video",))
             if src.setdefault("layout", "mono") not in LAYOUTS:
                 raise RecordingError(f"layout is one of {', '.join(LAYOUTS)}")
-            allowed = ["kind", "file", "layout"] + (["from_s", "loop"] if kind == "file" else [])
+            allowed = ["kind", "file", "layout", "heading_yaw", "heading_pitch", "carry_yaw", "carry_pitch"] + (["from_s", "loop"] if kind == "file" else [])
             self._only(src, allowed, "picture source")
+            aimed = [k for k in ("heading_yaw", "heading_pitch", "carry_yaw", "carry_pitch") if k in src]
+            if aimed and not src["layout"].startswith("eq"):
+                raise RecordingError(f"{aimed[0]} is for a 360 picture (layout eq, eqtb, eqsbs, eq180, eq180tb or eq180sbs)")
+            for k, lim in (("heading_yaw", 180), ("heading_pitch", 90)):
+                if k in src:
+                    v = _num(src[k])
+                    if v is None or not -lim <= v <= lim:
+                        raise RecordingError(f"{k} is degrees, -{lim} to {lim}")
+                    src[k] = round(v, 2)
+            for k in ("carry_yaw", "carry_pitch"):
+                if k in src and not isinstance(src[k], bool):
+                    raise RecordingError(f"{k} is true or false")
             if kind == "file":
                 fs = _num(src.get("from_s", 0))
                 if fs is None or fs < 0:
@@ -604,7 +692,8 @@ class Draft:
 
     def _check_audio_stop(self, e):
         if e.get("track") != "music":
-            raise RecordingError("audio_stop track is music")
+            raise RecordingError("audio_stop stops the music track only (track: \"music\"); a voice line cannot be stopped, "
+                                 "it plays out. To change the music, start another `audio` cue or ramp mix.music_vol")
         f = _num(e.get("fade_s", 0))
         if f is None or not 0 <= f <= 120:
             raise RecordingError("audio_stop fade_s is 0 to 120")
@@ -612,7 +701,9 @@ class Draft:
 
     def _check_audio_ctl(self, e):
         if e.get("track") != "music":
-            raise RecordingError("audio_ctl track is music")
+            raise RecordingError(f"audio_ctl pauses or seeks the music track only (track: \"music\"), you gave "
+                                 f"{e.get('track')!r}. Voice lines cannot be paused or seeked. You do not need audio_ctl "
+                                 f"to play sound: an `audio` cue starts it")
         self._control(e)
 
     def _check_video(self, e):
@@ -621,7 +712,9 @@ class Draft:
     def _control(self, e):
         has_p, has_s = "paused" in e, "seek" in e
         if has_p == has_s:
-            raise RecordingError(f"{e['type']} has paused (true/false) or seek (seconds), one of them")
+            raise RecordingError(f"{e['type']} pauses or seeks what is already playing, and takes `paused` (true/false) OR `seek` "
+                                 f"(seconds), exactly one of them. You do not need it to start or change a picture or video: "
+                                 f"a `picture` cue starts a video, and the next `picture` cue replaces it")
         if has_p and not isinstance(e["paused"], bool):
             raise RecordingError("paused is true or false")
         if has_s and (_num(e["seek"]) is None or e["seek"] < 0):
@@ -631,6 +724,12 @@ class Draft:
     def _check_toys(self, e):
         if not self.o.toys:
             raise RecordingError("toys are switched off on this server")
+        if "estim" in e or "estim_stop" in e:
+            e["v"] = estim_command(e)
+            e.pop("estim", None)
+            e.pop("estim_stop", None)
+            self._only(e, ("t", "type", "v"))
+            return
         if "v" in e and not any(k in e for k in ("levels", "stop", "pattern", "speed")):
             if not isinstance(e["v"], str) or not 0 < len(e["v"]) <= 400:
                 raise RecordingError("toys v is a base64 command up to 400 characters")
@@ -641,6 +740,75 @@ class Draft:
             e.pop(k, None)
         self._only(e, ("t", "type", "v"))
 
+    # ---- the story cues (only in a scene of a story)
+    @staticmethod
+    def _action(a: Any, what: str) -> dict:
+        try:
+            return storymod.check_action(a)
+        except storymod.StoryError as err:
+            raise RecordingError(f"{what}: {err}") from None
+
+    def _check_marker(self, e):
+        n = e.get("name")
+        if not isinstance(n, str) or not 0 < len(n.strip()) <= 60:
+            raise RecordingError("a marker has a name (1 to 60 characters): a place other scenes can jump to")
+        e["name"] = n.strip()
+        self._only(e, ("t", "type", "name"))
+
+    def _check_set_var(self, e):
+        n = e.get("name")
+        if not isinstance(n, str) or not storymod.VAR_NAME.match(n) or len(n) > 40:
+            raise RecordingError("a variable's name is letters, digits and _ (up to 40), not starting with a digit")
+        if n in storymod.FACT_NAMES or n == "visits":
+            raise RecordingError(f"{n!r} is a value the player knows; name the variable something else")
+        if ("value" in e) == ("add" in e):
+            raise RecordingError("set_var has either a `value` (set it) or an `add` (a number added to it), not both")
+        if "add" in e and (isinstance(e["add"], bool) or not isinstance(e["add"], (int, float))):
+            raise RecordingError("set_var add is a number")
+        if "value" in e and not (isinstance(e["value"], (bool, int, float)) or (isinstance(e["value"], str) and len(e["value"]) <= 200)):
+            raise RecordingError("set_var value is a number, true/false or short text")
+        self._only(e, ("t", "type", "name", "value", "add"))
+
+    def _check_jump(self, e):
+        if "do" not in e:
+            raise RecordingError("a jump has `do`: the action it takes, e.g. {do: goto, scene: other}")
+        e["do"] = self._action(e["do"], "jump")
+        self._only(e, ("t", "type", "do"))
+
+    def _check_choice(self, e):
+        opts = e.get("options", [])
+        if not isinstance(opts, list) or len(opts) > 20:
+            raise RecordingError("a choice's options are a list of up to 20: {when: \"condition\", do: action}")
+        out = []
+        for n, o in enumerate(opts, 1):
+            if not isinstance(o, dict) or set(o) - {"when", "do", "set", "label", "icon", "yaw", "pitch"}:
+                raise RecordingError(f"option {n} is {{when, do}}, optionally set (a variable: {{name, value|add}}), and for a choice put to the viewer also label, icon, yaw, pitch")
+            w = o.get("when")
+            if not isinstance(w, str) or not w.strip() or len(w) > 300:
+                raise RecordingError(f"option {n}: `when` is a condition, e.g. \"toy_count >= 1\"")
+            why = storymod.condition_error(w)
+            if why:
+                raise RecordingError(f"option {n}: {why}")
+            if "set" in o:
+                sv = o["set"]
+                if (not isinstance(sv, dict) or set(sv) - {"name", "value", "add"} or ("value" in sv) == ("add" in sv)
+                        or not isinstance(sv.get("name"), str) or not storymod.VAR_NAME.match(sv["name"])
+                        or sv["name"] in storymod.FACT_NAMES or sv["name"] == "visits"):
+                    raise RecordingError(f"option {n}: `set` is {{name, value}} or {{name, add}}, a variable of your own "
+                                         "(letters, digits and _; not a name the player knows)")
+            out.append({**{k: v for k, v in o.items() if k in ("label", "icon", "yaw", "pitch", "set")},
+                        "when": w.strip(), "do": self._action(o.get("do"), f"option {n}")})
+        e["options"] = out
+        if e.get("default") is None:
+            raise RecordingError("a choice needs a `default` (the action taken when no option holds): silence would stall it")
+        e["default"] = self._action(e["default"], "default")
+        if e.get("ask") is not None:
+            msgs = storymod.check_ask(e["ask"], out)
+            if msgs:
+                raise RecordingError("a choice's `ask` (it puts the choice to the viewer, who looks at an option to pick it): "
+                                     + "; ".join(msgs))
+        self._only(e, ("t", "type", "options", "default", "ask"))
+
     def _check_end(self, e):
         self._only(e, ("t", "type"))
 
@@ -648,7 +816,11 @@ class Draft:
     def _only(e: dict, allowed, what: str = "cue"):
         extra = sorted(set(e) - set(allowed))
         if extra:
-            raise RecordingError(f"{what} has no field {extra[0]!r} (it has {', '.join(sorted(allowed))})")
+            hint = ""
+            if extra[0] == "from" and "path" in allowed and "to" in allowed:
+                hint = (". A ramp starts from the value the setting has now: `set` it first at the same time, or for a "
+                        "picture's zoom/pan put `motion: {from: {...}, to: {...}}` on the picture cue instead")
+            raise RecordingError(f"{what} has no field {extra[0]!r} (it has {', '.join(sorted(allowed))}){hint}")
 
     def add_events(self, events: list) -> list[int]:
         """All of [events] go in (kept in time order, same-time ones in the order given), or none do.
@@ -766,7 +938,7 @@ class Draft:
         warn: list[str] = []
         tl = self.timeline()
         try:
-            recording.check_timeline(tl)
+            recording.check_timeline(tl, story=self.story)
         except RecordingError as e:
             errors.append(str(e))
         # the look can't change faster than a live script's may (no strobing by settings), and the
@@ -794,11 +966,7 @@ class Draft:
             warn.append("cues come after the `end` cue; the recording stops at the end")
         if not any(e["type"] == "picture" for e in self.events):
             warn.append("no picture cue: the picture stays black (the words and effects draw over it)")
-        toys_on = False
-        for e in self.events:
-            if e["type"] == "toys":
-                toys_on = toy_summary(e["v"]).get("kind") != "stop"
-        if toys_on:
+        if toys_left_on(self.events):
             warn.append("the toys are left running at the end (the Vessel stops them when it ends, but add a stop cue)")
         return errors, warn
 

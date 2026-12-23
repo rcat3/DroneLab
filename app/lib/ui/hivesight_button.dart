@@ -17,6 +17,8 @@ import '../comm/rules.dart' show RuleClass;
 import 'hivesight_code.dart';
 import 'hivesight_guide_page.dart';
 import 'hivesight_page.dart';
+import 'estim_setup_page.dart' show EstimSetupPage;
+import 'people.dart' show appTab, tabHiveSight;
 import 'permissions_page.dart' show PermissionsPage;
 import 'theme.dart';
 
@@ -109,9 +111,23 @@ Future<String?> joinHiveSight(
   if (!context.mounted) return null;
   // Off to Android's settings to give it: back here, join again
   if (!await offerHiveSightQuiet(context)) return null;
+  if (!context.mounted) return null;
+  // What the Guide could do with our toys, said before it can: use them, don't, or set up E-stim first
+  final choice = await _askToys(context, comm, keyHex, from);
+  if (choice == _ToysChoice.cancel) return null;
+  if (choice == _ToysChoice.setUpEstim) {
+    final e = comm.phoneEstim;
+    if (e != null && context.mounted) {
+      final navigator = Navigator.of(context);
+      beforeOpen?.call();
+      // Back from setting it up, join again
+      navigator.push(MaterialPageRoute<void>(builder: (_) => EstimSetupPage(estim: e, comm: comm)));
+    }
+    return null;
+  }
   // Toys the Guide drives go to our unit under these rules, and stop with the view
-  final toys = VesselToys(comm, keyHex, _channel);
-  final facts = VesselFacts(comm, _channel);
+  final toys = VesselToys(comm, keyHex, _channel, estim: true, toysOff: choice == _ToysChoice.without);
+  final facts = VesselFacts(comm, _channel, toys);
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'closed':
@@ -188,6 +204,76 @@ Future<bool> offerHiveSightQuiet(BuildContext context) async {
   }
 }
 
+enum _ToysChoice { cancel, with_, without, setUpEstim }
+
+/// What a Guide could do with our toys, said once before the view opens, when there's anything to say: each
+/// kind of toy that's there, whether [from] could use it, and what to change if not. E-stim is never silently
+/// available: if it is, the dialog says why, and that the wearer's own limits and STOP still hold.
+Future<_ToysChoice> _askToys(BuildContext context, CommController comm, String keyHex, String from) async {
+  final t = JoinToys.of(comm, keyHex);
+  if (!t.any || !context.mounted) return _ToysChoice.with_;
+  final setUp = t.estim == 'no box' || t.estim == 'not calibrated' || t.estim == 'calibrating';
+  return await showDialog<_ToysChoice>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: Text('Your toys with $from'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (t.vibe != null) ...[
+                  const Text('Vibe toys', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(joinVibeLine(t.vibe!, from), style: TextStyle(color: t.vibe == '' ? Kc.text : Kc.muted)),
+                  const SizedBox(height: 10),
+                ],
+                if (t.estim != null) ...[
+                  const Text('E-stim', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(joinEstimLine(t.estim!, from), style: TextStyle(color: t.estim == '' ? Kc.warn : Kc.muted)),
+                  const SizedBox(height: 10),
+                ],
+                const Text('"Join without toys" disables toy control for this session only.',
+                    style: TextStyle(color: Kc.muted)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d, _ToysChoice.cancel), child: const Text('Cancel')),
+            if (setUp && comm.phoneEstim != null)
+              TextButton(onPressed: () => Navigator.pop(d, _ToysChoice.setUpEstim), child: const Text('Set up E-stim')),
+            if (t.usable)
+              TextButton(onPressed: () => Navigator.pop(d, _ToysChoice.without), child: const Text('Join without toys')),
+            FilledButton(
+              onPressed: () => Navigator.pop(d, _ToysChoice.with_),
+              child: Text(t.usable ? 'Join with toys' : 'Join'),
+            ),
+          ],
+        ),
+      ) ??
+      _ToysChoice.cancel;
+}
+
+/// What the join dialog says of Vibe toys: [why] is JoinToys.vibe.
+String joinVibeLine(String why, String guide) => switch (why) {
+      '' => '$guide can operate your toys.',
+      'ignored' => 'Off: "Ignore toys" is on (Setup → Permissions → HiveSight).',
+      'off' => 'Off: Vibe is set to Nobody (Setup → Permissions → Vibe).',
+      _ => "Off: $guide isn't allowed on Vibe (Setup → Permissions → Vibe).",
+    };
+
+/// What it says of E-stim: [why] is JoinToys.estim.
+String joinEstimLine(String why, String guide) => switch (why) {
+      '' => '$guide is on your E-stim list, so they can run your box. Your own maximum and ramp limit still '
+          'apply, and STOP stops it.',
+      'ignored' => 'Off: "Ignore toys" is on (Setup → Permissions → HiveSight).',
+      'off' => 'Off: E-stim is set to Nobody (Setup → Permissions → E-stim).',
+      'not allowed' => "Off: $guide isn't on your E-stim list (Setup → Permissions → E-stim).",
+      'no box' => "Off: your E-stim box isn't connected.",
+      'calibrating' => "Off: you're setting your E-stim limits.",
+      'not calibrated' => "Off: you haven't set your E-stim limits yet.",
+      _ => 'Off: you pressed STOP on your E-stim, so it stays off until you allow it again.',
+    };
+
 /// Ask whether [from] may guide us.
 Future<bool> _askAllow(BuildContext context, String from, {bool fromCode = false}) async =>
     await showDialog<bool>(
@@ -224,59 +310,52 @@ Future<bool> _notice(BuildContext context) async =>
     ) ==
     true;
 
-/// HiveSight in the status sheet: back into the last session joined, while
-/// it lasts. Experimental, so only with developer options on, and only on a
-/// phone that can run it.
-class HiveSightButton extends StatefulWidget {
-  final CommController comm;
-
-  /// Runs just before the view opens (closes the sheet this sits in).
-  final VoidCallback? before;
-  const HiveSightButton({super.key, required this.comm, this.before});
-
-  @override
-  State<HiveSightButton> createState() => _HiveSightButtonState();
+/// The page the HiveSight tab shows on this device (the Guide's options on a computer, the Vessel's menu on an Android phone), or null where HiveSight can't run.
+Future<Widget?> hiveSightMenuPage(CommController comm) async {
+  if (HiveSightGuide.supported || Platform.isWindows) return HiveSightDesktopPage(comm: comm);
+  if (!await hiveSightSupported()) return null;
+  return HiveSightPage(comm: comm);
 }
 
-class _HiveSightButtonState extends State<HiveSightButton> {
-  late final Future<bool> _supported = hiveSightSupported();
+/// HiveSight as a tab of the bottom bar. Its page is only built once the tab is first shown (the Guide's
+/// does work on starting), then kept, as the other tabs are.
+class HiveSightTab extends StatefulWidget {
+  final CommController comm;
+  const HiveSightTab({super.key, required this.comm});
+
+  @override
+  State<HiveSightTab> createState() => _HiveSightTabState();
+}
+
+class _HiveSightTabState extends State<HiveSightTab> {
+  Future<Widget?>? _page;
+
+  @override
+  void initState() {
+    super.initState();
+    appTab.addListener(_shown);
+    _shown();
+  }
+
+  @override
+  void dispose() {
+    appTab.removeListener(_shown);
+    super.dispose();
+  }
+
+  void _shown() {
+    if (_page == null && appTab.value == tabHiveSight) setState(() => _page = hiveSightMenuPage(widget.comm));
+  }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.comm,
-      builder: (context, _) {
-        // On a computer that can guide: the Guide page
-        if (HiveSightGuide.supported) {
-          return Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: OutlinedButton(
-              onPressed: () {
-                final navigator = Navigator.of(context);
-                widget.before?.call();
-                navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightGuidePage(comm: widget.comm)));
-              },
-              child: const Text('HiveSight Guide'),
-            ),
-          );
-        }
-        return FutureBuilder<bool>(
-          future: _supported,
-          builder: (context, snap) {
-            if (snap.data != true) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: OutlinedButton(
-                onPressed: () {
-                  final navigator = Navigator.of(context);
-                  widget.before?.call();
-                  navigator.push(MaterialPageRoute<void>(builder: (_) => HiveSightPage(comm: widget.comm)));
-                },
-                child: const Text('HiveSight'),
-              ),
-            );
-          },
-        );
+    final page = _page;
+    if (page == null) return const SizedBox.shrink();
+    return FutureBuilder<Widget?>(
+      future: page,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        return snap.data ?? const Center(child: Text("HiveSight isn't available on this device"));
       },
     );
   }

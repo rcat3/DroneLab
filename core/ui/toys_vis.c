@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "app/others.h"
 #include "app/toys.h"
 #include "ui/toys_vis.h"
 #include "ui/ui_internal.h"
@@ -62,6 +63,7 @@ static lv_obj_t *legend[TOYS_CHANNELS];
 static char legend_shown[TOYS_CHANNELS][8];
 static lv_obj_t *nothing_label;
 static lv_obj_t *stop_button;
+static bool stop_shown_locked;
 
 // The traces' box, in pixels: level 0 at base_y, the top level at top_y
 static int32_t left_x, right_x, top_y, base_y, glow_px;
@@ -359,6 +361,13 @@ static void show_legend(uint8_t shown)
     }
     lv_obj_set_hidden(nothing_label, toys_connected_count() > 0);
     lv_obj_set_hidden(stop_button, toys_connected_count() == 0);
+    bool locked = others_locked();
+    if (locked != stop_shown_locked)
+    {
+        stop_shown_locked = locked;
+        lv_label_set_text(lv_obj_get_child(stop_button, 0), locked ? "ALLOW" : "STOP");
+        lv_obj_set_style_bg_color(stop_button, lv_palette_darken(locked ? LV_PALETTE_BLUE : LV_PALETTE_RED, 1), 0);
+    }
 }
 
 static void frame_timer_cb(lv_timer_t *t)
@@ -382,9 +391,17 @@ static void frame_timer_cb(lv_timer_t *t)
     invalidate_band();
 }
 
+/* The wearer's STOP, which keeps others' commands out until it's tapped again as ALLOW. */
 static void stop_event_cb(lv_event_t *e)
 {
-    toys_stop_all();
+    if (others_locked())
+    {
+        others_allow();
+    }
+    else
+    {
+        others_stop_by_wearer(true);
+    }
 }
 
 bool toys_vis_add(lv_obj_t *page)

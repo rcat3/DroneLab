@@ -43,7 +43,9 @@ object Params {
         "photic.amount" to 0.3, "photic.hue" to 0.6, "photic.sat" to 0.8, "photic.hue_cycle_s" to 0.0,
         "photic.alternate" to false,
         // A recording's still picture (zoom, place, fit) and colour, which it can change as it plays
-        "image.layout" to "mono", "image.fit" to "fit", "image.zoom" to 1.0, "image.x" to 0.0, "image.y" to 0.0,
+        "image.layout" to "auto", "image.fit" to "fit", "image.zoom" to 1.0, "image.x" to 0.0, "image.y" to 0.0,
+        // A 360 picture's action (yaw right, pitch up, degrees) and whether the viewer keeps their place from the last 360 picture
+        "image.heading_yaw" to 0.0, "image.heading_pitch" to 0.0, "image.carry_yaw" to false, "image.carry_pitch" to true,
         "color.rgb" to 0x202020,
         "preview.video" to false, "preview.audio" to false, "preview.fps" to 10,
                 "stream.layout" to "sbs", "stream.width" to 2560, "stream.height" to 720,
@@ -67,9 +69,20 @@ object Params {
     val RECORDED_SECTIONS = setOf("mix", "beats", "fx", "spiral", "photic", "image", "color")
 
     /** Back to the defaults for what a recording sets, so it starts from the same place each time. */
-    fun resetForPlayback() {
-        for ((k, v) in DEFAULTS) if (k.substringBefore('.') in RECORDED_SECTIONS) map[k] = allowed(k, v)
+    fun resetForPlayback(keepAudio: Boolean = false) {
+        for ((k, v) in DEFAULTS) if (k.substringBefore('.') in RECORDED_SECTIONS && !(keepAudio && isAudio(k))) map[k] = allowed(k, v)
     }
+
+    /** The settings that make sound (the volumes, the beats and noise): a jump can glide these instead of resetting them. */
+    fun isAudio(key: String) = key.startsWith("mix.") || key.startsWith("beats.")
+
+    fun audioSnapshot(): Map<String, Any> = DEFAULTS.keys.filter(::isAudio).associateWith { map[it] ?: DEFAULTS[it]!! }
+
+    /** The audio settings back to their defaults (before a scene's start sets its own). */
+    fun resetAudio() { for ((k, v) in DEFAULTS) if (isAudio(k)) map[k] = allowed(k, v) }
+
+    /** Changes when any setting does (a cheap check for whether the picture could be moving). */
+    fun signature(): Int = map.hashCode()
 
     fun f(key: String): Float = (map[key] as? Number)?.toFloat() ?: 0f
     fun i(key: String): Int = (map[key] as? Number)?.toInt() ?: 0
@@ -105,7 +118,7 @@ object Params {
 
     fun viewJson(): JSONObject {
         val j = JSONObject()
-        // The stats overlay (volume-up) is for this session only: never kept, so a view never opens showing it
+        // The stats overlay (Guide toggle or the long-press menu) is for this session only: never kept, so a view never opens showing it
         for ((k, v) in map) if (k.startsWith("view.") && k != "view.stats") j.put(k.removePrefix("view."), v)
         return j
     }

@@ -382,6 +382,14 @@ def hsv(h: float, s: float, v: float = 1.0) -> tuple[float, float, float]:
     return [(v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q)][min(i, 5)]
 
 
+def half_edge(width: int) -> "np.ndarray":
+    """How much of a 180 picture shows across its width: 1, falling to 0 over the last 3% of a turn (6% of the width) at each
+    edge (the viewer's shader fades the same way)."""
+    d = np.minimum(np.arange(width) + 0.5, width - np.arange(width) - 0.5) / width / 2    # turns from the nearer edge
+    t = np.clip(d / 0.03, 0, 1)
+    return (t * t * (3 - 2 * t)).astype(np.float32)
+
+
 def layout_aspect(layout: str, w: int, h: int) -> float:
     """One eye's aspect in a file of w x h laid out as [layout] (the renderer's Geo)."""
     return {"sbs": w * 0.5 / h, "tb": w / (h * 0.5)}.get(layout, w / h)
@@ -390,9 +398,9 @@ def layout_aspect(layout: str, w: int, h: int) -> float:
 def eye_box(layout: str, w: int, h: int, eye: str = "left") -> tuple[int, int, int, int]:
     """One eye's part of the file, as a crop box."""
     right = eye == "right"
-    if layout in ("sbs", "hsbs"):
+    if layout in ("sbs", "hsbs", "eqsbs", "eq180sbs"):
         return (w // 2, 0, w // 2 * 2, h) if right else (0, 0, w // 2, h)
-    if layout in ("tb", "htb"):
+    if layout in ("tb", "htb", "eqtb", "eq180tb"):
         return (0, h // 2, w, h // 2 * 2) if right else (0, 0, w, h // 2)
     return (0, 0, w, h)
 
@@ -411,6 +419,14 @@ class Renderer:
         self.eye = eye                 # which eye of a stereo picture (left, right) this draws
         self.stereo = stereo           # one of two eyes seen together: words get the Vessel's depth offset, fx.swap and fx.mono apply
         self._pic_eye = eye
+        self.view = (0.0, 0.0)         # where a 360 picture is looked into: yaw (right) and pitch (up), degrees; the Vessel's head sets this
+        self._eq_maps: dict[tuple, tuple] = {}
+        # For a 360 export, a frame is drawn in two parts: "sphere" is the 360 pictures alone, filling the frame as they are
+        # (no words, spiral, vignette or fade); "front" is all the rest, a flat view, over [bg] (0 or 1) where nothing is
+        # drawn, so two draws (over black and over white) give what covers what. "all" is the usual one view.
+        self.part = "all"
+        self.bg = 0.0
+        self.last_fade = 1.0
         self.video_frame = video_frame or ffmpeg_frame
         self._stills: dict[str, Image.Image] = {}
         self._durations: dict[Path, float] = {}
@@ -430,7 +446,7 @@ class Renderer:
         kind = src["kind"]
         black = np.zeros((self.h, self.w, 3), np.float32)
         none = np.zeros((self.h, self.w), np.float32)
-        if kind == "black":
+        if kind == "black" or (kind == "color" and self.part == "sphere"):
             return black, none
         look = p.get("look")        # a picture going out keeps the framing it had when it started to go
         zoom = look["zoom"] if look else (1.0 if frozen else float(values["image.zoom"]))
@@ -442,6 +458,8 @@ class Renderer:
         file = src.get("file")
         path = self.media.get(file)
         layout = src.get("layout", "mono")
+        if (self.part == "front" and layout.startswith("eq")) or (self.part == "sphere" and not layout.startswith("eq")):
+            return black, none
         if kind == "image":
             if path is None or not path.is_file():
                 notes.append(f"{file}: file not found")
@@ -455,6 +473,9 @@ class Renderer:
                 fit, x, y = look["fit"], look["x"], look["y"]
             else:
                 fit, x, y = (values["image.fit"], values["image.x"], values["image.y"]) if not frozen else ("fit", 0.0, 0.0)
+            if layout.startswith("eq"):
+                region = img.crop(eye_box(layout, *img.size, self._pic_eye))
+                return self._sphere(region, src) if self.part == "sphere" else self._equirect(region, src)
             return self._still(img, layout, fit, zoom, x, y)
         at, ended = p["video_at"], False
         if path and path.is_file() and at > 0:
@@ -474,7 +495,68 @@ class Renderer:
             d.text((self.w / 2, self.h / 2), f"{str(file).split('/')[-1]}\n{p['video_at']:.1f} s in", fill=(150, 160, 170), anchor="mm",
                    font=self.font("sans", 22, False, False), align="center")
             return np.asarray(card, np.float32) / 255, np.ones((self.h, self.w), np.float32)
+        if layout.startswith("eq"):
+            region = frame.crop(eye_box(layout, *frame.size, self._pic_eye))
+            return self._sphere(region, src) if self.part == "sphere" else self._equirect(region, src)
         return self._video(frame, layout)
+
+    def _sphere(self, img: "Image.Image", src: dict | None = None):
+        """A 360 picture as the frame itself (a 360 export): it is the frame, so only its size changes, and it is turned about
+        the vertical axis so that its action (heading_yaw) is in the middle of the frame, where the viewer faces at first (its
+        heading_pitch is not used: a file has no pitch to aim)."""
+        if (src or {}).get("layout", "").startswith("eq180"):
+            # a 180 picture is the middle half of the sphere: the rest of the frame is black, and the edge fades out
+            half = Image.new("RGB", (self.w, self.h))
+            part = img.resize((self.w // 2, self.h), Image.Resampling.LANCZOS)
+            a = np.asarray(part, np.float32) * half_edge(part.size[0])[None, :, None]
+            half.paste(Image.fromarray(a.astype(np.uint8)), (self.w // 4, 0))
+            img = half
+        elif img.size != (self.w, self.h):
+            img = img.resize((self.w, self.h), Image.Resampling.LANCZOS)
+        hy = float((src or {}).get("heading_yaw", 0.0))
+        if hy:
+            img = Image.fromarray(np.roll(np.asarray(img), -int(round(hy / 360 * self.w)), axis=1))
+        return np.asarray(img.convert("RGB"), np.float32) / 255, np.ones((self.h, self.w), np.float32)
+
+    def _equirect(self, img: "Image.Image", src: dict | None = None):
+        """A 360 picture (equirectangular) seen through the eye's field: each pixel's direction (the Vessel's shader does the
+        same from the lens's tan-angle position) looked up in the sphere, turned by [view] and the picture's heading (where its
+        action is: the viewer facing straight ahead sees that)."""
+        half = (src or {}).get("layout", "").startswith("eq180")
+        key = (self.view[0] + float((src or {}).get("heading_yaw", 0.0)), self.view[1] + float((src or {}).get("heading_pitch", 0.0)), half)
+        if key not in self._eq_maps:
+            yaw, pitch = np.radians(key[0]), np.radians(key[1])
+            x, y, z = self.qx, np.ones_like(self.qx), self.qy
+            n = np.sqrt(x * x + y * y + z * z)
+            x, y, z = x / n, y / n, z / n
+            cp, sp = np.cos(pitch), np.sin(pitch)
+            y, z = y * cp - z * sp, y * sp + z * cp
+            cy, sy = np.cos(yaw), np.sin(yaw)
+            x, y = x * cy + y * sy, -x * sy + y * cy
+            u = (np.arctan2(x, y) / (2 * np.pi) + 0.5) % 1.0
+            edge = None
+            if half:     # the frame holds the quarter turn either side of straight ahead; the edge fades over 3% of a turn
+                d = 0.25 - np.abs(u - 0.5)
+                edge = (np.clip(d / 0.03, 0, 1) ** 2 * (3 - 2 * np.clip(d / 0.03, 0, 1)))[..., None].astype(np.float32)
+                u = 0.5 + (u - 0.5) * 2
+            v = 0.5 - np.arcsin(np.clip(z, -1, 1)) / np.pi        # row from the top, 0..1
+            self._eq_maps[key] = (u.astype(np.float32), v.astype(np.float32), edge)
+        u, v, edge = self._eq_maps[key]
+        a = np.asarray(img.convert("RGB"), np.float32) / 255
+        h, w = a.shape[:2]
+        fx, fy = u * w - 0.5, np.clip(v * h - 0.5, 0, h - 1)
+        x0, y0 = np.floor(fx).astype(np.int32), np.floor(fy).astype(np.int32)
+        tx, ty = (fx - x0)[..., None], (fy - y0)[..., None]
+        if half:
+            x0, x1 = np.clip(x0, 0, w - 1), np.clip(x0 + 1, 0, w - 1)
+        else:
+            x1 = (x0 + 1) % w
+            x0 %= w
+        y1 = np.minimum(y0 + 1, h - 1)
+        rgb = (a[y0, x0] * (1 - tx) + a[y0, x1] * tx) * (1 - ty) + (a[y1, x0] * (1 - tx) + a[y1, x1] * tx) * ty
+        if edge is not None:
+            rgb = rgb * edge
+        return rgb, np.ones((self.h, self.w), np.float32)
 
     def _duration(self, path: Path) -> float:
         if path not in self._durations:
@@ -568,24 +650,25 @@ class Renderer:
                 self._pic_eye = "right" if self.eye == "left" else "left"
             if v["fx.mono"]:
                 self._pic_eye = "left"
-        c = np.zeros((self.h, self.w, 3), np.float32)
+        c = np.full((self.h, self.w, 3), self.bg, np.float32)
         pic, under = st["picture"], st["under"]
+        sphere = self.part == "sphere"
         if pic:
             rgb, m = self._picture(pic, v, notes, False)
-            new = self._adjust(rgb, v) * m[..., None]
+            new = self._adjust(rgb, v) * m[..., None] + self.bg * (1 - m[..., None])
             if under:
                 rgb_u, m_u = self._picture(under, v, notes, True)
-                old = self._adjust(rgb_u, v) * m_u[..., None]
+                old = self._adjust(rgb_u, v) * m_u[..., None] + self.bg * (1 - m_u[..., None])
                 c = old * (1 - pic["alpha"]) + new * pic["alpha"]
             else:
-                c = new * pic["alpha"]
-            if v["fx.rotate180"]:
+                c = new * pic["alpha"] + self.bg * (1 - pic["alpha"])
+            if v["fx.rotate180"] and not sphere:
                 c = c[::-1, ::-1]
             if v["fx.mirror"]:
                 c = c[:, ::-1]
         c = c.copy()
         amount = float(np.clip(v["spiral.amount"], 0, 1))
-        if amount > 0.001:
+        if amount > 0.001 and not sphere:
             spin = (2 * math.pi * path_integral(timeline, "spiral.speed", t)) % (2 * math.pi)
             zoom_phase = path_integral(timeline, "spiral.zoom_hz", t) % 1.0
             r = np.maximum(np.hypot(self.qx, self.qy), 1e-4)
@@ -599,14 +682,16 @@ class Renderer:
         if v["photic.on"]:
             notes.append("the light pulse is on here; it is never drawn in a preview")
         edge = np.hypot(self.qx, self.qy) / self.field
-        c = c * (1.0 - float(v["fx.vignette"]) * _smooth(0.55, 1.05, edge))[..., None]
-        c = np.clip(c, 0, 1) * float(np.clip(v["fx.fade"], 0, 1))
+        if not sphere:
+            c = c * (1.0 - float(v["fx.vignette"]) * _smooth(0.55, 1.05, edge))[..., None]
+        self.last_fade = float(np.clip(v["fx.fade"], 0, 1))
+        fade = self.last_fade if self.part == "all" else 1.0       # a 360 export fades the whole frame at the end
+        c = np.clip(c, 0, 1) * fade
         img = Image.fromarray((c * 255 + 0.5).astype(np.uint8), "RGB")
-        fade = float(np.clip(v["fx.fade"], 0, 1))
-        for w in st["words"]:
+        for w in ([] if sphere else st["words"]):
             if w["alpha"] > 0 and w["text"]:
                 self._words(img, w, t, v, fade, notes, timeline)
-        if st["ended"]:
+        if st["ended"] and not sphere:
             ImageDraw.Draw(img).text((self.w / 2, self.h / 2), "End of Recording", fill=(150, 160, 170), anchor="mm",
                                      font=self.font("sans", 26, False, False))
         return img, notes

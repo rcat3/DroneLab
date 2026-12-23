@@ -11,6 +11,7 @@ import '../../comm/hivesight_toy_cue.dart';
 import '../../comm/hivesight_words.dart';
 import '../../comm/patterns.dart' show PatternLibrary, builtInPatterns;
 import '../../comm/board_protocol.dart' show OthersCommand;
+import '../../toys/estim_generator.dart' show EstimLibrary, EstimPreset;
 import '../theme.dart';
 import 'color_picker.dart';
 import 'timeline_util.dart';
@@ -54,6 +55,20 @@ class _Panel {
 }
 
 class _InspectorState extends State<Inspector> {
+  /// The E-stim presets that have an MK-312 mode number, once read (they are the same for everyone).
+  static List<EstimPreset>? _estimPresets;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.clip.kind == ClipKind.estim && _estimPresets == null) {
+      rootBundle.loadString('lib/toys/estim_presets.json').then((s) {
+        _estimPresets = [for (final p in EstimLibrary.parse(s).presets) if (p.mk312Mode != null) p];
+        if (mounted) setState(() {});
+      }).catchError((_) {});
+    }
+  }
+
   ClipDoc get doc => widget.doc;
   Clip get clip => widget.clip;
   Set<String> get media => widget.media;
@@ -74,6 +89,7 @@ class _InspectorState extends State<Inspector> {
     ClipKind.music: 'Music',
     ClipKind.voice: 'Voice',
     ClipKind.toys: 'Toys',
+    ClipKind.estim: 'E-stim',
   };
 
   /// The panels for this kind of clip. The last is always the timing.
@@ -100,6 +116,7 @@ class _InspectorState extends State<Inspector> {
       ],
       ClipKind.look => [_Panel('Setting', () => _look(e)), timing],
       ClipKind.toys => [_Panel('Toys', () => _rest(e)), timing],
+      ClipKind.estim => [_Panel('E-stim', () => _estim(e)), timing],
     };
   }
 
@@ -838,9 +855,40 @@ class _InspectorState extends State<Inspector> {
     ];
   }
 
+  /// An E-stim clip: two levels (a share of what the wearer accepts), the preset and the effect. At its end the box
+  /// lets down to zero on the wearer's own ramp.
+  List<Widget> _estim(Map<String, dynamic> e) {
+    final b = base64Decode('${e['v']}');
+    if (b.length < 5 || b[0] != OthersCommand.estimSet) return [Text(ToyCue.parse('${e['v']}').summary)];
+    void put(int a, int bb, int preset, int effect) =>
+        e['v'] = base64Encode(OthersCommand.setEstim(levelA: a, levelB: bb, preset: preset, effect: effect).what);
+    final presets = _estimPresets ?? const <EstimPreset>[];
+    final byMode = {for (final p in presets) '${p.mk312Mode}': p.name};
+    final mode = '${b[3]}';
+    return [
+      const Text(
+        'Plays on the wearer\'s own E-stim box, as a share of what they accept: 100 is the most they set for themselves, '
+        'and it climbs at their own limit. It only plays if they ticked "Use my toys" and have you on their E-stim list; '
+        'their own STOP always wins, and pauses the recording. A stop of the Vibe toys leaves it alone; it lets down to zero when the clip ends.',
+        style: TextStyle(color: Kc.muted, fontSize: 12),
+      ),
+      const SizedBox(height: 8),
+      _slider('Level A', b[1].toDouble(), 0, 100, (x) => put(x.round(), b[2], b[3], b[4]), divisions: 100, show: (x) => '${x.round()} %'),
+      _slider('Level B', b[2].toDouble(), 0, 100, (x) => put(b[1], x.round(), b[3], b[4]), divisions: 100, show: (x) => '${x.round()} %'),
+      _choice(
+        'Preset',
+        mode,
+        ['0', ...byMode.keys, if (b[3] != 0 && !byMode.containsKey(mode)) mode],
+        (x) => onEdit(() => put(b[1], b[2], int.parse(x), b[4])),
+        labels: {'0': 'Keep the one playing', ...byMode, if (!byMode.containsKey(mode)) mode: 'Mode $mode'},
+      ),
+      _slider('Effect', b[4].toDouble(), 0, 255, (x) => put(b[1], b[2], b[3], x.round()), divisions: 255, show: (x) => '${x.round()}'),
+    ];
+  }
+
   List<Widget> _toys(Map<String, dynamic> e, String v) {
     final c = ToyCue.parse(v);
-    if (c.kind == ToyKind.stop) return [const Text('Stops every toy.', style: TextStyle(color: Kc.muted))];
+    if (c.kind == ToyKind.stop) return [const Text('Stops the vibrating toys (not the E-stim box).', style: TextStyle(color: Kc.muted))];
     if (c.kind != ToyKind.set) {
       return [Text(c.summary, style: const TextStyle(color: Kc.muted))];
     }
@@ -935,15 +983,54 @@ class _InspectorState extends State<Inspector> {
         _choice(
           'Made for',
           '${src['layout'] ?? 'mono'}',
-          const ['mono', 'sbs', 'hsbs', 'tb', 'htb'],
-          (x) => put({...src, 'layout': x}),
+          const ['mono', 'sbs', 'hsbs', 'tb', 'htb', 'eq', 'eqtb', 'eqsbs', 'eq180', 'eq180tb', 'eq180sbs'],
+          (x) => put({
+            ...src,
+            'layout': x,
+            // the 360 settings only mean something on a 360 picture
+            if (!x.startsWith('eq')) ...{'heading_yaw': null, 'heading_pitch': null, 'carry_yaw': null, 'carry_pitch': null},
+          }..removeWhere((k, v) => v == null)),
           labels: const {
             'mono': 'The same in both eyes',
             'sbs': 'Side by side',
             'hsbs': 'Half side by side',
             'tb': 'Top and bottom',
             'htb': 'Half top and bottom',
+            'eq': '360° picture (head tracking)',
+            'eqtb': 'Stereo 360°, top and bottom',
+            'eqsbs': 'Stereo 360°, side by side',
+            'eq180': '180° picture (head tracking)',
+            'eq180tb': 'Stereo 180°, top and bottom',
+            'eq180sbs': 'Stereo 180°, side by side',
           },
+        ),
+      ],
+      if ((kind == 'image' || kind == 'file') && '${src['layout']}'.startsWith('eq')) ...[
+        _slider(
+          'Action: left / right',
+          ((src['heading_yaw'] as num?) ?? 0).toDouble(),
+          -180,
+          180,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'heading_yaw': x},
+          show: (v) => '${v.round()}°',
+        ),
+        _slider(
+          'Action: up / down',
+          ((src['heading_pitch'] as num?) ?? 0).toDouble(),
+          -90,
+          90,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'heading_pitch': x},
+          show: (v) => '${v.round()}°',
+        ),
+        _toggle(
+          'Keep where they were looking, sideways',
+          src['carry_yaw'] == true,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'carry_yaw': x},
+        ),
+        _toggle(
+          'Keep where they were looking, up and down',
+          src['carry_pitch'] != false,
+          (x) => e['source'] = {...(e['source'] as Map).cast<String, dynamic>(), 'carry_pitch': x},
         ),
       ],
       if (kind == 'file') ...[

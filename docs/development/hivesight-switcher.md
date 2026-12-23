@@ -69,6 +69,21 @@ is told the list, so its menu has it and nothing else changes.
   anywhere (a thumb drive, Downloads). Relative names are still the folders' (`--media-dir`, `--music-dir`),
   which can't be escaped by `..`.
 
+## Stereo camera alignment
+
+A stereo camera's two eyes are rarely lined up: the ELP units measured 9 to 21 pixels out vertically, which is
+hard on the eyes in a headset. `tools/hivesight-sender/calibrate_stereo.py` measures it with a printed checkerboard
+(`checkerboard/`): `capture` keeps about 20 poses, `solve --install` writes
+`~/.config/hivesight/camera-calibration/<usb id>.json` (or the folder in `HIVESIGHT_CAMERA_CALIBRATION`), and
+`verify` checks the result on the saved poses. It needs OpenCV; the sender doesn't.
+
+At run time `stereo_calibration.py` finds the file by the camera's USB id (from sysfs), and for the mode it
+was measured in (2560x720) gives `arrange()` a window per eye: the right eye's higher and the left's lower by
+half the difference each, both a little smaller than the eye (about 3 % of the field of view) and scaled back
+up, so there are no black edges. Other modes, and cameras without a file, are untouched;
+`--no-camera-calibration` turns it off. Roll (0.08 degrees) and lens distortion are not corrected.
+`tests/stereo_calibration_test.py` pushes a frame with a misaligned right eye through `arrange()`.
+
 ## Adding a command from the Guide
 
 `async def _cmd_x(self, msg)` in the sender and an entry in

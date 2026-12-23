@@ -66,7 +66,8 @@ clasp_t = 3.0;              // the lever's thickness
 clasp_pivot = 4.0;          // the pin's height above the split
 clasp_reach = 12;           // from the pin down to the bar
 barrel_r = 3.0;             // the lever's end round the pin, and the lid's ears
-clasp_hole = 2.1;           // the lever turns on the pin. It prints standing, so its hole comes out round
+clasp_hole = 2.3;           // the lever turns on the pin. It prints standing, so its hole comes out round;
+                            // a little generous, so the filament goes through without a fight
 bar_d = 4.2;                // the bar on the bottom the C snaps round
 ring_t = 1.5;               // the C's wall
 ring_fit = 0.15;            // inside the C, round the bar

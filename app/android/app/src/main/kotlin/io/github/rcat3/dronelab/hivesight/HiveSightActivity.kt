@@ -17,12 +17,14 @@ import android.os.PowerManager
 import androidx.annotation.RequiresApi
 import android.view.Gravity
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -33,7 +35,9 @@ import org.json.JSONObject
 class HiveSightActivity : Activity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: StereoRenderer
+    private lateinit var head: HeadTracker
     private lateinit var labels: List<TextView>
+    private lateinit var divider: android.view.View
     private lateinit var control: ControlClient
     private lateinit var video: RtpVideoReceiver
     private lateinit var decoder: VideoDecoder
@@ -47,7 +51,10 @@ class HiveSightActivity : Activity() {
     private var ready = false
     /** A recording, played here with no Guide and no network. */
     private var player: Player? = null
-    private var timelineText = ""
+    /** What is playing: one timeline, or an interactive recording's scenes ([Story]). */
+    private var story: Story? = null
+    /** Where the story has got to; the same one across a pause or a seek, a new one when it begins again. */
+    private var runner: StoryRunner? = null
     private var playTitle = ""
     private var pictures: Pictures? = null
     private var sounds: Sounds? = null
@@ -59,7 +66,7 @@ class HiveSightActivity : Activity() {
         val timeline = intent.getStringExtra("timeline")
         val s = if (timeline == null) sessionOf(intent) else null
         if (s == null && timeline == null) { finish(); return }
-        Params.init(this)
+        Params.init(this); Controls.attach(this)
         Vars.begin(this)
         if (s != null) {
             session = s
@@ -67,12 +74,18 @@ class HiveSightActivity : Activity() {
             Vars.guide = s.guide
             Params.lightPulse = s.lightPulse
         } else {
-            val text = runCatching { java.io.File(timeline!!).readText() }.getOrNull()
-            if (text == null) { finish(); return }
+            // A story is staged as graph.json beside its scenes; anything else is the one timeline
+            val parsed = runCatching {
+                val file = java.io.File(timeline!!)
+                val text = file.readText()
+                if (intent.getBooleanExtra("story", false)) Story.parse(text) { java.io.File(file.parentFile, it).readText() } else Story.single(text)
+            }.getOrNull()
+            if (parsed == null) { finish(); return }
             playTitle = intent.getStringExtra("title") ?: ""
             Params.lightPulse = intent.getBooleanExtra("lightPulse", false)
             Params.resetForPlayback()
-            timelineText = text
+            story = parsed
+            runner = newRunner()
             loopGap = intent.getIntExtra("loopGap", 0)
             player = newPlayer(intent.getDoubleExtra("from", 0.0))
             intent.getStringExtra("name")?.takeIf { it.isNotBlank() }?.let { Vars.name = it }
@@ -88,14 +101,15 @@ class HiveSightActivity : Activity() {
         phoneBrightness = (android.provider.Settings.System.getInt(
             contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f).coerceIn(0.05f, 1f)
         Params.onChange = { k -> if (k == "fx.screen") ui.post { applyBrightness() } }
+        val power = PowerOptions.read(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            preferredDisplayModeId = highestRefreshMode()
+            preferredDisplayModeId = refreshMode(power.refresh)
         }
         applyBrightness()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (pm.isSustainedPerformanceModeSupported) window.setSustainedPerformanceMode(true)
+        if (power.sustained && pm.isSustainedPerformanceModeSupported) window.setSustainedPerformanceMode(true)
 
         val dm = resources.displayMetrics
         val pxPerMm = maxOf(dm.xdpi, dm.ydpi) / 25.4f
@@ -104,17 +118,21 @@ class HiveSightActivity : Activity() {
             onNeedKeyframe = { if (::control.isInitialized) control.requestKeyframe() },
             onVideoSize = { w, h -> renderer.videoW = w; renderer.videoH = h },
         )
-        renderer = StereoRenderer(pxPerMm, blank = playing,
+        head = HeadTracker(this) { @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation }
+        renderer = StereoRenderer(pxPerMm, blank = playing, head = head,
             beatHz = { if (::audio.isInitialized) audio.currentBeatHz else 0f },
             onSurfaceReady = { decoder.surface = it },
             requestRender = { glView.requestRender() })
+        // Picking an option by looking at it: a short buzz
+        renderer.onMenuPick = { ui.post { glView.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) } }
         if (playing) {
             val zip = intent.getStringExtra("file")
             val ranges = runCatching {
                 val j = JSONObject(intent.getStringExtra("media") ?: "{}")
                 j.keys().asSequence().associateWith { k -> j.getJSONArray(k).let { longArrayOf(it.getLong(0), it.getLong(1)) } }
             }.getOrDefault(emptyMap())
-            if (zip != null && ranges.isNotEmpty()) {
+            // A recording with no media files still has pictures (colours, black): they are drawn by Pictures too
+            if (zip != null) {
                 pictures = Pictures(renderer, { renderer.surfaceOf(it) }, java.io.File(zip), ranges,
                     audio = { if (::audio.isInitialized) audio else null })
                 sounds = Sounds({ if (::audio.isInitialized) audio else null }, java.io.File(zip), ranges)
@@ -139,12 +157,19 @@ class HiveSightActivity : Activity() {
         }
         for (l in labels) row.addView(l, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
         root.addView(row, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        // While a recording waits to start: a line down the middle, where the two eyes meet, to line the phone up by
+        divider = android.view.View(this).apply {
+            setBackgroundColor(Color.argb(200, 255, 255, 255)); visibility = android.view.View.GONE
+        }
+        root.addView(divider, FrameLayout.LayoutParams(dp(2), FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL))
         setContentView(root)
 
         // Long-press (outside the viewer) opens settings. Taps do nothing: they
         // happen too easily putting the phone in the viewer or taking it out.
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(e: MotionEvent) = if (playing) showTransport() else showSettings()
+            // A 360 picture: two quick taps take where the phone points as straight ahead
+            override fun onDoubleTap(e: MotionEvent): Boolean { head.recenter(); return true }
         })
         glView.setOnTouchListener { _, e -> gestures.onTouchEvent(e); true }
 
@@ -176,8 +201,14 @@ class HiveSightActivity : Activity() {
         glView.onResume()
         val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         // Disables Wi-Fi power save while we're in the foreground: big jitter win.
-        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "hivesight").apply {
-            setReferenceCounted(false); acquire()
+        // A recording plays from the phone: nothing in the view uses Wi-Fi, so it holds no lock whatever the option says
+        val wifiMode = if (playing) null else when (PowerOptions.now.wifi) {
+            "none" -> null
+            "high-perf" -> @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            else -> WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        }
+        wifiLock = wifiMode?.let {
+            wm.createWifiLock(it, "hivesight").apply { setReferenceCounted(false); acquire() }
         }
         if (playing) audio.start(network = false) else { decoder.start(); video.start(); audio.start() }
         inFront = true
@@ -209,30 +240,14 @@ class HiveSightActivity : Activity() {
             control.stop(); video.stop(); audio.stop(); decoder.stop()
         }
         wifiLock?.release()
+        head.stop()
         glView.onPause()
         super.onPause()
     }
 
-    // ------------------------------------------------------------ exit gesture
-    // Holding volume-down for 1.5 s leaves the session, with the headset on:
-    // the view goes black at once, the Guide is told, and the Activity closes.
-    // There's no confirmation, on purpose.
-    private val exitNow = Runnable { leaveSession() }
-
-    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (e.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) ui.postDelayed(exitNow, EXIT_HOLD_MS)
-            if (e.action == KeyEvent.ACTION_UP) ui.removeCallbacks(exitNow)
-            return true // no volume change either: it's a button, not a volume control
-        }
-        if (e.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
-            // Volume up shows or hides the stats
-            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) Params.set("view.stats", !Params.b("view.stats"))
-            return true
-        }
-        return super.dispatchKeyEvent(e)
-    }
-
+    // The volume buttons are the phone's volume (the headset's controls use them for other things);
+    // leaving is from the long-press menu: the view goes black at once, the Guide is told, and the
+    // Activity closes. There's no confirmation, on purpose.
     private fun leaveSession() {
         if (!::renderer.isInitialized || isFinishing) return
         renderer.exiting = true
@@ -284,7 +299,11 @@ class HiveSightActivity : Activity() {
                         "voice buf ${audio.bufferedMs} ms  out ${audio.outLatencyMs} ms\n${decoder.resolution}"
                 else -> ""
             }
-            for (l in labels) l.text = text
+            // What needs reading in the viewer (not connected, ended, waiting) is big and white; the stats stay small and quiet
+            val notice = ended != null || control.connectedHost == null || !videoLive
+            // A notice is drawn as words, through the lenses; the quiet stats stay as plain text
+            renderer.words.notice(if (notice) text else null, 0.09f)
+            for (l in labels) l.text = if (notice) "" else text
             ui.postDelayed(this, 1000)
         }
     }
@@ -297,22 +316,57 @@ class HiveSightActivity : Activity() {
             text = "Flip screen (reverse landscape)"
             isChecked = prefs.getBoolean("reverse", false)
         }
+        var dlg: AlertDialog? = null
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0)
             addView(TextView(context).apply { text = if (playing) "Playing $playTitle" else "Guided by ${session.guide}" })
             addView(reverse)
+            addView(CheckBox(context).apply {
+                text = "Show the stats"
+                isChecked = Params.b("view.stats")
+                setOnCheckedChangeListener { _, on -> Params.set("view.stats", on) }
+            })
+            addView(TextView(context).apply {
+                text = "\nVolume"
+            })
+            addView(volumeBar(this@HiveSightActivity))
+            addView(Button(context).apply {
+                text = "Controller buttons…"
+                setOnClickListener {
+                    prefs.edit().putBoolean("reverse", reverse.isChecked).apply(); applyOrientation()
+                    dlg?.dismiss()
+                    ControlsDialog.show(this@HiveSightActivity) { hideSystemUi() }
+                }
+            })
             addView(TextView(context).apply {
                 text = "\nLens calibration is adjusted from the Guide page and saved on this phone."
             })
         }
-        AlertDialog.Builder(this).setTitle("HiveSight").setView(box)
+        dlg = AlertDialog.Builder(this).setTitle("HiveSight").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 prefs.edit().putBoolean("reverse", reverse.isChecked).apply()
                 applyOrientation()
             }
             .setNegativeButton("Cancel", null)
+            .setNeutralButton("Leave HiveSight") { _, _ -> leaveSession() }
             .setOnDismissListener { hideSystemUi() }
-            .show()
+            .create().also { Controls.drive(it); it.show() }
+    }
+
+    // ------------------------------------------------------------ controllers
+    /** A mapped controller button does what it means; anything else is left to the phone. */
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        Controls.stopKey(e)?.let { return it }
+        val intent = Controls.intentFor(e.keyCode) ?: return super.dispatchKeyEvent(e)
+        if (e.action == KeyEvent.ACTION_DOWN && Controls.accept(intent, e)) when (intent) {
+            ButtonIntent.STOP -> {}
+            ButtonIntent.CONFIRM -> renderer.menu.confirm()
+            ButtonIntent.RIGHT, ButtonIntent.DOWN -> renderer.menu.moveFocus(1)
+            ButtonIntent.LEFT, ButtonIntent.UP -> renderer.menu.moveFocus(-1)
+            ButtonIntent.RECENTER -> head.recenter()
+            ButtonIntent.MENU, ButtonIntent.BACK -> if (playing) toggleViewerMenu() else showSettings()
+        }
+        return true
     }
 
     // ------------------------------------------------------------------ misc
@@ -334,11 +388,11 @@ class HiveSightActivity : Activity() {
         override fun run() {
             val left = ((countdownEnd - android.os.SystemClock.elapsedRealtime() + 999) / 1000).toInt()
             if (left > 0) {
-                for (l in labels) l.text = infoText(left)
+                renderer.words.notice(infoText(left), 0.055f)
                 ui.postDelayed(this, 250)
                 return
             }
-            for (l in labels) l.animate().alpha(0f).setDuration(INFO_FADE_MS).start()
+            renderer.words.notice(null); divider.visibility = android.view.View.GONE
             ui.postDelayed(startPlayer, INFO_FADE_MS + START_AFTER_FADE_MS)
         }
     }
@@ -349,7 +403,7 @@ class HiveSightActivity : Activity() {
         val about = intent.getStringExtra("description")?.takeIf { it.isNotEmpty() }
             ?.let { "\n\n" + if (it.length > 260) it.take(257) + "…" else it } ?: ""
         val len = intent.getIntExtra("length", 0).let { if (it > 0) "  ·  ${it / 60}:${"%02d".format(it % 60)}" else "" }
-        return "$title$by$len$about\n\nStarts in ${left / 60}:${"%02d".format(left % 60)}\nHold volume-down to leave"
+        return "$title$by$len$about\n\nStarts in ${left / 60}:${"%02d".format(left % 60)}\nLong press for the controls"
     }
 
     private fun beginPlayback() {
@@ -357,7 +411,7 @@ class HiveSightActivity : Activity() {
         counting = true
         val delay = intent.getIntExtra("delay", 0)
         if (delay <= 0) { started = true; player?.start(); return }
-        for (l in labels) { l.textSize = 15f; l.setPadding(dp(28), dp(16), dp(28), dp(16)); l.alpha = 1f }
+        divider.visibility = android.view.View.VISIBLE
         countdownEnd = android.os.SystemClock.elapsedRealtime() + delay * 1000L
         ui.post(countdownTick)
     }
@@ -365,18 +419,38 @@ class HiveSightActivity : Activity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     /** The recording is over: fade to black, stop the toys and the light pulse and beats, and
-     *  stay in the view with a message until the usual exit (volume-down held) is used. */
+     *  stay in the view with a message until you leave from the long-press menu. */
     /** Where a recording was left, for "Carry on from": kept until it's played to its end. */
     private fun saveResume() {
         val id = intent.getStringExtra("id") ?: return
         val p = player ?: return
+        if (story?.isSingle != true) return // a story has no one place to come back to
         val edit = Params.prefs()?.edit() ?: return
         if (p.ended) edit.remove("resume.$id") else edit.putFloat("resume.$id", p.position().toFloat())
         edit.apply()
     }
 
-    private fun newPlayer(startAt: Double, held: Boolean = false) = Player(timelineText, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
-        toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } }, startHeld = held)
+    private fun newRunner() = StoryRunner(story!!).also { it.begin() }
+
+    /** A `cut` jump in a story: what the last scene had showing, saying and playing is stopped, as a seek does. */
+    private fun cutScene(stopSound: Boolean, stopToys: Boolean, keepAudio: Boolean) {
+        if (stopSound) sounds?.release()
+        if (stopToys) stopToys("cut")
+        pictures?.take(JSONObject().put("kind", "black"), null)
+        renderer.words.clear(null, 0f)
+        Params.resetForPlayback(keepAudio)
+    }
+
+    private fun newPlayer(startAt: Double, held: Boolean = false, fresh: Boolean = false): Player {
+        if (fresh) runner = newRunner()
+        val r = runner!!
+        if (!story!!.isSingle) Vars.lengthSeconds = r.current.length
+        return Player(r, wordsOf = { renderer.words }, picturesOf = { pictures }, soundsOf = { sounds },
+            toysOn = intent.getBooleanExtra("toys", false), startAt = startAt, onEnd = { ui.post { endPlayback() } }, startHeld = held,
+            onCut = ::cutScene, factsOf = { Vars.storyFacts(Vars.snapshot()) },
+            onScene = { sc -> if (!story!!.isSingle) Vars.lengthSeconds = sc.length },
+            menuOf = { renderer.menu })
+    }
 
     /** Begins the recording again from the start: what it had showing, saying and playing is cleared first. */
     private val restartRun = Runnable {
@@ -386,7 +460,7 @@ class HiveSightActivity : Activity() {
         pictures?.take(JSONObject().put("kind", "black"), null)
         renderer.words.clear(null, 0f)
         Params.resetForPlayback()
-        val p = newPlayer(0.0)
+        val p = newPlayer(0.0, fresh = true)
         player = p
         p.start()
     }
@@ -394,12 +468,7 @@ class HiveSightActivity : Activity() {
     /** What shows once it has faded out at the end, unless something (a seek) comes first. */
     private val endScreen = Runnable {
         if (isFinishing) return@Runnable
-        for (l in labels) {
-            l.textSize = 18f
-            l.text = "End of Recording\n\nLong press for the controls, or volume down held to exit HiveSight"
-            l.alpha = 0f
-            l.animate().alpha(1f).setDuration(INFO_FADE_MS).start()
-        }
+        renderer.words.notice("End of Recording\n\nLong press for the controls, where you can leave HiveSight", 0.06f)
     }
 
     private fun endPlayback() {
@@ -430,6 +499,60 @@ class HiveSightActivity : Activity() {
 
     private fun playPosition(): Double = (if (paused) pausedAt else player?.position() ?: 0.0).coerceIn(0.0, player?.duration ?: 0.0)
 
+    // ------------------------------------------------------- the controls, in the viewer
+    // A controller's menu button puts the controls up in the headset, as options on panels (drawn the way a story's choices are);
+    // a long press on the screen still brings up the phone's own. The controller moves the highlight and confirms (looking does nothing).
+    private var viewerActions: List<() -> Unit> = emptyList()
+    private var viewerMenuOpen = false
+
+    private val viewerMenuTick = object : Runnable {
+        override fun run() {
+            if (!viewerMenuOpen) return
+            val menu = renderer.menu
+            val picked = menu.takePicked()
+            if (picked in viewerActions.indices) {
+                viewerMenuOpen = false
+                menu.close()
+                viewerActions[picked]()
+                return
+            }
+            if (menu.idle) { viewerMenuOpen = false; return } // faded out (or taken by something else)
+            ui.postDelayed(this, 100)
+        }
+    }
+
+    private fun toggleViewerMenu() {
+        val menu = renderer.menu
+        if (viewerMenuOpen) { viewerMenuOpen = false; menu.close(); return }
+        val p = player ?: return showTransport()
+        // Nothing to look with, or a choice from the recording is up: the phone's controls instead
+        if (!menu.available() || !menu.idle) return showTransport()
+        val items = ArrayList<Pair<AskedOption, () -> Unit>>()
+        fun add(label: String, icon: String?, act: () -> Unit) { items.add(AskedOption(items.size, label, icon, null, null) to act) }
+        if (counting && !started) {
+            add("Start now", "play") { startNow() }
+            add("+15 s", null) { addCountdown() }
+        } else {
+            add("Back 5 s", "left") { jumpTo(playPosition() - 5) }
+            add("Forward 5 s", "right") { jumpTo(playPosition() + 5) }
+            add(if (paused) "Play" else "Pause", if (paused) "play" else "stop") { togglePlayback() }
+            add("Restart", null) { restartAll() }
+        }
+        if (!p.loops) {
+            val on = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
+            add(if (on) "Loop: on" else "Loop: off", null) {
+                flutterPrefs().edit().putBoolean("flutter.hiveSightLoop", !on).apply()
+                loopGap = if (!on) flutterPrefs().getLong("flutter.hiveSightLoopGap", 5).toInt() else 0
+            }
+        }
+        add("Exit", "door") { leaveSession() }
+        add("Close", "no") {}
+        viewerActions = items.map { it.second }
+        viewerMenuOpen = true
+        menu.open(Asking(0.0, Double.MAX_VALUE, ASK_DWELL_DEFAULT, "grid", items.map { it.first }, JSONObject(), manual = true))
+        ui.postDelayed(viewerMenuTick, 100)
+    }
+
     private fun showTransport() {
         val p = player ?: return
         val host = object : Transport.Host {
@@ -440,6 +563,7 @@ class HiveSightActivity : Activity() {
             override val authorLoops get() = p.loops
             override fun togglePause() = togglePlayback()
             override fun seekTo(seconds: Double) = jumpTo(seconds)
+            override fun restart() = restartAll()
             override fun addCountdown() = this@HiveSightActivity.addCountdown()
             override fun startNow() = this@HiveSightActivity.startNow()
             override fun loopOn() = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
@@ -456,14 +580,14 @@ class HiveSightActivity : Activity() {
 
     private fun addCountdown() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
-        for (l in labels) { l.animate().cancel(); l.alpha = 1f }
+        divider.visibility = android.view.View.VISIBLE
         countdownEnd = maxOf(countdownEnd, android.os.SystemClock.elapsedRealtime()) + 15_000L
         ui.post(countdownTick)
     }
 
     private fun startNow() {
         ui.removeCallbacks(startPlayer); ui.removeCallbacks(countdownTick)
-        for (l in labels) l.animate().alpha(0f).setDuration(300).start()
+        renderer.words.notice(null); divider.visibility = android.view.View.GONE
         ui.post(startPlayer)
     }
 
@@ -485,6 +609,16 @@ class HiveSightActivity : Activity() {
         }
     }
 
+    /** Back to the entry point of the whole recording (a story's first scene), playing, from wherever it is or has ended. */
+    private fun restartAll() {
+        if (!started) return
+        ui.removeCallbacks(restartRun); ui.removeCallbacks(endScreen)
+        stopToys("restart")
+        paused = false
+        renderer.words.notice(null)
+        restartRun.run()
+    }
+
     /** Carries on from [seconds] (a new player there), paused or playing as it was. */
     private fun jumpTo(seconds: Double) {
         val old = player ?: return
@@ -497,7 +631,7 @@ class HiveSightActivity : Activity() {
         pictures?.take(JSONObject().put("kind", "black"), null)
         renderer.words.clear(null, 0f)
         Params.resetForPlayback()
-        for (l in labels) { l.animate().cancel(); l.text = ""; l.alpha = 0f }
+        renderer.words.notice(null)
         val p = newPlayer(at, held = paused)
         player = p
         if (paused) pausedAt = at
@@ -515,13 +649,16 @@ class HiveSightActivity : Activity() {
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN
     }
 
-    private fun highestRefreshMode(): Int {
+    /** The screen's mode at its highest refresh rate ([which] "highest"), or the nearest to 60 or 30 Hz. */
+    private fun refreshMode(which: String): Int {
         @Suppress("DEPRECATION")
         val d = windowManager.defaultDisplay
         val cur = d.mode
-        return d.supportedModes
+        val modes = d.supportedModes
             .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-            .maxByOrNull { it.refreshRate }?.modeId ?: 0
+        val want = which.toFloatOrNull() ?: return modes.maxByOrNull { it.refreshRate }?.modeId ?: 0
+        // The nearest rate, a higher one before a lower one at the same distance
+        return modes.minWithOrNull(compareBy({ kotlin.math.abs(it.refreshRate - want) }, { -it.refreshRate }))?.modeId ?: 0
     }
 
     /** Newer Android versions gate LAN access behind a runtime permission. */
@@ -569,13 +706,16 @@ class HiveSightActivity : Activity() {
         @Volatile var toysState: String? = null
         @Volatile private var current: HiveSightActivity? = null
 
+        /** Pauses the recording that is playing, if one is (the wearer pressed STOP). */
+        fun pauseNow() {
+            current?.let { a -> a.runOnUiThread { if (!a.paused) a.togglePlayback() } }
+        }
+
         fun sendToysState(json: String) {
             toysState = json
             current?.takeIf { it::control.isInitialized }?.control?.sendToysState(json)
         }
 
-        /** How long volume-down is held to leave the session. */
-        const val EXIT_HOLD_MS = 1500L
 
         /** A recording's info text fades over this, and it begins this long after. */
         private const val INFO_FADE_MS = 1500L

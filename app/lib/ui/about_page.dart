@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../comm/app_profile.dart';
 import '../comm/board_link.dart';
 import '../comm/comm_controller.dart';
+import '../comm/device_info.dart';
 import 'status_strip.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -34,8 +34,6 @@ class AboutPage extends StatefulWidget {
 }
 
 class _AboutPageState extends State<AboutPage> {
-  static const _device = MethodChannel('dronelab/device');
-
   PackageInfo? _app;
   String? _os;
   String? _phone;
@@ -60,54 +58,13 @@ class _AboutPageState extends State<AboutPage> {
   }
 
   Future<void> _readPhone() async {
-    String os, phone = '';
-    if (Platform.isLinux) {
-      (os, phone) = await _linuxInfo();
-      if (mounted) {
-        setState(() {
-          _os = os;
-          _phone = phone;
-        });
-      }
-      return;
-    }
-    try {
-      final m = await _device.invokeMapMethod<String, dynamic>('info');
-      os = 'Android ${m?['release'] ?? ''} (API ${m?['sdk'] ?? '?'})';
-      final make = (m?['manufacturer'] as String? ?? '').trim();
-      final model = (m?['model'] as String? ?? '').trim();
-      phone = [if (make.isNotEmpty) _capitalised(make), model].join(' ');
-    } catch (_) {
-      os = '${Platform.isIOS ? 'iOS' : Platform.operatingSystem} ${Platform.operatingSystemVersion}';
-    }
+    final (os, phone) = await readPhoneInfo();
     if (mounted) {
       setState(() {
         _os = os;
         _phone = phone;
       });
     }
-  }
-
-  /// The distribution (os-release), and the computer's model: a Raspberry
-  /// Pi's device tree says, a PC's firmware (DMI) usually does.
-  static Future<(String, String)> _linuxInfo() async {
-    Future<String> read(String path) async {
-      try {
-        return (await File(path).readAsString()).replaceAll('\x00', '').trim();
-      } catch (_) {
-        return '';
-      }
-    }
-
-    final release = await read('/etc/os-release');
-    final name = RegExp(r'^PRETTY_NAME="?([^"\n]*)"?', multiLine: true).firstMatch(release)?.group(1);
-    var model = await read('/proc/device-tree/model');
-    if (model.isEmpty) {
-      model = [await read('/sys/devices/virtual/dmi/id/sys_vendor'), await read('/sys/devices/virtual/dmi/id/product_name')]
-          .where((s) => s.isNotEmpty)
-          .join(' ');
-    }
-    return (name ?? 'Linux', model);
   }
 
   Future<void> _read() async {
@@ -187,11 +144,11 @@ class _AboutPageState extends State<AboutPage> {
                 if (up) ...[
                   _Fact('Firmware', (u?['firmware'] as String?) ?? b.firmware ?? '...'),
                   if (u?['built'] != null) _Fact('Built', u!['built'] as String),
-                  if ((u?['board'] ?? b.model) != null) _Fact('Board', _boardName((u?['board'] ?? b.model) as String)),
+                  if ((u?['board'] ?? b.model) != null) _Fact('Board', boardDisplayName((u?['board'] ?? b.model) as String)),
                   if (u?['bt_mac'] != null) _Fact('Bluetooth MAC', u!['bt_mac'] as String),
                   if (u?['wifi_mac'] != null) _Fact('WiFi MAC', u!['wifi_mac'] as String),
                   if (housing != null) _Fact('Enclosure', housing == 'low-profile' ? 'Low-profile' : 'Speaker'),
-                  if (uptime != null) _Fact('Uptime', _uptimeText(uptime)),
+                  if (uptime != null) _Fact('Uptime', uptimeText(uptime)),
                 ],
               ]),
               if (up && percent != null) ...[
@@ -285,23 +242,6 @@ class _AboutPageState extends State<AboutPage> {
       );
 
   void _openSite() => launchUrl(Uri.parse(projectUrl), mode: LaunchMode.externalApplication);
-
-  static String _capitalised(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
-
-  /// The board's component name, as "waveshare_esp32s3_touch_amoled_1_75",
-  /// shortened to what's on its box.
-  static String _boardName(String board) => switch (board) {
-        'waveshare_esp32s3_touch_amoled_1_75' => 'Waveshare ESP32-S3 Touch AMOLED 1.75"',
-        'virtual_unit' => 'Virtual unit, on a computer',
-        _ => board,
-      };
-
-  static String _uptimeText(int seconds) {
-    final m = seconds ~/ 60, h = m ~/ 60, d = h ~/ 24;
-    if (d > 0) return '${d}d ${h % 24}h ${(m % 60).toString().padLeft(2, '0')}m';
-    if (h > 0) return '${h}h ${(m % 60).toString().padLeft(2, '0')}m';
-    return '${m}m ${(seconds % 60).toString().padLeft(2, '0')}s';
-  }
 }
 
 /// The logo, as the board shows at startup, and a link to the project.
