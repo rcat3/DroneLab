@@ -39,7 +39,7 @@ dependencies:
   ffi: ^2.1.0           # desktop: sound out (native/audio_out.c)
   universal_ble: ^3.3.0
   opus_codec: ^3.0.5
-  opus_codec_dart: ^3.0.5
+  opus_codec_dart: ^4.0.0
   flutter_pcm_sound: ^3.3.3
   flutter_foreground_task: ^11.0.3
   shared_preferences: ^2.5.6
