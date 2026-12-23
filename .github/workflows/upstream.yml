@@ -22,7 +22,7 @@ jobs:
     name: Newest Flutter (stable)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ffmpeg, for the tests that make a test video
         run: |
           sudo apt-get update
@@ -46,7 +46,7 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 0

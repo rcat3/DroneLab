@@ -14,7 +14,9 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "io.github.rcat3.dronelab"
-    compileSdk = flutter.compileSdkVersion
+    // Newer AndroidX libraries (flutter_local_notifications 23) need API 37 to compile against. This only
+    // changes the APIs compiled against, not minSdk or targetSdk, so it runs on the same Androids.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
