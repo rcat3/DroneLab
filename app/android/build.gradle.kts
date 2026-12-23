@@ -23,7 +23,7 @@ subprojects {
     if (project.name != "app") {
         afterEvaluate {
             extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.apply {
-                compileSdk = 36
+                compileSdk = 37
             }
         }
     }
