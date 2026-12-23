@@ -35,7 +35,7 @@ bool _opusLoaded = false;
 
 Future<void> loadOpus() async {
   if (_opusLoaded) return;
-  initOpus(await opus_flutter.load());
+  await opus_flutter.initializeOpus();
   _opusLoaded = true;
 }
 
@@ -49,12 +49,9 @@ class OpusVoiceDecoder implements VoiceDecoder {
   Int16List decode(Uint8List? packet, {bool fec = false, int? lossMs}) {
     try {
       if (packet == null || fec) {
-        // opus_dart's `loss` goes to Opus as the frame size, in samples,
-        // despite saying it's in ms: asking for 20 got 20 samples, which Opus
-        // turns down, and the sound came out missing. So it's in samples
-        // here, and no more than Opus makes up at once: anything before the
-        // last 20 ms is made up first, then that last part comes from this
-        // packet's error correction.
+        // opus_dart's `loss` is in ms (4.0 fixed it; 3.x took samples), and Opus makes up
+        // no more than _maxLossMs at once: anything before the last 20 ms is made up
+        // first, then that last part comes from this packet's error correction.
         var ms = (lossMs ?? 20) - (lossMs ?? 20) % 10;
         if (ms <= 0) ms = 20;
         final parts = <Int16List>[];
@@ -62,14 +59,14 @@ class OpusVoiceDecoder implements VoiceDecoder {
           var made = ms - 20;
           while (made > 0) {
             final n = made > _maxLossMs ? _maxLossMs : made;
-            parts.add(_decoder.decode(input: null, loss: outputRate * n ~/ 1000));
+            parts.add(_decoder.decode(input: null, loss: n));
             made -= n;
           }
           ms = 20;
         }
         while (ms > 0) {
           final n = ms > _maxLossMs ? _maxLossMs : ms;
-          parts.add(_decoder.decode(input: packet, fec: fec, loss: outputRate * n ~/ 1000));
+          parts.add(_decoder.decode(input: packet, fec: fec, loss: n));
           ms -= n;
         }
         if (parts.length == 1) return parts.first;
