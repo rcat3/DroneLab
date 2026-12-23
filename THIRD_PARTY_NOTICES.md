@@ -6,10 +6,12 @@ The versions are those in use at the time of writing; the exact ones are the sub
 
 ## Copied or linked into the firmware and the app
 
+Opus and Mbed TLS appear twice.  The computer builds (the virtual unit and the Linux and Windows apps) use the copies in `third_party/`.  The firmware uses the `78/esp-opus` component for Opus and ESP-IDF's own Mbed TLS instead, listed below.  The licenses are the same.
+
 | Component | Used for | License | Full text |
 |---|---|---|---|
 | [LVGL](https://lvgl.io) 9.6 (`third_party/lvgl`), with the libraries it bundles, such as lodepng, FreeType and the QR code generator | The display's user interface | MIT, © LVGL Kft | `third_party/lvgl/LICENCE.txt`, and the licenses in its `src/libs/` folders |
-| [Opus](https://opus-codec.org) 1.5 (`third_party/opus`) and the [`78/esp-opus`](https://components.espressif.com/components/78/esp-opus) component | Voice coding for the hive | BSD 3-clause, © Xiph.Org, Skype, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | `third_party/opus/COPYING` |
+| [Opus](https://opus-codec.org) 1.6 (`third_party/opus`) and the [`78/esp-opus`](https://components.espressif.com/components/78/esp-opus) component | Voice coding for the hive | BSD 3-clause, © Xiph.Org, Skype, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon | `third_party/opus/COPYING` |
 | [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) 0.2 (`third_party/rnnoise`) | Noise suppression in the voice effects | BSD 3-clause, © Jean-Marc Valin, Amazon, Mozilla and others | `third_party/rnnoise/COPYING`; what was changed is in `DRONELAB.md` there |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6 (`third_party/mbedtls`) | Hashing and encryption (AES-GCM, PBKDF2) in the firmware | Apache-2.0 or GPL-2.0-or-later, at your choice; DroneLab uses it under Apache-2.0 | `third_party/mbedtls/LICENSE` |
 | [Monocypher](https://monocypher.org) (`core/crypto`) | Ed25519 signatures for identities, commands and recordings | BSD 2-clause or CC0, at your choice, © Loup Vaillant, Michael Savage, Fabio Scotoni | `core/crypto/LICENCE.md` |
