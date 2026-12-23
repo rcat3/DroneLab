@@ -15,6 +15,8 @@ import java.util.Locale
  * reads a little differently to each person who plays it. They are filled in again
  * about four times a second while a phrase shows, so a clock or a count keeps up.
  *
+ * A story's own variables can be used the same way (`{{score}}`, `{{path|nowhere}}`, also with capitals in the name: `{{MyChoice}}`, matched exactly) and keep up as they change.
+ *
  * `{{variable}}`, `{{variable|fallback}}`, `{{variable:format}}`, `{{toys[0]}}`,
  * `{{toys[1:3]}}`. A variable with nothing to say (no toys connected) shows its
  * fallback, or nothing. Names are lower case. The same grammar is in
@@ -27,6 +29,9 @@ object Vars {
         val guide: String = "",
         val toys: List<String> = emptyList(),
         val toyLevel: Int = -1,
+        /** Vibe toys and E-stim boxes (0 or 1) the Guide could drive now. */
+        val vibeCount: Int = 0,
+        val estimCount: Int = 0,
         val battery: Int = -1,
         val charging: Boolean = false,
         val title: String = "",
@@ -36,6 +41,8 @@ object Vars {
         /** Seconds the recording has left, or null when unknown. */
         val remaining: Double? = null,
         val sessionSeconds: Double = 0.0,
+        /** A story's variables; one of these wins over a built-in of the same name. */
+        val vars: Map<String, Any?> = emptyMap(),
         val now: ZonedDateTime = ZonedDateTime.now(),
         val locale: Locale = Locale.getDefault(),
     )
@@ -44,12 +51,16 @@ object Vars {
     @Volatile var guide = ""
     @Volatile var toys: List<String> = emptyList()
     @Volatile var toyLevel = -1
+    @Volatile var vibeCount = 0
+    @Volatile var estimCount = 0
     @Volatile var title = ""
     @Volatile var author = ""
     /** Where the recording has got to, and how long it is; null in a Guide's session. */
     @Volatile var elapsedOf: (() -> Double)? = null
     @Volatile var lengthSeconds = 0.0
     @Volatile var startedMs = System.currentTimeMillis()
+    /** A story's own variables as they are now (a copy the player publishes whenever one may have changed); empty outside a story. */
+    @Volatile var storyVars: Map<String, Any?> = emptyMap()
     @Volatile private var context: Context? = null
     private var batteryAt = 0L
     private var batteryPct = -1
@@ -59,7 +70,7 @@ object Vars {
     fun begin(c: Context) {
         context = c.applicationContext
         guide = ""; title = ""; author = ""
-        elapsedOf = null; lengthSeconds = 0.0; startedMs = System.currentTimeMillis(); batteryAt = 0
+        storyVars = emptyMap(); elapsedOf = null; lengthSeconds = 0.0; startedMs = System.currentTimeMillis(); batteryAt = 0
     }
 
     /** The app's facts about this phone, as JSON: name, toys (names), toy_level. */
@@ -68,6 +79,9 @@ object Vars {
         val a = j.optJSONArray("toys")
         toys = if (a == null) emptyList() else (0 until a.length()).map { a.optString(it).take(40) }.filter { it.isNotBlank() }.take(16)
         toyLevel = j.optInt("toy_level", -1)
+        val types = j.optJSONObject("types")
+        vibeCount = types?.optInt("vibe", 0)?.coerceAtLeast(0) ?: 0
+        estimCount = types?.optInt("estim", 0)?.coerceIn(0, 1) ?: 0
     }
 
     private fun batteryNow() {
@@ -87,12 +101,32 @@ object Vars {
         batteryNow()
         val elapsed = elapsedOf?.invoke()
         return Facts(
-            name = name, guide = guide, toys = toys, toyLevel = toyLevel, battery = batteryPct, charging = batteryCharging,
+            name = name, guide = guide, toys = toys, toyLevel = toyLevel, vibeCount = vibeCount, estimCount = estimCount, battery = batteryPct, charging = batteryCharging,
             title = title, author = author, elapsed = elapsed,
             remaining = if (elapsed != null && lengthSeconds > 0) (lengthSeconds - elapsed).coerceAtLeast(0.0) else null,
             sessionSeconds = (System.currentTimeMillis() - startedMs) / 1000.0,
+            vars = storyVars,
         )
     }
+
+    /** What an interactive recording's conditions see of the phone (the same names as `storyFacts` in the Guide's code). */
+    fun storyFacts(f: Facts): Map<String, Any?> = mapOf(
+        "name" to f.name.trim().ifEmpty { null },
+        "toy_count" to f.toys.size,
+        "toy_level" to if (f.toyLevel < 0) null else f.toyLevel,
+        "vibe_count" to f.vibeCount,
+        "estim_count" to f.estimCount,
+        "has_vibe" to (f.vibeCount > 0),
+        "has_estim" to (f.estimCount > 0),
+        "battery" to if (f.battery < 0) null else f.battery,
+        "charging" to f.charging,
+        "hour" to f.now.hour,
+        "minute" to f.now.minute,
+        "weekday" to f.now.dayOfWeek.value, // 1 Monday .. 7 Sunday
+        "session_s" to f.sessionSeconds.toLong().toInt(),
+        "elapsed" to f.elapsed,
+        "remaining" to f.remaining,
+    )
 
     /** Whether [raw] has anything to fill in. */
     fun has(raw: String) = raw.contains("{{")
@@ -117,6 +151,9 @@ object Vars {
             val head = (if (bar < 0) body else body.substring(0, bar)).trim()
             val fallback = if (bar < 0) "" else body.substring(bar + 1).trim()
             val e = expr.matchEntire(head)
+            // a story variable is found by its own name exactly, whatever its case (MyChoice)
+            val own = e?.groupValues?.get(1)?.takeIf { facts.vars.containsKey(it) }
+            if (own != null) return@replace varText(facts.vars[own])?.takeIf { it.isNotEmpty() } ?: fallback
             val w = e?.let { written(it.groupValues[1]) }
             val out = (if (e == null || w == null) null else value(w.first, e.groups[2]?.value, e.groups[3]?.value, facts))
                 ?.takeIf { it.isNotEmpty() } ?: fallback
@@ -124,7 +161,14 @@ object Vars {
         }
     }
 
-    private fun value(v: String, index: String?, format: String?, f: Facts): String? = when (v) {
+    /** A story variable as words: a whole number without its ".0", true/false, or the text; nothing if it has no value. */
+    fun varText(x: Any?): String? = when (x) {
+        null -> null
+        is Number -> { val d = x.toDouble(); if (d == Math.rint(d) && Math.abs(d) < 1e15) d.toLong().toString() else x.toString() }
+        else -> x.toString()
+    }
+
+    private fun value(v: String, index: String?, format: String?, f: Facts): String? = if (f.vars.containsKey(v)) varText(f.vars[v]) else when (v) {
         "name" -> f.name.ifBlank { null }
         "guide" -> f.guide.ifBlank { null }
         "date" -> strftime(format ?: "%-d %B %Y", f.now, f.locale)
@@ -139,6 +183,8 @@ object Vars {
         "remaining" -> f.remaining?.let { span(it, format) }
         "toys" -> pick(f.toys, index)
         "toy_count" -> f.toys.size.toString()
+        "vibe_count" -> f.vibeCount.toString()
+        "estim_count" -> f.estimCount.toString()
         "toy_level" -> if (f.toys.isEmpty() || f.toyLevel < 0) null else f.toyLevel.toString()
         "battery" -> if (f.battery < 0) null else f.battery.toString()
         "charging" -> if (f.charging) "charging" else null

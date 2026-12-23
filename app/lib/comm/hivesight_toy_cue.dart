@@ -10,7 +10,8 @@ import 'board_protocol.dart';
 import 'hivesight_timeline.dart';
 import 'patterns.dart';
 
-enum ToyKind { stop, set, part, other }
+/// [estim] is a command for the E-stim box (0x50 stop, 0x51 set): read for its words only, it is kept as it is.
+enum ToyKind { stop, set, part, estim, other }
 
 class ToyCue {
   final ToyKind kind;
@@ -29,6 +30,8 @@ class ToyCue {
 
   const ToyCue.stop() : this._(ToyKind.stop, 0, const [0, 0, 0, 0, 0, 0], 100, 0, null, false, null);
   const ToyCue._(this.kind, this.mask, this.levels, this.speed, this.react, this.builtIn, this.custom, this.hash);
+  /// An E-stim command: [mask] is 1 for a set (levels 0 and 1 are the box's A and B, 0 to 100), 0 for a stop.
+  ToyCue._estim(int mask, int a, int b) : this._(ToyKind.estim, mask, [a, b, 0, 0, 0, 0], 100, 0, null, false, null);
   const ToyCue.opaque(ToyKind k) : this._(k, 0, const [0, 0, 0, 0, 0, 0], 100, 0, null, false, null);
 
   /// A set; with [hash] it plays that custom pattern (and [builtIn] is ignored).
@@ -58,6 +61,10 @@ class ToyCue {
     if (b.isEmpty) return const ToyCue.opaque(ToyKind.other);
     if (b[0] == OthersCommand.vibeStop) return const ToyCue.stop();
     if (b[0] == OthersCommand.vibePart) return const ToyCue.opaque(ToyKind.part);
+    if (b[0] == OthersCommand.estimStop || b[0] == OthersCommand.estimSet) {
+      if (b[0] == OthersCommand.estimStop) return ToyCue._estim(0, 0, 0);
+      return b.length >= 3 ? ToyCue._estim(1, b[1], b[2]) : const ToyCue.opaque(ToyKind.other);
+    }
     if (b[0] != OthersCommand.vibeSet || b.length < 2) return const ToyCue.opaque(ToyKind.other);
     final mask = b[1] & OthersCommand.allChannels;
     var at = 2;
@@ -98,6 +105,8 @@ class ToyCue {
         return 'Toys stop';
       case ToyKind.part:
         return 'Toys: a custom pattern sent';
+      case ToyKind.estim:
+        return mask == 0 ? 'E-stim stops' : 'E-stim: A ${levels[0]}%, B ${levels[1]}%';
       case ToyKind.other:
         return 'Toys';
       case ToyKind.set:

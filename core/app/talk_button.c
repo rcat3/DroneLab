@@ -234,3 +234,8 @@ bool talk_button_held(void)
 {
     return rcat_hal_ble_button_held() != 0;
 }
+
+uint32_t talk_button_key(void)
+{
+    return rcat_hal_ble_button_key();
+}

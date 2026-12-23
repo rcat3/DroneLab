@@ -164,4 +164,10 @@ class CallTones {
 
   /// Over: declined, hung up, or no answer.
   Int16List ended() => _notes([([480.0], 120), ([], 60), ([480.0], 120), ([], 60), ([360.0], 220)], 0.12);
+
+  /// The wearer's STOP: three firm notes falling, as nothing else has.
+  Int16List stopped() => _notes([([880.0], 90), ([698.0], 90), ([523.0], 230)], 0.16);
+
+  /// Commands allowed again: four notes climbing, the STOP's opposite.
+  Int16List allowed() => _notes([([523.0], 70), ([659.0], 70), ([784.0], 70), ([1047.0], 150)], 0.14);
 }

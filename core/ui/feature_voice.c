@@ -314,7 +314,7 @@ static lv_obj_t *seal_status_label;
 static lv_obj_t *seal_big_label;
 static lv_obj_t *seal_button_label;
 static lv_obj_t *seal_mode_label;
-static seal_mode_t seal_mode;
+static seal_mode_t seal_mode = SEAL_TEST_FULL;
 static bool seal_results_up;    // the last test's results are showing, until Done
 
 static void seal_show(seal_phase_t phase, int seconds_left)
@@ -356,7 +356,7 @@ static void seal_show(seal_phase_t phase, int seconds_left)
         {
             lv_label_set_text(seal_status_label, r->advice);
         }
-        else if (r->mode == SEAL_TEST_FULL)
+        else
         {
             // The spare's what's graded: the leak and echo are there to
             // compare. The bands are in the serial log and the phone
@@ -374,14 +374,6 @@ static void seal_show(seal_phase_t phase, int seconds_left)
                      seal_test_grade_name(r->loud), balance, r->advice);
             lv_label_set_text(seal_status_label, text);
         }
-        else
-        {
-            // LVGL's own formatting has no floats
-            char text[200];
-            snprintf(text, sizeof(text), "Spare %+.0f dB %s\nLeak %+.0f dB\nEcho %+.0f dB\nMics %s\n\n%s", r->spare_db,
-                     seal_test_grade_name(r->spare), r->leak_db, r->cancelled_db, balance, r->advice);
-            lv_label_set_text(seal_status_label, text);
-        }
         break;
     }
     default:
@@ -394,7 +386,6 @@ static void seal_show(seal_phase_t phase, int seconds_left)
             lv_label_set_text(seal_status_label, "Turns Natural up until\nit feeds back, then stops.\nIt squeals briefly.\nStay quiet.");
             break;
         default:
-            lv_label_set_text(seal_status_label, "How loud it can go\nbefore it feeds back.\nPut the mask on\nsomewhere quiet.");
             break;
         }
         break;
@@ -488,7 +479,7 @@ static void seal_mode_event_cb(lv_event_t *e)
     seal_phase_t phase = seal_test_phase();
     if (phase == SEAL_IDLE || (phase == SEAL_DONE && !seal_results_up))
     {
-        seal_mode = (seal_mode + 1) % SEAL_TEST_MODES;
+        seal_mode = seal_mode == SEAL_TEST_FULL ? SEAL_TEST_FEEDBACK : SEAL_TEST_FULL;
         seal_show(SEAL_IDLE, 0);
     }
 }

@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../comm/board_link.dart';
-import '../comm/board_transport.dart' show socketIdPrefix, socketUnitName;
+import '../comm/board_transport.dart' show socketUnitName;
 import '../comm/comm_controller.dart';
 import '../comm/mumble_client.dart';
 import '../comm/virtual_unit.dart';
-import 'hivesight_button.dart';
 import 'identity_page.dart';
 import 'permissions_page.dart';
 import 'server_page.dart';
@@ -284,7 +283,7 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                               child: const Text('Start')),
                         b.state == BoardState.off || b.state == BoardState.scanning
                             ? FilledButton(onPressed: () => pickBoard(context, comm), child: const Text('Find'))
-                            : OutlinedButton(onPressed: comm.disconnectBoard, child: const Text('Disconnect')),
+                            : OutlinedButton(onPressed: () => disconnectUnit(context, comm), child: const Text('Disconnect')),
                       ],
                     ),
                     PanelRow(
@@ -366,8 +365,6 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                     },
                     child: const Text('Open Setup'),
                   ),
-                  // Experimental: only with developer options on
-                  HiveSightButton(comm: comm, before: () => Navigator.pop(sheet)),
                 ],
               ),
             ),
@@ -424,7 +421,13 @@ Future<void> pickBoard(BuildContext context, CommController comm) async {
     builder: (context) => ListenableBuilder(
       listenable: comm.board,
       builder: (context, _) {
-        final boards = comm.board.found.values.toList()..sort((a, b) => b.rssi.compareTo(a.rssi));
+        // A steady order: the board from last time first, then by name. By signal, they
+        // jumped about as the signals changed
+        final boards = comm.board.found.values.toList()
+          ..sort((a, b) {
+            final mine = (b.id == comm.lastBoardId ? 1 : 0) - (a.id == comm.lastBoardId ? 1 : 0);
+            return mine != 0 ? mine : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
         return SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -462,9 +465,9 @@ Future<void> pickBoard(BuildContext context, CommController comm) async {
                         title: 'Start a virtual unit',
                         subtitle: 'No hardware: the firmware in a window on this computer',
                         onTap: () async {
-                          final path = VirtualUnits.socketFor(await VirtualUnits.nextFree());
-                          if (path != null && context.mounted) {
-                            Navigator.pop(context, FoundBoard('$socketIdPrefix$path', socketUnitName(path), 0, local: true));
+                          final unit = await VirtualUnits.nextFree();
+                          if (context.mounted) {
+                            Navigator.pop(context, FoundBoard(VirtualUnits.idFor(unit), socketUnitName(unit), 0, local: true));
                           }
                         },
                       ),

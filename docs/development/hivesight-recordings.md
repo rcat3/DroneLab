@@ -21,7 +21,7 @@ the signature and the timeline's hash each time it opens one, and every
 file's hash once, at import.
 
 `features` is what the Vessel lists before playing: `words`, `light_pulse`
-(and later `toys`, `voice`, `video`). A recording that sets `photic.on` has
+(and later `toys`, `estim`, `voice`, `video`).  `estim` is a feature of its own: an E-stim cue adds `estim` and not `toys`, so the player can ask about the box separately. A recording that sets `photic.on` has
 `light_pulse`.
 
 `requires` (optional, absent means nothing) lists what a player must be able to do to play the
@@ -75,6 +75,17 @@ event. `events` are sorted by `t` (seconds):
   The player asks first ("Use my toys", off to begin with), needs Vibe not off and "Ignore
   toys" off, and checking it allows the author on Vibe. Whatever's playing stops at the end
   and when the viewer is left.
+- `toys {v}` with `v` starting 0x51 (set: levelA, levelB, MK-312 preset, effect; 5 bytes, levels 0 to 100) or 0x50
+  (stop, 1 byte) drives the wearer's E-stim box. The sender validates the lengths and levels
+  (`recording.is_estim_cue`), `authoring.estim_command` makes them from `estim {a,b,preset,effect}` and
+  `estim_stop: true`, and `toys_left_on` warns if one is left running at the end. Dart has `isEstimCue`,
+  `ToyKind.estim`, and the same checks. A Vibe stop (0x40) stops only the vibrating toys; 0x50 stops only the box.
+  The player's "Use my toys" grants Vibe only if the recording uses Vibe, and never the E-stim list: the play dialog
+  has its own E-stim line (`joinEstimLine`), and `VesselToys(estim: true)` applies the same permission as a live
+  Guide. Kotlin `Player` keeps the box's 6 s phone-side lease up by re-sending the playing 0x51 every 2 s
+  (`estimHold`, `estimTick`), `catchUp` skips 0x5x so a seek, resume or jump never restarts the box, and a cut jump
+  sends a zero set first. While the wearer's STOP stands (`viewStopped`) no cue plays, and the STOP pauses the
+  player (`CommController.wearerStops` -> `pauseNow`). The fixture is `estim.hivesight` in `make_test_recordings.py`.
 - `end`: the recording is over: the view fades to black and shows "End of Recording".
 
 A still picture's cue can carry `motion: {"from": {zoom, x, y}, "to": {zoom, x, y}}`: how it is framed when it appears and when
@@ -119,7 +130,7 @@ limits as in a live session.
 - The view: `Player.kt` is the clock; `HiveSightActivity` runs in a player
   mode when started with a timeline (no sockets, no decoder), and
   `StereoRenderer` has a `blank` mode that draws everything on black.
-  Leaving (volume-down held, or the app going to the background) ends the
+  Leaving (from the long-press menu, or the app going to the background) ends the
   recording for good.
 
 ## Recording from a live session
@@ -276,7 +287,7 @@ in the test environment; `SoundBank` respects it too).
 
 A recording can also be made from nothing (the pencil menu, "Make a new recording"): it starts on black with an
 end at 10 seconds. "Pictures, videos and sound…" and the media panel add files from disk (a picture, a video or sound the
-phone plays, found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`) and goes in
+phone plays, found by its extension: `mediaKindOf`); each is hashed as it is added (`EditedMedia.fromFile`: the system's `sha256sum`/`shasum`/`certutil` with a Dart fallback, the CRC-32 in an isolate, results cached by path+size+mtime in `media-hashes.json` in the support folder) and goes in
 under `media/<name>`. Files no cue uses are left out when it is saved. "Built-in logo…" adds one of the sender's built-in
 videos (the logos, from `hivesight-sender/builtin`) as a looping picture, the way a recording made live keeps them.
 
@@ -284,7 +295,13 @@ Toys clips are made as a channel list (`ToyCue`, `lib/comm/hivesight_toy_cue.dar
 V1 to V6, and optionally one of the built-in patterns with its speed, or one from the app's pattern library (favorites
 first). A custom pattern is a set by hash (`ToyCue.hash`) with the pattern's parts (0x45 cues, `ToyParts.cuesFor`) just
 before it at the same time, as a recording made live has them; `ToyParts.tidy` runs after each edit. The preview lists
-where each channel has been left, and never sends anything: the Vessel's own permissions decide what is done on playback.
+E-stim clips (`ClipKind.estim`) write a 0x51 at the start; at the end a zero set (which lets down on the wearer's
+ramp) or the set of the longer clip it was inside. Level A/B, preset (MK-312 modes from `estim_presets.json`) and
+effect are in the inspector; there are no fades, and the preview doesn't play E-stim. The lane only shows once it has a clip.
+Story facts `vibe_count`, `estim_count`, `has_vibe`, `has_estim` come from `VesselToys.vibeCount/estimCount` (what
+this Guide, or a recording's author, could use now), through `VesselFacts`, Kotlin `Vars` and the sender's `story.py`;
+a recording played without "Use my toys" reports 0.
+The preview lists where each channel has been left, and never sends anything: the Vessel's own permissions decide what is done on playback.
 
 Not done: a Left/Right/Both eye switch in the preview, previews while scrubbing for the made-up sounds, headset playback
 of tagged effect cues checked on a real Vessel, use on a tablet.
@@ -313,7 +330,7 @@ one at `alpha`. A video that was on keeps playing under the dissolve (muted), un
 
 ## Exporting as a video
 
-`tools/hivesight-sender/export.py RECORDING OUT.mp4 [--eye left|right|both] [--layout sbs|hsbs|tb|htb] [--size 1280x720] [--fps 30] [--frame picture|vessel] [--to S]` plays a recording offline into an ordinary H.264 + AAC MP4. A recording is a script, so nothing is captured: `preview.Renderer` draws every frame (one eye, no lens distortion), `exportaudio.Mixer` mixes the sound, and ffmpeg encodes both.
+`tools/hivesight-sender/export.py RECORDING OUT.mp4 [--eye left|right|both] [--layout sbs|hsbs|tb|htb] [--size 1280x720] [--fps 30] [--frame picture|vessel] [--projection flat|equirect] [--to S]` plays a recording offline into an ordinary H.264 + AAC MP4. A recording is a script, so nothing is captured: `preview.Renderer` draws every frame (one eye, no lens distortion), `exportaudio.Mixer` mixes the sound, and ffmpeg encodes both.
 
 - Frames are drawn in parallel by stretches of the timeline, each into its own MP4, then joined with the sound. Videos in the recording are read in order from one ffmpeg each (`VideoFrames`).
 - Sound follows the Vessel's AudioEngine: voice (pan, auto-pan), music, a video's own sound, tone or noise binaural beats, pink noise, with the settings looked at 20 times a second. Not included: the sound of typed words, toys.
@@ -323,4 +340,22 @@ one at `alpha`. A video that was on keeps playing under the dissolve (muted), un
 - A stereo file gets an `st3d` box (`stereo3d.py`, ffmpeg 4.4 can't write one from a filter), which is what YouTube and 3D players look for to offer it in 3D. Without it they show two flat pictures side by side.
 - In the app: the recordings manager's menu has "Export as video (3D or one eye)…" (`ui/guide/export_video_dialog.dart`, `comm/hivesight_export.dart`): eyes, layout, size, frame rate, fill the frame, then a save dialog and a progress box with Cancel. It runs `export.py --json` and reads its progress lines, like Trim does. Linux only, as the Guide is.
 - Needs only numpy, PIL and ffmpeg (the system Python has no scipy, so the noise is made with FFTs).
+- `--projection equirect` (the dialog's "A 360° video") makes each eye a whole 2:1 sphere (`--size 3840x1920`; `sbs`/`tb` for both eyes, never squeezed; tagged `st3d` + `sv3d`). `export.SphereDrawer` draws two parts with `Renderer.part`: `sphere` is the 360 pictures alone, resized to the frame (no words, spiral, vignette, fade, `fx.rotate180`); `front` is everything head-locked (flat pictures, words, spiral, vignette) as one flat view in the usual field. The front view is drawn over black and over white (`Renderer.bg`), which gives its coverage per pixel (alpha = 1 - (white - black)) and its premultiplied colour, so it is laid over the sphere with the inverse of `_equirect`'s direction maths, aimed by `--look` (default straight ahead). The fade applies to the whole frame at the end. Costs two flat draws plus a resize per frame.
 - Not done yet: a start time.
+
+## 360 videos (layout `eq`)
+
+A picture cue's video can have `layout: "eq"`: one equirectangular (360°) video for both eyes (a still can be `eq` too; stills decode up to 6144 px wide for `eq`). Export one from Insta360 Studio as an ordinary MP4 (the X4's own `.insv` files are dual-fisheye, not equirectangular).
+
+- Vessel: `StereoRenderer` turns each lens position (the tan-angle point `q`, after the lens correction) into a direction, takes it through `uHead` into the world and wraps the video round the sphere (`uEq`, in `pic()`). The words, spiral and light pulse stay head-locked. `HeadTracker` supplies `uHead` from the game rotation vector (no compass), remapped for the screen's rotation. The sensor's yaw is zeroed once, when the first 360 picture shows (not at each picture), and a double tap zeroes it again.
+- Preview and export have no head: `Renderer._equirect` looks along `Renderer.view` (yaw, pitch degrees; `export.py --look YAW,PITCH`, default straight ahead). Mono only; the picture's field is the same as for flat pictures.
+- The head sensor is started by the first 360 picture (`HeadTracker.want`, called each frame by the renderer) and then kept on through flat pictures and black until the Activity pauses (`stop`): a game rotation vector restarts with a new arbitrary heading when re-registered, which would lose the zero and what a carried-over picture keeps.
+- Heading and carry (`source.heading_yaw`/`heading_pitch` in degrees, right and up; `carry_yaw` default false, `carry_pitch` default true; also the settings `image.heading_*`, `image.carry_*` for a live session, used when the source has none). When a 360 picture first shows on a slot (`PictureSlot.aimed`), `HeadTracker.aim` gives it a turn `(yaw, pitch)`: without carry the action is straight ahead (`yaw = heading - facing yaw`; pitch the same with `facing pitch`); with carry it keeps the last picture's turn plus the change of heading, so the viewer stays as far from the action as before. Pitch carry with no earlier picture is `pitch = heading` (a level head looks at the action). The turn goes to the shader as `uAim` (turns; the yaw wraps, the pitch is added to the latitude, so the horizon stays level, which a rigid tilt would not do). Each slot keeps its own turn, so a dissolve doesn't move the picture going out. A double tap puts the shown pictures' yaw back to their heading (`reaimYaw`), leaving the pitch. A live session's settings are read when its picture starts, so a slider moved later changes the next one.
+- In the preview and a flat export the viewer faces straight ahead, so the heading is added to the look (`Renderer._equirect`). A 360 export rolls the picture sideways so its `heading_yaw` is in the middle (`_sphere`); the pitch is not applied (a file has none to aim).
+- Live: `hivesight_sender.py --program 360 [--program-size 3840x1920]` (the Guide's Sender tab, "360° session") makes the program a 3840x1920 frame instead of 2560x720 side by side, with a 20 Mb/s default bitrate. `switcher.configure_program` resets `W`, `H`, `EYE_W`, `EYE_H` and `PROGRAM_CAPS` before anything is built. Each source fills that frame one of two ways, and the Vessels are told which in `stream.layout`: `eq` (a 360 video, scaled whole into the frame; a 2:1 file is guessed to be one, or the Source panel says so) or `psbs` (anything else: two 16:9 eyes, 1920x1080 each, side by side along the top, black below; the Vessel's `Geo` crops to them). So flat, 3D and 360 sources mix. A change between the two packings is forced through a fade (at least 0.6 s) and the Vessels are told at its midpoint (`Switcher.shown`), so the layout never flips under a visible picture. Without `--program` nothing changes; a 2:1 file in an ordinary session plays flat with a note.
+- A camera clip recorded in a 360 session is a packed frame but is written as `sbs`: not handled.
+- Stereo 360: `eqtb` (left eye on top) and `eqsbs` (left eye on the left) are `eq` with a stereo frame. `Geo` treats them as top-bottom / side-by-side, so each eye's `uEyeRect` picks its half and the shader looks up the sphere inside that half (`pic()`, clamped off the half's edge rows). A roughly square file is guessed `eqtb` (`media.guess_layout`, `assets.guess_layout`). Video only, like `eq`. Frame size is the phone decoder's limit: 2880x2880 (two 2880x1440 eyes) is about what it takes, 3840x3840 is too much. In a live 360 session a stereo 360 source plays as its left eye (the frame has no room for two); an ordinary session plays it as a flat top-bottom or side-by-side picture, after the offer to start a 360 session. If the eyes look swapped in the viewer, `fx.swap` flips them.
+- Making stereo 360 from mono: `tools/mono2stereo/mono2stereo.py --equirect FILE [--width 2880] [--strength 2] [--zero 0] [--start S --duration D] [--depth-every 2]` (`equirect.py`) writes `FILE_eqtb.mp4`, left eye on top. Depth-Anything is run on eight 100-degree flat views of the sphere (six round the horizon, up, down), not on the stretched 2:1 picture. Each view's depth is only relative, so a scale and offset per view are fitted by least squares on directions several views see (`align`), smoothed in time, and the views blended back by distance from each view's edge (`blend`; checked without the model in `test_equirect.py`, correlation 0.999 against a known depth). Nearness is normalised with smoothed percentiles and its edges snapped to the picture with a guided filter, as for flat pictures. `warp` moves each pixel along its row (wrapping round the sphere) by a disparity that falls off as cos(latitude), z-buffered on the GPU, with gaps filled from the farther side. Near things move right in the left eye. The far distance is at zero disparity and everything nearer is in front of the screen, as from a real stereo camera (`--zero 0`, the default for 360; the flat default of 0.5 puts mid-depth things at the screen, which left a first 360 test looking almost flat). `--strength 2` is the nearest things' depth in % of the width: 3.5 is a lot more depth, and its near silhouettes break up (ragged edges where the depth edge is fuzzy and the background is stretched in). About 2 fps at 2880 wide on an RTX 4060 laptop (depth every frame, 8 GB card, under 3 GB used); the model is most of it, so `--depth-every 2` nearly doubles that. Stereo here is an illusion from one picture: it is wrong when the head tilts sideways, weak near the poles, and fast motion shows the fills. The file is marked as top-bottom stereo and equirectangular (`stereo3d.tag_stereo(..., equirect=True)` adds `st3d` and an `sv3d`/`proj`/`equi` box), so YouTube and VR players treat it as a 360 stereo video; `--curve 0.6` lifts middle distances for more depth overall, but strengthening either only adds more artifacts, so 3D from a mono 360 video is parked (a diffusion inpainter such as StereoCrafter would be the next idea). A camera clip recorded in a 360 session keeps just the two eyes along the top of the frame (`ClipWriter` crops), as `sbs`.
+- 180 pictures (`eq180`, `eq180tb`, `eq180sbs`): the front half of the sphere in a square frame per eye (a stereo pair is 1:2 or 2:1). The names start with `eq`, so everything that tests `startsWith("eq")` (heading, carry, head sensor, 360 sessions, offers) covers them for free. The shader's `uEq` is 2 for a 180 picture (`Geo.half`): `pic()` returns black where the direction is more than a quarter turn from the picture's front (after the aim), fades the colour over the last 3% of a turn and maps the rest to the whole width (`eq.x = 0.5 + (eq.x - 0.5) * 2`). `Renderer._equirect` does the same in numpy (`half_edge` for the fade), and `_sphere` (a 360 export) puts the picture in the middle half of the frame. A live 360 session (`switcher.arrange`, `ImageSource._render`) scales it to half the frame width and pads black either side, with no fade. The layout is never guessed (a square file is `eqtb`, a 2:1 one `eq`): `media.shape_note` says when a chosen one doesn't match. `to180.py` makes one with ffmpeg's `v360` (`equirect` to `hequirect`; `w`/`h` are one eye's size, it stacks or joins the pair itself) and `stereo3d.tag_stereo(..., span=180)` writes the `equi` box with a quarter of the width cropped off each side (VR180). Tests: `tests/to180_test.py`.
+- 360 stills: a picture cue with `kind: image` can have `eq`, `eqtb` or `eqsbs` too. The shader's 360 branch (`pic()`) takes the sphere from the still's texture (rows top-down, so the eye's part starts at `1 - (v0 + height)`) as it does from the video's, and `Pictures.still` lets a mono 360 still decode up to 6144 px (4096 otherwise; GL_MAX_TEXTURE_SIZE isn't checked). A live 360 session's `ImageSource` guesses a 2:1 still to be `eq` and a square one `eqtb` (from `layout: mono`), scales the left eye whole into the frame, and refuses nothing; an ordinary session plays a 360 still flat after the offer to start a 360 session. The Source panel's image layout list has the three 360 choices.
+- Not done: live stereo 360, moving the heading during a picture (a look-here cue). The Vessel's live 360 and a phone's 3840x1920 decode are untested on a headset.

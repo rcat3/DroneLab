@@ -4,7 +4,7 @@ library;
 
 import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
+import '../windows_file_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -166,7 +166,7 @@ Future<void> saveRecorded(BuildContext context, HiveSightGuide g, ScaffoldMessen
                       ),
                       TextButton(
                         onPressed: () async {
-                          final dir = await getDirectoryPath(confirmButtonText: 'Keep recordings here');
+                          final dir = await directoryPathSafe(confirmButtonText: 'Keep recordings here');
                           if (dir == null) return;
                           (await SharedPreferences.getInstance()).setString(_dirKey, dir);
                           setState(() => folder = dir);

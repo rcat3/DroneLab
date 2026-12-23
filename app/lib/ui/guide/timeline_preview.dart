@@ -7,10 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:fvp/fvp.dart' as fvp;
 import 'package:video_player/video_player.dart';
 
+import '../../comm/hivesight_media_server.dart' show MediaServer;
 import '../../comm/hivesight_preview_state.dart';
+import '../../comm/hivesight_story.dart' show askLayouts, askWindowDefault;
 import '../../comm/hivesight_words.dart' show WordsLook;
 import '../theme.dart';
 import 'eye_box.dart';
+import 'story_forms.dart' show storyIconGlyph;
 import 'timeline_util.dart';
 
 Color _rgb(Object? v, [Color or = Colors.black]) => v is num ? Color(0xFF000000 | (v.toInt() & 0xFFFFFF)) : or;
@@ -29,6 +32,46 @@ class PreRoll {
   const PreRoll(this.file, this.at, {this.loop = false, this.layout = 'mono'});
 }
 
+/// A choice put to the viewer, as the preview shows it while its window is open: the options laid out flat, as a row, a
+/// stack or a two-across grid, moved and scaled as the block says (roughly: the headset's room is not a flat screen). (The headset puts them in the room and picks by gaze; here only what is offered is shown.)
+class PreviewAsk {
+  final String layout;
+  final List<({String label, String? icon})> options;
+  final double closesAt;
+  final double yaw, pitch, size;
+  const PreviewAsk(this.layout, this.options, this.closesAt, {this.yaw = 0, this.pitch = 0, this.size = 1});
+}
+
+/// The choices put to the viewer whose window is open at [t] in a scene with [events] that is [length] seconds long.
+/// Every option is shown: what the facts would hide can't be known here.
+List<PreviewAsk> askingAt(List<Map<String, dynamic>> events, double t, double length) {
+  final out = <PreviewAsk>[];
+  for (final e in events) {
+    final ask = e['ask'];
+    if (e['type'] != 'choice' || ask is! Map) continue;
+    final at = ((e['t'] as num?) ?? 0).toDouble();
+    final w = ((ask['window'] as num?) ?? askWindowDefault).toDouble();
+    final closes = math.min(at + w, length);
+    if (t < at || t >= closes) continue;
+    final opts = [
+      for (final o in (e['options'] as List? ?? const []).take(4))
+        if (o is Map) (label: '${o['label'] ?? ''}', icon: o['icon'] as String?),
+    ];
+    if (opts.isEmpty) continue;
+    final layout = '${ask['layout']}';
+    double num0(String k, double d) => ask[k] is num ? (ask[k] as num).toDouble() : d;
+    out.add(PreviewAsk(
+      askLayouts.contains(layout) ? layout : askLayouts.first,
+      opts,
+      closes,
+      yaw: num0('yaw', 0),
+      pitch: num0('pitch', 0),
+      size: num0('size', 1),
+    ));
+  }
+  return out;
+}
+
 /// One eye of the recording at a moment: what the picture, spiral and words look like.
 class PreviewView extends StatelessWidget {
   final PreviewState st;
@@ -43,6 +86,9 @@ class PreviewView extends StatelessWidget {
 
   /// Videos that are about to come in: opened (and held at their first frame) out of sight, so they are ready.
   final List<PreRoll> preload;
+
+  /// Choices put to the viewer that are open now, drawn over the picture.
+  final List<PreviewAsk> asks;
   const PreviewView({
     super.key,
     required this.st,
@@ -51,7 +97,53 @@ class PreviewView extends StatelessWidget {
     this.video,
     this.volume = 0,
     this.preload = const [],
+    this.asks = const [],
   });
+
+  /// The options of a choice put to the viewer, as flat panels in front of the picture.
+  Widget _ask(PreviewAsk a, double fullH) {
+    final h = fullH * a.size;
+    Widget panel(({String label, String? icon}) o) => Container(
+      height: h * 0.16,
+      constraints: BoxConstraints(minWidth: h * 0.32),
+      padding: EdgeInsets.symmetric(horizontal: h * 0.03),
+      decoration: BoxDecoration(
+        color: const Color(0xCC101018),
+        borderRadius: BorderRadius.circular(h * 0.04),
+        border: Border.all(color: Kc.pink.withValues(alpha: 0.7)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (o.icon != null) Icon(storyIconGlyph(o.icon!), color: Colors.white, size: h * 0.08),
+          if (o.icon != null && o.label.isNotEmpty) SizedBox(width: h * 0.02),
+          if (o.label.isNotEmpty)
+            Text(o.label, style: TextStyle(color: Colors.white, fontSize: (h * 0.065).clamp(8.0, 40.0))),
+        ],
+      ),
+    );
+    final gap = SizedBox(width: h * 0.03, height: h * 0.03);
+    final kids = [
+      for (var i = 0; i < a.options.length; i++) ...[if (i > 0) gap, panel(a.options[i])],
+    ];
+    final Widget group;
+    if (a.layout == 'stack') {
+      group = Column(mainAxisSize: MainAxisSize.min, children: kids);
+    } else if (a.layout == 'grid' && a.options.length > 1) {
+      final rows = <Widget>[];
+      for (var i = 0; i < a.options.length; i += 2) {
+        rows.add(Row(mainAxisSize: MainAxisSize.min, children: [
+          panel(a.options[i]),
+          if (i + 1 < a.options.length) ...[gap, panel(a.options[i + 1])],
+        ]));
+      }
+      group = Column(mainAxisSize: MainAxisSize.min, children: [for (var i = 0; i < rows.length; i++) ...[if (i > 0) gap, rows[i]]]);
+    } else {
+      group = Row(mainAxisSize: MainAxisSize.min, children: kids);
+    }
+    return Align(alignment: Alignment((a.yaw / 45).clamp(-1.0, 1.0), (0.35 - a.pitch / 30).clamp(-1.0, 1.0)), child: group);
+  }
 
   /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a cursor
   /// if it has one (solid while it types, then blinking), and a glow for terminal text. All of it is laid out from
@@ -212,6 +304,7 @@ class PreviewView extends StatelessWidget {
                   ),
                 for (final w in st.words)
                   if (w.alpha > 0) _words(w, st.t, h),
+                for (final a in asks) _ask(a, h),
                 if (st.ended)
                   const Center(
                     child: Text('End of Recording', style: TextStyle(color: Kc.muted)),
@@ -345,7 +438,7 @@ class _VideoPaneState extends State<VideoPane> {
         );
         _fvpReady = true;
       }
-      final c = VideoPlayerController.file(File(await widget.file));
+      final c = _controllerFor(await widget.file);
       await c.initialize();
       await c.setLooping(widget.loop);
       final p = _SafePlayer(c);
@@ -473,7 +566,7 @@ class _SoundBankState extends State<SoundBank> {
         );
         _fvpReady = true;
       }
-      final c = VideoPlayerController.file(File(await widget.file(s.file)));
+      final c = _controllerFor(await widget.file(s.file));
       await c.initialize();
       final p = _SafePlayer(c);
       if (!mounted || !_players.containsKey(s.id)) {
@@ -649,3 +742,7 @@ class _SafePlayer {
     Future<void>.delayed(const Duration(milliseconds: 250), () => c.dispose().catchError((_) {}));
   }
 }
+
+/// A player for a file on disk, or for one a [MediaServer] serves from inside a recording.
+VideoPlayerController _controllerFor(String location) =>
+    MediaServer.isUrl(location) ? VideoPlayerController.networkUrl(Uri.parse(location)) : VideoPlayerController.file(File(location));

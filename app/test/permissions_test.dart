@@ -27,34 +27,34 @@ void main() {
     final p = make();
     var told = 0;
     p.onNew = (_) => told++;
-    p.refused(Capabilities.display, key, 'Ann', 'k:1', everyone: false, channel: false, what: 'hi');
-    p.refused(Capabilities.display, key, 'Ann', 'k:1', everyone: false, channel: false, what: 'hi again');
-    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', everyone: false, channel: false, what: 'vibrate 3');
+    p.refused(Capabilities.display, key, 'Ann', 'k:1', channel: false, what: 'hi');
+    p.refused(Capabilities.display, key, 'Ann', 'k:1', channel: false, what: 'hi again');
+    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', channel: false, what: 'vibrate 3');
     expect(p.requests.length, 1);
     expect(p.requests.first.caps, {Capabilities.display, Capabilities.vibe});
     expect(told, 2);
   });
 
   test('no request for Off, Anyone, what is ignored, or someone allowed', () {
-    final p = make(toys: 0, ignore: ignoreEveryone);
-    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', everyone: false, channel: false, what: '');
+    final p = make(toys: 0, ignore: ignoreChannel);
+    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', channel: false, what: '');
     expect(p.requests, isEmpty);
-    setRules(p, toys: 1, ignore: ignoreEveryone);
-    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', everyone: true, channel: false, what: '');
+    setRules(p, toys: 1, ignore: ignoreChannel);
+    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', channel: true, what: '');
     expect(p.requests, isEmpty);
     setRules(p, allowed: true);
-    p.refused(Capabilities.display, key, 'Ann', 'k:1', everyone: false, channel: false, what: '');
+    p.refused(Capabilities.display, key, 'Ann', 'k:1', channel: false, what: '');
     expect(p.requests, isEmpty);
   });
 
   test('declined, it does not ask again for that; allowed, the request goes', () {
     final p = make();
-    p.refused(Capabilities.display, key, 'Ann', 'k:1', everyone: false, channel: false, what: '');
+    p.refused(Capabilities.display, key, 'Ann', 'k:1', channel: false, what: '');
     p.decline(p.requests.first);
-    p.refused(Capabilities.display, key, 'Ann', 'k:1', everyone: false, channel: false, what: '');
+    p.refused(Capabilities.display, key, 'Ann', 'k:1', channel: false, what: '');
     expect(p.requests, isEmpty);
     expect(p.declined.length, 1);
-    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', everyone: false, channel: false, what: '');
+    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', channel: false, what: '');
     expect(p.requests.length, 1);
     p.grant(hex, 'Ann', {Capabilities.vibe});
     expect(p.requests, isEmpty);

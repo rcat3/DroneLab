@@ -7,10 +7,14 @@ import 'package:flutter/services.dart';
 
 import 'app_profile.dart';
 import 'board_link.dart';
+import 'board_protocol.dart';
 import 'comm_controller.dart';
 import 'conversations.dart';
 import 'message_details.dart';
+import '../toys/estim_calibration.dart';
 import 'mumble_client.dart';
+import 'seal_results.dart';
+import 'native_lib.dart';
 
 /// The developer options' text auto responder: the app as a second person,
 /// for testing range and relays alone. Each text heard is echoed back to
@@ -94,7 +98,8 @@ class TextResponder {
 /direct <name>  move to one (Open for the open channel)
 /voice on|off  the voice responder
 /echo on|off  echoing texts
-/heard [reset]  how each voice heard has come: packets, lost, ran dry''';
+/heard [reset]  how each voice heard has come: packets, lost, ran dry
+/sealresults [all|N]  the Seal Test's results: units, then every run as JSON''';
 
   /// Each voice heard, server and direct, since it was first heard or the
   /// last reset: for telling voice lost on the way from voice late in
@@ -104,7 +109,7 @@ class TextResponder {
     final phoneRuns = await comm.phoneUnderruns();
     if (speakers.isEmpty) return 'Nobody heard yet';
     final lines = [
-      Platform.isLinux ? comm.audioOutHealth : "The phone's player ran dry $phoneRuns times since it started",
+      nativeAudio ? comm.audioOutHealth : "The phone's player ran dry $phoneRuns times since it started",
       'Buffer ${comm.bufferMs} ms',
       for (final sp in speakers)
         '${comm.talkerName(sp.session)}${CommController.isDirectSession(sp.session) ? ' (direct)' : ''}: '
@@ -119,6 +124,78 @@ class TextResponder {
       lines.add('(counts reset)');
     }
     return lines.join('\n');
+  }
+
+  /// The Seal Test's kept results (seal_results.dart): with no argument, the
+  /// units, each with its comment and how many runs; `all`, or a unit's
+  /// number, adds the runs, one JSON line each (the test's state, as
+  /// core/app/remote.c gives it, and what the unit said about itself).
+  Future<String> _sealResults(String arg) async {
+    final units = await SealHistory.load();
+    if (units.isEmpty) return 'No seal test results kept';
+    final which = arg.toLowerCase();
+    final n = int.tryParse(which);
+    final b = StringBuffer();
+    for (var i = 0; i < units.length; i++) {
+      final u = units[i];
+      final withRuns = which == 'all' || n == i + 1;
+      b.writeln('${i + 1}. ${u.label}  id ${u.id}  ${u.runs.length} run${u.runs.length == 1 ? '' : 's'}'
+          '${u.comment.trim().isEmpty ? '' : '  comment: ${u.comment.trim().replaceAll('\n', ' / ')}'}');
+      if (withRuns) {
+        for (final r in u.runs) {
+          b.writeln(jsonEncode(r.toJson()));
+        }
+      }
+    }
+    if (which.isEmpty) b.write('/sealresults all, or /sealresults N, adds the runs');
+    return b.toString().trimRight();
+  }
+
+  /// E-stim, for testing without its screens: status, find [address], cal minA maxA minB maxB [ramp], play, stop, off.
+  Future<String> _estim(String arg) async {
+    final e = comm.phoneEstim;
+    if (e == null) return 'No e-stim presets';
+    final w = arg.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).toList();
+    String status() =>
+        'link ${e.link.name}${e.error == null ? '' : ' (${e.error})'}, calibrated ${e.calibrated}'
+        '${e.calibrated ? ' A ${e.calA.min}-${e.calA.max} B ${e.calB.min}-${e.calB.max}, ramp ${e.rampUpPerSec}/s' : ''}'
+        ', box ${e.remembered ?? 'none'}, strength ${e.engine?.strengthA ?? 0}/${e.engine?.strengthB ?? 0}'
+        ' (box says ${e.engine?.box.actualA ?? '?'}/${e.engine?.box.actualB ?? '?'})'
+        ', preset ${e.engine?.presetId ?? 'none'}';
+    switch (w.isEmpty ? 'status' : w.first.toLowerCase()) {
+      case 'find':
+        if (w.length > 1) e.remembered = w[1];   // find ADDRESS: the box's address, when it doesn't advertise as a Coyote
+        await e.find();
+        return status();
+      case 'cal':
+        final n = [for (final x in w.skip(1)) int.tryParse(x)];
+        if (n.length < 4 || n.any((x) => x == null) || n[0]! > n[1]! || n[2]! > n[3]! || n.take(4).any((x) => x! < 0 || x > 200)) {
+          return 'cal minA maxA minB maxB [ramp per s]: strengths 0 to 200, min not over max';
+        }
+        e.calibrate(EstimCalibration(min: n[0]!, max: n[1]!), EstimCalibration(min: n[2]!, max: n[3]!),
+            rampUp: n.length > 4 ? n[4] : null);
+        return status();
+      case 'play':
+        // play A B PRESET [EFFECT]: as a command from someone allowed would (levels in %, preset's MK-312 number in hex)
+        final v = [for (final x in w.skip(1)) int.tryParse(x.startsWith('0x') ? x.substring(2) : x, radix: x.startsWith('0x') ? 16 : 10)];
+        if (v.length < 3 || v.any((x) => x == null)) return 'play levelA% levelB% 0xPRESET [effect 0-255]';
+        final ok = e.apply(OthersCommand.setEstim(levelA: v[0]!, levelB: v[1]!, preset: v[2]!, effect: v.length > 3 ? v[3]! : 128).what);
+        return '${ok ? 'playing' : 'not played (not ready?)'}: ${status()}';
+      case 'tune':
+        // tune FREQ WIDTH: the box's balance parameters (0-255)
+        final v = [for (final x in w.skip(1)) int.tryParse(x)];
+        if (v.length != 2 || v.any((x) => x == null)) return 'tune freqBalance widthBalance (0-255; ${e.feelFreq} ${e.feelWidth} now)';
+        e.setFeel(v[0]!, v[1]!);
+        return 'feel ${e.feelFreq} ${e.feelWidth}: ${status()}';
+      case 'stop':
+        e.stopAll();
+        return status();
+      case 'off':
+        await e.disable();
+        return status();
+      default:
+        return status();
+    }
   }
 
   /// A command's answer. [command] is the text it came in, if it did.
@@ -137,6 +214,12 @@ class TextResponder {
         return _status();
       case '/nearby':
         return _nearby();
+      case '/sealresults':
+        // Only the developer's own adb or socket, not a text someone sends
+        return command != null ? 'Only over adb' : _sealResults(arg);
+      case '/estim':
+        // The wearer's own calibration and box: never from a text someone sends
+        return command != null ? 'Only over adb' : await _estim(arg);
       case '/heard':
         return _heard(reset: arg.toLowerCase() == 'reset');
       case '/details':
@@ -234,7 +317,7 @@ class TextResponder {
                   '${comm.nearby.length} unit${comm.nearby.length == 1 ? '' : 's'} heard'
               : 'Direct: off',
       'Responders: voice ${comm.voiceResponder.on ? 'on' : 'off'}, text ${on ? 'on' : 'off'} (echo ${echo ? 'on' : 'off'})',
-      if (Platform.isLinux) comm.audioOutHealth,
+      if (nativeAudio) comm.audioOutHealth,
     ].join('\n');
   }
 

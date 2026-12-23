@@ -6,20 +6,26 @@ library;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:file_selector/file_selector.dart' show XTypeGroup;
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../comm/hivesight_export.dart';
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_recording.dart';
+import '../desktop_window.dart';
 import '../../comm/hivesight_recording_writer.dart';
+import '../../comm/hivesight_story_edit.dart';
 import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_trim.dart';
 import '../hivesight_share_dialog.dart';
+import '../pick_big_files.dart';
 import '../theme.dart';
 import 'export_video_dialog.dart';
 import 'progress_dialog.dart';
 import 'save_recording.dart' show recordingsFolder;
-import 'timeline_editor.dart' show openInEditor;
+import 'story_editor.dart';
+import 'timeline_editor.dart' show openInEditor, startEditor;
 
 Future<void> showRecordingsManager(BuildContext context, HiveSightGuide g) =>
     Navigator.of(context).push(
@@ -66,6 +72,27 @@ Future<String> _freePath(String folder, String name, {String? except}) async {
   return candidate;
 }
 
+/// Copies the recording at [src] into the recordings folder once it checks out, and returns it. A picked or
+/// received file on Android is a temporary copy, deleted afterwards. Throws a [RecordingException] if it isn't a
+/// recording this app can use.
+Future<Recording> importRecordingFile(String src) async {
+  try {
+    final r = await Recording.open(src);
+    final folder = await recordingsFolder();
+    await Directory(folder).create(recursive: true);
+    final dest = await _freePath(folder, _safeName(r.title));
+    await File(src).copy('$dest.part');
+    await File('$dest.part').rename(dest);
+    return r;
+  } finally {
+    if (Platform.isAndroid) {
+      try {
+        await File(src).delete();
+      } catch (_) {}
+    }
+  }
+}
+
 class RecordingsManagerPage extends StatefulWidget {
   final HiveSightGuide g;
   const RecordingsManagerPage({super.key, required this.g});
@@ -80,10 +107,28 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
 
   HiveSightGuide get g => widget.g;
 
+  /// What size the window was before this made room for itself (null: it wasn't changed).
+  Size? _windowBefore;
+
   @override
   void initState() {
     super.initState();
     _load();
+    // The manager and the editors it opens want room, as the Guide does: a phone-sized window is too small
+    DesktopWindow.grow(const Size(1600, 950)).then((was) {
+      if (!mounted) {
+        if (was != null) DesktopWindow.resize(was);
+      } else {
+        _windowBefore = was;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    final was = _windowBefore;
+    if (was != null) DesktopWindow.resize(was);
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -133,9 +178,74 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
 
   Future<void> _share(Recording r) => showShareDialog(context, r);
 
+  /// Hands the file to the system's share panel (mail, Drive, Dropbox, a messenger...).
+  Future<void> _shareFile(_Item i) async {
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(i.path, mimeType: 'application/octet-stream')],
+          title: i.r?.title,
+          subject: i.r?.title,
+        ),
+      );
+    } catch (e) {
+      _say("Couldn't share it: $e");
+    }
+  }
+
+  /// Picks a recording someone sent and copies it into the recordings folder, once it checks out.
+  Future<void> _import() async {
+    final List<String> picked;
+    try {
+      picked = await pickBigFiles(
+        groups: const [XTypeGroup(label: 'HiveSight recordings', extensions: ['hivesight'])],
+      );
+    } catch (e) {
+      _say("Couldn't read that file: $e");
+      return;
+    }
+    if (picked.isEmpty) return;
+    try {
+      _say('Added "${(await importRecordingFile(picked.first)).title}" to your recordings.');
+    } on RecordingException catch (e) {
+      _say("That isn't a recording this app can use: $e");
+    } on FileSystemException catch (e) {
+      _say("Couldn't copy it: ${e.osError?.message ?? e.message}");
+    }
+    await _load();
+  }
+
+  /// Opens the story map with this recording as its first scene.
+  Future<void> _makeInteractive(_Item i) async {
+    final r = i.r!;
+    try {
+      final draft = StoryDraft.promote(TimelineDoc.parse(await r.timelineText()));
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => StoryEditorPage(
+            g: g,
+            source: null,
+            draft: draft,
+            files: r.mediaFiles,
+            title: '${r.title} (interactive)',
+            about: r.description,
+            startDirty: true,
+          ),
+        ),
+      );
+    } on RecordingException catch (e) {
+      _say("Can't open that: $e");
+    } on FormatException {
+      _say("Can't open that: its timeline can't be read");
+    }
+    await _load();
+  }
+
   Future<void> _showInFolder(_Item i) async {
     try {
-      await Process.run('xdg-open', [File(i.path).parent.path]);
+      final dir = File(i.path).parent.path;
+      await Process.run(Platform.isWindows ? 'explorer' : Platform.isMacOS ? 'open' : 'xdg-open', [dir]);
     } catch (_) {
       _say('Folder: ${File(i.path).parent.path}');
     }
@@ -180,8 +290,9 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     final title = TextEditingController(text: r.title);
     final about = TextEditingController(text: r.description);
     var rename = true;
-    final timelineText = await r.timelineText();
-    final wasLoop = TimelineDoc.parse(timelineText).onEnd == 'loop';
+    final story = r.isStory;
+    final timelineText = story ? '' : await r.timelineText();
+    final wasLoop = !story && TimelineDoc.parse(timelineText).onEnd == 'loop';
     var loop = wasLoop;
     if (!mounted) return;
     final ok = await showDialog<bool>(
@@ -210,6 +321,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                   maxLines: 6,
                   maxLength: maxRecordingDescription,
                 ),
+                if (!story)
                 DropdownButtonFormField<bool>(
                   initialValue: loop,
                   decoration: const InputDecoration(
@@ -258,6 +370,22 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     try {
       await runWithProgress(context, 'Saving', (report) async {
         report('Writing the recording again', null);
+        if (story) {
+          final draft = StoryDraft.fromGraph(await r.storyGraph(lenient: true));
+          await writeStoryRecording(
+            i.path,
+            me: me,
+            authorName: g.comm.server.username,
+            title: t,
+            description: a,
+            graphText: draft.graphText(),
+            sceneTexts: draft.sceneTexts(),
+            media: r.mediaFiles,
+            origin: r.origin,
+            created: r.created,
+            progress: (done, total) => report('Writing the recording', done / total),
+          );
+        } else {
         await writeEditedRecording(
           i.path,
           me: me,
@@ -273,6 +401,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           progress: (done, total) =>
               report('Writing the recording', done / total),
         );
+        }
         if (rename) {
           final dir = File(i.path).parent.path;
           final to = await _freePath(dir, _safeName(t), except: i.path);
@@ -351,9 +480,12 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
     if (ok != true || !mounted) return;
     try {
       final done = await runWithProgress(context, 'Trimming', (report) async {
-        final text = await r.timelineText();
+        final story = r.isStory;
+        final texts = story ? await r.storyTexts() : null;
         final out = await trimVideos(
-          timelineText: text,
+          timelineText: story ? '' : await r.timelineText(),
+          sceneTexts: texts?.$2,
+          graphText: texts?.$1,
           files: r.mediaFiles,
           progress: report,
         );
@@ -364,19 +496,36 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
           final path = over
               ? i.path
               : await _freePath(dir, _safeName('${r.title} (trimmed)'));
-          await writeEditedRecording(
-            path,
-            me: me,
-            authorName: g.comm.server.username,
-            title: over ? r.title : '${r.title} (trimmed)',
-            description: r.description,
-            timelineText: out.timeline,
-            media: out.files,
-            origin: r.origin,
-            created: r.created,
-            progress: (done, total) =>
-                report('Writing the recording', done / total),
-          );
+          void writing(int done, int total) =>
+              report('Writing the recording', done / total);
+          if (story) {
+            await writeStoryRecording(
+              path,
+              me: me,
+              authorName: g.comm.server.username,
+              title: over ? r.title : '${r.title} (trimmed)',
+              description: r.description,
+              graphText: texts!.$1,
+              sceneTexts: out.scenes,
+              media: out.files,
+              origin: r.origin,
+              created: r.created,
+              progress: writing,
+            );
+          } else {
+            await writeEditedRecording(
+              path,
+              me: me,
+              authorName: g.comm.server.username,
+              title: over ? r.title : '${r.title} (trimmed)',
+              description: r.description,
+              timelineText: out.timeline,
+              media: out.files,
+              origin: r.origin,
+              created: r.created,
+              progress: writing,
+            );
+          }
           return (before: out.before, after: out.after);
         } finally {
           await out.dispose();
@@ -402,6 +551,35 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
       appBar: AppBar(
         title: const Text('Recordings'),
         actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await startEditor(context, g, create: true);
+              await _load();
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('New recording'),
+          ),
+          TextButton.icon(
+            onPressed: () async {
+              await startNewStory(context, g);
+              await _load();
+            },
+            icon: const Icon(Icons.account_tree_outlined),
+            label: const Text('New story'),
+          ),
+          TextButton.icon(
+            onPressed: () async {
+              await startEditor(context, g, create: false);
+              await _load();
+            },
+            icon: const Icon(Icons.folder_open),
+            label: const Text('Open recording…'),
+          ),
+          TextButton.icon(
+            onPressed: _import,
+            icon: const Icon(Icons.download),
+            label: const Text('Import…'),
+          ),
           IconButton(
             tooltip: 'Look again',
             icon: const Icon(Icons.refresh),
@@ -462,6 +640,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
       if (r.features.contains('music') || r.features.contains('voice')) 'sound',
       if (r.features.contains('words')) 'words',
       if (r.features.contains('toys')) 'toys',
+      if (r.features.contains('estim')) 'E-stim',
       if (r.features.contains('light_pulse')) 'light pulse',
     ];
     return Card(
@@ -493,8 +672,12 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                 _open(i);
               case 'share':
                 _share(r);
+              case 'sharefile':
+                _shareFile(i);
               case 'rename':
                 _rename(i);
+              case 'interactive':
+                _makeInteractive(i);
               case 'trim':
                 _trim(i);
               case 'export':
@@ -514,6 +697,10 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
               value: 'share',
               child: Text('Share with a code…'),
             ),
+            const PopupMenuItem(
+              value: 'sharefile',
+              child: Text('Share the file…'),
+            ),
             PopupMenuItem(
               value: 'rename',
               enabled: mine,
@@ -523,6 +710,11 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
                     : 'Title and description… (yours only)',
               ),
             ),
+            if (!r.isStory)
+              const PopupMenuItem(
+                value: 'interactive',
+                child: Text('Make interactive…'),
+              ),
             PopupMenuItem(
               value: 'trim',
               enabled: r.features.contains('video') && canTrimVideos,
@@ -530,7 +722,7 @@ class _RecordingsManagerPageState extends State<RecordingsManagerPage> {
             ),
             PopupMenuItem(
               value: 'export',
-              enabled: canExportVideo,
+              enabled: canExportVideo && !r.isStory,
               child: const Text('Export as video (3D or one eye)…'),
             ),
             const PopupMenuItem(

@@ -29,6 +29,8 @@ class StereoRenderer(
     private val beatHz: () -> Float,
     private val onSurfaceReady: (Surface) -> Unit,
     private val requestRender: () -> Unit,
+    /** Head orientation for 360 pictures (layout "eq"); null: they look straight ahead. */
+    private val head: HeadTracker? = null,
 ) : GLSurfaceView.Renderer {
 
     private var program = 0
@@ -42,6 +44,7 @@ class StereoRenderer(
     // Animation phases are accumulated here (not computed from absolute time) so
     // changing a speed never makes the pattern jump, and floats never lose precision.
     private var spin = 0.0
+    private var lastRecenters = 0
     private var zoomPhase = 0.0
     private var photicPhase = 0.0
     private var photicRamp = 0f
@@ -53,6 +56,10 @@ class StereoRenderer(
     private var fboW = 0
     private var fboH = 0
     val words = Words()
+
+    /** Choices put to the viewer (see [AskMenu]). [onMenuPick] is told when one is picked, on the render thread. */
+    val menu = AskMenu(head = { head }, onPick = { onMenuPick?.invoke() })
+    @Volatile var onMenuPick: (() -> Unit)? = null
 
     // What a recording's picture is (blank mode): 0 black, 1 the video decoded to the surface,
     // 2 a still, 3 a colour. [pictureMix] fades it (a transition) under the spiral, words and pulse.
@@ -68,6 +75,17 @@ class StereoRenderer(
     private val slotLock = Any()
     fun promote() = synchronized(slotLock) { cur = 1 - cur; dissolveT = 0f }
     fun surfaceOf(i: Int): Surface? = slots[i].surface
+
+    /**
+     * Gives picture [i] a new surface for the next video (it is null until the next frame makes it). A hardware decoder
+     * that has been released can keep its hold on the surface it had for a second or more, and a new decoder can't
+     * connect to a surface that is still held, so each video gets a surface of its own.
+     */
+    fun renewSurface(i: Int) {
+        slots[i].surface = null
+        slots[i].renewWanted = true
+        requestRender()
+    }
     /** The exit gesture: black at once, whatever the Guide says. */
     @Volatile var exiting = false
     private lateinit var quad: FloatBuffer
@@ -104,6 +122,7 @@ class StereoRenderer(
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
 
         words.onSurfaceCreated(::buildProgram)
+        menu.onSurfaceCreated(::buildProgram)
         fbo = 0; fboTex = 0; fboW = 0; fboH = 0 // new EGL context: old objects are gone
 
         for (sl in slots) {
@@ -121,9 +140,41 @@ class StereoRenderer(
         width = w; height = h
     }
 
+    /**
+     * Whether nothing on the screen is moving (a recording's black, still or colour with no effects, words or choice
+     * up): worked out from the last frame, for the power saving experiment that draws less often then.
+     */
+    private fun still(): Boolean {
+        if (!blank || exiting || lastEq || !fadeSettled || photicRamp > 0f || Params.b("photic.on")) return false
+        if (Params.f("spiral.amount") > 0f) return false
+        val s = slots[cur]
+        if (s.mode == 1 || s.frameAvailable || synchronized(slotLock) { dissolveT } > 0.001f) return false
+        val sig = Params.signature()
+        val same = sig == lastSig && pictureMix == lastMix
+        lastSig = sig; lastMix = pictureMix
+        return same && words.idle && menu.idle
+    }
+    private var lastSig = 0
+    private var lastMix = 1f
+    private var lastEq = false
+    private var fadeSettled = false
+
     override fun onDrawFrame(gl: GL10?) {
         if (slots[0].texture == null) return
+        // About 10 draws a second while nothing moves: asleep, the draw loop keeps the screen and the GPU idle
+        if (PowerOptions.now.slowWhenStill && still()) {
+            try { Thread.sleep(STILL_FRAME_MS) } catch (_: InterruptedException) {}
+        }
         for (sl in slots) {
+            if (sl.renewWanted) {
+                sl.renewWanted = false
+                sl.frameAvailable = false
+                sl.texture?.release()
+                val fresh = SurfaceTexture(sl.oesTex)
+                fresh.setOnFrameAvailableListener { sl.frameAvailable = true; requestRender() }
+                sl.texture = fresh
+                sl.surface = Surface(fresh)
+            }
             val st = sl.texture ?: continue
             if (sl.frameAvailable) {
                 sl.frameAvailable = false
@@ -147,6 +198,7 @@ class StereoRenderer(
         val rate = 1f / Params.f("fx.fade_s").coerceAtLeast(0.01f)
         if (exiting) { fade = 0f; words.clearNow() }
         else fade = if (fade < target) minOf(target, fade + rate * dt) else maxOf(target, fade - rate * dt)
+        fadeSettled = fade == target
 
         spin = (spin + 2 * Math.PI * Params.f("spiral.speed") * dt) % (2 * Math.PI)
         zoomPhase = (zoomPhase + Params.f("spiral.zoom_hz") * dt) % 1.0
@@ -158,11 +210,13 @@ class StereoRenderer(
         val cycle = Params.f("photic.hue_cycle_s")
         if (cycle > 0.05f) hueDrift = (hueDrift + dt / cycle) % 1.0
         if (!exiting) words.update(dt, spin, zoomPhase, beatHz())
+        if (blank) { if (exiting) menu.close(); menu.update(dt) }
 
         GLES20.glViewport(0, 0, width, height)
         GLES20.glClearColor(0f, 0f, 0f, 1f)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-        if (!blank && (videoW == 0 || videoH == 0)) return
+        val noPicture = !blank && (videoW == 0 || videoH == 0)
+        if (noPicture && words.idle) return
 
         GLES20.glUseProgram(program)
         // The current picture's textures on units 0 and 1, the one coming in on 2 and 3
@@ -223,6 +277,36 @@ class StereoRenderer(
         }
         slotUniforms(sa, ga, "", if (blank) sa.mode.toFloat() else 1f)
         slotUniforms(sb, gb, "B", if (dissolving) sb.mode.toFloat() else 0f)
+        val eqA = ga.equirect && (!blank || sa.mode == 1 || sa.mode == 2)
+        val eqB = gb.equirect && (sb.mode == 1 || sb.mode == 2) && dissolving
+        GLES20.glUniform1f(u["uEq"]!!, if (eqA) (if (ga.half) 2f else 1f) else 0f)
+        GLES20.glUniform1f(u["uEqB"]!!, if (eqB) (if (gb.half) 2f else 1f) else 0f)
+        // the sensor runs only while a 360 picture shows (including one dissolving in, or the view would jump when it became the
+        // current picture and the sensor started), and it starts straight ahead
+        lastEq = eqA || eqB
+        if (eqA || eqB) head?.want()
+        // Each 360 picture is turned when it first shows so that its action (heading) is where the author meant it
+        // (see HeadTracker.aim); a double tap brings the action of the ones showing round in front again
+        if (head != null) {
+            val rc = head.recenters
+            val retap = rc != lastRecenters
+            lastRecenters = rc
+            for ((on, sl) in listOf(eqA to sa, eqB to sb)) {
+                if (!on) continue
+                if (!sl.aimed) {
+                    val h = sl.heading
+                    val hy = Math.toRadians((h?.get(0) ?: Params.f("image.heading_yaw")).toDouble()).toFloat()
+                    val hp = Math.toRadians((h?.get(1) ?: Params.f("image.heading_pitch")).toDouble()).toFloat()
+                    val (y, p) = head.aim(hy, hp, sl.carryYaw ?: Params.b("image.carry_yaw"), sl.carryPitch ?: Params.b("image.carry_pitch"))
+                    sl.aimYaw = y; sl.aimPitch = p; sl.aimHeadYaw = hy; sl.aimed = true
+                } else if (retap) sl.aimYaw = head.reaimYaw(sl.aimHeadYaw)
+            }
+        }
+        GLES20.glUniform2f(u["uAim"]!!, if (eqA) sa.aimYaw / 6.2831853f else 0f, if (eqA) sa.aimPitch / 3.1415927f else 0f)
+        GLES20.glUniform2f(u["uAimB"]!!, if (eqB) sb.aimYaw / 6.2831853f else 0f, if (eqB) sb.aimPitch / 3.1415927f else 0f)
+        val hm = head?.matrix() ?: IDENTITY3
+        // Row-major in, column-major out (a transpose, which ES 2.0 can't do for us)
+        GLES20.glUniformMatrix3fv(u["uHead"]!!, 1, false, floatArrayOf(hm[0], hm[3], hm[6], hm[1], hm[4], hm[7], hm[2], hm[5], hm[8]), 0)
         GLES20.glUniform1f(u["uMixB"]!!, if (dissolving) mixB.coerceIn(0f, 1f) else 0f)
         GLES20.glUniform1f(u["uPic"]!!, if (blank) pictureMix.coerceIn(0f, 1f) else 1f)
         GLES20.glUniform1f(u["uMirror"]!!, if (Params.b("fx.mirror")) 1f else 0f)
@@ -268,7 +352,7 @@ class StereoRenderer(
                 if (leftOnly || !(g.sideBySide || g.topBottom)) srcEye = 0
                 val u0 = if (g.sideBySide) srcEye * 0.5f else 0f
                 // Texture v runs bottom-up, so the top half (left eye) starts at 0.5.
-                val v0 = if (g.topBottom) (if (srcEye == 0) 0.5f else 0f) else 0f
+                val v0 = if (g.topBottom) (if (srcEye == 0) 0.5f else 0f) else if (g.packed) 1f - g.subH else 0f
                 GLES20.glUniform4f(u["uEyeRect$sfx"]!!, u0, g.subW, v0, g.subH)
             }
             val sign = if (eye == 0) 1f else -1f
@@ -277,9 +361,11 @@ class StereoRenderer(
             val ph = photicPhase + if (alternate && eye == 1) Math.PI else 0.0
             val pulse = 1f - pDepth * (0.5f - 0.5f * kotlin.math.sin(ph).toFloat())
             GLES20.glUniform2f(u["uPhotic"]!!, pAmount, pulse)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            if (!noPicture) GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             // The words, over it, through the same lens
             words.drawEye(quad, x0.toFloat(), lensX * s, lensY * s, radius * s, kNow[0], kNow[1], sign, fade)
+            // The choice put to the viewer, if there is one, over the words
+            if (blank) menu.drawEye(quad, x0.toFloat(), lensX * s, lensY * s, radius * s, kNow[0], kNow[1], sign)
             GLES20.glUseProgram(program)
             GLES20.glEnableVertexAttribArray(pos)
             GLES20.glVertexAttribPointer(pos, 2, GLES20.GL_FLOAT, false, 0, quad)
@@ -363,16 +449,21 @@ class StereoRenderer(
         /** Lens-to-screen distance used to convert screen mm into tan-angle units. */
         const val EYE_RELIEF_MM = 39f
 
+        private val IDENTITY3 = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
+
         private val UNIFORMS = listOf(
             "uTex", "uTexMat", "uOrigin", "uLens", "uR", "uK", "uImgHalf", "uEyeRect", "uShift",
             "uMode", "uColor", "uPic", "uStill", "uStillSize", "uStillA", "uStillPos", "uMirror", "uRot", "uFade", "uBright", "uContrast", "uSat", "uTint", "uInvert",
             "uVignette", "uGrid", "uEdge", "uSpiral", "uSpiral2", "uSpiralColor",
-            "uPhotic", "uPhoticColor", "uMixB",
+            "uPhotic", "uPhoticColor", "uMixB", "uEq", "uEqB", "uHead", "uAim", "uAimB",
             "uTexB", "uTexMatB", "uImgHalfB", "uEyeRectB", "uModeB", "uColorB", "uStillB", "uStillSizeB", "uStillAB", "uStillPosB",
         )
 
         /** Flicker ceiling. Above this a 120 Hz display can't render a clean sine anyway. */
         const val MAX_PHOTIC_HZ = 30f
+
+        /** How long a frame takes while nothing moves, with the slow-when-still option. */
+        const val STILL_FRAME_MS = 90L
         const val PREVIEW_WIDTH = 640
 
         fun hsv(h: Float, s: Float, v: Float = 1f): FloatArray {
@@ -406,8 +497,39 @@ class StereoRenderer(
             uniform vec2 uImgHalf@@;  // half extent of the image, tan-angle units
             uniform vec4 uEyeRect@@;  // u0, width, v0, height of this eye in the texture
             uniform float uMode@@;
+            uniform vec2 uAim@@;      // how far this 360 picture is turned (yaw, pitch in turns) so its action is where the author put it
+            uniform float uEq@@;      // 1: the video is a 360 picture (equirectangular), looked into by where the head points; 2: a 180 one (the front half, black behind)
 
             vec4 pic@@(vec2 q) {
+                if (uEq@@ > 0.5 && uMode@@ > 0.5 && uMode@@ < 2.5) {
+                    // q is a tan-angle position in the eye's view: that is a direction, which the head's
+                    // orientation takes into the world, where the picture is wrapped round
+                    vec2 e = q;
+                    if (uRot > 0.5) e = -e;
+                    if (uMirror > 0.5) e.x = -e.x;
+                    vec3 w = uHead * normalize(vec3(e, -1.0));
+                    vec2 eq = vec2(fract(atan(w.x, w.y) / 6.2831853 + 0.5 + uAim@@.x),
+                                   asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5 + uAim@@.y);
+                    // this eye's part of the frame (all of it for a mono picture, a half for a stereo one)
+                    float ey = clamp(eq.y, 0.002, 0.998);
+                    float edge = 1.0;
+                    if (uEq@@ > 1.5) {
+                        // a 180 picture covers the quarter turn either side of straight ahead (the frame holds only that);
+                        // it fades out over the last few degrees so the edge isn't a hard cut
+                        float d = 0.25 - abs(eq.x - 0.5);
+                        if (d <= 0.0) return vec4(0.0);
+                        edge = smoothstep(0.0, 0.03, d);
+                        eq.x = 0.5 + (eq.x - 0.5) * 2.0;
+                    }
+                    if (uMode@@ > 1.5) {
+                        // a still: its rows run top down, the eye's part of it starts at 1 - (v0 + height)
+                        vec2 st = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y,
+                                       1.0 - (uEyeRect@@.z + uEyeRect@@.w) + (1.0 - ey) * uEyeRect@@.w);
+                        return vec4(texture2D(uStill@@, st).rgb * edge, 1.0);
+                    }
+                    vec2 tc = vec2(uEyeRect@@.x + eq.x * uEyeRect@@.y, uEyeRect@@.z + ey * uEyeRect@@.w);
+                    return vec4(texture2D(uTex@@, (uTexMat@@ * vec4(tc, 0.0, 1.0)).xy).rgb * edge, 1.0);
+                }
                 vec2 uv = q / (2.0 * uImgHalf@@) + 0.5 + uShift;
                 if (uRot > 0.5) uv = 1.0 - uv;
                 if (uMirror > 0.5) uv.x = 1.0 - uv.x;
@@ -447,6 +569,7 @@ class StereoRenderer(
             uniform vec2 uShift;    // convergence / vertical alignment (image units)
             uniform float uPic, uMirror, uRot, uFade, uBright, uContrast, uSat, uInvert, uVignette, uGrid, uEdge;
             uniform float uMixB;    // how much of the picture coming in shows (a dissolve)
+            uniform mat3 uHead;     // screen directions -> world, for 360 pictures
             uniform vec3 uTint;
             uniform vec4 uSpiral;       // amount, spin angle, arms, twist
             uniform vec2 uSpiral2;      // edge softness, zoom phase (0..1)
@@ -532,16 +655,27 @@ class PictureSlot {
     @Volatile var pendingStill: android.graphics.Bitmap? = null
     /** Null: follows the settings (image.*, color.rgb). */
     @Volatile var frozen: Look? = null
+    /** A 360 picture: whether it has been turned (HeadTracker.aim) since it came, and how (radians; the heading it was aimed at). */
+    @Volatile var aimed = false
+    /** What the recording said for this picture (degrees: yaw, pitch; carry flags); null: the settings (image.heading_*, image.carry_*). */
+    @Volatile var heading: FloatArray? = null
+    @Volatile var carryYaw: Boolean? = null
+    @Volatile var carryPitch: Boolean? = null
+    @Volatile var aimYaw = 0f
+    @Volatile var aimPitch = 0f
+    @Volatile var aimHeadYaw = 0f
     internal var oesTex = 0
     internal var stillTex = 0
     internal var texture: SurfaceTexture? = null
     @Volatile var surface: Surface? = null; internal set
     @Volatile internal var frameAvailable = false
+    /** A new surface is wanted, made on the next frame ([StereoRenderer.renewSurface]). */
+    @Volatile internal var renewWanted = false
     internal val texMatrix = FloatArray(16)
 
     /** Empty again: black, no still held. */
     fun clear() {
-        mode = 0; frozen = null; layout = null
+        mode = 0; frozen = null; layout = null; aimed = false; heading = null; carryYaw = null; carryPitch = null
         if (stillW > 1 || stillH > 1) pendingStill = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
         stillW = 1; stillH = 1
     }
@@ -549,11 +683,18 @@ class PictureSlot {
 
 /** The shape of a picture's frame: how its layout splits into eyes. */
 private class Geo(val layout: String, vw: Int, vh: Int) {
-    val sideBySide = layout == "sbs" || layout == "hsbs"
-    val topBottom = layout == "tb" || layout == "htb"
+    /** A 360 picture (equirectangular, one picture for both eyes). */
+    val equirect = layout.startsWith("eq")
+    /** A 180 picture: the front half of the sphere (the frame is that half only; the rest is black). */
+    val half = layout.startsWith("eq180")
+    /** A 360 session's flat or 3D picture: 16:9 eyes side by side along the top of a taller frame. */
+    val packed = layout == "psbs"
+    val sideBySide = layout == "sbs" || layout == "hsbs" || layout == "eqsbs" || layout == "eq180sbs" || packed
+    val topBottom = layout == "tb" || layout == "htb" || layout == "eqtb" || layout == "eq180tb"
     val subW = if (sideBySide) 0.5f else 1f
-    val subH = if (topBottom) 0.5f else 1f
+    val subH = if (topBottom) 0.5f else if (packed) minOf(1f, vw * 0.5f * 9f / 16f / vh) else 1f
     val aspect = when (layout) {
+        "psbs" -> 16f / 9f
         "sbs" -> vw * 0.5f / vh
         "tb" -> vw / (vh * 0.5f)
         else -> vw.toFloat() / vh // mono, and half-* formats stretch back to full
