@@ -383,6 +383,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.40.0"
+  glob:
+    dependency: transitive
+    description:
+      name: glob
+      sha256: "218aeb56050c714f62a3182775320dfa04602b55074873e24e31bbd39bda96fb"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.2.0"
   hooks:
     dependency: transitive
     description:
@@ -591,6 +599,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "7.5.1"
+  native_toolchain_c:
+    dependency: transitive
+    description:
+      name: native_toolchain_c
+      sha256: a1c26117c48cebe5677b0cf0e33a980a79a7c5577effc86f52e5a0d309cdcb60
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.19.3"
   objective_c:
     dependency: transitive
     description:
@@ -619,10 +635,10 @@ packages:
     dependency: "direct main"
     description:
       name: opus_codec_dart
-      sha256: a5570ca76ff4d973415991e09507cc05f11d640c2d635aee101152457fecf88f
+      sha256: "1f282f42e29e149a00b4e6831b73ff19f4f5ed76ea688adc680d760fd99d64ab"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.5"
+    version: "4.0.0"
   opus_codec_ios:
     dependency: transitive
     description:
