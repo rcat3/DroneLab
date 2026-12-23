@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in the app or the display unit doesn't work as described
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time.  **If this is a security or safety problem** (someone controlling your toys without permission, a stop that doesn't stop), please don't post it here: use the private route in [SECURITY.md](https://github.com/rcat3/DroneLab/security/policy).
+
+        Please don't paste passphrases, identity keys, tokens or invitation links.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where did it happen?
+      options:
+        - The app (talking, texting, Control, Remote)
+        - HiveSight (being guided, guiding, recordings, stories)
+        - The display unit's firmware
+        - The web installer or updating the unit
+        - Toys or e-stim
+        - Documentation
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be made to happen again?
+      description: The steps, as short as they can be.  If it only happens sometimes, say so.
+  - type: input
+    id: app
+    attributes:
+      label: App version
+      description: Shown on the app's About page (Setup, then the (i) at the top right), e.g. 0.11.0.
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: The app is running on
+      options:
+        - Android
+        - Linux
+        - Windows
+        - Not applicable
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Phone or computer (make, model, Android or OS version)
+  - type: input
+    id: firmware
+    attributes:
+      label: Display unit firmware version, and model
+      description: Speaker or low-profile.  Leave blank if you're not using a unit.
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Voice mode, if it matters
+      options:
+        - Cloud (a Mumble server)
+        - Direct
+        - Both
+        - Not applicable
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Screenshots are welcome; a log is very helpful (mind what's in it, and trim names you'd rather not share).

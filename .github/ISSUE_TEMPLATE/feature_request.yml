@@ -1,0 +1,38 @@
+name: Feature or improvement
+description: Suggest something new, or something that would work better
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        DroneLab is a hobby project by one person, so a request is a suggestion, not a promise.  A well-explained one still helps: what you'd like to do, more than how to build it.  Early ideas may be better in [Discussions](https://github.com/rcat3/DroneLab/discussions).
+  - type: textarea
+    id: want
+    attributes:
+      label: What would you like to be able to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why, and what do you do now?
+  - type: dropdown
+    id: consent
+    attributes:
+      label: Does it involve one person acting on another's device, body or senses?
+      description: Toys, e-stim, the display, a speaker, HiveSight.  Those need the wearer's consent and a way to stop.
+      options:
+        - No
+        - Yes
+    validations:
+      required: true
+  - type: textarea
+    id: consent_how
+    attributes:
+      label: If yes, how would the wearer allow it, and stop it?
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd be willing to help build or test it

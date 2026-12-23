@@ -220,11 +220,11 @@ The [**Build Guide**](docs/build/README.md) walks you through the unit, step by 
 - **[Hardware designs](hardware/README.md):** the housings' OpenSCAD designs, and how they're organized.
 - **[Former Boards](docs/other-boards.md):** the other Waveshare displays the firmware used to run on, and the commits to build it from for them.
 
-Questions, build reports, or a unit of your own to show off? Post them in [Discussions](https://github.com/rcat3/DroneLab/discussions). Found a bug? Open an [issue](https://github.com/rcat3/DroneLab/issues).
+Questions, build reports, or a unit of your own to show off? Post them in [Discussions](https://github.com/rcat3/DroneLab/discussions). Found a bug? Open an [issue](https://github.com/rcat3/DroneLab/issues/new/choose).  Found a security or safety problem?  Please report it privately: see [Security](SECURITY.md).  What the app and unit do with your data is in [Privacy](docs/privacy.md).
 
 ## License
 
-DroneLab is the realization of some fun ideas I've been thinking about for some time.  I'd love to see the community enjoy it.  The firmware, app and tools are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).  You're free to build them, flash them to your own boards, change them and share them, as long as it isn't for a commercial purpose, and as long as you pass on the license and the copyright notice with anything based on them.  Selling them, or devices running them, needs permission.  Third-party code keeps its own license, and the housings in `hardware/` have their own Creative Commons licenses, some of them based on other people's designs (see [`hardware/`](hardware/README.md#licenses)).
+DroneLab is the realization of some fun ideas I've been thinking about for some time.  I'd love to see the community enjoy it.  The firmware, app and tools are licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE).  You're free to build them, flash them to your own boards, change them and share them, as long as it isn't for a commercial purpose, and as long as you pass on the license and the copyright notice with anything based on them.  Selling them, or devices running them, needs permission.  Third-party code keeps its own license (see [Third-party notices](THIRD_PARTY_NOTICES.md)), and the housings in `hardware/` have their own Creative Commons licenses, some of them based on other people's designs (see [`hardware/`](hardware/README.md#licenses)).
 
 Contributions are welcome as pull requests.  Code you contribute is licensed to Rubber Cat under the MIT License (see [Contributing](docs/development/contributing.md)).
 

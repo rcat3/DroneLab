@@ -1,0 +1,53 @@
+name: Does your toy work?
+description: Tell us whether a toy, or an e-stim box, works with DroneLab, or what happens when it doesn't
+title: "Toy: "
+labels: ["toys"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Lovense is tested, and Magic Motion with the Candy; We-Vibe and Kiiroo (and OhMiBod toys built on Kiiroo) are written from Buttplug's descriptions but haven't been tried yet, so reports on those are especially welcome, **working or not**.  The [toys page](https://github.com/rcat3/DroneLab/blob/master/docs/features/toys.md#does-yours-work) says what's useful to know.
+  - type: input
+    id: toy
+    attributes:
+      label: Make and model
+      description: As on the box or the toy, e.g. Lovense Lush 3, We-Vibe Jive, Kiiroo Pearl 2.
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: What happened?
+      options:
+        - It works fully
+        - It works partly (see below)
+        - It shows up but won't connect
+        - It doesn't show up at all
+        - Something unsafe or unexpected (please also read SECURITY.md)
+    validations:
+      required: true
+  - type: dropdown
+    id: runner
+    attributes:
+      label: Run from
+      options:
+        - The display unit
+        - The phone app (no unit)
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Which motors or functions worked and which didn't, whether levels and patterns felt right, how long it stayed connected, and the name the toy shows when scanning (this helps us match it).
+  - type: input
+    id: versions
+    attributes:
+      label: App version, and the unit's firmware if you used one
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone or computer
