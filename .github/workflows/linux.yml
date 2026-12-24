@@ -74,6 +74,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev \
               python3-pil libx11-dev libjpeg-dev
+      - name: The app's own dependency list installs, and checks out
+        run: |
+          app/linux/install-deps.sh --yes
+          app/linux/install-deps.sh --check
       - name: The virtual unit
         run: |
           cmake -S platforms/host -B build-host -DCMAKE_BUILD_TYPE=Release
@@ -88,7 +92,7 @@ jobs:
           flutter config --no-analytics --enable-linux-desktop
           flutter build linux --release
           test -x build/linux/${{ matrix.arch }}/release/bundle/dronelab-unit
-          cp linux/README.md build/linux/${{ matrix.arch }}/release/bundle/
+          cp linux/README.md linux/install-deps.sh build/linux/${{ matrix.arch }}/release/bundle/
           tar -C build/linux/${{ matrix.arch }}/release -czf ../DroneLab-linux-${{ matrix.arch }}.tar.gz \
               --transform 's,^bundle,DroneLab,' bundle
       - uses: actions/upload-artifact@v7
