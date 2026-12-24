@@ -64,6 +64,7 @@ const fromPhoneUuid = 'efe06e1d-a7ff-4823-bfbb-b3a82ea05849';
 const commVersion = 3;
 const commVersionCommands = 4;
 const commVersionRemote = 2;
+const commVersionEstimTrace = 32; // the status's bit 6 asks for what the E-stim box runs at (0x25), while the Toy Visualizer shows
 const commVersionDirectShare = 30; // E-stim and sharing messages heard over direct comms are passed up (Heard.estim, Heard.share)
 const commVersionTurns = 29;      // taking turns decided on the unit (0x21 to 0x23): the rules' section 0x05, the wearer's STOP locks it, who holds turns
 const commVersionButtonStop = 28; // the talk button as E-stim's STOP: it doesn't talk (0x18 flag 8), and says it's down (0x18 flag 2)

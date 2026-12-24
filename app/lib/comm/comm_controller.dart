@@ -3538,7 +3538,10 @@ class CommController extends ChangeNotifier {
       var traceBusy = false;
       e.onTrace = (la, pa, lb, pb) {
         final st = board.status;
-        if (traceBusy || board.state != BoardState.connected || !(st?.wantsEstimTrace ?? false)) return;
+        if (traceBusy || board.state != BoardState.connected || !(st?.wantsEstimTrace ?? false) ||
+            st!.version < commVersionEstimTrace) {
+          return;
+        }
         traceBusy = true;
         board.sendFast(unitEstimTraceMessage(traceSeq++, la, pa, lb, pb), tries: 1).whenComplete(() => traceBusy = false);
       };
