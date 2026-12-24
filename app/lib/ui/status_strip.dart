@@ -282,8 +282,8 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                               onPressed: () => comm.connectBoard(b.deviceId!, b.name ?? 'Virtual unit'),
                               child: const Text('Start')),
                         b.state == BoardState.off || b.state == BoardState.scanning
-                            ? FilledButton(onPressed: () => pickBoard(context, comm), child: const Text('Find'))
-                            : OutlinedButton(onPressed: () => disconnectUnit(context, comm), child: const Text('Disconnect')),
+                            ? FilledButton(onPressed: () => pickBoard(sheet, comm), child: const Text('Find'))
+                            : OutlinedButton(onPressed: () => disconnectUnit(sheet, comm), child: const Text('Disconnect')),
                       ],
                     ),
                     PanelRow(
@@ -415,9 +415,12 @@ String serverStatusText(CommController comm) {
 
 /// Look for boards with the Phone App on, and connect to the one picked.
 Future<void> pickBoard(BuildContext context, CommController comm) async {
+  // Take the navigator before scanning: the scan changes the strip, and the context the Find button
+  // came from can be gone by the time the sheet is opened
+  final navContext = Navigator.of(context).context;
   comm.board.scan();
   final picked = await showModalBottomSheet<FoundBoard>(
-    context: context,
+    context: navContext,
     builder: (context) => ListenableBuilder(
       listenable: comm.board,
       builder: (context, _) {

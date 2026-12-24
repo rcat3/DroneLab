@@ -26,6 +26,13 @@ abstract final class Kc {
   static TextStyle term(double size, {Color color = text, List<Shadow>? shadows}) =>
       TextStyle(fontFamily: 'Unscii', fontSize: size * 0.7, color: color, height: 1.15, shadows: shadows);
 
+  /// Emoji in colour. Left to itself, Linux finds a glyph for an emoji in the first font that has
+  /// one, often a line drawing (Noto Sans Symbols 2), where this asks for the colour font first. Only for
+  /// text that is emoji: set on the whole theme, the colour font stood in for the app's own, with
+  /// its digits, spaces and all.
+  static const emojiFonts = ['Noto Color Emoji', 'Apple Color Emoji', 'Segoe UI Emoji'];
+  static TextStyle emoji(double size) => TextStyle(fontSize: size, fontFamilyFallback: emojiFonts);
+
   static List<Shadow> glow(Color c) => [Shadow(color: c.withValues(alpha: 0.5), blurRadius: 10)];
 
   static ThemeData theme() {
