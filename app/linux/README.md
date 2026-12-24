@@ -15,6 +15,11 @@ switched on, and these, which a desktop usually has already:
 
     sudo apt install libgtk-3-0 libopus0 libsecret-1-0 libx11-6 bluez
 
+To talk from the computer's microphone (no unit), it also needs `parecord`,
+which PipeWire desktops don't always have:
+
+    sudo apt install pulseaudio-utils
+
 ## Without a unit
 
 The app comes with a virtual one: the unit's firmware, running on the

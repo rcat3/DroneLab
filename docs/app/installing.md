@@ -42,6 +42,7 @@ The same app, for a computer in place of a phone: a desktop or laptop on Ubuntu 
    DroneLab/dronelab
    ```
    It needs these, which a desktop usually has already: `sudo apt install libgtk-3-0 libopus0 libsecret-1-0 libx11-6 bluez`.
+   Talking from the computer's microphone, with no unit, also needs `pulseaudio-utils` (its `parecord`), which a desktop on PipeWire may not have: `sudo apt install pulseaudio-utils`.
    To run the [HiveSight Guide](../hivesight/guiding.md) it needs a little more, which the Guide lists if it's missing, with the command to install it: the system's `python3` with GStreamer and its Python bindings (`python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0`), `python3-aiohttp` and `python3-numpy`, and `ffmpeg` for video thumbnails, trimming and exports.
 3. Tap the status strip at the top, then *Find*.  Pick your unit, and type in the code it shows, as on a phone; or tap *Start a virtual unit*.  A unit only shows its code while pairing is open: on the unit, tap *Pair a phone* on its *Paired Phones* page first (see [Pair the unit](connecting.md#1-pair-the-unit)).  Pair from the app, not from the computer's own Bluetooth settings, which can't enter the code.
 
