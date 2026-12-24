@@ -160,8 +160,8 @@ class ChannelLists extends StatelessWidget {
             ? null
             : _Count(n,
                 onTap: () => showChannelPeople(
-                    context, comm, m.channels[id] ?? 'Channel', (p) => p.user != null && p.user!.channel == id,
-                    withYou: here, youAre: comm.server.username)),
+                    context, comm, m.channels[id] ?? 'Channel', (p) => p.user != null && p.user!.channel == id && !p.user!.deaf,
+                    withYou: here && !m.iAmDeaf, youAre: comm.server.username)),
       ));
       if (open) {
         for (final k in kids) {
@@ -201,9 +201,11 @@ class ChannelLists extends StatelessWidget {
     final heard = comm.heardGroups.values.where((h) => !savedIds.contains(h.id)).toList()
       ..sort((a, b) => b.rssi.compareTo(a.rssi));
     // The channel the board's on: us and those heard on it, to list
-    Widget? here() => _Count(comm.nearby.length + 1,
-        onTap: () => showChannelPeople(context, comm, d.keyed ? d.group : 'Open channel', (p) => p.board != null,
-            withYou: true, youAre: d.name));
+    // Us too, while it's what we talk to and hear
+    final inIt = comm.talkTo.kind == TalkTo.direct;
+    Widget? here() => _Count(comm.directListeners.length + (inIt ? 1 : 0),
+        onTap: () => showChannelPeople(context, comm, d.keyed ? d.group : 'Open channel', (p) => p.board != null && p.board!.listening,
+            withYou: inIt, youAre: d.name));
     Widget? nearby(String id) {
       if (d.keyed && d.id == id && joining == null) return here();
       final h = comm.heardGroups[id];

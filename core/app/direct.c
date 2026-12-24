@@ -59,6 +59,7 @@
 #define HELLO_ASKS          0x02        // it asks for pieces of an avatar
 #define HELLO_KEY           0x04        // the wearer's public key follows
 #define HELLO_CAPS          0x08        // what the wearer lets others control, after the name
+#define HELLO_NOT_LISTENING 0x10        // the wearer hears someone else than the group
 #define ASK_LEN             (4 + 1 + 16)    // whose, its version, and the pieces, a bit each
 #define MAX_OPUS            160
 
@@ -110,6 +111,7 @@ typedef struct
     char app[DIRECT_VERSION_MAX];
     uint8_t key[OTHERS_KEY_LEN];    // its wearer's, as its hello says, once it's been checked
     bool has_key;
+    bool not_listening;         // as its hello says
     uint8_t asked_key[OTHERS_KEY_LEN];  // being checked, or found wanting
     bool key_asked;
     int8_t rssi;
@@ -510,6 +512,10 @@ static void send_hello(void)
                   OTHERS_CAPS_MAX];
     plain[0] = TYPE_HELLO;
     plain[1] = talking && !talking_alone ? HELLO_TALKING : 0;
+    if (comm_talk_to_now() != COMM_TO_DIRECT)
+    {
+        plain[1] |= HELLO_NOT_LISTENING;     // it hears the server's channel, or one person
+    }
     size_t at = 2;
     if (avatar_ask(plain + 2))
     {
@@ -1092,6 +1098,7 @@ static void heard(const uint8_t *msg, size_t len, int8_t rssi, uint32_t now)
         if (plain[0] == TYPE_HELLO && plain_len >= 2)
         {
             size_t at = 2;
+            p->not_listening = (plain[1] & HELLO_NOT_LISTENING) != 0;
             if ((plain[1] & HELLO_ASKS) && plain_len >= 2 + ASK_LEN)
             {
                 heard_ask(plain + 2);
@@ -1734,6 +1741,7 @@ int direct_peers(direct_peer_t *out, int max)
         memcpy(p.app, copy[i].app, sizeof(p.app));
         memcpy(p.key, copy[i].key, sizeof(p.key));
         p.has_key = copy[i].has_key;
+        p.not_listening = copy[i].not_listening;
         memcpy(p.caps, copy[i].caps, sizeof(p.caps));
         p.caps_len = copy[i].caps_len;
         // Strongest first

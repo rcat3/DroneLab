@@ -77,6 +77,10 @@ class MumbleUser {
 
   bool get muted => _flags.values.any((on) => on);
 
+  /// Deafened, by the server or by themselves: nothing said on the channel
+  /// reaches them, so they aren't counted as on it.
+  bool get deaf => (_flags[7] ?? false) || (_flags[10] ?? false);
+
   /// Their avatar: a PNG or JPEG, or null for none (or not fetched yet).
   Uint8List? texture;
   Uint8List? textureHash;
@@ -300,9 +304,25 @@ class MumbleClient {
 
   int get myChannel => users[mySession]?.channel ?? 0;
 
-  /// Everyone else in our channel, by name.
+  /// Whether we're deafened, as the server has it.
+  bool get iAmDeaf => users[mySession]?.deaf ?? false;
+
+  /// Deafen ourselves or not: while we're talking elsewhere, nobody here
+  /// is heard by us, and the server tells the rest we can't hear them.
+  void setSelfDeaf(bool on) {
+    final me = mySession;
+    if (state != MumbleState.connected || me == null) return;
+    _send(_userState, (ProtoWriter()
+          ..int_(1, me)
+          ..bool_(9, on)
+          ..bool_(10, on))
+        .toBytes());
+  }
+
+  /// Everyone else who hears our channel, by name.
   List<MumbleUser> get channelUsers {
-    final list = users.values.where((u) => u.session != mySession && u.channel == myChannel).toList();
+    final list =
+        users.values.where((u) => u.session != mySession && u.channel == myChannel && !u.deaf).toList();
     list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return list;
   }
@@ -475,6 +495,7 @@ class MumbleClient {
   Map<int, int> get channelCounts {
     final out = <int, int>{};
     for (final u in users.values) {
+      if (u.deaf) continue;
       out[u.channel] = (out[u.channel] ?? 0) + 1;
     }
     return out;

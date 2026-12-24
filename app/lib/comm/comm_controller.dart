@@ -207,6 +207,7 @@ class NearbyBoard {
   String app;         // its phone's app's version, '' for none or not known
   Uint8List? key;     // its wearer's public key, checked by our board
   Capabilities? caps; // what its wearer lets others control, null if it hasn't said
+  bool listening = true;  // it hears the group, so it's counted on it
   NearbyBoard(this.id, this.name, this.rssi, this.talking, this.seenMs, [this.firmware = '', this.app = '', this.key]);
 }
 
@@ -744,6 +745,10 @@ class CommController extends ChangeNotifier {
 
   /// Boards heard over direct comms, by their id.
   final Map<int, NearbyBoard> nearby = {};
+
+  /// Those nearby who'd hear the direct channel: not the ones whose wearers
+  /// talk to the server or one person just now.
+  Iterable<NearbyBoard> get directListeners => nearby.values.where((b) => b.listening);
   static const _nearbyFor = 7000;
   static const _heardGroupFor = 60000;
 
@@ -935,10 +940,11 @@ class CommController extends ChangeNotifier {
       playUnitSound(UnitSoundEvent.nearby);
     }
     if (b == null) {
-      nearby[p.id] = NearbyBoard(p.id, p.name, p.rssi, p.talking, now, p.firmware, p.app, p.key);
+      nearby[p.id] = NearbyBoard(p.id, p.name, p.rssi, p.talking, now, p.firmware, p.app, p.key)..listening = p.listening;
     } else {
       b
         ..name = p.name
+        ..listening = p.listening
         ..key = p.key
         ..firmware = p.firmware.isNotEmpty ? p.firmware : b.firmware
         ..app = p.app
@@ -1119,11 +1125,29 @@ class CommController extends ChangeNotifier {
         TalkTo.person => calls.containsKey(t.personId),
       };
 
+  DateTime _deafSentAt = DateTime(0);
+
+  /// On the server we hear it only while talking to it (or to one person
+  /// over it), so we're deafened otherwise: the rest then don't count us
+  /// as there, and wonder less why nobody answers.
+  void _syncDeaf() {
+    final m = mumble;
+    if (m == null || m.state != MumbleState.connected || m.mySession == null || m.users[m.mySession] == null) return;
+    final t = talkTo;
+    final hears = t.kind == TalkTo.server || (t.kind == TalkTo.person && talkRoute != TalkRoute.direct);
+    if (m.iAmDeaf == !hears) return;
+    final now = DateTime.now();
+    if (now.difference(_deafSentAt).inSeconds < 2) return;   // till the server's answered
+    _deafSentAt = now;
+    m.setSelfDeaf(!hears);
+  }
+
   /// What's picked went (the server disconnected, direct went off): talk
   /// to the first that's there, the server's channel, then direct, or to
   /// nothing if neither is; and back to what was picked once it's there
   /// again. Every tenth of a second, with the rest.
   void _fixTalkTo() {
+    _syncDeaf();
     final picked = _picked ?? _talkTo;
     TalkTarget? next;
     if (_talkable(picked)) {
@@ -1151,7 +1175,7 @@ class CommController extends ChangeNotifier {
       case TalkTo.server:
         return _serverUp && m!.channelUsers.isNotEmpty ? TalkRoute.server : null;
       case TalkTo.direct:
-        return _directOn && nearby.isNotEmpty ? TalkRoute.direct : null;
+        return _directOn && directListeners.isNotEmpty ? TalkRoute.direct : null;
       case TalkTo.person:
         final id = talkTo.personId!;
         if (!(calls[id]?.connected ?? false)) return null;     // not till they've answered
