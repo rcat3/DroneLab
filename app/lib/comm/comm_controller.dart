@@ -1173,7 +1173,7 @@ class CommController extends ChangeNotifier {
     final m = mumble;
     switch (talkTo.kind) {
       case TalkTo.server:
-        return _serverUp && m!.channelUsers.isNotEmpty ? TalkRoute.server : null;
+        return _serverUp && m!.channelListeners.isNotEmpty ? TalkRoute.server : null;
       case TalkTo.direct:
         return _directOn && directListeners.isNotEmpty ? TalkRoute.direct : null;
       case TalkTo.person:

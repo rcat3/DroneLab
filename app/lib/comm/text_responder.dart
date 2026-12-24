@@ -233,7 +233,7 @@ class TextResponder {
       case '/channels':
         final m = comm.mumble;
         if (m == null || m.state != MumbleState.connected) return 'Not on the server';
-        final counts = m.channelCounts;
+        final counts = m.channelCounts();
         final ids = m.channels.keys.toList()..sort((a, b) => m.channelPath(a).compareTo(m.channelPath(b)));
         return [
           for (final id in ids) '${id == m.myChannel ? '* ' : ''}${m.channelPath(id)} (${counts[id] ?? 0})'

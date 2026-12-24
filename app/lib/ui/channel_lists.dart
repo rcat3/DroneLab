@@ -63,7 +63,12 @@ class ChannelLists extends StatelessWidget {
   /// A channel's been picked from a list: which kind, and the server's
   /// channel's id. The Text tab opens its conversation.
   final void Function(TalkTo kind, int? serverChannel)? onPicked;
-  const ChannelLists({super.key, required this.comm, this.serverCurrent, this.directCurrent, this.onPicked});
+
+  /// On the Voice tab, a count is of those who'd hear us talk, us with them
+  /// while we're talking to the channel. Texts reach everyone on it.
+  final bool voice;
+  const ChannelLists(
+      {super.key, required this.comm, this.serverCurrent, this.directCurrent, this.onPicked, this.voice = false});
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +78,7 @@ class ChannelLists extends StatelessWidget {
     return ValueListenableBuilder<Set<String>>(
       valueListenable: collapsedChannels,
       builder: (context, collapsed, _) {
-        final directItems = direct == null ? null : _directItems(context, comm, direct, collapsed, onPicked);
+        final directItems = direct == null ? null : _directItems(context, comm, direct, collapsed, onPicked, voice);
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (serverUp) ...[
             _SubLabel(
@@ -87,7 +92,7 @@ class ChannelLists extends StatelessWidget {
               if (!collapsed.contains('server'))
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(children: _serverTree(context, comm, m, collapsed, onPicked)),
+                  child: Column(children: _serverTree(context, comm, m, collapsed, onPicked, voice)),
                 ),
             ]),
           ],
@@ -124,7 +129,7 @@ class ChannelLists extends StatelessWidget {
 
   /// The server's channels as they nest, from its root.
   static List<Widget> _serverTree(BuildContext context, CommController comm, MumbleClient m, Set<String> collapsed,
-      void Function(TalkTo, int?)? onPicked) {
+      void Function(TalkTo, int?)? onPicked, bool voice) {
     final children = <int, List<int>>{};
     for (final id in m.channels.keys) {
       if (id == 0) continue;
@@ -133,7 +138,7 @@ class ChannelLists extends StatelessWidget {
     for (final list in children.values) {
       list.sort((a, b) => (m.channels[a] ?? '').toLowerCase().compareTo((m.channels[b] ?? '').toLowerCase()));
     }
-    final counts = m.channelCounts;
+    final counts = m.channelCounts(listening: voice);
     final rows = <Widget>[];
     void add(int id, int depth) {
       if (depth > 8) return;
@@ -160,8 +165,8 @@ class ChannelLists extends StatelessWidget {
             ? null
             : _Count(n,
                 onTap: () => showChannelPeople(
-                    context, comm, m.channels[id] ?? 'Channel', (p) => p.user != null && p.user!.channel == id && !p.user!.deaf,
-                    withYou: here && !m.iAmDeaf, youAre: comm.server.username)),
+                    context, comm, m.channels[id] ?? 'Channel', (p) => p.user != null && p.user!.channel == id && !(voice && p.user!.deaf),
+                    withYou: here && !(voice && m.iAmDeaf), youAre: comm.server.username)),
       ));
       if (open) {
         for (final k in kids) {
@@ -185,7 +190,7 @@ class ChannelLists extends StatelessWidget {
   /// those heard nearby.
   static ({List<Widget> rows, int count}) _directItems(
       BuildContext context, CommController comm, DirectSettings d, Set<String> collapsed,
-      void Function(TalkTo, int?)? onPicked) {
+      void Function(TalkTo, int?)? onPicked, bool voice) {
     // The one being switched to shows picked at once, with a spinner till
     // the board's on it
     final joining = comm.joiningDirect;
@@ -202,9 +207,11 @@ class ChannelLists extends StatelessWidget {
       ..sort((a, b) => b.rssi.compareTo(a.rssi));
     // The channel the board's on: us and those heard on it, to list
     // Us too, while it's what we talk to and hear
-    final inIt = comm.talkTo.kind == TalkTo.direct;
-    Widget? here() => _Count(comm.directListeners.length + (inIt ? 1 : 0),
-        onTap: () => showChannelPeople(context, comm, d.keyed ? d.group : 'Open channel', (p) => p.board != null && p.board!.listening,
+    final inIt = !voice || comm.talkTo.kind == TalkTo.direct;
+    final boards = voice ? comm.directListeners.length : comm.nearby.length;
+    Widget? here() => _Count(boards + (inIt ? 1 : 0),
+        onTap: () => showChannelPeople(
+            context, comm, d.keyed ? d.group : 'Open channel', (p) => p.board != null && !(voice && !p.board!.listening),
             withYou: inIt, youAre: d.name));
     Widget? nearby(String id) {
       if (d.keyed && d.id == id && joining == null) return here();

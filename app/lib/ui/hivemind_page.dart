@@ -78,6 +78,7 @@ class HiveMindPage extends StatelessWidget {
                       if (!isFolded('section:channels'))
                         ChannelLists(
                           comm: comm,
+                          voice: true,
                           serverCurrent:
                               serverUp ? _ServerChannelRow(comm: comm, m: m!, selected: to.kind == TalkTo.server) : null,
                           directCurrent: directOn
@@ -270,7 +271,7 @@ class _ServerChannelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = m.channelPath(m.myChannel);
-    final n = m.channelUsers.length;
+    final n = m.channelListeners.length;
     final talking = _talkersIn(comm, [for (final u in m.channelUsers) u.session]);
     // Those who'd hear us, and us with them while we do, as the lists count
     final total = n + (m.iAmDeaf ? 0 : 1);

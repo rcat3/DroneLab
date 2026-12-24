@@ -319,13 +319,15 @@ class MumbleClient {
         .toBytes());
   }
 
-  /// Everyone else who hears our channel, by name.
+  /// Everyone else in our channel, by name: those texts go to.
   List<MumbleUser> get channelUsers {
-    final list =
-        users.values.where((u) => u.session != mySession && u.channel == myChannel && !u.deaf).toList();
+    final list = users.values.where((u) => u.session != mySession && u.channel == myChannel).toList();
     list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     return list;
   }
+
+  /// Those of them who'd hear us talk: not the deafened.
+  List<MumbleUser> get channelListeners => [for (final u in channelUsers) if (!u.deaf) u];
 
   /// Connect and log in. Mumble servers make their own certificates, so any
   /// certificate is accepted, but [checkCertificate] is given its SHA-256
@@ -491,11 +493,12 @@ class MumbleClient {
         .toBytes());
   }
 
-  /// How many are in each channel.
-  Map<int, int> get channelCounts {
+  /// How many are in each channel, or with [listening] how many of them
+  /// would hear us talk: texts reach the deafened too.
+  Map<int, int> channelCounts({bool listening = false}) {
     final out = <int, int>{};
     for (final u in users.values) {
-      if (u.deaf) continue;
+      if (listening && u.deaf) continue;
       out[u.channel] = (out[u.channel] ?? 0) + 1;
     }
     return out;
