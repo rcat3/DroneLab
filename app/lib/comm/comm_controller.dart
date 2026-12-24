@@ -3532,6 +3532,16 @@ class CommController extends ChangeNotifier {
           p.setInt('estimFeelWidth', w);
         };
       e.addListener(_syncPhoneCaps);
+      // Without an answer awaited, and never queued: a frame that finds the last one still going is dropped (the unit
+      // counts them by its counter), so what the unit shows is never old. Queued, they'd pile up and lag by seconds.
+      var traceSeq = 0;
+      var traceBusy = false;
+      e.onTrace = (la, pa, lb, pb) {
+        final st = board.status;
+        if (traceBusy || board.state != BoardState.connected || !(st?.wantsEstimTrace ?? false)) return;
+        traceBusy = true;
+        board.sendFast(unitEstimTraceMessage(traceSeq++, la, pa, lb, pb), tries: 1).whenComplete(() => traceBusy = false);
+      };
       phoneEstim = e;
     } catch (err) {
       debugPrint('estim: no presets: $err');

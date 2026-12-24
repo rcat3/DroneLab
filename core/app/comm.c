@@ -109,6 +109,7 @@
 #define STATUS_BUTTON       0x04
 #define STATUS_RECORDING    0x08
 #define STATUS_OTHER_VOICE  0x10    // someone's talking in another direct comms group nearby
+#define STATUS_WANT_ESTIM   0x40    // the Toy Visualizer is showing, and the phone offers E-stim: send its trace (COMM_VERSION 32)
 #define STATUS_OTHER_FIRMWARE 0x20  // boards with another version of direct comms nearby
 #define MSG_UPDATE          0x0E    // both ways: the firmware from the app, and the ack
 #define UPDATE_START        0x01
@@ -455,7 +456,8 @@ static uint8_t status_flags(void)
     return (sending ? STATUS_SENDING : 0) | (voice_heard ? STATUS_HEARD : 0) | (recording ? STATUS_RECORDING : 0) |
            (talk_button_state() == TALK_BUTTON_CONNECTED ? STATUS_BUTTON : 0) |
            (direct_other_voice() ? STATUS_OTHER_VOICE : 0) |
-           (direct_other_firmware() ? STATUS_OTHER_FIRMWARE : 0);
+           (direct_other_firmware() ? STATUS_OTHER_FIRMWARE : 0) |
+           (others_estim_trace_wanted() ? STATUS_WANT_ESTIM : 0);
 }
 
 static bool send_retrying(const uint8_t *data, size_t len)
@@ -2291,6 +2293,10 @@ void comm_poll(uint32_t now_ms)
         else if (msg[0] == COMM_MSG_ESTIM && len >= 2)
         {
             others_from_phone_estim(msg + 1, len - 1);
+        }
+        else if (msg[0] == COMM_MSG_ESTIM_TRACE && len >= 6)
+        {
+            others_from_phone_estim_trace(msg + 1, len - 1);
         }
         else if (msg[0] == COMM_MSG_TURNS && len >= 3)
         {

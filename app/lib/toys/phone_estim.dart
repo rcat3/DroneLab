@@ -354,6 +354,7 @@ class PhoneEstim extends ChangeNotifier {
       final engine = EstimEngine(box, library, rampUpPerSec: rampUpPerSec)
         ..calibrationA = calA
         ..calibrationB = calB;
+      engine.onTrace = onTrace;
       _engine = engine;
       final l = await _radio.connect(id, (d) => engine.onData(d, _clock()), () => _dropped(id));
       pending.target = l;
@@ -399,6 +400,9 @@ class PhoneEstim extends ChangeNotifier {
     }
     if (!_disposed) notifyListeners();
   }
+
+  /// What the box runs at, every 100 ms (see [EstimEngine.onTrace]), for the unit's Toy Visualizer.
+  void Function(int levelA, int periodA, int levelB, int periodB)? onTrace;
 
   void _tick() {
     final e = _engine;

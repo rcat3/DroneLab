@@ -418,8 +418,11 @@
  *      caps; 0x5C, a state and its access in one, is passed up too
  *  31  0x1F's second byte 2: voice held and the toys take no one's commands
  *      (a HiveSight session): Vibe (a STOP too), Display and Sounds commands from
- *      others are refused, and nothing is offered in the direct hello */
-#define COMM_VERSION            31
+ *      others are refused, and nothing is offered in the direct hello
+ *  32  the status's bit 6: the Toy Visualizer is showing and the phone offers
+ *      E-stim, so the phone sends 0x25 every 100 ms (and only then): seq, then
+ *      for A and B the level (0..255) and the pulse period (10..240, 0 none) */
+#define COMM_VERSION            32
 
 /* Who's heard at once, at most, and the longest name kept, in bytes. */
 #define COMM_HEARING_MAX        4
@@ -519,6 +522,7 @@ void comm_send_to_phone(const uint8_t *msg, size_t len);
 #define COMM_MSG_SHARE          0x21
 #define COMM_MSG_STOP           0x22
 #define COMM_MSG_TURNS          0x23
+#define COMM_MSG_ESTIM_TRACE    0x25    // from the phone: what the E-stim box runs at, while the status asks for it (bit 6)
 #define COMM_MSG_ESTIM          0x24    // from the phone: it offers E-stim (1) or not (0), for the unit's hello over direct comms
 
 /* What someone sent this board, for the app (0x0F). */

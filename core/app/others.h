@@ -205,6 +205,22 @@ void others_from_phone_turns(const uint8_t *msg, size_t len);
 #define OTHERS_ESTIM_FOR_MS     90000
 void others_from_phone_estim(const uint8_t *msg, size_t len);
 
+/* The Toy Visualizer shows what the phone's E-stim box runs at. It asks for it (status bit 6, COMM_VERSION 32) only
+ * while it's on screen and the phone offers E-stim, and the phone then sends it every 100 ms (0x25: seq, then level
+ * and pulse period for A and B). [others_estim_trace] gives the newest, false if none came in the last 400 ms; the
+ * counts are for tuning: frames heard, and those missing between them by seq. From the UI loop. */
+typedef struct
+{
+    uint8_t level[2];       // A, B: 0..255, the share of the wearer's maximum times the pulse width
+    uint8_t period[2];      // the pulse period in ms (10..240), 0 for none
+} others_estim_trace_t;
+bool others_estim_offered(void);
+void others_estim_trace_want(bool on);
+bool others_estim_trace_wanted(void);
+void others_from_phone_estim_trace(const uint8_t *msg, size_t len);
+bool others_estim_trace(others_estim_trace_t *out);
+void others_estim_trace_counts(uint32_t *heard, uint32_t *missed, uint32_t *longest_gap_ms);
+
 /* A lease on the toys, from the wearer's app, for as long as it's kept up:
  * every Vibe toy stops if [seconds] go by without it being given again, as
  * they do if the phone or the link to it is lost. 0 ends it, with the toys
