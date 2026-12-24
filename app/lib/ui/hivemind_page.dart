@@ -78,6 +78,7 @@ class HiveMindPage extends StatelessWidget {
                       if (!isFolded('section:channels'))
                         ChannelLists(
                           comm: comm,
+                          voice: true,
                           serverCurrent:
                               serverUp ? _ServerChannelRow(comm: comm, m: m!, selected: to.kind == TalkTo.server) : null,
                           directCurrent: directOn
@@ -270,10 +271,11 @@ class _ServerChannelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = m.channelPath(m.myChannel);
-    final n = m.channelUsers.length;
+    final n = m.channelListeners.length;
     final talking = _talkersIn(comm, [for (final u in m.channelUsers) u.session]);
-    // Us with them, as the channel lists count
-    final status = talking ?? (n == 0 ? 'Server · nobody else here' : 'Server · ${n + 1} here');
+    // Those who'd hear us, and us with them while we do, as the lists count
+    final total = n + (m.iAmDeaf ? 0 : 1);
+    final status = talking ?? (total == 0 ? 'Server · nobody here' : total == 1 && !m.iAmDeaf ? 'Server · nobody else here' : 'Server · $total here');
     return _TalkRow(
       leading: const Icon(Icons.cloud_outlined, color: Kc.green),
       title: name,
@@ -296,7 +298,7 @@ class _DirectChannelRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = directChannelName(d);
-    final n = comm.nearby.length;
+    final n = comm.directListeners.length;
     final talking = _talkersIn(comm, [for (final b in comm.nearby.values) CommController.directSession(b.id)]);
     final status = comm.joiningDirect != null
         ? 'Switching channel...'

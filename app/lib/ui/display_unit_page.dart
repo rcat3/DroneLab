@@ -10,6 +10,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../comm/board_link.dart';
 import '../comm/board_protocol.dart';
 import '../comm/comm_controller.dart';
+import '../platform/linux_tools.dart';
 import 'people.dart';
 import 'remote_button_page.dart';
 import 'seal_test_page.dart';
@@ -192,7 +193,9 @@ class _DisplayUnitPageState extends State<DisplayUnitPage> {
         await _wifi.invokeMethod('join', {'ssid': ssid, 'password': password});
       }
     } catch (e) {
-      _toast(Platform.isLinux ? "Didn't join: NetworkManager's nmcli isn't there" : "Didn't join: $e");
+      _toast(Platform.isLinux
+          ? "Didn't join: ${await LinuxTool.nmcli.missingNote() ?? e}"
+          : "Didn't join: $e");
     }
     if (mounted) setState(() => _joining = false);
   }

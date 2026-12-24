@@ -333,6 +333,11 @@ class _ConversationPageState extends State<ConversationPage> {
         ),
       );
 
+  /// Send what's typed, and clear it when it went.
+  void _sendNow(Conversation c) {
+    if (widget.comm.sendText(c, _text.text)) _text.clear();
+  }
+
   /// Take or pick a photo, and send it, over the server.
   Future<void> _photo(Conversation c) async {
     final source = await showModalBottomSheet<ImageSource>(
@@ -569,7 +574,13 @@ class _ConversationPageState extends State<ConversationPage> {
                                 onPressed: () => _photo(c),
                               ),
                       Expanded(
-                        child: TextField(
+                        // Ctrl+Enter sends, on the desktop apps
+                        child: CallbackShortcuts(
+                          bindings: {
+                            const SingleActivator(LogicalKeyboardKey.enter, control: true): () => _sendNow(c),
+                            const SingleActivator(LogicalKeyboardKey.numpadEnter, control: true): () => _sendNow(c),
+                          },
+                          child: TextField(
                           controller: _text,
                           minLines: 1,
                           maxLines: 4,
@@ -591,15 +602,14 @@ class _ConversationPageState extends State<ConversationPage> {
                               hintText: 'Text ${c.kind == ConversationKind.everyone ? 'everyone' : c.title}',
                               isDense: true),
                         ),
+                        ),
                       ),
                       const SizedBox(width: 8),
                       IconButton.filled(
                         tooltip: 'Send',
                         icon: const Icon(Icons.send),
                         style: IconButton.styleFrom(backgroundColor: Kc.pink, foregroundColor: Kc.bg),
-                        onPressed: () {
-                          if (comm.sendText(c, _text.text)) _text.clear();
-                        },
+                        onPressed: () => _sendNow(c),
                       ),
                     ])
                   : Padding(

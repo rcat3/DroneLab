@@ -11,9 +11,16 @@ Unpack it anywhere and start `dronelab` in the `DroneLab` folder:
     DroneLab/dronelab
 
 `x64` is for an ordinary PC, `arm64` for a Raspberry Pi. It needs Bluetooth
-switched on, and these, which a desktop usually has already:
+switched on, and a few packages, which a desktop usually has already. The
+script next to the app installs any that are missing (apt, dnf or pacman),
+or with `--check` only says which:
 
-    sudo apt install libgtk-3-0 libopus0 libsecret-1-0 libx11-6 bluez
+    DroneLab/install-deps.sh
+
+It's what's needed for the window, Bluetooth, voice, talking from the
+computer's microphone (`parecord`), HiveSight's video (`ffmpeg`), joining a
+unit's hotspot (`nmcli`) and opening folders. The app also says so, with the
+command, when it finds one of these missing.
 
 ## Without a unit
 

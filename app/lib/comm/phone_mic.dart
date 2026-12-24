@@ -26,6 +26,7 @@ import 'package:opus_codec_dart/opus_dart.dart';
 import 'package:opus_codec_dart/wrappers/opus_defines.dart' as od;
 import 'package:record/record.dart';
 
+import '../platform/linux_tools.dart';
 import 'audio_out.dart' show loadOpus;
 import 'voice_fx.dart';
 
@@ -207,7 +208,8 @@ class PhoneMic {
       return true;
     } catch (e) {
       debugPrint('phone mic: $e');
-      error = 'The microphone would not open';
+      // On Linux the recording goes through parecord: say if it's not there
+      error = await LinuxTool.parecord.missingNote() ?? 'The microphone would not open';
       _open = false;
       return false;
     }

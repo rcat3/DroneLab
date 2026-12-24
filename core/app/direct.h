@@ -28,7 +28,11 @@
  *            packets before it again, newest first, each its length (1) then
  *            it, so two lost in a row come back from the next
  *     hello: 02, flags (bit 0 talking, bit 1 asks for pieces of an avatar,
- *            bit 2 the wearer's key follows), if it asks: whose (the
+ *            bit 2 the wearer's key follows, bit 3 what it lets others
+ *            control follows, bit 4 it isn't listening to the group: its
+ *            wearer talks to the server or to one person, so isn't to be
+ *            counted as on the channel; boards from before it don't set it,
+ *            and count as listening), if it asks: whose (the
  *            sender's id, 4), its version (1), and which pieces (16 bytes,
  *            a bit each, from bit 0 of the first); then the wearer's public
  *            key (32, others_owner) and their signature that this board's
@@ -228,6 +232,7 @@ typedef struct
     uint8_t caps_len;       // 0 if its hello doesn't say
     int8_t rssi;            // dBm
     bool talking;
+    bool not_listening;     // its hello says it hears no one on the group, for now
 } direct_peer_t;
 int direct_peers(direct_peer_t *out, int max);
 

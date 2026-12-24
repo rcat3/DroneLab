@@ -216,7 +216,8 @@
  *                  second while held (from COMM_VERSION 15).
  *     0x08 direct peer: 08, a board's id (32), how strong it's heard (dBm,
  *                  signed), flags (bit 0 talking, bit 1 versions follow,
- *                  bit 2 its wearer's key follows), then, with bit 2, its
+ *                  bit 2 its wearer's key follows, bit 3 it isn't
+ *                  listening to the group, so isn't counted on it), then, with bit 2, its
  *                  wearer's public key (32, from its hello: see direct.h;
  *                  from COMM_VERSION 10), then, with bit 1, its firmware's version's length (1) and
  *                  the version, and its phone's app's (0 long for none), then

@@ -1885,7 +1885,7 @@ static void send_direct_peers(uint32_t now_ms)
         msg[0] = MSG_DIRECT_PEER;
         memcpy(msg + 1, &peers[i].id, 4);
         msg[5] = (uint8_t)peers[i].rssi;
-        msg[6] = (peers[i].talking ? 1 : 0) | 2 | (peers[i].has_key ? 4 : 0);
+        msg[6] = (peers[i].talking ? 1 : 0) | 2 | (peers[i].has_key ? 4 : 0) | (peers[i].not_listening ? 8 : 0);
         size_t at = 7;
         if (peers[i].has_key)
         {

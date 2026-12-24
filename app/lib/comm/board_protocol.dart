@@ -214,7 +214,9 @@ class DirectPeer {
   final String firmware;    // its version, '' if it didn't say
   final String app;         // its phone's app's version, '' for none
   final Uint8List? key;     // its wearer's public key, as its hello says
-  DirectPeer(this.id, this.rssi, this.talking, this.name, [this.firmware = '', this.app = '', this.key]);
+  final bool listening;     // it hears the group: not while its wearer talks to the server or one person
+  DirectPeer(this.id, this.rssi, this.talking, this.name,
+      [this.firmware = '', this.app = '', this.key, this.listening = true]);
 }
 
 /// What a board heard over direct comms lets others control, as its hello
@@ -350,7 +352,7 @@ Object? parseBoardMessage(Uint8List data) {
       at += 1 + data[at];
     }
     return DirectPeer(le32(1), data[5].toSigned(8), data[6] & 1 != 0,
-        utf8.decode(data.sublist(at), allowMalformed: true), versions[0], versions[1], key);
+        utf8.decode(data.sublist(at), allowMalformed: true), versions[0], versions[1], key, data[6] & 8 == 0);
   }
   if (data[0] == _msgDirectCaps && data.length >= 6) {
     final caps = Capabilities.decode(Uint8List.sublistView(data, 5));
