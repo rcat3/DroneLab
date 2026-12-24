@@ -38,6 +38,10 @@
 #define GLOW            0.14f       // how far the glow reaches under a trace
 #define FILL_STEPS      32
 
+// The tracks: the Vibe channels, then the E-stim box's A and B, which the phone sends while this is on screen
+#define TRACKS          (TOYS_CHANNELS + 2)
+#define LEVEL_FULL      255         // history and levels are kept as 0 to this
+
 #define GLASS_MIDDLE    0x2a0b3e
 #define GLASS_LOW       0x3c0c38    // warmer, low down
 #define GLASS_EDGE      0x050108
@@ -47,20 +51,22 @@
 #define SECONDS         0x1c0a28
 #define STAR            0x34264c
 
-static const uint32_t channel_colors[TOYS_CHANNELS] = {
+static const uint32_t channel_colors[TRACKS] = {
     0xff3d9a,   // V1 hot pink
     0xb35cff,   // V2 violet
     0x58d0ff,   // V3 cyan
     0xff8a6b,   // V4 coral
     0xe6a8ff,   // V5 lilac
     0x7f7bff,   // V6 periwinkle
+    0xffb300,   // E-stim A amber
+    0xc4ffe0,   // E-stim B pale mint (amber and mint, not red and green)
 };
 
 static lv_obj_t *canvas;
 static vis_canvas_t pixels;
 static uint16_t *background;        // as big as the canvas
-static lv_obj_t *legend[TOYS_CHANNELS];
-static char legend_shown[TOYS_CHANNELS][8];
+static lv_obj_t *legend[TRACKS];
+static char legend_shown[TRACKS][8];
 static lv_obj_t *nothing_label;
 static lv_obj_t *stop_button;
 static bool stop_shown_locked;
@@ -69,10 +75,10 @@ static bool stop_shown_locked;
 static int32_t left_x, right_x, top_y, base_y, glow_px;
 static int32_t band_y0, band_y1, band_x0, band_x1;     // what's redrawn each frame
 
-static uint16_t cores[TOYS_CHANNELS], halos[TOYS_CHANNELS], fills[TOYS_CHANNELS][FILL_STEPS];
+static uint16_t cores[TRACKS], halos[TRACKS], fills[TRACKS][FILL_STEPS];
 
 // What each channel ran at, a sample every SAMPLE_MS, oldest first from next
-static uint8_t history[HISTORY][TOYS_CHANNELS];
+static uint8_t history[HISTORY][TRACKS];
 static uint32_t history_next;
 static uint32_t samples;            // taken so far, to place the seconds by
 static uint32_t since_sample;       // ms since the newest
@@ -191,7 +197,7 @@ static void paint_background(void)
 
 static void make_colors(void)
 {
-    for (int ch = 0; ch < TOYS_CHANNELS; ch++)
+    for (int ch = 0; ch < TRACKS; ch++)
     {
         cores[ch] = vis_rgb(channel_colors[ch]);
         halos[ch] = vis_dim(cores[ch], 70);
@@ -219,7 +225,13 @@ static void take_samples(uint32_t now)
         since_sample -= SAMPLE_MS;
         for (uint8_t ch = 0; ch < TOYS_CHANNELS; ch++)
         {
-            history[history_next][ch] = toys_channel(ch)->out;
+            history[history_next][ch] = (uint8_t)(toys_channel(ch)->out * LEVEL_FULL / TOYS_LEVEL_TOP);
+        }
+        others_estim_trace_t trace;
+        bool flowing = others_estim_trace(&trace);
+        for (uint8_t e = 0; e < 2; e++)
+        {
+            history[history_next][TOYS_CHANNELS + e] = flowing ? trace.level[e] : 0;
         }
         history_next = (history_next + 1) % HISTORY;
         samples++;
@@ -236,7 +248,7 @@ static uint8_t sample(uint32_t i, uint8_t ch)
 
 static int32_t level_y(uint32_t out)
 {
-    return base_y - (int32_t)((base_y - top_y) * out / TOYS_LEVEL_TOP);
+    return base_y - (int32_t)((base_y - top_y) * out / LEVEL_FULL);
 }
 
 /* Where sample i of the history goes across, in 1/256 pixels: the newest a
@@ -285,18 +297,25 @@ static void draw_frame(uint8_t shown)
 
     int32_t width = c->size / 140 + 1;
     int32_t head = c->size / 70 + 2;
-    for (uint8_t ch = 0; ch < TOYS_CHANNELS; ch++)
+    for (uint8_t ch = 0; ch < TRACKS; ch++)
     {
         if (!(shown & (1u << ch)))
         {
             continue;
         }
-        const toy_channel_t *state = toys_channel(ch);
+        bool vibe = ch < TOYS_CHANNELS;
+        const toy_channel_t *state = vibe ? toys_channel(ch) : NULL;
+        others_estim_trace_t trace = { { 0, 0 }, { 0, 0 } };
+        if (!vibe)
+        {
+            others_estim_trace(&trace);
+        }
+        uint32_t now_level = vibe ? state->out * LEVEL_FULL / TOYS_LEVEL_TOP : trace.level[ch - TOYS_CHANNELS];
 
         // How high it can go, while something drives it
-        if (toys_driven(ch) && state->level > 0)
+        if (vibe && toys_driven(ch) && state->level > 0)
         {
-            int32_t y = level_y(state->level);
+            int32_t y = level_y(state->level * LEVEL_FULL / TOYS_LEVEL_TOP);
             uint16_t dots = vis_dim(cores[ch], 110);
             for (int32_t x = left_x; x <= right_x; x++)
             {
@@ -312,7 +331,7 @@ static void draw_frame(uint8_t shown)
         for (uint32_t i = 0; i <= HISTORY; i++)
         {
             int32_t x = i < HISTORY ? sample_x256(i) / 256 : right_x;
-            int32_t y = level_y(i < HISTORY ? sample(i, ch) : state->out);
+            int32_t y = level_y(i < HISTORY ? sample(i, ch) : now_level);
             if (i > 0 && x > px)
             {
                 glow_under(px, py, x, y, ch);
@@ -339,28 +358,54 @@ static void invalidate_band(void)
     lv_obj_invalidate_area(canvas, &area);
 }
 
-/* The channels to show: those a connected toy follows. */
+/* The tracks to show: the channels a connected toy follows, and E-stim's A and B while the phone's sending them. */
 static uint8_t shown_channels(void)
 {
-    return toys_connected_count() > 0 ? toys_channels_mapped() : 0;
+    uint8_t shown = toys_connected_count() > 0 ? toys_channels_mapped() : 0;
+    others_estim_trace_t trace;
+    if (others_estim_trace(&trace))
+    {
+        shown |= (uint8_t)(3u << TOYS_CHANNELS);
+    }
+    return shown;
 }
 
 static void show_legend(uint8_t shown)
 {
-    for (uint8_t ch = 0; ch < TOYS_CHANNELS; ch++)
+    others_estim_trace_t trace = { { 0, 0 }, { 0, 0 } };
+    others_estim_trace(&trace);
+    for (uint8_t ch = 0; ch < TRACKS; ch++)
     {
         bool on = (shown & (1u << ch)) != 0;
         lv_obj_set_hidden(legend[ch], !on);
         char text[8];
-        snprintf(text, sizeof(text), "V%u %u", ch + 1, toys_channel(ch)->out);
+        if (ch < TOYS_CHANNELS)
+        {
+            snprintf(text, sizeof(text), "V%u %u", ch + 1, toys_channel(ch)->out);
+        }
+        else
+        {
+            snprintf(text, sizeof(text), "E%c %u", 'A' + ch - TOYS_CHANNELS, trace.level[ch - TOYS_CHANNELS] * 100 / LEVEL_FULL);
+        }
         if (on && strcmp(text, legend_shown[ch]) != 0)
         {
             strcpy(legend_shown[ch], text);
             lv_label_set_text(legend[ch], text);
         }
     }
-    lv_obj_set_hidden(nothing_label, toys_connected_count() > 0);
-    lv_obj_set_hidden(stop_button, toys_connected_count() == 0);
+    // Connected: a toy, or the phone's E-stim box (offered, whether or not it's running: it can be STOPped and allowed)
+    bool estim = others_estim_offered();
+    bool something = toys_connected_count() > 0 || estim;
+    bool idle = shown == 0;
+    lv_obj_set_hidden(nothing_label, something && !idle);
+    lv_obj_set_hidden(stop_button, !something);
+    static int idle_text = -1;
+    int want_text = something ? 1 : 0;
+    if (idle_text != want_text)
+    {
+        idle_text = want_text;
+        lv_label_set_text(nothing_label, something ? "Nothing running" : "Nothing connected\n\nSwipe left twice\nto find a toy");
+    }
     bool locked = others_locked();
     if (locked != stop_shown_locked)
     {
@@ -373,7 +418,18 @@ static void show_legend(uint8_t shown)
 static void frame_timer_cb(lv_timer_t *t)
 {
     take_samples(lv_tick_get());
-    if (!lv_obj_is_visible(canvas))
+    bool visible = lv_obj_is_visible(canvas);
+    bool want = visible && others_estim_offered();
+    static bool was_wanted;
+    others_estim_trace_want(want);      // the phone sends the box's trace only while it's wanted
+    if (was_wanted && !want)
+    {
+        uint32_t heard, missed, longest;
+        others_estim_trace_counts(&heard, &missed, &longest);
+        printf("estim trace: %u heard, %u missed, longest gap %u ms\n", (unsigned)heard, (unsigned)missed, (unsigned)longest);
+    }
+    was_wanted = want;
+    if (!visible)
     {
         was_visible = false;
         return;
@@ -457,7 +513,7 @@ bool toys_vis_add(lv_obj_t *page)
     lv_obj_set_style_pad_column(row, ui_px(12), 0);
     lv_obj_set_style_pad_row(row, ui_px(2), 0);
     lv_obj_set_clickable(row, false);
-    for (uint8_t ch = 0; ch < TOYS_CHANNELS; ch++)
+    for (uint8_t ch = 0; ch < TRACKS; ch++)
     {
         legend[ch] = lv_label_create(row);
         lv_obj_set_style_text_color(legend[ch], lv_color_hex(channel_colors[ch]), 0);

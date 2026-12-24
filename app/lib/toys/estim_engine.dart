@@ -151,6 +151,33 @@ class EstimEngine {
 
   int _cap(double level, EstimCalibration c) => c.isSet ? c.strengthFor(level) : 0;
 
+  /// Told each 100 ms frame what each channel runs at: the level (0..255, the share of the wearer's maximum times the
+  /// pulse width) and the pulse period (wire value, 10..240; 0 for none), for A then B. All zeros while silent.
+  /// The unit's Toy Visualizer draws it, so it's what the wearer feels (after the ramp, fade and maximum).
+  void Function(int levelA, int periodA, int levelB, int periodB)? onTrace;
+
+  void _trace(int nowMs, EstimFrame? f) {
+    final cb = onTrace;
+    if (cb == null) return;
+    var la = 0, pa = 0, lb = 0, pb = 0;
+    if (f != null) {
+      final maxA = calibrationA.isSet ? calibrationA.max.clamp(1, 200) : 1;
+      final maxB = calibrationB.isSet ? calibrationB.max.clamp(1, 200) : 1;
+      for (var k = 0; k < 4; k++) {
+        final a = f.aInt[k] * _strengthA / maxA * 255 / 100, b = f.bInt[k] * _strengthB / maxB * 255 / 100;
+        if (a > la) {
+          la = a.round().clamp(0, 255);
+          pa = f.aFreq[k];
+        }
+        if (b > lb) {
+          lb = b.round().clamp(0, 255);
+          pb = f.bFreq[k];
+        }
+      }
+    }
+    cb(la, pa.clamp(0, 255), lb, pb.clamp(0, 255));
+  }
+
   /// Advance to [nowMs]: a frame goes to the box every 100 ms.
   void tick(int nowMs) {
     final dtMs = _lastTick < 0 ? 0 : nowMs - _lastTick;
@@ -161,6 +188,7 @@ class EstimEngine {
         _lastFrame = nowMs;
         _stopFrames--;
         box.silence(nowMs);
+        _trace(nowMs, null);
       }
       return;
     }
@@ -178,6 +206,7 @@ class EstimEngine {
       if (_lastFrame < 0 || nowMs - _lastFrame >= 100) {
         _lastFrame = nowMs;
         box.silence(nowMs);
+        _trace(nowMs, null);
       }
       return;
     }
@@ -202,8 +231,11 @@ class EstimEngine {
     final g = _gen;
     if (g == null) {
       box.silence(nowMs);
+      _trace(nowMs, null);
       return;
     }
-    box.play(nowMs, strengthA, strengthB, g.next());
+    final frame = g.next();
+    box.play(nowMs, strengthA, strengthB, frame);
+    _trace(nowMs, frame);
   }
 }

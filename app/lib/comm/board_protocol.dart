@@ -64,6 +64,7 @@ const fromPhoneUuid = 'efe06e1d-a7ff-4823-bfbb-b3a82ea05849';
 const commVersion = 3;
 const commVersionCommands = 4;
 const commVersionRemote = 2;
+const commVersionEstimTrace = 32; // the status's bit 6 asks for what the E-stim box runs at (0x25), while the Toy Visualizer shows
 const commVersionDirectShare = 30; // E-stim and sharing messages heard over direct comms are passed up (Heard.estim, Heard.share)
 const commVersionTurns = 29;      // taking turns decided on the unit (0x21 to 0x23): the rules' section 0x05, the wearer's STOP locks it, who holds turns
 const commVersionButtonStop = 28; // the talk button as E-stim's STOP: it doesn't talk (0x18 flag 8), and says it's down (0x18 flag 2)
@@ -129,6 +130,7 @@ const _msgDirectCaps = 0x17;  // from it: what a board's wearer lets others cont
 const _msgShare = 0x21;       // from the unit: what to tell a sender watching the toys (the phone signs and sends it)
 const _msgStop = 0x22;        // both ways: the wearer's STOP and allowing; from the unit, whether it's on
 const _msgEstim = 0x24;       // to it: the phone offers E-stim (1) or not (0), for its hello over direct comms
+const _msgEstimTrace = 0x25;  // to it: what the E-stim box runs at, every 100 ms, while its Toy Visualizer asks (status bit 6)
 const _msgTurns = 0x23;       // both ways: who holds turns on that side, with one rule for all
 const _msgButton = 0x20;      // both ways: the unit's remote button: pair, cancel or forget it; and its state
 const _msgMic = 0x18;         // to it: which mic talks, its or the phone's
@@ -166,9 +168,10 @@ class BoardStatus {
   final bool otherVoice;    // someone's talking in another direct comms group nearby
   final bool otherFirmware; // boards with another version of direct comms nearby, which can't be heard
   final int? directId;      // the board's own id over direct comms (commVersion 10)
+  final bool wantsEstimTrace; // its Toy Visualizer is showing, and asks for what the E-stim box runs at (commVersion 32)
   BoardStatus(this.version, this.mode, this.sending, this.hearsVoice, this.buttonConnected,
       [this.recording = false, this.battery, this.charging = false, this.otherVoice = false,
-      this.otherFirmware = false, this.directId]);
+      this.otherFirmware = false, this.directId, this.wantsEstimTrace = false]);
 }
 
 /// The board's voice while recording: as [BoardSound], kept apart from it.
@@ -329,7 +332,8 @@ Object? parseBoardMessage(Uint8List data) {
       final charge = data.length >= 5 && data[4] != 0xFF ? data[4] : null;
       return BoardStatus(data[1], mode, data[3] & 1 != 0, data[3] & 2 != 0, data[3] & 4 != 0, data[3] & 8 != 0,
           charge == null ? null : charge & 0x7F, charge != null && charge & 0x80 != 0, data[3] & 16 != 0,
-          data[3] & 32 != 0, data.length >= 9 ? data[5] | (data[6] << 8) | (data[7] << 16) | (data[8] << 24) : null);
+          data[3] & 32 != 0, data.length >= 9 ? data[5] | (data[6] << 8) | (data[7] << 16) | (data[8] << 24) : null,
+          data[3] & 64 != 0);
     case _msgRecord:
       return RecordedSound(BoardSound(data[1] | (data[2] << 8), data[3] & 1 != 0, data[3] & 2 != 0,
           Uint8List.sublistView(data, 4)));
@@ -503,6 +507,11 @@ Uint8List unitStopMessage({bool locks = true}) => Uint8List.fromList([_msgStop, 
 Uint8List unitAllowMessage() => Uint8List.fromList([_msgStop, 2]);
 /// Tell the unit whether this phone offers E-stim, which it says to boards nearby (commVersionDirectShare).
 Uint8List unitEstimMessage(bool offered) => Uint8List.fromList([_msgEstim, offered ? 1 : 0]);
+
+/// What the E-stim box runs at: a counter (to find lost ones), then for A and B the level (0..255) and the pulse
+/// period (10..240, 0 for none). Every 100 ms, while the unit asks (commVersion 32).
+Uint8List unitEstimTraceMessage(int seq, int levelA, int periodA, int levelB, int periodB) =>
+    Uint8List.fromList([_msgEstimTrace, seq & 0xFF, levelA, periodA, levelB, periodB]);
 
 Uint8List unitEndTurnMessage(List<int> key) => Uint8List.fromList([_msgStop, 3, ...key]);
 

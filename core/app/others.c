@@ -1228,6 +1228,72 @@ void others_from_phone_estim(const uint8_t *msg, size_t len)
     __atomic_store_n(&estim_until, len >= 1 && msg[0] != 0 ? rcat_hal_millis() + OTHERS_ESTIM_FOR_MS : 0, __ATOMIC_RELAXED);
 }
 
+bool others_estim_offered(void)
+{
+    uint32_t until = __atomic_load_n(&estim_until, __ATOMIC_RELAXED);
+    return until != 0 && (int32_t)(until - rcat_hal_millis()) > 0;
+}
+
+static bool trace_wanted;
+static uint32_t trace_word;             // the newest frame: level A, period A, level B, period B
+static uint32_t trace_at;               // when it came
+static uint32_t trace_heard, trace_missed, trace_longest;
+static int trace_seq = -1;
+
+void others_estim_trace_want(bool on)
+{
+    __atomic_store_n(&trace_wanted, on, __ATOMIC_RELAXED);
+}
+
+bool others_estim_trace_wanted(void)
+{
+    return __atomic_load_n(&trace_wanted, __ATOMIC_RELAXED);
+}
+
+void others_from_phone_estim_trace(const uint8_t *msg, size_t len)
+{
+    if (len < 5)
+    {
+        return;
+    }
+    uint32_t now = rcat_hal_millis();
+    if (trace_seq >= 0 && now - trace_at < 1000)
+    {
+        trace_missed += (uint8_t)(msg[0] - trace_seq - 1);
+        if (now - trace_at > trace_longest)
+        {
+            trace_longest = now - trace_at;
+        }
+    }
+    trace_seq = msg[0];
+    trace_heard++;
+    __atomic_store_n(&trace_word, (uint32_t)msg[1] | (uint32_t)msg[2] << 8 | (uint32_t)msg[3] << 16 | (uint32_t)msg[4] << 24,
+                     __ATOMIC_RELAXED);
+    __atomic_store_n(&trace_at, now, __ATOMIC_RELAXED);
+}
+
+bool others_estim_trace(others_estim_trace_t *out)
+{
+    uint32_t at = __atomic_load_n(&trace_at, __ATOMIC_RELAXED);
+    uint32_t w = __atomic_load_n(&trace_word, __ATOMIC_RELAXED);
+    if (at == 0 || rcat_hal_millis() - at > 400)
+    {
+        return false;
+    }
+    out->level[0] = (uint8_t)w;
+    out->period[0] = (uint8_t)(w >> 8);
+    out->level[1] = (uint8_t)(w >> 16);
+    out->period[1] = (uint8_t)(w >> 24);
+    return true;
+}
+
+void others_estim_trace_counts(uint32_t *heard, uint32_t *missed, uint32_t *longest_gap_ms)
+{
+    *heard = trace_heard;
+    *missed = trace_missed;
+    *longest_gap_ms = trace_longest;
+}
+
 size_t others_capabilities(uint8_t out[OTHERS_CAPS_MAX])
 {
     static const uint8_t ids[OTHERS_KIND_COUNT] = { [OTHERS_VIBE] = OTHERS_CAP_VIBE,
