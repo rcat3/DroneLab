@@ -1234,7 +1234,7 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
 
   /// What changes by itself or isn't a setting to go back on.
   static bool _notHistory(String path) =>
-      path.startsWith('media.') || path.startsWith('preview.') || path == 'voice.mute';
+      path.startsWith('media.') || path.startsWith('preview.') || path == 'voice.mute' || path.startsWith('live.');
 
   void _record(Map<String, Object?> before, Map<String, Object> after) {
     final b = <String, Object?>{}, a = <String, Object>{};

@@ -116,6 +116,9 @@ DEFAULT_STATE = {
     # beat in it), kept to noise_bw Hz wide around the carrier
     "beats": {"on": False, "carrier_hz": 200.0, "beat_hz": 6.0, "glide_s": 4.0,
               "source": "tone", "noise_bw": 1500.0},
+    # Asked of the Vessels in a live session, never part of a recording: a count, bumped to bring a 360 picture's
+    # action round in front of the viewer
+    "live": {"reaim": 0},
     "fx": {
         "fade": 1.0, "fade_s": 1.5, "screen": 0.0, "delay_ms": 0, "swap": False, "mirror": False,
         "rotate180": False, "mono": False, "brightness": 0.0, "contrast": 1.0,

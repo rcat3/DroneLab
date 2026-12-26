@@ -50,6 +50,9 @@
    "source": "tone",
    "noise_bw": 1500.0
   },
+  "live": {
+   "reaim": 0
+  },
   "fx": {
    "fade": 1.0,
    "fade_s": 1.5,
