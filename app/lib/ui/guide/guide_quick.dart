@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../comm/hivesight_guide.dart';
 import '../../comm/hivesight_words.dart';
+import '../../comm/monitor_out.dart';
 import '../theme.dart';
 import 'guide_widgets.dart';
 import 'panels_session.dart';
@@ -58,6 +59,14 @@ class GuidePreview extends StatelessWidget {
             Text('${fps.round()} fps', style: Kc.term(13, color: Kc.muted)),
           ],
         ),
+        if (MonitorOut.supported)
+          Row(
+            children: [
+              const Text('Listen', style: TextStyle(fontSize: 14)),
+              Switch(value: g.flag('preview.audio'), onChanged: enabled ? (v) => g.set('preview.audio', v) : null),
+              const Expanded(child: Text('Hear what a Vessel hears. Use headphones.', style: gSmall)),
+            ],
+          ),
       ],
     );
   }

@@ -33,6 +33,7 @@ import 'hivesight_toys.dart';
 import 'hivesight_words.dart';
 import 'identity.dart';
 import 'media_tools.dart';
+import 'monitor_out.dart';
 import 'sender/camera.dart';
 import 'sender/camera_controls.dart';
 import 'sender/dart_sender.dart';
@@ -802,7 +803,10 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
     if (state == SenderState.running && !_stopping) _retry = Timer(const Duration(seconds: 1), _connect);
   }
 
+  final _monitor = MonitorOut();
+
   void _closeLink() {
+    _monitor.stop();
     _retry?.cancel();
     _ws?.close();
     _ws = null;
@@ -985,6 +989,13 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
         // What's cued, small; nothing after the byte: nothing cued
         nextPreview = data.length > 1 ? Uint8List.fromList(data.sublist(1)) : null;
         notifyListeners();
+      } else if (data.isNotEmpty && data[0] == 0x03) {
+        // The Vessel's sound, while "Listen" is on
+        if (flag('preview.audio')) {
+          _monitor.feed(Uint8List.fromList(data.sublist(1)));
+        } else {
+          _monitor.stop();
+        }
       }
       return;
     }

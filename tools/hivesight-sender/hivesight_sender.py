@@ -1724,7 +1724,7 @@ class Sender:
                     except Exception:
                         log.exception("error handling %s", m.data[:200])
                 elif m.type == WSMsgType.BINARY and info.get("role") == "vessel":
-                    self._relay_preview(m.data)
+                    self._relay_from_vessel(ws, m.data)
                 elif m.type == WSMsgType.BINARY and info.get("role") == "guide" and m.data[:1] == \
                         bytes([voice_input.MSG_UNIT_VOICE]):
                     self.unit_voice.add(m.data[1:])
@@ -1743,6 +1743,18 @@ class Sender:
             log.info("client %s (%s) disconnected", info["id"], info.get("role"))
             await self.broadcast(self.summary(), roles={"guide"})
         return ws
+
+    def _relay_from_vessel(self, ws, data: bytes):
+        """A Vessel's preview. Its pictures go on as they are; its sound (0x02) goes on as 0x03, because 0x02 to a
+        Guide is the cued picture, and from one Vessel at a time, so that two aren't played over each other."""
+        if data[:1] == b"\x02":
+            now = time.monotonic()
+            heard, at = getattr(self, "_heard", (None, 0.0))
+            if not self.state["preview"]["audio"] or (heard is not ws and now - at < 1.0):
+                return
+            self._heard = (ws, now)
+            data = b"\x03" + data[1:]
+        self._relay_preview(data)
 
     def _relay_preview(self, data: bytes):
         """Fan a preview message out to Guide pages; a slow one only drops its own frames."""
