@@ -123,5 +123,20 @@ class BeatsTab extends StatelessWidget {
     GSlide(g, 'beats.carrier_hz', 'Carrier', 60, 600, 1, unit: 'Hz', enabled: enabled),
     GSlide(g, 'beats.beat_hz', 'Beat', 0.5, 40, 0.1, unit: 'Hz', enabled: enabled),
     GSlide(g, 'beats.glide_s', 'Glide', 0, 30, 0.5, unit: 's', enabled: enabled),
+    gGroup('Background noise'),
+    const Text('Plays with or without the beats.', style: gSmall),
+    GSlide(g, 'mix.noise_vol', 'Level', 0, 1, 0.01, enabled: enabled),
+    GChoice(g, 'beats.bg_color', 'Sound', const [
+      ('engine', 'Engine hum'),
+      ('brown', 'Brown'),
+      ('pink', 'Pink'),
+      ('white', 'White'),
+    ], enabled: enabled),
+    GChoice(g, 'beats.bg_tone', 'Tone', const [
+      ('full', 'Full'),
+      ('soft', 'Soft'),
+      ('dull', 'Dull'),
+      ('deep', 'Deep'),
+    ], enabled: enabled),
   ]);
 }

@@ -44,7 +44,8 @@ class _Pink:
     [white] is False; with [white] it is white noise of the engine's beat-noise level."""
     CHUNK = 1 << 16
 
-    def __init__(self, seed: int, white: bool = False):
+    def __init__(self, seed: int, white: bool = False, shape=None):
+        self.shape = shape          # the amplitude at each frequency in Hz, giving the level too
         self.rng = np.random.default_rng(seed)
         self.white = white
         h = self.CHUNK // 2
@@ -57,6 +58,9 @@ class _Pink:
         if self.white:
             return self.rng.uniform(-1, 1, n) * 0.5
         spec = np.fft.rfft(self.rng.standard_normal(n))
+        if self.shape:
+            amp = self.shape(np.fft.rfftfreq(n, 1 / RATE))
+            return np.fft.irfft(spec * amp, n)
         f = np.arange(len(spec), dtype=float)
         f[0] = 1.0
         spec /= np.sqrt(f)
@@ -72,6 +76,57 @@ class _Pink:
             self.tail = new[h:]
             self.pending = np.concatenate([self.pending, blended])
         out, self.pending = self.pending[:n], self.pending[n:]
+        return out
+
+
+class _Bed:
+    """The background noise (mix.noise_vol), as the Vessel's NoiseBed makes it, but shaped in the spectrum: pink, white,
+    brown, or an engine's hum; the colours matched in level, and the tone taking the top off."""
+    CUT = {"soft": 2000.0, "dull": 600.0, "deep": 200.0}
+
+    def __init__(self):
+        self.kind = None
+        self.n = 0
+
+    def _shaped(self, seed: int, amp, level: float, tone: str) -> _Pink:
+        def shape(f):
+            a = amp(f)
+            a[0] = 0
+            a = a * level / math.sqrt(np.mean(a[1:] ** 2))          # to [level] rms
+            if tone in self.CUT:
+                a = a / np.sqrt(1 + (f / self.CUT[tone]) ** 4)
+            return a
+        return _Pink(seed, shape=shape)
+
+    def _set(self, color: str, tone: str):
+        pink = lambda f: 1 / np.sqrt(np.maximum(f, 1.0))                                        # noqa: E731
+        hp = lambda f: (f / 20) ** 2 / np.sqrt(1 + (f / 20) ** 4)                               # noqa: E731
+        lp = lambda f, c: 1 / np.sqrt(1 + (f / c) ** 4)                                         # noqa: E731
+        amps = {"pink": pink, "white": lambda f: np.ones_like(f),
+                "brown": lambda f: hp(f) / np.maximum(f, 30.0)}
+        if color == "engine":
+            deep = lambda f: pink(f) * hp(f) * lp(f, 110) ** 2                                  # noqa: E731
+            air = lambda f: pink(f) * lp(f, 600)                                                # noqa: E731
+            self.common = self._shaped(13, deep, 1.0, tone)
+            self.parts = [(self._shaped(11 + c, deep, 1.0, tone), self._shaped(14 + c, air, 1.0, tone)) for c in (0, 1)]
+        else:
+            self.parts = [self._shaped(11 + c, amps.get(color, pink), 0.193, tone) for c in (0, 1)]
+
+    def next(self, n: int, color: str, tone: str):
+        if (color, tone) != self.kind:
+            self.kind = (color, tone)
+            self._set(color, tone)
+        t = np.arange(self.n, self.n + n) / RATE
+        self.n += n
+        if color != "engine":
+            return [p.next(n) for p in self.parts]
+        common = self.common.next(n)
+        tones = sum(a * np.sin(2 * np.pi * hz * t) for hz, a in ((55, .0356), (55.5, .0259), (82.5, .0113), (110, .0065)))
+        out = []
+        for c, (deep, air) in enumerate(self.parts):
+            swell = 1 + 0.07 * np.sin(2 * np.pi * 5 / 64 * t + c * 1.3)
+            out.append((0.146 * common + 0.073 * deep.next(n)) * swell
+                       + 0.0356 * air.next(n) * (1 + 0.12 * np.sin(2 * np.pi * 3 / 64 * t + c * 2.6)) + tones)
         return out
 
 
@@ -166,7 +221,7 @@ class Mixer:
         beat = float(states[0]["values"]["beats.beat_hz"])
         gains = {"beats": 0.0, "noise": 0.0}
         ph_l = ph_r = ph_pan = 0.0
-        pink = [_Pink(11), _Pink(12)]
+        bed = _Bed()
         nbeats = _NoiseBeats(21)
         dt = STEP
         gs = 1.0 - math.exp(-dt / 0.05)
@@ -229,8 +284,8 @@ class Mixer:
                 seg[:, 0] += (gains["beats"] * l).astype(np.float32)
                 seg[:, 1] += (gains["beats"] * r).astype(np.float32)
             if gains["noise"] > 1e-4:
-                seg[:, 0] += (gains["noise"] * pink[0].next(BLOCK)).astype(np.float32)
-                seg[:, 1] += (gains["noise"] * pink[1].next(BLOCK)).astype(np.float32)
+                for c, x in enumerate(bed.next(BLOCK, v.get("beats.bg_color", "pink"), v.get("beats.bg_tone", "full"))):
+                    seg[:, c] += (gains["noise"] * x).astype(np.float32)
             out[k * BLOCK:(k + 1) * BLOCK] = _soft_clip(seg)
             if progress and k % 200 == 0:
                 progress(k / steps)

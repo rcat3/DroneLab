@@ -90,6 +90,20 @@ const effectDefs = <EffectDef>[
     EffectParam('beats.noise_bw', 'Width of the noise', min: 100, max: 5000, def: 1500.0, unit: 'Hz'),
     EffectParam('mix.beats_vol', 'Volume', def: 0.25, fades: true),
     EffectParam('mix.noise_vol', 'Background noise', def: 0.0),
+    EffectParam(
+      'beats.bg_color',
+      'Noise is',
+      kind: ParamKind.choice,
+      def: 'pink',
+      choices: [('engine', 'Engine hum'), ('brown', 'Brown'), ('pink', 'Pink'), ('white', 'White')],
+    ),
+    EffectParam(
+      'beats.bg_tone',
+      'Noise tone',
+      kind: ParamKind.choice,
+      def: 'full',
+      choices: [('full', 'Full'), ('soft', 'Soft'), ('dull', 'Dull'), ('deep', 'Deep')],
+    ),
   ]),
   EffectDef('photic', 'Light pulse', 'The view pulses with colour', [
     EffectParam('photic.on', 'On', kind: ParamKind.flag, def: false, start: true, hidden: true),

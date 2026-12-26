@@ -191,8 +191,7 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
         var carrier = Params.f("beats.carrier_hz").toDouble()
         var beat = Params.f("beats.beat_hz").toDouble()
         var beatsGain = 0.0; var noiseGain = 0.0; var voiceGain = 0.0; var mediaGain = 0.0
-        val pink = Array(2) { DoubleArray(7) }
-        var rng = 0x2545F491L
+        val noiseBed = NoiseBed(rate)
         val noiseBeats = NoiseBeats(rate)
         val typeSynth = TypeSynth(rate)
         var typeGain = 0.0
@@ -236,6 +235,7 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
             val src = Params.s("beats.source")
             val noiseBeat = src == "pink" || src == "white"
             if (noiseBeat) noiseBeats.setBand(carrier, Params.f("beats.noise_bw").toDouble())
+            noiseBed.setup(Params.s("beats.bg_color"), Params.s("beats.bg_tone"))
             for (n in 0 until block) {
                 var l: Double
                 var r: Double
@@ -250,21 +250,9 @@ class AudioEngine(voicePort: Int, mediaPort: Int) {
                     r = beatsGain * 0.5 * sin(phR)
                 }
                 if (noiseGain > 1e-4) {
-                    for (ch in 0..1) {
-                        // xorshift white noise -> Paul Kellet pink filter
-                        rng = rng xor (rng shl 13); rng = rng xor (rng ushr 7); rng = rng xor (rng shl 17)
-                        val w = (rng and 0xffffff).toDouble() / 0x800000 - 1.0
-                        val b = pink[ch]
-                        b[0] = 0.99886 * b[0] + w * 0.0555179
-                        b[1] = 0.99332 * b[1] + w * 0.0750759
-                        b[2] = 0.96900 * b[2] + w * 0.1538520
-                        b[3] = 0.86650 * b[3] + w * 0.3104856
-                        b[4] = 0.55000 * b[4] + w * 0.5329522
-                        b[5] = -0.7616 * b[5] - w * 0.0168980
-                        val p = (b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362) * 0.11
-                        b[6] = w * 0.115926
-                        if (ch == 0) l += noiseGain * p else r += noiseGain * p
-                    }
+                    noiseBed.next(nb)
+                    l += noiseGain * nb[0]
+                    r += noiseGain * nb[1]
                 }
                 val tk = typeSynth.next() * typeGain
                 l += tk; r += tk
@@ -314,6 +302,84 @@ private class Biquad {
         val o = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
         x2 = x1; x1 = v; y2 = y1; y1 = o
         return o
+    }
+}
+
+/**
+ * The background noise (mix.noise_vol), beats or no beats: pink, white, brown, or an engine's hum (deep pink noise, a
+ * little air and a few faint low tones). The colours are matched in level; [setup]'s tone takes the top off.
+ * The same is in exportaudio.py and the app's hivesight_synth.dart.
+ */
+private class NoiseBed(private val rate: Int) {
+    private var color = ""
+    private var tone = ""
+    private var rng = 0x2545F491L
+    private val pinks = Array(3) { DoubleArray(7) }
+    private val brown = DoubleArray(2)
+    private val brownHp = Array(2) { Biquad().apply { set(true, 20.0, rate) } }
+    private val deepHp = Array(3) { Biquad().apply { set(true, 20.0, rate) } }
+    private val deepLp = Array(3) { Array(2) { Biquad().apply { set(false, 110.0, rate) } } }
+    private val airLp = Array(2) { Biquad().apply { set(false, 600.0, rate) } }
+    private val cut = Array(2) { Biquad() }
+    private var cutOn = false
+    private val phase = DoubleArray(6)      // four tones, two slow swells
+
+    fun setup(newColor: String, newTone: String) {
+        color = newColor
+        if (newTone == tone) return
+        tone = newTone
+        val f = when (newTone) { "soft" -> 2000.0; "dull" -> 600.0; "deep" -> 200.0; else -> 0.0 }
+        cutOn = f > 0
+        if (cutOn) for (c in cut) c.set(false, f, rate)
+    }
+
+    private fun white(): Double {
+        rng = rng xor (rng shl 13); rng = rng xor (rng ushr 7); rng = rng xor (rng shl 17)
+        return (rng and 0xffffff).toDouble() / 0x800000 - 1.0
+    }
+
+    /** Paul Kellet's pink filter, one of three. */
+    private fun pink(i: Int): Double {
+        val w = white()
+        val b = pinks[i]
+        b[0] = 0.99886 * b[0] + w * 0.0555179
+        b[1] = 0.99332 * b[1] + w * 0.0750759
+        b[2] = 0.96900 * b[2] + w * 0.1538520
+        b[3] = 0.86650 * b[3] + w * 0.3104856
+        b[4] = 0.55000 * b[4] + w * 0.5329522
+        b[5] = -0.7616 * b[5] - w * 0.0168980
+        val p = (b[0] + b[1] + b[2] + b[3] + b[4] + b[5] + b[6] + w * 0.5362) * 0.11
+        b[6] = w * 0.115926
+        return p
+    }
+
+    private fun deep(i: Int) = deepLp[i][1].process(deepLp[i][0].process(deepHp[i].process(pink(i))))
+
+    private fun turn(i: Int, hz: Double): Double {
+        phase[i] = (phase[i] + 2 * PI * hz / rate) % (2 * PI)
+        return sin(phase[i])
+    }
+
+    fun next(out: DoubleArray) {
+        when (color) {
+            "engine" -> {
+                val common = deep(2)
+                val tones = 0.0356 * turn(0, 55.0) + 0.0259 * turn(1, 55.5) + 0.0113 * turn(2, 82.5) + 0.0065 * turn(3, 110.0)
+                turn(4, 5.0 / 64); turn(5, 3.0 / 64)
+                for (ch in 0..1) {
+                    val swell = 1 + 0.07 * sin(phase[4] + ch * 1.3)
+                    val air = airLp[ch].process(pink(ch))
+                    out[ch] = (1.887 * common + 0.943 * deep(ch)) * swell + 0.2395 * air * (1 + 0.12 * sin(phase[5] + ch * 2.6)) + tones
+                }
+            }
+            "white" -> for (ch in 0..1) out[ch] = 0.333 * white()
+            "brown" -> for (ch in 0..1) {
+                brown[ch] = 0.996 * brown[ch] + 0.05 * white()
+                out[ch] = 0.752 * brownHp[ch].process(brown[ch])
+            }
+            else -> for (ch in 0..1) out[ch] = pink(ch)
+        }
+        if (cutOn) for (ch in 0..1) out[ch] = cut[ch].process(out[ch])
     }
 }
 

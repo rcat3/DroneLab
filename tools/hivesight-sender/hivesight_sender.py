@@ -115,7 +115,9 @@ DEFAULT_STATE = {
     # right ear's noise is the left's moved up by the beat, so there is a true binaural
     # beat in it), kept to noise_bw Hz wide around the carrier
     "beats": {"on": False, "carrier_hz": 200.0, "beat_hz": 6.0, "glide_s": 4.0,
-              "source": "tone", "noise_bw": 1500.0},
+              "source": "tone", "noise_bw": 1500.0,
+              # The background noise (mix.noise_vol), beats or no beats
+              "bg_color": "pink", "bg_tone": "full"},
     # Asked of the Vessels in a live session, never part of a recording: a count, bumped to bring a 360 picture's
     # action round in front of the viewer
     "live": {"reaim": 0},
