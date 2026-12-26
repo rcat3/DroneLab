@@ -61,7 +61,7 @@ void main() {
     for (final l in GuideUi.builtIn) {
       expect(l.columns.length, GuideUi.maxColumns);
     }
-    expect(const ColumnSpec(GuidePanel.sound, 'nope').shownTab, 'voice');
+    expect(const ColumnSpec(GuidePanel.sound, 'nope').shownTab, 'mix');
     final ui = GuideUi.instance;
     ui.use(GuideUi.builtIn[1]);
     expect(ui.layoutName, 'Run');

@@ -369,9 +369,7 @@ class SenderTab extends StatefulWidget {
 }
 
 class _SenderTabState extends State<SenderTab> {
-  // The voice and media folder, as being changed (the camera's in Source)
-  late bool _audio = widget.g.options.audio;
-  late String _mic = widget.g.options.mic;
+  // The folders and the 360 choices, as being changed (the camera's in Source, the voice's in Sound)
   late bool _threeSixty = widget.g.options.program360;
   late String _size360 = widget.g.options.size360;
   late final _media = TextEditingController(text: widget.g.options.mediaDir);
@@ -389,7 +387,7 @@ class _SenderTabState extends State<SenderTab> {
     final g = widget.g;
     final o = g.options;
     final changed =
-        _audio != o.audio || _threeSixty != o.program360 || (_threeSixty && _size360 != o.size360) || _mic != o.mic || _media.text.trim() != o.mediaDir || _music.text.trim() != o.musicDir;
+        _threeSixty != o.program360 || (_threeSixty && _size360 != o.size360) || _media.text.trim() != o.mediaDir || _music.text.trim() != o.musicDir;
     final row = gRow;
     return GCard(null, [
       if (g.missing.isNotEmpty || g.settingUp) ...[
@@ -399,55 +397,6 @@ class _SenderTabState extends State<SenderTab> {
         Text(g.problem!, style: const TextStyle(color: Kc.softRed)),
         const SizedBox(height: 8),
       ],
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        dense: true,
-        title: const Text('Send my voice', style: TextStyle(fontSize: 14)),
-        value: _audio,
-        onChanged: (on) => setState(() => _audio = on),
-      ),
-      if (_audio)
-        row(
-          'Microphone',
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButton<String>(
-                  isExpanded: true,
-                  value: _mic.isEmpty || _mic == HiveSightGuide.unitSource || g.mics.any((m) => m.name == _mic) ? _mic : null,
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('Default')),
-                    const DropdownMenuItem(value: HiveSightGuide.unitSource, child: Text("Display unit's microphone")),
-                    for (final m in g.mics)
-                      DropdownMenuItem(
-                        value: m.name,
-                        child: Text(m.label, overflow: TextOverflow.ellipsis),
-                      ),
-                  ],
-                  onChanged: (m) => setState(() => _mic = m ?? ''),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Look for microphones again (after plugging one in)',
-                icon: const Icon(Icons.refresh, size: 20),
-                onPressed: g.listDevices,
-              ),
-            ],
-          ),
-        ),
-      if (_audio && _mic == HiveSightGuide.unitSource)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            g.usesUnit && g.unitProblem != null
-                ? g.unitProblem!
-                : g.usesUnit && g.unitReceiving
-                ? 'Your voice is coming from the display unit, dry: the effects here make it.'
-                : "The display unit's microphone, dry: the effects here make the voice. It's used while a session "
-                      'is on.',
-            style: TextStyle(fontSize: 13, color: g.usesUnit && g.unitProblem != null ? Kc.softRed : Kc.muted),
-          ),
-        ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         dense: true,
@@ -504,7 +453,7 @@ class _SenderTabState extends State<SenderTab> {
             child: FilledButton(
               onPressed: changed
                   ? () => g.setOptions(
-                      o.copyWith(audio: _audio, program360: _threeSixty, size360: _size360, mic: _mic, mediaDir: _media.text.trim(), musicDir: _music.text.trim()),
+                      o.copyWith(program360: _threeSixty, size360: _size360, mediaDir: _media.text.trim(), musicDir: _music.text.trim()),
                     )
                   : null,
               child: const Text('Apply'),
