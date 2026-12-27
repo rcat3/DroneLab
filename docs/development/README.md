@@ -126,7 +126,7 @@ The app carries the release's firmware, to keep boards up to date with it, so it
 
 1. **Start from `master` with everything in it, pushed, and nothing changed** (`git status` shows nothing modified).
 2. **The app's version:** set `version: X.Y.Z+N` in `app/pubspec.yaml`, commit it as "App version X.Y.Z", and push.
-3. **Tag it:** `git tag -a vX.Y.Z -m "DroneLab X.Y.Z (test build)"`, then `git push origin vX.Y.Z`.  Push the tag before making the release, so it's made from this commit.
+3. **Tag it:** `git tag -a vX.Y.Z -m "DroneLab X.Y.Z"`, then `git push origin vX.Y.Z`.  Push the tag before making the release, so it's made from this commit.
 4. **The firmware for the app**, in a terminal where ESP-IDF's `export.sh` has been run:
    ```
    tools/release/build_firmware.sh
@@ -141,7 +141,7 @@ The app carries the release's firmware, to keep boards up to date with it, so it
 6. **Publish** it as a full release, not a pre-release or a draft, so `releases/latest` finds it.  Write what's new in `changes.md`, just the list, one `- **Name:** what it does` line each.  `tools/release/release_notes.sh` makes the notes from it: DroneLab's banner, a Downloads heading with a button for each download, linked to this release's files (the firmware's to the web installer) in three groups (Companion App, Display Unit Firmware and 3D Printed Parts), a Release notes heading, the list under `## New in X.Y.Z`, and `## Asset Files Explained`, which says what each file is and links to it.  That last section is [`tools/release/notes_assets.md`](../../tools/release/notes_assets.md), with `@TAG@` in its links for the release's tag: change its text there, and every release after has it.
    ```
    tools/release/release_notes.sh vX.Y.Z changes.md > release-notes.md
-   gh release create vX.Y.Z --title "DroneLab X.Y.Z (test build)" --notes-file release-notes.md DroneLab.apk DroneLab-armv7.apk
+   gh release create vX.Y.Z --title "DroneLab X.Y.Z" --notes-file release-notes.md DroneLab.apk DroneLab-armv7.apk
    ```
    The buttons link to the files the workflows attach, so they work once step 7's workflows have passed.  For a new platform, draw its button in [`tools/release/download_icons/make_icons.py`](../../tools/release/download_icons/make_icons.py), run it, add the button to `release_notes.sh`, and add the file to `notes_assets.md`.  The banner, headings and subheadings are drawn by `tools/doc_renders/gen_doc_logos.py`; the headings have no background, and a `_light` version each, which GitHub shows in its light theme through a `<picture>` tag.  This `gh` can't change a published release's notes; to fix them, use `gh api -X PATCH repos/rcat3/DroneLab/releases/ID -F body=@release-notes.md`, with the release's `ID` from `gh api repos/rcat3/DroneLab/releases/tags/vX.Y.Z -q .id`.
 7. **Check** the [Firmware](../../.github/workflows/firmware.yml) and [Models](../../.github/workflows/models.yml) workflows pass (about 10 minutes): the release ends up with five files, the two APKs, `DroneLab-firmware-1.75.bin` and the two model zips, and the web installer shows `vX.Y.Z`.

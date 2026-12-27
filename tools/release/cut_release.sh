@@ -79,7 +79,7 @@ done
 VERSION=${VERSION#v}
 [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version should be X.Y.Z, not $VERSION"
 TAG=v$VERSION
-TITLE="DroneLab $VERSION (test build)"
+TITLE="DroneLab $VERSION"
 [ -f "$CHANGES" ] || die "$CHANGES not found (tools/release/cut_release.sh draft > $CHANGES)"
 CHANGES=$(realpath "$CHANGES")
 cd "$REPO"
