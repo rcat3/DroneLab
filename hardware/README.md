@@ -21,6 +21,8 @@ hardware/
   masks/<mask>/         what every housing for one mask shares: the thread,
                         the turning collar, and the shape of the mask around
                         the port
+  wearables/<design>/   things worn that no board or mask is part of, such as
+                        the phone bracer
   common/               shape helpers, the render script and the travel case
                         generator the boards share
   deprecated/<design>/  designs that are no longer supported, kept for anyone
@@ -34,6 +36,10 @@ The board folders have the same names as the firmware's board folders in `platfo
 - `render.sh` - Renders a housing's parts to STL files in `stl/`.  The STL files are made from the `.scad` files, so they aren't kept in the repository: each release has them ready-made (see [Releases](../docs/development/README.md#releases)).
 - `README.md` - How it goes together, what to buy, what's been checked with a print, and which parts need a material other than PLA (such as TPU for gaskets).
 - A subfolder for anything else, such as a case (`travel_case/`).
+
+## Wearables
+
+[`wearables/phone_bracer/`](wearables/phone_bracer/) straps the phone to your forearm, with a compartment for the unit's talk button.  It's designed, not printed yet.
 
 ## Deprecated designs
 

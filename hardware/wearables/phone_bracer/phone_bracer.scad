@@ -7,10 +7,10 @@
 //  - bracer: a curved plate on the top of the forearm, fitted to the arm
 //    from two measurements around it, and held on by two 25 mm straps
 //    through the ears on its sides. Its ends flare out, so their edges lift
-//    off the suit. A dovetail rail (the land) runs along its top, turned a
-//    little towards the thumb (land_tilt) so the screen faces you.
+//    off the suit. A dovetail rail (the land) runs along its top; it can be
+//    turned towards the thumb (land_tilt) to angle the screen your way.
 //  - mount: slides along the land, so the phone can sit nearer the wrist or
-//    the elbow, and is held where it's put by one M3 x 8 screw into a row
+//    the elbow, and is held where it's put by one M3 x 12 screw into a row
 //    of holes. It's the socket half of a quarter-turn twist lock.
 //  - plug: the other half of the twist lock, screwed to the back of the
 //    cradle with three M3 x 8 countersunk screws. Hold the phone at 45
@@ -24,7 +24,8 @@
 //    into the fixed corners. To take it out, push it towards the jaw and
 //    lift the other end.
 //  - fit_test: two short slices of the bracer, one at each end, to check
-//    the fit on the arm before printing the whole thing.
+//    the fit on the arm before printing the whole thing. They leave out the
+//    talk button's compartment.
 //
 // Coordinates: x runs along the forearm from the wrist bone (x = 0) towards
 // the elbow, z is out of the back of the forearm, and y is across it,
@@ -38,11 +39,14 @@
 //  - mount: upside down, on its top face.
 //  - plug: on its lugs.
 //  - cradle: flat on its back.
+//  - ptt_lid: upside down, on its top face, so its flaps are the first layers.
+//  - ptt_marks: the talk button's raised hexagon, the STOP button's cross and
+//    the ridge between them, flat, to glue into the lid.
 //
 // Render a part with, for example:
 //   openscad -D 'part="bracer"' -o bracer.stl phone_bracer.scad
 
-part = "preview";           // "preview", "bracer", "mount", "plug", "cradle", "ptt_lid" or "fit_test"
+part = "preview";           // "preview", "bracer", "mount", "plug", "cradle", "ptt_lid", "ptt_marks" or "fit_test"
 show_phone = true;          // in the preview
 explode = 0;                // spreads the preview's parts apart by this much
 
@@ -90,13 +94,15 @@ ptt_body = 46.5;            // its length without the loop
 ptt_loop_w = 13.5;          // the loop's width
 ptt_buttons = [[16, 15],    // its buttons: how far along, and how wide. The big
                [33, 10.5]]; // (iOS) one, and the small (Android) one; either talks
-ptt_press = 0;              // which one the lid's flap is over
+ptt_talk = 0;               // which one to mark for talking (the hexagon); the
+                            // other gets the STOP cross. Set the jobs to match
+                            // in the app
 ptt_switch = [21, 12];      // its power switch, on its right side seen face up with
                             // the loop towards you: how far along, and how long
                             // a window to leave for it. The remote lies with the
                             // switch towards the arm's edge, so its loop's towards
                             // the elbow on the left arm and the wrist on the right.
-ptt_x = 47;                 // where its middle is, from the wrist bone
+ptt_x = 82;                 // where its middle is, from the wrist bone: clear of both straps' tabs
 ptt_angle = 72;             // how far round from the top, in degrees
 ptt_clr = 0.5;
 ptt_wall = 3.2;             // the compartment's long walls
@@ -104,9 +110,15 @@ ptt_floor = 1.5;
 ptt_chamfer = 9;            // the compartment's corners
 lid_t = 2.4;
 lid_dv = 1.2;               // how far the lid's edges reach under the walls
-ptt_nub = 0;                // a press pad under the lid's flap, down to the button. The
-                            // AB Shutter3's buttons are its highest point, so it needs
-                            // none (and one would need the lid printed upside down)
+ptt_nub = 0.3;              // how far the press pads under the lid's flaps reach
+                            // below it, towards the buttons (ptt_clr away)
+flap_t = 1.2;               // the flaps' thickness
+flap_w = [15, 12];          // their widths, over the big and the small button
+flap_root = [2, 49];        // where each is joined on, and where its free end
+flap_end = [23.75, 27.75];  // is, along the remote from its far end
+mark_h = 1.2;               // how far the marks stand above the lid
+ridge_h = 2;                // and the ridge between the buttons
+peg_d = 3;                  // the marks' pegs
 
 /* [Twist lock] */
 r_neck = 14;                // the plug's neck
@@ -285,8 +297,8 @@ module panel_lines()
 // The talk button's compartment, in its own frame: z out of the bracer's
 // side, x along the arm towards the elbow, and y towards the arm's edge.
 // The remote lies in it face up, under a lid that slides on from the elbow
-// end in dovetails along the long walls, and clicks into place. A flap in
-// the lid presses the remote's button.
+// end in dovetails along the long walls, and clicks into place. Two flaps in
+// the lid press the remote's buttons.
 function ptt_h(x) = let (s = ab(x), A = s[0] + fit_clear + shell_t, B = s[1] + fit_clear + shell_t)
     sqrt(pow(A * sin(ptt_angle), 2) + pow(B * cos(ptt_angle), 2));
 module on_side()
@@ -304,8 +316,6 @@ lid_x0 = -ptt_cav[0] / 2;                           // the lid's wrist end
 // its switch towards the arm's edge.
 ptt_dir = arm == "right" ? -1 : 1;
 function ptt_at(d) = ptt_dir * (d - ptt_size[0] / 2);
-ptt_bx = ptt_at(ptt_buttons[ptt_press][0]);         // the button under the flap
-ptt_bd = ptt_buttons[ptt_press][1];
 
 // The remote's outline: a stadium, and its loop
 module ptt_outline(grow)
@@ -366,44 +376,76 @@ module octagon2(size, ch)
 
 // The lid, with its underside at z = 0 and the wrist end at x = 0
 lid_len = ptt_out[0] / 2 - lid_x0;
-// The flap's joined on at the end nearer the lid's middle, clear of the grip
-flap_w = ptt_bd + 4;
-flap_s = ptt_bx < 0 ? 1 : -1;                               // which way it's joined on
-flap_x0 = ptt_bx - flap_s * (ptt_bd / 2 + 2) - lid_x0;      // its free end
-flap_x1 = ptt_bx + flap_s * (ptt_bd / 2 + 10) - lid_x0;     // where it's joined on
+function lid_at(d) = ptt_at(d) - lid_x0;    // along the lid, from along the remote
+slot = 0.8;                                 // round each flap
+ridge_at = lid_at((flap_end[0] + flap_end[1]) / 2);
+ridge_size = [1.2, 22];
+ridge_in = 0.8;                             // how deep the ridge sits
+
+// A flap's outline, grown by g at its sides and free end
+module flap_2d(i, g)
+{
+    a = lid_at(flap_root[i]);
+    b = lid_at(flap_end[i]) + sign(lid_at(flap_end[i]) - a) * g;
+    translate([min(a, b), -flap_w[i] / 2 - g]) square([abs(b - a), flap_w[i] + 2 * g]);
+}
+
 module ptt_lid()
 {
-    by = 0;
     difference()
     {
         union()
         {
-            rotate([90, 0, 90]) linear_extrude(lid_len) lid_section(0);
-            // The press pad under the flap, and a raised hexagon on it to find by feel
-            translate([ptt_bx - lid_x0, by, 0])
+            difference()
             {
-                if (ptt_nub > 0) translate([0, 0, -ptt_nub]) cylinder(d = 10, h = ptt_nub + eps);
-                translate([0, 0, lid_t - eps]) cylinder(d = 13, h = 1.2, $fn = 6);
+                rotate([90, 0, 90]) linear_extrude(lid_len) lid_section(0);
+                for (i = [0, 1])
+                {
+                    // Thinned from underneath, to flex
+                    translate([0, 0, -1]) linear_extrude(1 + lid_t - flap_t) flap_2d(i, slot);
+                    // Cut free on three sides
+                    translate([0, 0, -1]) linear_extrude(lid_t + 2)
+                        difference() { flap_2d(i, slot); flap_2d(i, 0); }
+                }
             }
-            // A grip to slide it off by
-            for (i = [0 : 2])
-                translate([lid_len - 2 - i * 2.2, -ptt_cav[1] / 2 + 3, lid_t - eps]) cube([1, ptt_cav[1] - 6, 0.8]);
+            // The press pads
+            for (i = [0, 1])
+                translate([lid_at(ptt_buttons[i][0]), 0, -ptt_nub])
+                    cylinder(d1 = 5, d2 = 6, h = ptt_nub + lid_t - flap_t + eps);
         }
-        // The flap: cut free on three sides
-        translate([flap_x0, by, -1]) mirror([flap_s < 0 ? 1 : 0, 0, 0])
-            linear_extrude(lid_t + 3) difference()
-            {
-                fl = abs(flap_x1 - flap_x0);
-                translate([-0.8, -flap_w / 2 - 0.8]) square([fl + 0.8, flap_w + 1.6]);
-                translate([0, -flap_w / 2]) square([fl + 1, flap_w]);
-            }
+        // Holes for the marks' pegs
+        for (i = [0, 1])
+            translate([lid_at(ptt_buttons[i][0]), 0, lid_t - 1.8]) cylinder(d = peg_d + 0.15, h = 3, $fn = 32);
+        // The ridge's channel
+        translate([ridge_at - ridge_size[0] / 2 - 0.1, -ridge_size[1] / 2 - 0.1, lid_t - ridge_in])
+            cube([ridge_size[0] + 0.2, ridge_size[1] + 0.2, 2]);
+        // Grooves to slide it off by
+        for (i = [0 : 1])
+            translate([lid_len - 1.6 - i * 1.6, -ptt_cav[1] / 2 + 3, lid_t - 0.6]) cube([0.8, ptt_cav[1] - 6, 1]);
     }
     // The click's bump
     translate([lid_len - 1.6, 0, 0]) rotate([90, 0, 0])
         cylinder(r = 0.5, h = ptt_cav[1] - 4, center = true, $fn = 16);
 }
 
-module bracer_body()
+// A mark, its face at z = 0 and its peg above: a hexagon to talk, a cross to stop
+module mark(talk)
+{
+    if (talk) cylinder(d = 11, h = mark_h, $fn = 6);
+    else for (a = [45, 135]) rotate([0, 0, a]) translate([-5.5, -1.3, 0]) cube([11, 2.6, mark_h]);
+    translate([0, 0, mark_h - eps]) cylinder(d = peg_d, h = 1.6, $fn = 32);
+}
+
+// The marks in place on the lid
+module lid_marks()
+{
+    for (i = [0, 1])
+        translate([lid_at(ptt_buttons[i][0]), 0, lid_t + mark_h]) rotate([180, 0, 0]) mark(i == ptt_talk);
+    translate([ridge_at - ridge_size[0] / 2, -ridge_size[1] / 2, lid_t - ridge_in])
+        cube([ridge_size[0], ridge_size[1], ridge_in + ridge_h]);
+}
+
+module bracer_body(box = ptt)
 {
     difference()
     {
@@ -417,9 +459,9 @@ module bracer_body()
             edge_beads();
             tabs();
             rotate([-land_tilt, 0, 0]) hull() { land_section(land_x[0]); land_section(land_x[1]); }
-            if (ptt) ptt_box();
+            if (box) ptt_box();
         }
-        if (ptt) ptt_cavity();
+        if (box) ptt_cavity();
         loft(fit_clear, 1);
         hull() { ell_slice(bracer_x[0] - 30, fit_clear + flare); ell_slice(bracer_x[0], fit_clear + flare); }
         hull() { ell_slice(bracer_x[1], fit_clear + flare); ell_slice(bracer_x[1] + 30, fit_clear + flare); }
@@ -437,7 +479,7 @@ module handed()
     if (arm == "right") mirror([0, 1, 0]) children(); else children();
 }
 
-module bracer() { handed() bracer_body(); }
+module bracer(box = ptt) { handed() bracer_body(box); }
 
 // ---------------------------------------------------------------- the twist lock
 
@@ -758,7 +800,11 @@ module ptt_model()
         // The power switch
         translate([ptt_at(ptt_switch[0]), ptt_size[1] / 2, ptt_floor + ptt_size[2] / 2])
             color("#2a6cff") cube([4, 3, 3], center = true);
-        translate([lid_x0, 0, ptt_lid_z + explode * 0.4]) color("#7a7a86") ptt_lid();
+        translate([lid_x0, 0, ptt_lid_z + explode * 0.4])
+        {
+            color("#7a7a86") ptt_lid();
+            color("#ff2d95") lid_marks();
+        }
     }
 }
 
@@ -787,11 +833,18 @@ else if (part == "bracer") stand_up(bracer_x[0]) bracer();
 else if (part == "mount") rotate([180, 0, 0]) translate([0, 0, -mount_h]) mount_part();
 else if (part == "plug") translate([0, 0, plug_h]) plug();
 else if (part == "cradle") cradle();
-else if (part == "ptt_lid") ptt_lid();
+else if (part == "ptt_lid") translate([0, 0, lid_t]) rotate([180, 0, 0]) ptt_lid();
+else if (part == "ptt_marks")
+{
+    mark(true);
+    translate([15, 0, 0]) mark(false);
+    // The ridge, lying on its side
+    translate([25, -ridge_size[1] / 2, 0]) cube([ridge_in + ridge_h, ridge_size[1], ridge_size[0]]);
+}
 else if (part == "fit_test")
 {
-    stand_up(bracer_x[0]) intersection() { bracer(); translate([bracer_x[0] - 1, -200, -200]) cube([22, 400, 400]); }
+    stand_up(bracer_x[0]) intersection() { bracer(false); translate([bracer_x[0] - 1, -200, -200]) cube([22, 400, 400]); }
     translate([0, 120, 0]) stand_up(bracer_x[1] - 20)
-        intersection() { bracer(); translate([bracer_x[1] - 21, -200, -200]) cube([22, 400, 400]); }
+        intersection() { bracer(false); translate([bracer_x[1] - 21, -200, -200]) cube([22, 400, 400]); }
 }
 else if (part != "none") assert(false, str("Unknown part \"", part, "\""));

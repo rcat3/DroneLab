@@ -11,7 +11,7 @@
 cd "$(dirname "$0")"
 
 SCAD=phone_bracer.scad
-ALL_PARTS=(bracer mount plug cradle ptt_lid fit_test)
-DEFAULT=(bracer mount plug cradle ptt_lid)
+ALL_PARTS=(bracer mount plug cradle ptt_lid ptt_marks fit_test)
+DEFAULT=(bracer mount plug cradle ptt_lid ptt_marks)
 
 source ../../common/render_parts.sh
