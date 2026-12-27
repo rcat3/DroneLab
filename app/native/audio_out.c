@@ -45,6 +45,106 @@ static volatile uint32_t burst_max;     // the most asked for in one burst, in f
 static uint64_t burst_frames;           // asked for in this burst
 static uint64_t last_ask_us;
 
+/* A second output, stereo, to hear what a HiveSight Vessel hears: its own
+ * ring and stream, so nothing above is touched. */
+static ma_device mon_device;
+static ma_pcm_rb mon_ring;
+static int mon_running, mon_rate;
+static int mon_primed;                  /* enough is waiting to ride out the network's unevenness */
+
+static void mon_play(ma_device *d, void *out, const void *in, ma_uint32 frames)
+{
+    (void)d;
+    (void)in;
+    int16_t *o = out;
+    ma_uint32 done = 0;
+    if (!mon_primed && ma_pcm_rb_available_read(&mon_ring) >= (ma_uint32)mon_rate / 10)
+    {
+        mon_primed = 1;
+    }
+    while (mon_primed && done < frames)
+    {
+        ma_uint32 n = frames - done;
+        void *p;
+        if (ma_pcm_rb_acquire_read(&mon_ring, &n, &p) != MA_SUCCESS || n == 0)
+        {
+            mon_primed = 0;
+            break;
+        }
+        memcpy(o + done * 2, p, n * 2 * sizeof(int16_t));
+        ma_pcm_rb_commit_read(&mon_ring, n);
+        done += n;
+    }
+    memset(o + done * 2, 0, (frames - done) * 2 * sizeof(int16_t));
+}
+
+EXPORT void dl_monitor_stop(void)
+{
+    if (!mon_running)
+    {
+        return;
+    }
+    mon_running = 0;
+    ma_device_uninit(&mon_device);
+    ma_pcm_rb_uninit(&mon_ring);
+}
+
+/* Start it at [rate]. 0 if it started. */
+EXPORT int dl_monitor_start(int rate)
+{
+    if (mon_running)
+    {
+        return 0;
+    }
+    if (ma_pcm_rb_init(ma_format_s16, 2, (ma_uint32)rate, NULL, NULL, &mon_ring) != MA_SUCCESS)
+    {
+        return -1;
+    }
+    ma_device_config config = ma_device_config_init(ma_device_type_playback);
+    config.playback.format = ma_format_s16;
+    config.playback.channels = 2;
+    config.sampleRate = (ma_uint32)rate;
+    config.dataCallback = mon_play;
+    config.pulse.pStreamNamePlayback = "HiveSight Vessel sound";
+    mon_rate = rate;
+    mon_primed = 0;
+    if (ma_device_init(NULL, &config, &mon_device) != MA_SUCCESS)
+    {
+        ma_pcm_rb_uninit(&mon_ring);
+        return -2;
+    }
+    if (ma_device_start(&mon_device) != MA_SUCCESS)
+    {
+        ma_device_uninit(&mon_device);
+        ma_pcm_rb_uninit(&mon_ring);
+        return -3;
+    }
+    mon_running = 1;
+    return 0;
+}
+
+/* Add [frames] of stereo. Dropped if 400 ms already wait, so it can't fall behind for good. */
+EXPORT void dl_monitor_write(const int16_t *pcm, int frames)
+{
+    if (!mon_running || ma_pcm_rb_available_read(&mon_ring) > (ma_uint32)mon_rate * 2 / 5)
+    {
+        return;
+    }
+    ma_uint32 done = 0;
+    while (done < (ma_uint32)frames)
+    {
+        ma_uint32 n = (ma_uint32)frames - done;
+        void *p;
+        if (ma_pcm_rb_acquire_write(&mon_ring, &n, &p) != MA_SUCCESS || n == 0)
+        {
+            break;
+        }
+        memcpy(p, pcm + done * 2, n * 2 * sizeof(int16_t));
+        ma_pcm_rb_commit_write(&mon_ring, n);
+        done += n;
+    }
+}
+
 static uint64_t now_us(void)
 {
 #ifdef _WIN32

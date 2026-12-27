@@ -37,7 +37,7 @@ List<String> resetPaths(ColumnSpec spec, HiveSightGuide g) {
       'mix.media_vol',
     ],
     (GuidePanel.sound, 'music') => ['music.vol', 'music.xfade_s', 'music.at_end'],
-    (GuidePanel.sound, 'mix') => under('mix.'),
+    (GuidePanel.sound, 'mix') => [...under('mix.'), 'music.vol'],
     (GuidePanel.sound, 'beats') => under('beats.'),
     (GuidePanel.sound, 'voice') => under('voice.', {'voice.mute'}),
     (GuidePanel.visuals, 'light') => under('photic.'),

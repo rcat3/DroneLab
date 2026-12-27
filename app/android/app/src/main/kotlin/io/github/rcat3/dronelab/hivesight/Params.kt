@@ -28,7 +28,7 @@ object Params {
         "mix.autopan_hz" to 0.0, "mix.beats_vol" to 0.25, "mix.noise_vol" to 0.0, "mix.media_vol" to 1.0, "mix.type_vol" to 0.5,
         "mix.jitter_ms" to 40,
         "beats.on" to false, "beats.carrier_hz" to 200.0, "beats.beat_hz" to 6.0,
-        "beats.glide_s" to 4.0, "beats.source" to "tone", "beats.noise_bw" to 1500.0,
+        "beats.glide_s" to 4.0, "beats.source" to "tone", "beats.noise_bw" to 1500.0, "beats.bg_color" to "pink", "beats.bg_tone" to "full",
         "fx.fade" to 1.0, "fx.fade_s" to 1.5, "fx.screen" to 0.0, "fx.delay_ms" to 0, "fx.swap" to false,
         "fx.mirror" to false, "fx.rotate180" to false, "fx.mono" to false,
         "fx.brightness" to 0.0, "fx.contrast" to 1.0, "fx.saturation" to 1.0,
@@ -45,7 +45,7 @@ object Params {
         // A recording's still picture (zoom, place, fit) and colour, which it can change as it plays
         "image.layout" to "auto", "image.fit" to "fit", "image.zoom" to 1.0, "image.x" to 0.0, "image.y" to 0.0,
         // A 360 picture's action (yaw right, pitch up, degrees) and whether the viewer keeps their place from the last 360 picture
-        "image.heading_yaw" to 0.0, "image.heading_pitch" to 0.0, "image.carry_yaw" to false, "image.carry_pitch" to true,
+        "image.heading_yaw" to 0.0, "image.heading_pitch" to 0.0, "image.carry_yaw" to false, "image.carry_pitch" to true, "live.reaim" to 0,
         "color.rgb" to 0x202020,
         "preview.video" to false, "preview.audio" to false, "preview.fps" to 10,
                 "stream.layout" to "sbs", "stream.width" to 2560, "stream.height" to 720,

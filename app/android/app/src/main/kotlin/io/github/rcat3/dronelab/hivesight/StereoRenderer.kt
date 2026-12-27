@@ -45,6 +45,10 @@ class StereoRenderer(
     // changing a speed never makes the pattern jump, and floats never lose precision.
     private var spin = 0.0
     private var lastRecenters = 0
+    // A live session's 360 view: the picture on air as last seen, when to aim the next one, and the Guide's last "bring it round"
+    private var liveSource: String? = null
+    private var reaimAtNs = 0L
+    private var lastReaim: Int? = null
     private var zoomPhase = 0.0
     private var photicPhase = 0.0
     private var photicRamp = 0f
@@ -285,6 +289,21 @@ class StereoRenderer(
         // current picture and the sensor started), and it starts straight ahead
         lastEq = eqA || eqB
         if (eqA || eqB) head?.want()
+        // Live, every picture comes in the one video stream, so a change of picture is only known from what the sender says
+        // is on air: the new one's action is put in front of the viewer (unless they keep their place) half way through the
+        // change over, where a fade is black. The Guide can also ask for it at any time (live.reaim).
+        if (!blank && head != null) {
+            val source = Params.s("stream.source")
+            if (liveSource != null && source != liveSource && !Params.b("image.carry_yaw")) {
+                val half = if (Params.s("switch.effect") == "cut") 0f else Params.f("switch.secs") / 2f
+                reaimAtNs = System.nanoTime() + (half * 1e9f).toLong()
+            }
+            liveSource = source
+            if (reaimAtNs != 0L && System.nanoTime() >= reaimAtNs) { reaimAtNs = 0L; sa.aimed = false }
+            val asked = Params.i("live.reaim")
+            if (lastReaim != null && asked != lastReaim) { sa.aimed = false; sa.carryYaw = false }
+            lastReaim = asked
+        }
         // Each 360 picture is turned when it first shows so that its action (heading) is where the author meant it
         // (see HeadTracker.aim); a double tap brings the action of the ones showing round in front again
         if (head != null) {
@@ -294,16 +313,30 @@ class StereoRenderer(
             for ((on, sl) in listOf(eqA to sa, eqB to sb)) {
                 if (!on) continue
                 if (!sl.aimed) {
+                    // not until the sensor can say where they're facing (it has only just started for the first 360 picture)
+                    if (head.available && !head.ready) continue
                     val h = sl.heading
                     val hy = Math.toRadians((h?.get(0) ?: Params.f("image.heading_yaw")).toDouble()).toFloat()
                     val hp = Math.toRadians((h?.get(1) ?: Params.f("image.heading_pitch")).toDouble()).toFloat()
                     val (y, p) = head.aim(hy, hp, sl.carryYaw ?: Params.b("image.carry_yaw"), sl.carryPitch ?: Params.b("image.carry_pitch"))
-                    sl.aimYaw = y; sl.aimPitch = p; sl.aimHeadYaw = hy; sl.aimed = true
-                } else if (retap) sl.aimYaw = head.reaimYaw(sl.aimHeadYaw)
+                    sl.aimYaw = y; sl.aimPitch = p; sl.aimHeadYaw = hy; sl.aimHeadPitch = hp; sl.aimed = true
+                    if (!blank) sl.carryYaw = null
+                } else {
+                    // Live: the Guide's action sliders turn the picture showing, as they move
+                    if (!blank && sl.heading == null) {
+                        val dy = Math.toRadians(Params.f("image.heading_yaw").toDouble()).toFloat() - sl.aimHeadYaw
+                        val dp = Math.toRadians(Params.f("image.heading_pitch").toDouble()).toFloat() - sl.aimHeadPitch
+                        if (dy != 0f || dp != 0f) {
+                            sl.aimYaw += dy; sl.aimPitch += dp; sl.aimHeadYaw += dy; sl.aimHeadPitch += dp
+                            head.nudge(dy, dp)
+                        }
+                    }
+                    if (retap) sl.aimYaw = head.reaimYaw(sl.aimHeadYaw)
+                }
             }
         }
-        GLES20.glUniform2f(u["uAim"]!!, if (eqA) sa.aimYaw / 6.2831853f else 0f, if (eqA) sa.aimPitch / 3.1415927f else 0f)
-        GLES20.glUniform2f(u["uAimB"]!!, if (eqB) sb.aimYaw / 6.2831853f else 0f, if (eqB) sb.aimPitch / 3.1415927f else 0f)
+        GLES20.glUniform3f(u["uAim"]!!, if (eqA) sa.aimYaw else 0f, if (eqA) sa.aimPitch else 0f, if (eqA) sa.aimHeadYaw else 0f)
+        GLES20.glUniform3f(u["uAimB"]!!, if (eqB) sb.aimYaw else 0f, if (eqB) sb.aimPitch else 0f, if (eqB) sb.aimHeadYaw else 0f)
         val hm = head?.matrix() ?: IDENTITY3
         // Row-major in, column-major out (a transpose, which ES 2.0 can't do for us)
         GLES20.glUniformMatrix3fv(u["uHead"]!!, 1, false, floatArrayOf(hm[0], hm[3], hm[6], hm[1], hm[4], hm[7], hm[2], hm[5], hm[8]), 0)
@@ -497,7 +530,7 @@ class StereoRenderer(
             uniform vec2 uImgHalf@@;  // half extent of the image, tan-angle units
             uniform vec4 uEyeRect@@;  // u0, width, v0, height of this eye in the texture
             uniform float uMode@@;
-            uniform vec2 uAim@@;      // how far this 360 picture is turned (yaw, pitch in turns) so its action is where the author put it
+            uniform vec3 uAim@@;      // this 360 picture's turn (yaw), tilt (pitch) and action heading, radians: puts the action where the author did
             uniform float uEq@@;      // 1: the video is a 360 picture (equirectangular), looked into by where the head points; 2: a 180 one (the front half, black behind)
 
             vec4 pic@@(vec2 q) {
@@ -508,8 +541,14 @@ class StereoRenderer(
                     if (uRot > 0.5) e = -e;
                     if (uMirror > 0.5) e.x = -e.x;
                     vec3 w = uHead * normalize(vec3(e, -1.0));
-                    vec2 eq = vec2(fract(atan(w.x, w.y) / 6.2831853 + 0.5 + uAim@@.x),
-                                   asin(clamp(w.z, -1.0, 1.0)) / 3.1415927 + 0.5 + uAim@@.y);
+                    // turned about the upright, then the sphere tilted about the axis across the action (a true rotation:
+                    // sliding the picture up or down would bend it)
+                    float lon = atan(w.x, w.y) + uAim@@.x - uAim@@.z;
+                    vec3 p = vec3(sin(lon) * length(w.xy), cos(lon) * length(w.xy), w.z);
+                    float c = cos(uAim@@.y), s = sin(uAim@@.y);
+                    p = vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c);
+                    vec2 eq = vec2(fract((atan(p.x, p.y) + uAim@@.z) / 6.2831853 + 0.5),
+                                   asin(clamp(p.z, -1.0, 1.0)) / 3.1415927 + 0.5);
                     // this eye's part of the frame (all of it for a mono picture, a half for a stereo one)
                     float ey = clamp(eq.y, 0.002, 0.998);
                     float edge = 1.0;
@@ -664,6 +703,7 @@ class PictureSlot {
     @Volatile var aimYaw = 0f
     @Volatile var aimPitch = 0f
     @Volatile var aimHeadYaw = 0f
+    @Volatile var aimHeadPitch = 0f
     internal var oesTex = 0
     internal var stillTex = 0
     internal var texture: SurfaceTexture? = null

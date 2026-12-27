@@ -28,7 +28,8 @@ EFFECTS: dict[str, dict] = {
         ("beats.on", "f", False, True, False, True), ("beats.source", "c", "tone", "tone", False, False),
         ("beats.carrier_hz", "n", 200.0, 200.0, False, False), ("beats.beat_hz", "n", 6.0, 6.0, False, False),
         ("beats.glide_s", "n", 4.0, 4.0, False, False), ("beats.noise_bw", "n", 1500.0, 1500.0, False, False),
-        ("mix.beats_vol", "n", 0.25, 0.25, True, False), ("mix.noise_vol", "n", 0.0, 0.0, False, False)]},
+        ("mix.beats_vol", "n", 0.25, 0.25, True, False), ("mix.noise_vol", "n", 0.0, 0.0, False, False),
+        ("beats.bg_color", "c", "pink", "pink", False, False), ("beats.bg_tone", "c", "full", "full", False, False)]},
     "photic": {"label": "Light pulse", "params": [
         ("photic.on", "f", False, True, False, True), ("photic.amount", "n", 0.3, 0.3, True, False),
         ("photic.sync", "f", True, True, False, False), ("photic.hz", "n", 10.0, 10.0, False, False),

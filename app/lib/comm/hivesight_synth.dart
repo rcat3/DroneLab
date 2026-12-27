@@ -37,7 +37,10 @@ class BeatPoint {
 
   /// 'tone', 'pink' or 'white'.
   final String source;
-  const BeatPoint(this.on, this.carrier, this.beat, this.bandwidth, this.volume, this.noiseVolume, this.source);
+  const BeatPoint(this.on, this.carrier, this.beat, this.bandwidth, this.volume, this.noiseVolume, this.source,
+      [this.noiseColor = 'pink', this.noiseTone = 'full']);
+
+  final String noiseColor, noiseTone;
 
   double get level => on ? volume : 0;
 }
@@ -46,8 +49,12 @@ class BeatPoint {
 bool hasBeats(TimelineDoc doc) {
   bool on(Object? v) => v == true || (v is num && v != 0);
   if (doc.start['beats'] is Map && on((doc.start['beats'] as Map)['on'])) return true;
+  if (doc.start['mix'] is Map && on((doc.start['mix'] as Map)['noise_vol'])) return true;
   return doc.events.any(
-    (e) => (e['type'] == 'set' || e['type'] == 'ramp') && e['path'] == 'beats.on' && on(e['value'] ?? e['to']),
+    (e) =>
+        (e['type'] == 'set' || e['type'] == 'ramp') &&
+        (e['path'] == 'beats.on' || e['path'] == 'mix.noise_vol') &&
+        on(e['value'] ?? e['to']),
   );
 }
 
@@ -67,6 +74,8 @@ List<BeatPoint> beatPoints(TimelineDoc doc, double seconds) {
         s.number('mix.beats_vol', 0.25) * master,
         s.number('mix.noise_vol', 0) * master,
         '${s.values['beats.source'] ?? 'tone'}',
+        '${s.values['beats.bg_color'] ?? 'pink'}',
+        '${s.values['beats.bg_tone'] ?? 'full'}',
       ),
     );
   }
@@ -83,7 +92,7 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
   if (points.isEmpty) return wavOf(out, rate);
   final rand = math.Random(7);
   var pl = 0.0, pr = 0.0;
-  var pinkB0 = 0.0, pinkB1 = 0.0, pinkB2 = 0.0;
+  final noise = _NoiseBed(rate);
   // the wandering pairs: a wide one and a narrow one (pink noise has more of its sound in its low part)
   final wide = _Wander(), narrow = _Wander();
   var gain = 1.0;
@@ -97,7 +106,7 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
     final f = x - k;
     double lerp(double p, double q) => p + (q - p) * f;
     final level = lerp(a.level, b.level);
-    final bed = lerp(a.on ? a.noiseVolume : 0, b.on ? b.noiseVolume : 0);
+    final bed = lerp(a.noiseVolume, b.noiseVolume);
     if (level <= 0.0005 && bed <= 0.0005) {
       continue;
     }
@@ -137,19 +146,114 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
       pl += tau * carrier / rate;
       pr += tau * (carrier + beat) / rate;
     }
-    var white = 0.0;
+    var nl = 0.0, nr = 0.0;
     if (bed > 0.0005) {
-      // pink noise in both ears (Paul Kellet's filter)
-      final w = rand.nextDouble() * 2 - 1;
-      pinkB0 = 0.99765 * pinkB0 + w * 0.0990460;
-      pinkB1 = 0.96300 * pinkB1 + w * 0.2965164;
-      pinkB2 = 0.57000 * pinkB2 + w * 1.0526913;
-      white = (pinkB0 + pinkB1 + pinkB2 + w * 0.1848) * 0.25 * bed;
+      noise.next(a.noiseColor, a.noiseTone);
+      nl = noise.left * bed;
+      nr = noise.right * bed;
     }
-    out[i * 2] = _s16((l * level * 0.8 + white) * 32767);
-    out[i * 2 + 1] = _s16((r * level * 0.8 + white) * 32767);
+    out[i * 2] = _s16((l * level * 0.8 + nl) * 32767);
+    out[i * 2 + 1] = _s16((r * level * 0.8 + nr) * 32767);
   }
   return wavOf(out, rate);
+}
+
+/// A second-order Butterworth high or low pass.
+class _Biquad {
+  double _b0 = 1, _b1 = 0, _b2 = 0, _a1 = 0, _a2 = 0, _x1 = 0, _x2 = 0, _y1 = 0, _y2 = 0;
+
+  _Biquad([double? f, int rate = synthRate, bool high = false]) {
+    if (f != null) set(f, rate, high);
+  }
+
+  void set(double f, int rate, [bool high = false]) {
+    final w0 = 2 * math.pi * f / rate, al = math.sin(w0) / (2 * 0.7071), c = math.cos(w0), a0 = 1 + al;
+    _b0 = (high ? (1 + c) / 2 : (1 - c) / 2) / a0;
+    _b1 = (high ? -(1 + c) : 1 - c) / a0;
+    _b2 = _b0;
+    _a1 = -2 * c / a0;
+    _a2 = (1 - al) / a0;
+  }
+
+  double process(double v) {
+    final o = _b0 * v + _b1 * _x1 + _b2 * _x2 - _a1 * _y1 - _a2 * _y2;
+    _x2 = _x1;
+    _x1 = v;
+    _y2 = _y1;
+    _y1 = o;
+    return o;
+  }
+}
+
+/// The background noise, as the Vessel makes it (AudioEngine.kt's NoiseBed).
+class _NoiseBed {
+  final int rate;
+  _NoiseBed(this.rate);
+
+  double left = 0, right = 0;
+  final _rand = math.Random(3);
+  final _pinks = List.generate(3, (_) => Float64List(3));
+  final _brown = Float64List(2);
+  late final _brownHp = List.generate(2, (_) => _Biquad(20, rate, true));
+  late final _deepHp = List.generate(3, (_) => _Biquad(20, rate, true));
+  late final _deepLp = List.generate(3, (_) => [_Biquad(110, rate), _Biquad(110, rate)]);
+  late final _airLp = List.generate(2, (_) => _Biquad(600, rate));
+  final _cut = [_Biquad(), _Biquad()];
+  bool _cutOn = false;
+  String _tone = '';
+  int _n = 0;
+
+  double _white() => _rand.nextDouble() * 2 - 1;
+
+  double _pink(int i) {
+    final w = _white(), b = _pinks[i];
+    b[0] = 0.99765 * b[0] + w * 0.0990460;
+    b[1] = 0.96300 * b[1] + w * 0.2965164;
+    b[2] = 0.57000 * b[2] + w * 1.0526913;
+    return (b[0] + b[1] + b[2] + w * 0.1848) * 0.11;
+  }
+
+  double _deep(int i) => _deepLp[i][1].process(_deepLp[i][0].process(_deepHp[i].process(_pink(i))));
+
+  void next(String color, String tone) {
+    if (tone != _tone) {
+      _tone = tone;
+      final f = const {'soft': 2000.0, 'dull': 600.0, 'deep': 200.0}[tone];
+      _cutOn = f != null;
+      if (f != null) {
+        for (final c in _cut) {
+          c.set(f, rate);
+        }
+      }
+    }
+    final t = _n++ / rate;
+    switch (color) {
+      case 'engine':
+        final common = _deep(2);
+        double sine(double hz) => math.sin(2 * math.pi * hz * t);
+        final tones = 0.0356 * sine(55) + 0.0259 * sine(55.5) + 0.0113 * sine(82.5) + 0.0065 * sine(110);
+        double side(int ch) =>
+            (1.887 * common + 0.943 * _deep(ch)) * (1 + 0.07 * math.sin(2 * math.pi * 5 / 64 * t + ch * 1.3)) +
+            0.2395 * _airLp[ch].process(_pink(ch)) * (1 + 0.12 * math.sin(2 * math.pi * 3 / 64 * t + ch * 2.6)) +
+            tones;
+        left = side(0);
+        right = side(1);
+      case 'white':
+        left = 0.333 * _white();
+        right = 0.333 * _white();
+      case 'brown':
+        double side(int ch) => 0.752 * _brownHp[ch].process(_brown[ch] = 0.996 * _brown[ch] + 0.05 * _white());
+        left = side(0);
+        right = side(1);
+      default:
+        left = _pink(0);
+        right = _pink(1);
+    }
+    if (_cutOn) {
+      left = _cut[0].process(left);
+      right = _cut[1].process(right);
+    }
+  }
 }
 
 /// A pair of slowly wandering numbers (noise that has been through two low-pass filters each): complex noise as wide as

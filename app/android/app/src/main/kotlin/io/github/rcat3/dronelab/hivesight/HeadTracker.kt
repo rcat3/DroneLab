@@ -29,7 +29,9 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
 
     private var on = false
 
-    /** The sensor has given a reading since it started: [facing] and [matrix] mean something. */
+    private var firstNs = 0L
+
+    /** The sensor has been giving readings for long enough to have settled since it started: [facing] and [matrix] mean something. */
     @Volatile var ready = false; private set
 
     /**
@@ -40,6 +42,7 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
         if (on) return
         on = true
         wantCenter = true
+        firstNs = 0L
         sensor?.let { sm.registerListener(this, it, PowerOptions.now.headPeriodUs) }
     }
 
@@ -86,6 +89,9 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
         return yaw to pitch
     }
 
+    /** The showing picture was turned by [dy], [dp] as its action moved: what a later picture carries over moves with it. */
+    fun nudge(dy: Float, dp: Float) { prevYaw += dy; prevHeadYaw += dy; prevPitch += dp; prevHeadPitch += dp }
+
     /** The viewer double tapped (so they face straight ahead): a picture's action is there, on the yaw axis, again. */
     fun reaimYaw(headYaw: Float): Float { prevYaw = headYaw; prevHeadYaw = headYaw; hasPrevYaw = true; return headYaw }
 
@@ -106,7 +112,10 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
         SensorManager.remapCoordinateSystem(raw, ax, ay, remapped)
         val m = remapped
         // The way the eyes look is -z of the screen: its heading is the yaw
-        if (wantCenter) { yaw0 = atan2(-m[2], -m[5]); wantCenter = false }
+        // The first readings after the sensor starts can be well off: straight ahead keeps being taken until they've settled
+        if (firstNs == 0L) firstNs = e.timestamp
+        val settled = e.timestamp - firstNs >= SETTLE_NS
+        if (wantCenter) { yaw0 = atan2(-m[2], -m[5]); if (settled) wantCenter = false }
         val c = cos(yaw0); val s = sin(yaw0)
         // Rotate the world by -heading about the up axis (rows 0 and 1)
         out = floatArrayOf(
@@ -114,6 +123,8 @@ class HeadTracker(private val context: Context, private val rotation: () -> Int)
             s * m[0] + c * m[3], s * m[1] + c * m[4], s * m[2] + c * m[5],
             m[6], m[7], m[8],
         )
-        ready = true
+        ready = settled
     }
+
+    private companion object { const val SETTLE_NS = 300_000_000L }
 }

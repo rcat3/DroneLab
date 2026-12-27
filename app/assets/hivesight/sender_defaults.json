@@ -48,7 +48,12 @@
    "beat_hz": 6.0,
    "glide_s": 4.0,
    "source": "tone",
-   "noise_bw": 1500.0
+   "noise_bw": 1500.0,
+   "bg_color": "pink",
+   "bg_tone": "full"
+  },
+  "live": {
+   "reaim": 0
   },
   "fx": {
    "fade": 1.0,

@@ -248,6 +248,15 @@ class DartSender {
           }
         } else if (data is List<int> && c.role == 'guide' && data.isNotEmpty && data[0] == 0x01) {
           _unit?.add(Uint8List.fromList(data.sublist(1)));
+        } else if (data is List<int> && c.role == 'vessel' && data.isNotEmpty && data[0] == 0x02) {
+          // Its sound goes on as 0x03 (0x02 to a Guide is the cued picture), from one Vessel at a time
+          final now = DateTime.now();
+          if ((state['preview'] as Map<String, dynamic>)['audio'] == true &&
+              (_heard == c || now.difference(_heardAt) > const Duration(seconds: 1))) {
+            _heard = c;
+            _heardAt = now;
+            _relayPreview([0x03, ...data.skip(1)]);
+          }
         } else if (data is List<int> && c.role == 'vessel') {
           _relayPreview(data);
         }
@@ -260,6 +269,9 @@ class DartSender {
       cancelOnError: true,
     );
   }
+
+  Object? _heard;
+  DateTime _heardAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   void _relayPreview(List<int> data) {
     for (final g in _clients.values) {

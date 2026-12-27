@@ -343,6 +343,14 @@ class _SourceTabState extends State<SourceTab> {
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
+          onPressed: en ? () => g.set('live.reaim', g.number('live.reaim', 0).toInt() + 1) : null,
+          icon: const Icon(Icons.threesixty, size: 18),
+          label: const Text('Bring the action in front of them now'),
+        ),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
           onPressed: en
               ? () => g.setMany({'image.zoom': 1.0, 'image.x': 0.0, 'image.y': 0.0, 'image.fit': 'fit'})
               : null,
