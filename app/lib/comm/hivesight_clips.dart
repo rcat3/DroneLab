@@ -644,7 +644,7 @@ class ClipDoc {
       end: end,
       onEnd: d.onEnd,
     );
-    doc._beatsFromStart();
+    doc._effectsFromStart();
     doc._layOut();
     // an end that is just where the last clip finishes isn't a choice: it goes with the clips
     if (end != null && (end - doc.contentEnd).abs() < 0.05) doc.end = null;
@@ -737,27 +737,37 @@ class ClipDoc {
     }
   }
 
-  /// Binaural beats set in the recording's start state (as a script or the authoring tool may leave them) have no clip, so they
-  /// would show nowhere and could have no fades. They become a Binaural beats effect clip from the start to the end, with the
-  /// settings they had, and are taken out of the start state (the clip sets them at 0 s, which comes to the same).
-  void _beatsFromStart() {
-    final def = effectDef('beats');
-    final b = start['beats'];
-    if (def == null || b is! Map || b['on'] != true) return;
-    if (clips.any((c) => c.kind == ClipKind.effect && c.cue['effect'] == 'beats')) return;
-    final params = <String, dynamic>{};
-    for (final p in def.params) {
-      if (p.hidden) continue;
-      final dot = p.key.indexOf('.');
-      final section = start[p.key.substring(0, dot)];
-      if (section is Map && section.containsKey(p.key.substring(dot + 1))) params[p.key] = section[p.key.substring(dot + 1)];
+  /// Binaural beats or background noise set in the recording's start state (as a script, the authoring tool or a recorded
+  /// session may leave them) have no clip, so they would show nowhere and could have no fades. Each becomes an effect clip
+  /// from the start to the end, with the settings it had, and they are taken out of the start state (the clip sets them at
+  /// 0 s, which comes to the same).
+  void _effectsFromStart() {
+    Object? at(String key) {
+      final dot = key.indexOf('.');
+      final section = start[key.substring(0, dot)];
+      return section is Map ? section[key.substring(dot + 1)] : null;
     }
-    for (final p in def.params) {
-      final dot = p.key.indexOf('.');
-      (start[p.key.substring(0, dot)] as Map?)?.remove(p.key.substring(dot + 1));
+
+    for (final (id, on) in [
+      ('beats', at('beats.on') == true),
+      ('noise', ((at('mix.noise_vol') as num?) ?? 0) > 0),
+    ]) {
+      final def = effectDef(id)!;
+      if (!on || clips.any((c) => c.kind == ClipKind.effect && c.cue['effect'] == id)) continue;
+      final params = <String, dynamic>{};
+      for (final p in def.params) {
+        if (p.hidden) continue;
+        final value = at(p.key);
+        // a setting the start state leaves out is at its usual value, not at what a new clip starts with
+        params[p.key] = value ?? p.def;
+      }
+      for (final p in def.params) {
+        final dot = p.key.indexOf('.');
+        (start[p.key.substring(0, dot)] as Map?)?.remove(p.key.substring(dot + 1));
+      }
+      clips.add(Clip(ClipKind.effect, 0, 0, null, {'type': 'effect', 'effect': id, 'params': {...def.starts, ...params}}));
     }
     start.removeWhere((_, v) => v is Map && v.isEmpty);
-    clips.add(Clip(ClipKind.effect, 0, 0, null, {'type': 'effect', 'effect': 'beats', 'params': {...def.starts, ...params}}));
   }
 
   // ------------------------------------------------------------------ clips to cues

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dronelab/comm/hivesight_clips.dart';
 import 'package:dronelab/comm/hivesight_effects.dart';
+import 'package:dronelab/comm/hivesight_synth.dart';
 import 'package:dronelab/comm/hivesight_preview_state.dart';
 import 'package:dronelab/comm/hivesight_timeline.dart';
 import 'package:dronelab/comm/hivesight_toy_cue.dart';
@@ -775,6 +776,29 @@ void main() {
     }
     // kept once, it is found again as the same clip and not made a second time
     expect(ClipDoc.fromTimeline(out).clips.where((c) => c.kind == ClipKind.effect), hasLength(1));
+  });
+
+  test('background noise in the start state becomes a noise clip of its own', () {
+    final doc = _d(
+      [
+        {'t': 10.0, 'type': 'end'},
+      ],
+      {
+        'beats': {'bg_color': 'engine'},
+        'mix': {'noise_vol': 0.4, 'voice_vol': 1.2},
+      },
+    );
+    final clips = ClipDoc.fromTimeline(doc);
+    final fx = clips.clips.singleWhere((c) => c.kind == ClipKind.effect);
+    expect(fx.cue['effect'], 'noise');
+    expect(clips.start.containsKey('beats'), isFalse);
+    expect(clips.start['mix'], {'voice_vol': 1.2});
+    final out = clips.toTimeline();
+    for (final k in ['mix.noise_vol', 'beats.bg_color', 'mix.voice_vol']) {
+      expect(previewAt(out, 5).values[k], previewAt(doc, 5).values[k], reason: k);
+    }
+    expect(previewAt(out, 5).values['beats.on'], isNot(true));
+    expect(hasBeats(out), isTrue); // the preview makes its sound
   });
 
   group('what the authoring tool writes', () {

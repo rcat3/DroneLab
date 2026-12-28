@@ -1044,6 +1044,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   static const _effectIcons = <String, IconData>{
     'spiral': Icons.cyclone,
     'beats': Icons.graphic_eq,
+    'noise': Icons.waves,
     'photic': Icons.flash_on,
     'screen': Icons.brightness_6,
     'dim': Icons.brightness_low,
