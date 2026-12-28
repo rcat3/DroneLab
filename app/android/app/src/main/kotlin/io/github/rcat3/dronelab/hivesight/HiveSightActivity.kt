@@ -477,6 +477,8 @@ class HiveSightActivity : Activity() {
         if (player?.loops == true) { ui.post(restartRun); return }
         val gap = loopGap
         stopToys("ended")
+        // the voice and music go as the picture does (a story can end with them still playing)
+        sounds?.fadeOutAll(Params.f("fx.fade_s").toFloat())
         Params.set("photic.on", false)
         Params.set("beats.on", false)
         renderer.words.clear(null, 1f)
