@@ -15,7 +15,7 @@ Include these from a housing with, for example, `include <../../masks/msa_millen
 
 ## The thread
 
-`thread_scale` is 99.7%, which fit best in a mask out of three test rings at 99.4%, 99.7% and 100% (an earlier round found 98% too loose and 102% too tight).  The start of the thread is beveled (`thread_lead_in`) so it catches more easily.  Changing either changes every housing's thread.
+`thread_scale` is 99.4%, which works well in the two masks it's been tried in.  99.7% fit the first mask best but was really tight in the second.  98.8% and 99.1% also screwed into both, more loosely, while 98% was too loose and 102% too tight in the first.  The start of the thread is beveled (`thread_lead_in`) so it catches more easily.  Changing either changes every housing's thread.
 
 The thread reaches 8 mm into the port.  When it's screwed all the way in, the back of the collar's grip sits on the front of the port's threaded rim, so a housing's `z_grip` is where the rim ends up.
 
