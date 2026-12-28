@@ -184,6 +184,12 @@ class Gaze(val dwell: Float, val lockout: Float = 0.7f, val manual: Boolean = fa
         progress = 0f
     }
 
+    /** Forgets what was picked, so that it (or another) can be picked again; the highlight stays where it is. */
+    fun again() {
+        picked = -1
+        progress = 0f
+    }
+
     /** A controller's Confirm: picks the highlighted option (or the one looked at). Returns the position, or -1. */
     fun confirm(): Int {
         if (picked >= 0) return picked

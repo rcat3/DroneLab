@@ -36,6 +36,8 @@ class AskMenu(
     private var confirmReq = false
     private var moveReq = 0
 
+    private var titleReq: String? = null
+
     @Volatile private var pickedIndex = -1
 
     /** Nothing is asked, or on its way up or down. */
@@ -45,7 +47,10 @@ class AskMenu(
     fun available(): Boolean = head()?.available == true
 
     /** Puts [a] up. */
-    fun open(a: Asking) = synchronized(lock) { pending = a; closeReq = false; pickedIndex = -1 }
+    fun open(a: Asking) = synchronized(lock) { pending = a; closeReq = false; pickedIndex = -1; titleReq = null }
+
+    /** Changes what is written above the options that are up. */
+    fun retitle(text: String) = synchronized(lock) { titleReq = text }
 
     /** Takes it down (it fades out). */
     fun close() = synchronized(lock) { pending = null; closeReq = true }
@@ -81,6 +86,8 @@ class AskMenu(
     // The question above the options, if the choice has one: one more panel, after theirs
     private var question: GazeOption? = null
     private var questionBmp: Bitmap? = null
+    private var title: String? = null // in place of the choice's question (see retitle)
+    private var faced = 0f to 0f // the way the viewer faced when the options were laid out
 
     private var program = 0
     private val u = HashMap<String, Int>()
@@ -99,7 +106,9 @@ class AskMenu(
         var closing = false
         var confirm = false
         var move = 0
+        var named: String? = null
         synchronized(lock) {
+            named = titleReq; titleReq = null
             fresh = pending; pending = null
             closing = closeReq; closeReq = false
             confirm = confirmReq; confirmReq = false
@@ -115,6 +124,7 @@ class AskMenu(
             layOut(a, h)
         }
         if (h.recenters != lastRecenters) layOut(a, h) // the viewer took where they face as straight ahead: the options come with them
+        named?.let { title = it; putQuestion(a) }
         val opts = options ?: return
         val g = gaze ?: return
 
@@ -125,6 +135,7 @@ class AskMenu(
         if (g.picked >= 0) {
             pickHold = max(0f, pickHold - dt)
             flash = min(1f, flash + dt * 6f)
+            if (pickHold <= 0f && a.options[g.picked].stays) { g.again(); flash = 0f }
         } else if (!out) {
             if (move != 0) g.move(if (move > 0) 1 else -1, opts.size)
             val m = h.matrix()
@@ -132,7 +143,7 @@ class AskMenu(
             var p = g.update(dt, look, opts)
             if (p < 0 && confirm) p = g.confirm()
             if (p >= 0) {
-                pickHold = PICK_HOLD_S
+                pickHold = if (a.options[p].stays) STAY_HOLD_S else PICK_HOLD_S
                 pickedIndex = opts[p].index
                 onPick()
             }
@@ -149,6 +160,7 @@ class AskMenu(
         options = null
         texDirty = true
         alpha = 0f; out = false; pickHold = 0f; flash = 0f; closeAfterHold = false
+        title = null
         // The sensor runs from here on (and stays on: see HeadTracker.want)
         head()?.want()
     }
@@ -165,17 +177,22 @@ class AskMenu(
         options = GazeLayout.place(a.options, a.layout, yaw, pitch, a.yaw.toFloat(), a.pitch.toFloat(), a.size.toFloat())
         lastRecenters = h.recenters
         gaze = Gaze(a.dwell.toFloat(), manual = a.manual)
+        focusLevel = FloatArray(a.options.size + 1) // (one over, for the question)
+        centre = FloatArray(3 * focusLevel.size)
+        axes = FloatArray(9 * focusLevel.size)
+        half = FloatArray(2 * focusLevel.size)
+        faced = yaw to pitch
+        putQuestion(a)
+    }
+
+    /** Makes the question's picture and places it over the options; its variables are filled in as it goes up. */
+    private fun putQuestion(a: Asking) {
+        val opts = options ?: return
         questionBmp?.recycle()
-        // its variables are filled in as the menu goes up
-        questionBmp = Vars.render(a.question).trim().take(QUESTION_MOST).takeIf { it.isNotEmpty() }?.let { questionContent(it) }
+        questionBmp = (title ?: Vars.render(a.question)).trim().take(QUESTION_MOST).takeIf { it.isNotEmpty() }?.let { questionContent(it) }
         question = questionBmp?.let {
-            GazeLayout.question(options!!, yaw, pitch, it.width.toFloat() / it.height, a.yaw.toFloat(), a.pitch.toFloat(), a.size.toFloat())
+            GazeLayout.question(opts, faced.first, faced.second, it.width.toFloat() / it.height, a.yaw.toFloat(), a.pitch.toFloat(), a.size.toFloat())
         }
-        val panels = a.options.size + if (question != null) 1 else 0
-        focusLevel = FloatArray(panels)
-        centre = FloatArray(3 * panels)
-        axes = FloatArray(9 * panels)
-        half = FloatArray(2 * panels)
         texDirty = true
     }
 
@@ -346,6 +363,7 @@ class AskMenu(
 
         /** How long a picked option stays up, lit, before they all fade. */
         private const val PICK_HOLD_S = 0.35f
+        private const val STAY_HOLD_S = 0.15f // one that stays up can be picked again sooner
         private val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
 
         private val UNIFORMS = listOf("uTex", "uOrigin", "uLens", "uR", "uK", "uEyeX", "uC", "uRot", "uHalf", "uA", "uTint")

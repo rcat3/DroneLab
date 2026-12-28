@@ -505,6 +505,7 @@ class HiveSightActivity : Activity() {
     // A controller's menu button puts the controls up in the headset, as options on panels (drawn the way a story's choices are);
     // a long press on the screen still brings up the phone's own. The controller moves the highlight and confirms (looking does nothing).
     private var viewerActions: List<() -> Unit> = emptyList()
+    private var viewerStays: List<Boolean> = emptyList()
     private var viewerMenuOpen = false
 
     private val viewerMenuTick = object : Runnable {
@@ -512,7 +513,9 @@ class HiveSightActivity : Activity() {
             if (!viewerMenuOpen) return
             val menu = renderer.menu
             val picked = menu.takePicked()
-            if (picked in viewerActions.indices) {
+            if (picked in viewerActions.indices && viewerStays[picked]) {
+                viewerActions[picked]()
+            } else if (picked in viewerActions.indices) {
                 viewerMenuOpen = false
                 menu.close()
                 viewerActions[picked]()
@@ -530,15 +533,24 @@ class HiveSightActivity : Activity() {
         // Nothing to look with, or a choice from the recording is up: the phone's controls instead
         if (!menu.available() || !menu.idle) return showTransport()
         val items = ArrayList<Pair<AskedOption, () -> Unit>>()
-        fun add(label: String, icon: String?, act: () -> Unit) { items.add(AskedOption(items.size, label, icon, null, null) to act) }
+        fun add(label: String, icon: String?, stays: Boolean = false, act: () -> Unit) {
+            items.add(AskedOption(items.size, label, icon, null, null, stays) to act)
+        }
+        // side by side in the grid: they follow an even number of options
+        fun addVolume() {
+            add("Volume \u2212", "down", stays = true) { stepVolume(-1) }
+            add("Volume +", "up", stays = true) { stepVolume(1) }
+        }
         if (counting && !started) {
             add("Start now", "play") { startNow() }
             add("+15 s", null) { addCountdown() }
+            addVolume()
         } else {
             add("Back 5 s", "left") { jumpTo(playPosition() - 5) }
             add("Forward 5 s", "right") { jumpTo(playPosition() + 5) }
             add(if (paused) "Play" else "Pause", if (paused) "play" else "stop") { togglePlayback() }
             add("Restart", null) { restartAll() }
+            addVolume()
         }
         if (!p.loops) {
             val on = flutterPrefs().getBoolean("flutter.hiveSightLoop", false)
@@ -550,9 +562,26 @@ class HiveSightActivity : Activity() {
         add("Exit", "door") { leaveSession() }
         add("Close", "no") {}
         viewerActions = items.map { it.second }
+        viewerStays = items.map { it.first.stays }
         viewerMenuOpen = true
-        menu.open(Asking(0.0, Double.MAX_VALUE, ASK_DWELL_DEFAULT, "grid", items.map { it.first }, JSONObject(), manual = true))
+        menu.open(Asking(0.0, Double.MAX_VALUE, ASK_DWELL_DEFAULT, "grid", items.map { it.first },
+            JSONObject().put("ask", JSONObject().put("question", volumeText())), manual = true))
         ui.postDelayed(viewerMenuTick, 100)
+    }
+
+    // The phone's media volume, which the controls in the viewer step and show
+    private fun phoneAudio() = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+
+    private fun volumeText(): String {
+        val am = phoneAudio()
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        return "Volume ${am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) * 100 / max.coerceAtLeast(1)}%"
+    }
+
+    private fun stepVolume(by: Int) {
+        val way = if (by > 0) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
+        phoneAudio().adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, way, 0)
+        renderer.menu.retitle(volumeText())
     }
 
     private fun showTransport() {

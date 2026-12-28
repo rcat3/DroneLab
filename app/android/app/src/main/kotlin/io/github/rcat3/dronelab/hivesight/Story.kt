@@ -366,7 +366,11 @@ const val ASK_DWELL_DEFAULT = 2.0
 private fun fmt(x: Double) = if (x == Math.rint(x)) x.toLong().toString() else x.toString()
 
 /** An option of an asked choice that is on offer: [index] is its place in the cue's `options`. [yaw], [pitch]: degrees off the layout's place (null: none). */
-class AskedOption(val index: Int, val label: String, val icon: String?, val yaw: Double?, val pitch: Double?) {
+class AskedOption(
+    val index: Int, val label: String, val icon: String?, val yaw: Double?, val pitch: Double?,
+    /** Picking it leaves the choice up, to be picked again (the volume, in the controls the viewer brings up). */
+    val stays: Boolean = false,
+) {
     override fun toString() = "$index:${label.ifEmpty { "-" }}${if (icon == null) "" else ":$icon"}"
 }
 
