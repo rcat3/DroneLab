@@ -2335,6 +2335,14 @@ class CommController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Renames a recording; returns why it couldn't be, or null.
+  Future<String?> renameRecording(Recording r, String name) async {
+    if (playing?.path == r.file.path) stopPlaying();
+    final why = await renameRecordingFile(r, name);
+    await loadRecordings();
+    return why;
+  }
+
   Future<void> deleteRecording(Recording r) async {
     if (playing?.path == r.file.path) stopPlaying();
     await r.file.delete();
