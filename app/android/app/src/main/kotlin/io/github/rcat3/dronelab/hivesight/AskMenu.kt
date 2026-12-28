@@ -78,6 +78,10 @@ class AskMenu(
     private var axes = FloatArray(0)
     private var half = FloatArray(0)
 
+    // The question above the options, if the choice has one: one more panel, after theirs
+    private var question: GazeOption? = null
+    private var questionBmp: Bitmap? = null
+
     private var program = 0
     private val u = HashMap<String, Int>()
 
@@ -153,6 +157,7 @@ class AskMenu(
         if (tex.isNotEmpty() && tex[0] != 0) GLES20.glDeleteTextures(tex.size, tex, 0)
         tex = IntArray(0)
         asking = null; gaze = null; options = null; alpha = 0f; out = false
+        question = null; questionBmp?.recycle(); questionBmp = null
     }
 
     private fun layOut(a: Asking, h: HeadTracker) {
@@ -160,10 +165,17 @@ class AskMenu(
         options = GazeLayout.place(a.options, a.layout, yaw, pitch, a.yaw.toFloat(), a.pitch.toFloat(), a.size.toFloat())
         lastRecenters = h.recenters
         gaze = Gaze(a.dwell.toFloat(), manual = a.manual)
-        focusLevel = FloatArray(a.options.size)
-        centre = FloatArray(3 * a.options.size)
-        axes = FloatArray(9 * a.options.size)
-        half = FloatArray(2 * a.options.size)
+        questionBmp?.recycle()
+        // its variables are filled in as the menu goes up
+        questionBmp = Vars.render(a.question).trim().take(QUESTION_MOST).takeIf { it.isNotEmpty() }?.let { questionContent(it) }
+        question = questionBmp?.let {
+            GazeLayout.question(options!!, yaw, pitch, it.width.toFloat() / it.height, a.yaw.toFloat(), a.pitch.toFloat(), a.size.toFloat())
+        }
+        val panels = a.options.size + if (question != null) 1 else 0
+        focusLevel = FloatArray(panels)
+        centre = FloatArray(3 * panels)
+        axes = FloatArray(9 * panels)
+        half = FloatArray(2 * panels)
         texDirty = true
     }
 
@@ -177,7 +189,7 @@ class AskMenu(
             o[k + 1] = m[1] * x + m[4] * y + m[7] * z
             o[k + 2] = -(m[2] * x + m[5] * y + m[8] * z)
         }
-        for ((i, o) in opts.withIndex()) {
+        for ((i, o) in (opts + listOfNotNull(question)).withIndex()) {
             focusLevel[i] += ((if (g.focus == i) 1f else 0f) - focusLevel[i]) * min(1f, dt * 10f)
             w(o.fwd[0] * DIST, o.fwd[1] * DIST, o.fwd[2] * DIST, 3 * i, centre)
             w(o.right[0], o.right[1], o.right[2], 9 * i, axes)
@@ -195,10 +207,10 @@ class AskMenu(
     private fun buildTextures() {
         val a = asking ?: return
         if (tex.isNotEmpty() && tex[0] != 0) GLES20.glDeleteTextures(tex.size, tex, 0)
-        tex = IntArray(a.options.size)
+        val pictures = a.options.map { content(it) } + listOfNotNull(questionBmp?.copy(Bitmap.Config.ARGB_8888, false))
+        tex = IntArray(pictures.size)
         GLES20.glGenTextures(tex.size, tex, 0)
-        for ((i, o) in a.options.withIndex()) {
-            val bmp = content(o)
+        for ((i, bmp) in pictures.withIndex()) {
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex[i])
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
             GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
@@ -245,6 +257,29 @@ class AskMenu(
         return bmp
     }
 
+    /** The question's picture: white on clear, as tall as its words need. */
+    private fun questionContent(text: String): Bitmap {
+        val width = QUESTION_W - 2 * QUESTION_PAD
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt(); typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(4f, 0f, 0f, 0xCC000000.toInt())
+        }
+        var size = 64f
+        var lay: StaticLayout
+        while (true) {
+            tp.textSize = size
+            lay = StaticLayout.Builder.obtain(text, 0, text.length, tp, width)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER).setMaxLines(QUESTION_LINES).setEllipsize(TextUtils.TruncateAt.END).build()
+            if (!truncated(lay, text) || size <= 42f) break
+            size *= 0.9f
+        }
+        val bmp = Bitmap.createBitmap(QUESTION_W, lay.height + 2 * QUESTION_PAD, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.translate(QUESTION_PAD.toFloat(), QUESTION_PAD.toFloat())
+        lay.draw(c)
+        return bmp
+    }
+
     private fun truncated(l: StaticLayout, text: String): Boolean {
         var n = 0
         for (i in 0 until l.lineCount) n += l.getLineEnd(i) - l.getLineStart(i)
@@ -257,7 +292,7 @@ class AskMenu(
     fun drawEye(quad: FloatBuffer, originX: Float, lensX: Float, lensY: Float, radius: Float, k1: Float, k2: Float, sign: Float) {
         val a = asking ?: return
         val g = gaze ?: return
-        if (options == null || tex.size != a.options.size || alpha <= 0.002f) return
+        if (options == null || tex.size != a.options.size + (if (question != null) 1 else 0) || alpha <= 0.002f) return
         GLES20.glUseProgram(program)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -277,8 +312,9 @@ class AskMenu(
             GLES20.glUniformMatrix3fv(u["uRot"]!!, 1, false, axes, 9 * i)
             GLES20.glUniform2f(u["uHalf"]!!, half[2 * i], half[2 * i + 1])
             val sel = if (g.picked == i) flash else 0f
+            val passed = g.picked >= 0 && g.picked != i && i < a.options.size // the question does not dim
             GLES20.glUniform4f(u["uA"]!!, alpha, focusLevel[i], 0f, 0f)
-            GLES20.glUniform4f(u["uTint"]!!, sel, if (g.picked >= 0 && g.picked != i) 1f else 0f, 0f, 0f)
+            GLES20.glUniform4f(u["uTint"]!!, sel, if (passed) 1f else 0f, 0f, 0f)
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         }
         // The reticle: straight ahead of the eye, at the panels' depth
@@ -301,6 +337,10 @@ class AskMenu(
         private const val RETICLE = 0.05f
         private const val TEX_W = 512
         private const val TEX_H = 256
+        private const val QUESTION_W = 1024
+        private const val QUESTION_PAD = 36
+        private const val QUESTION_LINES = 6
+        private const val QUESTION_MOST = 400 // (letters, once its variables are filled in)
         private const val FADE_IN_S = 0.3f
         private const val FADE_OUT_S = 0.25f
 

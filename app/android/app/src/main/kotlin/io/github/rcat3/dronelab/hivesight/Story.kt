@@ -383,6 +383,9 @@ class Asking(
     val manual: Boolean = false,
 ) : Step() {
     val window get() = closes - t
+
+    /** What is asked, shown above the options (empty: only the options are shown). */
+    val question: String get() = cue.optJSONObject("ask")?.optString("question").orEmpty().trim()
     override fun toString() = "ask ${fmt(closes)} dwell=${fmt(dwell)} $layout ${options.joinToString(" ")}"
 }
 

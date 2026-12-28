@@ -27,6 +27,21 @@ class GazeTest {
         assertEquals(four[0].halfW / 2, four[0].halfH, 1e-6f)
     }
 
+    @Test fun questionSitsAboveEveryOption() {
+        for (layout in listOf("row", "stack", "grid")) {
+            val o = opts(4, layout)
+            val q = GazeLayout.question(o, 0f, 0f, 4f)
+            assertEquals(0f, q.yaw, 1e-6f)
+            for (x in o) assertTrue(q.pitch - kotlin.math.atan(q.halfH) > x.pitch + kotlin.math.atan(x.halfH))
+            assertEquals(q.halfW / 4, q.halfH, 1e-6f)
+        }
+        // it goes with the group
+        val moved = GazeLayout.place(listOf(AskedOption(0, "a", null, null, null)), "row", 0f, 0f, 20f, -30f)
+        val q = GazeLayout.question(moved, 0f, 0f, 4f, 20f, -30f)
+        assertEquals(20.0, Math.toDegrees(q.yaw.toDouble()), 1e-3)
+        assertTrue(q.pitch < 0f)
+    }
+
     @Test fun stackIsTopDownAndFacingShapesIt() {
         val o = opts(2, "stack")
         assertTrue(o[0].pitch > o[1].pitch)

@@ -852,6 +852,27 @@ class StoryCueEditor extends StatelessWidget {
               style: const TextStyle(color: Kc.dim, fontSize: 12),
             ),
             if (on) ...[
+              Row(
+                children: [
+                  const Expanded(child: Text('Show a question above the options')),
+                  Switch(
+                    value: ask.containsKey('question'),
+                    onChanged: (v) => edit(() {
+                      v ? ask['question'] = '' : ask.remove('question');
+                    }),
+                  ),
+                ],
+              ),
+              if (ask.containsKey('question')) ...[
+                StoryField(
+                  label: 'Question',
+                  value: '${ask['question']}',
+                  maxLines: 3,
+                  helper: 'Stays with the options. {{score}} shows a variable. Leave the switch off if someone in the picture asks.',
+                  error: '${ask['question']}'.length > askMaxQuestion ? 'Up to $askMaxQuestion letters' : null,
+                  onChanged: (x) => edit(() => ask['question'] = x),
+                ),
+              ],
               const SizedBox(height: 8),
               Row(
                 children: [

@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import '../../comm/hivesight_media_server.dart' show MediaServer;
 import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_story.dart' show askLayouts, askWindowDefault;
+import '../../comm/hivesight_vars.dart' show VarsFacts, fillWordsVariables;
 import '../../comm/hivesight_words.dart' show WordsLook;
 import '../theme.dart';
 import 'eye_box.dart';
@@ -39,7 +40,8 @@ class PreviewAsk {
   final List<({String label, String? icon})> options;
   final double closesAt;
   final double yaw, pitch, size;
-  const PreviewAsk(this.layout, this.options, this.closesAt, {this.yaw = 0, this.pitch = 0, this.size = 1});
+  final String question;
+  const PreviewAsk(this.layout, this.options, this.closesAt, {this.yaw = 0, this.pitch = 0, this.size = 1, this.question = ''});
 }
 
 /// The choices put to the viewer whose window is open at [t] in a scene with [events] that is [length] seconds long.
@@ -67,6 +69,7 @@ List<PreviewAsk> askingAt(List<Map<String, dynamic>> events, double t, double le
       yaw: num0('yaw', 0),
       pitch: num0('pitch', 0),
       size: num0('size', 1),
+      question: fillWordsVariables('${ask['question'] ?? ''}', VarsFacts.sample(elapsed: t)).trim(),
     ));
   }
   return out;
@@ -142,7 +145,31 @@ class PreviewView extends StatelessWidget {
     } else {
       group = Row(mainAxisSize: MainAxisSize.min, children: kids);
     }
-    return Align(alignment: Alignment((a.yaw / 45).clamp(-1.0, 1.0), (0.35 - a.pitch / 30).clamp(-1.0, 1.0)), child: group);
+    final Widget all = a.question.isEmpty
+        ? group
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: h * 0.85,
+                padding: EdgeInsets.all(h * 0.025),
+                decoration: BoxDecoration(color: const Color(0xCC101018), borderRadius: BorderRadius.circular(h * 0.04)),
+                child: Text(
+                  a.question,
+                  maxLines: 6,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: (h * 0.055).clamp(8.0, 34.0)),
+                ),
+              ),
+              gap,
+              group,
+            ],
+          );
+    return Align(
+      alignment: Alignment((a.yaw / 45).clamp(-1.0, 1.0), (0.35 - a.pitch / 30).clamp(-1.0, 1.0)),
+      child: FittedBox(fit: BoxFit.scaleDown, child: all),
+    );
   }
 
   /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a cursor

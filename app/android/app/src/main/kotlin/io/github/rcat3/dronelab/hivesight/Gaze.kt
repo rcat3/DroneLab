@@ -1,6 +1,7 @@
 package io.github.rcat3.dronelab.hivesight
 
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -83,6 +84,26 @@ object GazeLayout {
             )
         }
     }
+
+    /**
+     * Where the question of a choice sits: a panel (not an option: nothing picks it) centred over the group [options] that
+     * [place] put there for the same facing and group move, clear of the highest of them. [aspect] is its width over height.
+     */
+    fun question(
+        options: List<GazeOption>, facingYaw: Float, facingPitch: Float, aspect: Float,
+        groupYaw: Float = 0f, groupPitch: Float = 0f, size: Float = 1f,
+    ): GazeOption {
+        val halfW = tan(Math.toRadians((QUESTION_HALF_W_DEG * size).toDouble())).toFloat()
+        val halfH = halfW / aspect
+        val base = facingPitch.coerceIn(rad(-MAX_PITCH_DEG), rad(MAX_PITCH_DEG))
+        val top = options.maxOf { it.pitch + atan(it.halfH) }
+        val pitch = (top + rad(QUESTION_GAP_DEG * size) + atan(halfH)).coerceAtMost(rad(70f))
+        val yaw = facingYaw + rad(groupYaw)
+        return GazeOption(-1, yaw, pitch, halfW, halfH, yaw, (base + rad(groupPitch)).coerceIn(rad(-70f), rad(70f)))
+    }
+
+    private const val QUESTION_HALF_W_DEG = 24f
+    private const val QUESTION_GAP_DEG = 2.5f
 
     private fun rad(d: Float) = Math.toRadians(d.toDouble()).toFloat()
 }
