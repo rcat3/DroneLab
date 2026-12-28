@@ -27,6 +27,7 @@ ASK_WINDOW_DEFAULT = 8.0
 ASK_DWELL_DEFAULT = 2.0
 ASK_MAX_OPTIONS = 4
 ASK_MAX_LABEL = 32
+ASK_MAX_QUESTION = 200
 VAR_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -262,7 +263,10 @@ def check_ask(ask: Any, options: list) -> list[str]:
     """What is wrong with a choice's `ask` block and its options' labels, icons and places (empty: nothing)."""
     if not isinstance(ask, dict):
         return ['"ask" is an object']
-    out = [f'"ask" has no field "{k}"' for k in sorted(set(ask) - {"window", "dwell", "layout", "yaw", "pitch", "size"})]
+    out = [f'"ask" has no field "{k}"' for k in sorted(set(ask) - {"window", "dwell", "layout", "yaw", "pitch", "size", "question"})]
+    q = ask.get("question")
+    if q is not None and (not isinstance(q, str) or len(q) > ASK_MAX_QUESTION):
+        out.append(f"The question is text of up to {ASK_MAX_QUESTION} letters")
     w, d, lay = ask.get("window"), ask.get("dwell"), ask.get("layout")
     if w is not None and (not _is_num(w) or w <= 0 or w > 600):
         out.append("The window is a number of seconds, up to 600")

@@ -18,20 +18,24 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
-#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/socket.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#ifdef _WIN32
+#include "os_win.h"
+#else
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/random.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include "hal.h"
 #include "host.h"
@@ -70,14 +74,74 @@ static size_t partial_len;
 static void wake(void)
 {
     uint64_t one = 1;
+#ifdef _WIN32
+    if (wake_fd >= 0 && send(wake_fd, &one, 1, 0) < 0)
+#else
     if (wake_fd >= 0 && write(wake_fd, &one, sizeof(one)) < 0)
+#endif
     {
-        // it's awake already if the counter's full
+        // it's awake already if it's full
+    }
+}
+
+/* Something poll can wait on that wake() makes readable */
+static int open_wake(void)
+{
+#ifdef _WIN32
+    // No eventfd: a UDP socket that sends to itself
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in addr = { .sin_family = AF_INET };
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t len = sizeof(addr);
+    if (fd >= 0 && (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+                    getsockname(fd, (struct sockaddr *)&addr, &len) != 0 ||
+                    connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0))
+    {
+        close(fd);
+        return -1;
+    }
+    if (fd >= 0)
+    {
+        compat_nonblocking(fd, true);
+    }
+    return fd;
+#else
+    return eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+#endif
+}
+
+static void clear_wake(void)
+{
+    uint64_t count;
+#ifdef _WIN32
+    while (recv(wake_fd, &count, sizeof(count), MSG_DONTWAIT) > 0)
+#else
+    if (read(wake_fd, &count, sizeof(count)) < 0)
+#endif
+    {
+        // nothing more to clear
     }
 }
 
 static bool endpoint_paths(void)
 {
+#ifdef _WIN32
+    // %LOCALAPPDATA% is the user's own
+    const char *local = getenv("LOCALAPPDATA");
+    if (local == NULL || local[0] == '\0')
+    {
+        fprintf(stderr, "LOCALAPPDATA isn't set, so there's nowhere for the app to find the unit\n");
+        return false;
+    }
+    int n = snprintf(dir_path, sizeof(dir_path), "%s/DroneLab", local);
+    if (n <= 0 || (size_t)n >= sizeof(dir_path) - 8)
+    {
+        return false;
+    }
+    _mkdir(dir_path);
+    strcat(dir_path, "/units");
+    if (_mkdir(dir_path) != 0 && errno != EEXIST)
+#else
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (runtime == NULL || runtime[0] != '/')
     {
@@ -90,6 +154,7 @@ static bool endpoint_paths(void)
         return false;
     }
     if (mkdir(dir_path, 0700) != 0 && errno != EEXIST)
+#endif
     {
         fprintf(stderr, "Couldn't make %s: %s\n", dir_path, strerror(errno));
         return false;
@@ -108,10 +173,10 @@ static void mark_in_use(bool in_use)
     }
     if (in_use)
     {
-        int f = open(inuse_path, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
-        if (f >= 0)
+        FILE *f = fopen(inuse_path, "a");
+        if (f != NULL)
         {
-            close(f);
+            fclose(f);
         }
     }
     else
@@ -200,9 +265,15 @@ static int listen_on(void)
     bool saved = false;
     if (f != NULL)
     {
+#ifndef _WIN32
         fchmod(fileno(f), 0600);
+#endif
         saved = fprintf(f, "%d %s\n", ntohs(addr.sin_port), token) > 0;
+        #ifdef _WIN32
+        saved = fclose(f) == 0 && saved && host_replace(tmp, ep_path);
+#else
         saved = fclose(f) == 0 && saved && rename(tmp, ep_path) == 0;
+#endif
     }
     if (!saved)
     {
@@ -365,15 +436,19 @@ static void *peer_thread(void *arg)
         }
         if (fds[0].revents & POLLIN)
         {
-            uint64_t count;
-            if (read(wake_fd, &count, sizeof(count)) < 0)
-            {
-                // nothing to clear
-            }
+            clear_wake();
         }
         if (listen_fd >= 0 && (fds[1].revents & POLLIN))
         {
+#ifdef _WIN32
+            int c = accept(listen_fd, NULL, NULL);
+            if (c >= 0)
+            {
+                compat_nonblocking(c, true);
+            }
+#else
             int c = accept4(listen_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+#endif
             if (c >= 0)
             {
                 int one = 1;
@@ -437,7 +512,7 @@ bool rcat_hal_ble_peer_start(const char *name)
         {
             return false;
         }
-        wake_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+        wake_fd = open_wake();
         if (wake_fd < 0 || pthread_create(&thread, NULL, peer_thread, NULL) != 0)
         {
             return false;

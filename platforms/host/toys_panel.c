@@ -1,7 +1,8 @@
 /*
  * The virtual toys' panel, beside the unit's screen in its window: buttons
  * to switch toys on, and for each toy what it's doing, its motors as bars.
- * Drawn with plain Xlib, apart from LVGL, as it isn't part of the unit.
+ * Drawn with the window's own drawing (window.h), apart from LVGL, as it
+ * isn't part of the unit.
  */
 
 #include <stdio.h>
@@ -10,6 +11,7 @@
 #include "hal.h"
 #include "toys_panel.h"
 #include "toys.h"
+#include "window.h"
 
 #define PAD             10
 #define LINE            16
@@ -33,13 +35,7 @@ typedef struct
     int x, y, w, h;
 } rect_t;
 
-static Display *x;
-static Window window;
-static GC gc;
-static XFontStruct *font;
-static Pixmap pixmap;
-static int left, height;            // where it is in the window
-static int depth;
+static int height;
 
 static rect_t add_buttons[16];
 static size_t add_count;
@@ -67,28 +63,16 @@ static uint32_t bar_color(const char *motor)
     return COLOR_ACCENT;
 }
 
-static void fill(uint32_t color, int rx, int ry, int w, int h)
-{
-    XSetForeground(x, gc, color);
-    XFillRectangle(x, pixmap, gc, rx, ry, (unsigned)w, (unsigned)h);
-}
-
 /* Text with its baseline LINE - 4 below y */
 static void text(uint32_t color, int tx, int ty, const char *s)
 {
-    XSetForeground(x, gc, color);
-    XDrawString(x, pixmap, gc, tx, ty + LINE - 4, s, (int)strlen(s));
-}
-
-static int text_width(const char *s)
-{
-    return XTextWidth(font, s, (int)strlen(s));
+    gfx_text(color, tx, ty + LINE - 4, s);
 }
 
 static void button(rect_t r, const char *label, bool enabled)
 {
-    fill(enabled ? COLOR_BUTTON : COLOR_CARD, r.x, r.y, r.w, r.h);
-    text(enabled ? COLOR_TEXT : COLOR_DIM, r.x + (r.w - text_width(label)) / 2, r.y + (r.h - LINE) / 2 + 1, label);
+    gfx_fill(enabled ? COLOR_BUTTON : COLOR_CARD, r.x, r.y, r.w, r.h);
+    text(enabled ? COLOR_TEXT : COLOR_DIM, r.x + (r.w - gfx_text_width(label)) / 2, r.y + (r.h - LINE) / 2 + 1, label);
 }
 
 static bool inside(rect_t r, int px, int py)
@@ -96,28 +80,16 @@ static bool inside(rect_t r, int px, int py)
     return px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h;
 }
 
-void toys_panel_init(Display *display, Window win, int panel_left, int panel_height)
+void toys_panel_init(int panel_height)
 {
-    x = display;
-    window = win;
-    left = panel_left;
     height = panel_height;
-    depth = DefaultDepth(x, DefaultScreen(x));
-    gc = XCreateGC(x, window, 0, NULL);
-    font = XLoadQueryFont(x, "6x13");
-    if (font == NULL)
-    {
-        font = XLoadQueryFont(x, "fixed");
-    }
-    XSetFont(x, gc, font->fid);
-    pixmap = XCreatePixmap(x, window, TOYS_PANEL_WIDTH, (unsigned)height, (unsigned)depth);
 }
 
 static void draw(void)
 {
     uint32_t now = rcat_hal_millis();
     int w = TOYS_PANEL_WIDTH;
-    fill(COLOR_BG, 0, 0, w, height);
+    gfx_fill(COLOR_BG, 0, 0, w, height);
     int y = PAD;
     text(COLOR_TEXT, PAD, y, "Virtual Lovense toys");
     y += LINE;
@@ -156,7 +128,7 @@ static void draw(void)
             break;
         }
         int card_h = 2 * LINE + t.motor_count * BAR_ROW + 2 * GAP;
-        fill(COLOR_CARD, PAD, y, w - 2 * PAD, card_h);
+        gfx_fill(COLOR_CARD, PAD, y, w - 2 * PAD, card_h);
         int cx = PAD + GAP, cy = y + GAP / 2;
         int inner = w - 2 * PAD - 2 * GAP;
 
@@ -175,7 +147,7 @@ static void draw(void)
         {
             bool fresh = now - t.last_ms < FLASH_MS;
             flashing |= fresh;
-            text(fresh ? COLOR_ACCENT : COLOR_DIM, cx + inner - text_width(t.last), cy, t.last);
+            text(fresh ? COLOR_ACCENT : COLOR_DIM, cx + inner - gfx_text_width(t.last), cy, t.last);
         }
         cy += LINE;
 
@@ -184,20 +156,19 @@ static void draw(void)
             const toy_motor_t *motor = &t.motors[m];
             text(COLOR_DIM, cx, cy, motor->name);
             snprintf(line, sizeof(line), "%u/%u", motor->level, motor->max);
-            int value_w = text_width("20/20");
-            int bar_x = cx + text_width("Vibrate") + GAP;
+            int value_w = gfx_text_width("20/20");
+            int bar_x = cx + gfx_text_width("Vibrate") + GAP;
             int bar_w = inner - (bar_x - cx) - value_w - GAP;
             int bar_y = cy + 4, bar_h = BAR_ROW - 8;
-            fill(COLOR_TRACK, bar_x, bar_y, bar_w, bar_h);
-            fill(bar_color(motor->name), bar_x, bar_y, bar_w * motor->level / (motor->max ? motor->max : 1), bar_h);
-            text(motor->level > 0 ? COLOR_TEXT : COLOR_DIM, cx + inner - text_width(line), cy, line);
+            gfx_fill(COLOR_TRACK, bar_x, bar_y, bar_w, bar_h);
+            gfx_fill(bar_color(motor->name), bar_x, bar_y, bar_w * motor->level / (motor->max ? motor->max : 1), bar_h);
+            text(motor->level > 0 ? COLOR_TEXT : COLOR_DIM, cx + inner - gfx_text_width(line), cy, line);
             cy += BAR_ROW;
         }
         y += card_h + GAP;
     }
 
-    XCopyArea(x, pixmap, window, gc, 0, 0, TOYS_PANEL_WIDTH, (unsigned)height, left, 0);
-    XFlush(x);
+    gfx_present();
     drawn_at = now;
 }
 

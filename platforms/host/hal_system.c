@@ -6,18 +6,23 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/random.h>
 #include <time.h>
+#ifdef _WIN32
+#include <sys/socket.h>
+#include "os_win.h"
+#else
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <sys/random.h>
 #include <unistd.h>
+#endif
 
 #include "hal.h"
 #include "host.h"
@@ -167,7 +172,14 @@ void rcat_hal_restart(void)
 {
     printf("Restarting\n");
     host_peer_close();
+#ifdef _WIN32
+    if (host_restart())
+    {
+        exit(0);
+    }
+#else
     execv("/proc/self/exe", host_options.argv);
+#endif
     fprintf(stderr, "Couldn't restart: %s\n", strerror(errno));
     exit(1);
 }
@@ -230,6 +242,9 @@ bool rcat_hal_screenshot_pressed(void)
 /* The development console, typed in on the terminal */
 size_t rcat_hal_console_read(char *buf, size_t cap)
 {
+#ifdef _WIN32
+    return host_console_read(buf, cap);
+#else
     static bool ready;
     if (!ready)
     {
@@ -239,6 +254,7 @@ size_t rcat_hal_console_read(char *buf, size_t cap)
     }
     ssize_t n = read(STDIN_FILENO, buf, cap);
     return n > 0 ? (size_t)n : 0;
+#endif
 }
 
 /*
@@ -256,6 +272,9 @@ void rcat_hal_wifi_disconnect(void)
 
 bool rcat_hal_wifi_address(char *ip, size_t len)
 {
+#ifdef _WIN32
+    return host_network_address(ip, len);
+#else
     struct ifaddrs *list;
     if (getifaddrs(&list) != 0)
     {
@@ -273,6 +292,7 @@ bool rcat_hal_wifi_address(char *ip, size_t len)
     }
     freeifaddrs(list);
     return found;
+#endif
 }
 
 bool rcat_hal_hotspot_start(const char *ssid, const char *password)

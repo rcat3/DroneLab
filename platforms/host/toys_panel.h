@@ -4,12 +4,10 @@
 #ifndef RCAT_HOST_TOYS_PANEL_H
 #define RCAT_HOST_TOYS_PANEL_H
 
-#include <X11/Xlib.h>
-
 #define TOYS_PANEL_WIDTH    300
 
-/* Draw it in window, from panel_left across, panel_height high */
-void toys_panel_init(Display *display, Window window, int panel_left, int panel_height);
+/* Draw it panel_height high */
+void toys_panel_init(int panel_height);
 
 /* Draw it again now (it's been uncovered), or when anything's changed */
 void toys_panel_redraw(void);

@@ -18,7 +18,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#ifdef _WIN32
+#include "os_win.h"
+#else
 #include <unistd.h>
+#endif
 
 #include "hal.h"
 #include "host.h"
@@ -102,7 +106,9 @@ static bool open_socket(void)
     }
     int yes = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+#ifdef SO_REUSEPORT
     setsockopt(fd, SOL_SOCKET, SO_REUSEPORT, &yes, sizeof(yes));     // several units on one computer
+#endif
     struct sockaddr_in any = { .sin_family = AF_INET, .sin_port = htons(PORT), .sin_addr.s_addr = htonl(INADDR_ANY) };
     if (bind(fd, (struct sockaddr *)&any, sizeof(any)) != 0)
     {

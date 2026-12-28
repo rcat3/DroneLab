@@ -76,6 +76,7 @@ String effectSummary(Map<String, dynamic> e) {
   return switch (def.id) {
     'spiral' => '${def.label} (${pct(v('spiral.amount'))})',
     'beats' => '${def.label} ${v('beats.beat_hz').toStringAsFixed(1)} Hz',
+    'noise' => '${def.param('beats.bg_color')!.choices.firstWhere((c) => c.$1 == (params['beats.bg_color'] ?? 'engine'), orElse: () => ('', def.label)).$2} (${pct(v('mix.noise_vol'))})',
     'photic' => '${def.label} (${pct(v('photic.amount'))})',
     'dim' => 'Dim to ${pct(v('fx.fade'))}',
     'zoom' => 'Zoom ×${v('image.zoom').toStringAsFixed(1)}',

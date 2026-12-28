@@ -49,6 +49,25 @@ Future<List<Recording>> listRecordings() async {
   return out;
 }
 
+/// Renames a recording: the name is the file's name, so what a file name can't hold is replaced. Returns why it
+/// couldn't be, or null once it's done (or there was nothing to change). Its time, and so its place in the list, stays.
+Future<String?> renameRecordingFile(Recording r, String name) async {
+  final clean = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_').trim();
+  if (clean.isEmpty) return 'Give it a name';
+  if (clean == r.name) return null;
+  final to = '${r.file.parent.path}/$clean.wav';
+  // a change of capitals only finds itself, where file names don't tell them apart
+  if (clean.toLowerCase() != r.name.toLowerCase() && await File(to).exists()) {
+    return 'There is already a recording called "$clean"';
+  }
+  try {
+    await r.file.rename(to);
+  } on FileSystemException {
+    return "Couldn't rename it";
+  }
+  return null;
+}
+
 /// The samples of a recording made here, to play back.
 Future<Int16List> readRecording(File file) async {
   final bytes = await file.readAsBytes();

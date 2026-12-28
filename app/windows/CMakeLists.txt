@@ -146,6 +146,12 @@ if(NOT EXISTS "${FFMPEG_DIR}/${FFMPEG_NAME}/bin/ffmpeg.exe")
     file(REMOVE "${FFMPEG_DIR}/ffmpeg.zip")
   endif()
 endif()
+# The virtual unit (platforms/host), beside the app, for it to start: built
+# first, with MinGW, into build-host-win at the top of the repository (see
+# platforms/host/README.md). Left out when it hasn't been, and the app can't
+# start one.
+install(PROGRAMS "${CMAKE_CURRENT_SOURCE_DIR}/../../build-host-win/dronelab-unit.exe"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" OPTIONAL COMPONENT Runtime)
 # The editor's built-in videos (logos turning); on Linux they sit beside the Guide's sender
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/hivesight-sender/builtin"
   DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)

@@ -89,17 +89,20 @@ const effectDefs = <EffectDef>[
     EffectParam('beats.glide_s', 'Glide to a new beat over', max: 30, def: 4.0, unit: 's'),
     EffectParam('beats.noise_bw', 'Width of the noise', min: 100, max: 5000, def: 1500.0, unit: 'Hz'),
     EffectParam('mix.beats_vol', 'Volume', def: 0.25, fades: true),
-    EffectParam('mix.noise_vol', 'Background noise', def: 0.0),
+  ]),
+  EffectDef('noise', 'Background noise', 'Engine hum or coloured noise, with or without beats', [
+    EffectParam('mix.noise_vol', 'Level', def: 0.0, start: 0.25, fades: true),
     EffectParam(
       'beats.bg_color',
-      'Noise is',
+      'Sound',
       kind: ParamKind.choice,
       def: 'pink',
+      start: 'engine',
       choices: [('engine', 'Engine hum'), ('brown', 'Brown'), ('pink', 'Pink'), ('white', 'White')],
     ),
     EffectParam(
       'beats.bg_tone',
-      'Noise tone',
+      'Tone',
       kind: ParamKind.choice,
       def: 'full',
       choices: [('full', 'Full'), ('soft', 'Soft'), ('dull', 'Dull'), ('deep', 'Deep')],

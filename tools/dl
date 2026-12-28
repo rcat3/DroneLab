@@ -24,6 +24,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -438,11 +439,25 @@ def win_cmd(c, ps):
     return ["ssh", *c["opts"], c["host"], ps + "; exit $LASTEXITCODE"]
 
 
-def win_stop_app(c):
-    rc, out = run(win_cmd(c, "Get-Process dronelab -ErrorAction SilentlyContinue | "
+def win_stop_app(c, unit=False):
+    names = "dronelab,dronelab-unit" if unit else "dronelab"
+    rc, out = run(win_cmd(c, "Get-Process " + names + " -ErrorAction SilentlyContinue | "
                              "Stop-Process -Force; Start-Sleep 1; $global:LASTEXITCODE = 0"), timeout=60)
     if rc != 0:
         raise Fail("couldn't reach %s over ssh: %s" % (c["host"], out.strip().splitlines()[-1] if out.strip() else rc))
+
+
+def build_win_unit():
+    """The virtual unit for Windows, cross-compiled here with MinGW: its path in the repository, or None."""
+    if not shutil.which("x86_64-w64-mingw32-gcc-posix"):
+        say("   no MinGW, so no virtual unit (sudo apt install gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix)")
+        return None
+    long_run("virtual unit for Windows (configure)",
+             ["cmake", "-S", "platforms/host", "-B", "build-host-win",
+              "-DCMAKE_TOOLCHAIN_FILE=" + os.path.join(REPO, "platforms/host/toolchain-mingw.cmake")], cwd=REPO)
+    long_run("virtual unit for Windows (build)",
+             ["cmake", "--build", "build-host-win", "-j", str(os.cpu_count() or 4)], cwd=REPO)
+    return "build-host-win/dronelab-unit.exe"
 
 
 def build_win():
@@ -454,6 +469,9 @@ def build_win():
     if rc != 0:
         raise Fail("git ls-files failed")
     files = [f for f in out.split("\0") if f and os.path.isfile(os.path.join(REPO, f))]
+    unit = build_win_unit()
+    if unit:
+        files.append(unit)
     os.makedirs(CACHE_DIR, exist_ok=True)
     lst, tarf = os.path.join(CACHE_DIR, "win-files.lst"), os.path.join(CACHE_DIR, "win-src.tar")
     step("copy %d files to %s" % (len(files), c["host"]))
@@ -468,7 +486,7 @@ def build_win():
         rc, out = run(["scp", *c["opts"], tarf, c["host"] + ":C:/setup/src.tar"], timeout=600)
         if rc != 0:
             raise Fail("copy to %s failed: %s" % (c["host"], out.strip()))
-        win_stop_app(c)   # a running exe can't be replaced by the build
+        win_stop_app(c, unit=unit is not None)   # a running exe can't be replaced by the build
         rc, out = run(win_cmd(c, "tar -xf C:\\setup\\src.tar -C " + c["dir"]), timeout=300)
         if rc != 0:
             raise Fail("unpacking on the PC failed: " + out.strip())

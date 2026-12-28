@@ -10,6 +10,7 @@ import 'package:video_player/video_player.dart';
 import '../../comm/hivesight_media_server.dart' show MediaServer;
 import '../../comm/hivesight_preview_state.dart';
 import '../../comm/hivesight_story.dart' show askLayouts, askWindowDefault;
+import '../../comm/hivesight_vars.dart' show VarsFacts, fillWordsVariables;
 import '../../comm/hivesight_words.dart' show WordsLook;
 import '../theme.dart';
 import 'eye_box.dart';
@@ -39,7 +40,8 @@ class PreviewAsk {
   final List<({String label, String? icon})> options;
   final double closesAt;
   final double yaw, pitch, size;
-  const PreviewAsk(this.layout, this.options, this.closesAt, {this.yaw = 0, this.pitch = 0, this.size = 1});
+  final String question;
+  const PreviewAsk(this.layout, this.options, this.closesAt, {this.yaw = 0, this.pitch = 0, this.size = 1, this.question = ''});
 }
 
 /// The choices put to the viewer whose window is open at [t] in a scene with [events] that is [length] seconds long.
@@ -67,6 +69,7 @@ List<PreviewAsk> askingAt(List<Map<String, dynamic>> events, double t, double le
       yaw: num0('yaw', 0),
       pitch: num0('pitch', 0),
       size: num0('size', 1),
+      question: fillWordsVariables('${ask['question'] ?? ''}', VarsFacts.sample(elapsed: t)).trim(),
     ));
   }
   return out;
@@ -142,7 +145,31 @@ class PreviewView extends StatelessWidget {
     } else {
       group = Row(mainAxisSize: MainAxisSize.min, children: kids);
     }
-    return Align(alignment: Alignment((a.yaw / 45).clamp(-1.0, 1.0), (0.35 - a.pitch / 30).clamp(-1.0, 1.0)), child: group);
+    final Widget all = a.question.isEmpty
+        ? group
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: h * 0.85,
+                padding: EdgeInsets.all(h * 0.025),
+                decoration: BoxDecoration(color: const Color(0xCC101018), borderRadius: BorderRadius.circular(h * 0.04)),
+                child: Text(
+                  a.question,
+                  maxLines: 6,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: (h * 0.055).clamp(8.0, 34.0)),
+                ),
+              ),
+              gap,
+              group,
+            ],
+          );
+    return Align(
+      alignment: Alignment((a.yaw / 45).clamp(-1.0, 1.0), (0.35 - a.pitch / 30).clamp(-1.0, 1.0)),
+      child: FittedBox(fit: BoxFit.scaleDown, child: all),
+    );
   }
 
   /// One phrase as it looks at [t]: its font, colour and style, typed out letter by letter if it types, with a cursor
@@ -463,7 +490,7 @@ class _VideoPaneState extends State<VideoPane> {
     final p = _p;
     if (p == null) return;
     final c = p.c;
-    p.volume(widget.volume.clamp(0.0, 1.0));
+    p.ears((widget.volume, widget.volume));
     var at = widget.at;
     final len = c.value.duration.inMilliseconds / 1000;
     if (widget.loop && len > 0) at = at % len;
@@ -532,6 +559,10 @@ class _SoundBankState extends State<SoundBank> {
   final _running = <String>{};
   final _broken = <String>{};
 
+  /// What each player was opened with: the made-up sounds keep their name in the list when they are made again (a
+  /// setting changed while playing), and need a new player then.
+  final _opened = <String, String>{};
+
   /// Where each sound was last put and when (by our own clock): how far it should have got is worked out from that,
   /// because the player only says where it is a couple of times a second and a seek into a steady tone is heard.
   final _anchor = <String, (double, Stopwatch)>{};
@@ -554,6 +585,7 @@ class _SoundBankState extends State<SoundBank> {
       return;
     }
     _players[s.id] = null;
+    _opened[s.id] = s.file;
     try {
       if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
         fvp.registerWith(
@@ -569,7 +601,7 @@ class _SoundBankState extends State<SoundBank> {
       final c = _controllerFor(await widget.file(s.file));
       await c.initialize();
       final p = _SafePlayer(c);
-      if (!mounted || !_players.containsKey(s.id)) {
+      if (!mounted || !_players.containsKey(s.id) || _opened[s.id] != s.file) {
         p.dispose();
         return;
       }
@@ -592,6 +624,12 @@ class _SoundBankState extends State<SoundBank> {
       _anchor.remove(id);
     }
     for (final s in widget.sounds) {
+      if (_opened[s.id] != null && _opened[s.id] != s.file) {
+        _players.remove(s.id)?.dispose();
+        _running.remove(s.id);
+        _anchor.remove(s.id);
+        _broken.remove(s.id);
+      }
       if (_broken.contains(s.id)) continue;
       if (!_players.containsKey(s.id)) {
         _open(s);
@@ -599,7 +637,12 @@ class _SoundBankState extends State<SoundBank> {
       }
       final p = _players[s.id];
       if (p == null) continue;
-      p.volume(s.volume.clamp(0.0, 1.0));
+      // the made-up sounds have their levels in them; a file's are set on the way to each ear
+      if (s.track == 'synth') {
+        p.volume(s.volume.clamp(0.0, 1.0));
+      } else {
+        p.ears(s.ears);
+      }
       final go = widget.playing && !s.held;
       if (go) {
         final anchor = _anchor[s.id];
@@ -659,7 +702,18 @@ class _SafePlayer {
   Duration? _last;
   double _level = -1;
   double _want = 1;
+  String _ears = '';
   _SafePlayer(this.c);
+
+  /// Sets how loud each ear gets it, with the player's audio filter: the player has no balance, and its own volume
+  /// is not in proportion to the number given (on Linux a quarter is heard as a sixty-fourth).
+  void ears((double, double) v) {
+    final filter =
+        'aformat=channel_layouts=stereo,pan=stereo|c0=${v.$1.toStringAsFixed(2)}*c0|c1=${v.$2.toStringAsFixed(2)}*c1';
+    if (_gone || filter == _ears) return;
+    _ears = filter;
+    fvp.FVPControllerExtensions(c).setProperty('audio.avfilter', filter);
+  }
 
   void volume(double v) {
     _want = v;

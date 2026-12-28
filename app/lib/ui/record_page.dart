@@ -11,6 +11,7 @@ import 'phone_mic_ui.dart';
 import 'setup_page.dart';
 import 'sound_sheet.dart';
 import 'theme.dart';
+import 'utf8_limit.dart';
 import 'widgets.dart';
 
 /// Recording the voice effect to files on the phone: to share, for videos
@@ -236,11 +237,14 @@ class _RecordPageState extends State<RecordPage> with WidgetsBindingObserver {
         PopupMenuButton<String>(
           tooltip: 'More',
           icon: const Icon(Icons.more_vert, color: Kc.muted),
-          onSelected: (what) => what == 'share'
-              ? SharePlus.instance.share(ShareParams(files: [XFile(r.file.path)]))
-              : _delete(context, r),
+          onSelected: (what) => switch (what) {
+            'share' => SharePlus.instance.share(ShareParams(files: [XFile(r.file.path)])),
+            'rename' => _rename(context, r),
+            _ => _delete(context, r),
+          },
           itemBuilder: (context) => const [
             PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.share), title: Text('Share'))),
+            PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Rename'))),
             PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Delete'))),
           ],
         ),
@@ -298,6 +302,14 @@ class _RecordPageState extends State<RecordPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _rename(BuildContext context, Recording r) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final name = await showDialog<String>(context: context, builder: (context) => _RenameDialog(r.name));
+    if (name == null) return;
+    final why = await comm.renameRecording(r, name);
+    if (why != null) messenger.showSnackBar(SnackBar(content: Text(why)));
+  }
+
   Future<void> _delete(BuildContext context, Recording r) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -311,4 +323,43 @@ class _RecordPageState extends State<RecordPage> with WidgetsBindingObserver {
     );
     if (ok == true) await comm.deleteRecording(r);
   }
+}
+
+/// Asks for a recording's new name; pops it, or nothing if cancelled.
+class _RenameDialog extends StatefulWidget {
+  final String name;
+  const _RenameDialog(this.name);
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final _name = TextEditingController(text: widget.name)
+    ..selection = TextSelection(baseOffset: 0, extentOffset: widget.name.length);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _done() => Navigator.pop(context, _name.text);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Rename recording'),
+        content: TextField(
+          controller: _name,
+          autofocus: true,
+          // room for the folder's path and ".wav" within a file name's limit
+          inputFormatters: [Utf8LengthLimit(200)],
+          decoration: const InputDecoration(labelText: 'Name'),
+          onSubmitted: (_) => _done(),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _done, child: const Text('Rename')),
+        ],
+      );
 }

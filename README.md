@@ -178,8 +178,8 @@ Each unit is built around one off-the-shelf board, the [Waveshare ESP32-S3-Touch
 
 Pick what you want to do.  Everything is free, and nothing needs soldering.
 
-- **Join a hive, or be guided (live or recording).**  [Install the app](docs/app/installing.md) on an Android phone, join a hive's server, and talk, text and play recordings.  No display unit needed.
-- **Guide someone.**  [Install the app on a Linux computer](docs/app/installing.md#on-a-linux-computer) and read [Guiding](docs/hivesight/guiding.md).
+- **Join a hive, or be guided (live or recording).**  [Install the app](docs/app/installing.md) on an Android phone, join [a hive's server](docs/features/comms.md#setting-up-a-mumble-server), and talk, text and play recordings.  No display unit needed.
+- **Guide someone.**  Install the app on a [Linux](docs/app/installing.md#on-a-linux-computer) or [Windows](docs/app/installing.md#on-a-windows-computer) computer and read [Guiding](docs/hivesight/guiding.md).
 - **Wear a display unit.**  DroneLab isn't sold.  KatCorp's units are built by their owners, from parts anyone can buy and a 3D printed housing: your own printer, a makerspace's, or a [print service](docs/build/README.md#no-3d-printer).  No soldering, no electronics experience: the battery and speaker plug straight into the board.  If you can follow a recipe and use a screwdriver, you can build one.
 
 The [**Build Guide**](docs/build/README.md) walks you through the unit, step by step:

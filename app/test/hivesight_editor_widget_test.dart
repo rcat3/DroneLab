@@ -22,6 +22,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
+import 'package:dronelab/comm/recorder.dart' show wavHeader;
+import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Comm extends Fake implements CommController {
@@ -32,6 +35,15 @@ class _Comm extends Fake implements CommController {
 class _Guide extends Fake implements HiveSightGuide {
   @override
   CommController get comm => _Comm();
+}
+
+class _Dirs extends Fake with MockPlatformInterfaceMixin implements PathProviderPlatform {
+  final String dir;
+  _Dirs(this.dir);
+  @override
+  Future<String?> getApplicationSupportPath() async => dir;
+  @override
+  Future<String?> getApplicationDocumentsPath() async => dir;
 }
 
 void main() {
@@ -221,6 +233,53 @@ void main() {
     Future<void> leave(WidgetTester t) async {
       await t.pumpWidget(const SizedBox());
     }
+
+    testWidgets('a Record file is added from the file list, on the voice track', (t) async {
+      final dir = Directory.systemTemp.createTempSync('voice-add');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      PathProviderPlatform.instance = _Dirs(dir.path);
+      Directory('${dir.path}/Recordings').createSync();
+      File('${dir.path}/Recordings/My take.wav').writeAsBytesSync([...wavHeader(96000), ...Uint8List(96000)]);
+      VideoPane.enabled = false; // no player library in a test
+      addTearDown(() => VideoPane.enabled = true);
+      final probe = MediaProbe();
+      // known already: the real clock is not the test's
+      await t.runAsync(() => probe.info('media/My_take.wav', '${dir.path}/Recordings/My take.wav'));
+      await t.binding.setSurfaceSize(const Size(1500, 900));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      await t.pumpWidget(
+        MaterialApp(
+          home: TimelineEditorPage(g: _Guide(), source: null, doc: TimelineDoc.parse(events), probe: probe),
+        ),
+      );
+      await t.pump();
+      await t.tap(find.text('Add a voice recording…'));
+      // reading the files is real IO, each step of it needing a turn outside the test's clock
+      Future<void> settle(Finder until) async {
+        for (var i = 0; i < 100 && until.evaluate().isEmpty; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await t.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await settle(find.text('My take'));
+      await t.tap(find.text('My take'));
+      await settle(find.text('On the voice track'));
+      expect(find.text('My_take.wav'), findsWidgets); // in the file list, and on the clip
+      expect(find.text('On the voice track'), findsOneWidget);
+      // a second one, later than the first has finished, goes on the same track (the files are a second long)
+      await t.tap(find.byTooltip('Go to the end'));
+      await t.pump();
+      await t.tap(find.text('Add a voice recording…'));
+      await settle(find.byType(SimpleDialog));
+      await settle(find.text('My take'));
+      await t.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('My take')));
+      await t.pump(const Duration(seconds: 1));
+      await t.pump(const Duration(seconds: 1));
+      expect(find.text('Voice'), findsWidgets);
+      expect(find.text('Voice 2'), findsNothing);
+      await leave(t);
+    });
 
     testWidgets('a line typed on to words later is on the clip (a tick, in its label) and is edited in More lines', (t) async {
       await t.binding.setSurfaceSize(const Size(1500, 900));

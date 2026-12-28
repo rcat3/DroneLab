@@ -107,6 +107,9 @@ const askMaxOptions = 4;
 /// The longest an option's label can be.
 const askMaxLabel = 32;
 
+/// The longest the question shown above the options can be.
+const askMaxQuestion = 200;
+
 /// How the picture changes when a jump arrives in a scene: the shape of a picture cue's `transition`.
 class StoryTransition {
   /// cut, fade (out through black and in) or dissolve (the new picture over the old); `scene` leaves the picture to the
@@ -511,8 +514,10 @@ class StoryGraph {
     final ask = e['ask'];
     if (ask is! Map) return bad('"ask" is an object');
     for (final k in ask.keys) {
-      if (!const {'window', 'dwell', 'layout', 'yaw', 'pitch', 'size'}.contains(k)) bad('"ask" has no field "$k"');
+      if (!const {'window', 'dwell', 'layout', 'yaw', 'pitch', 'size', 'question'}.contains(k)) bad('"ask" has no field "$k"');
     }
+    final q = ask['question'];
+    if (q != null && (q is! String || q.length > askMaxQuestion)) bad('The question is text of up to $askMaxQuestion letters');
     final w = ask['window'], d = ask['dwell'], l = ask['layout'];
     if (w != null && (w is! num || w <= 0 || w > 600)) bad('The window is a number of seconds, up to 600');
     if (d != null && (d is! num || d < 0.5 || d > 10)) bad('The dwell is a number of seconds, 0.5 to 10');

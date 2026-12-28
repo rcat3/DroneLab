@@ -101,7 +101,7 @@ TOOLS: dict[str, tuple[str, dict]] = {
                       obj({"draft": DRAFT, "indexes": {"type": "array", "items": {"type": "integer"}},
                            "from_t": T, "to_t": T})),
     "add_effect": ("Add an effect that lasts a while: a Spiral, a Dim or black out (the whole view fading, as a fade in from "
-                   "black or out to black), Binaural beats, Light pulse, Screen look, Volume and pan, or a Zoom and pan. It is "
+                   "black or out to black), Binaural beats, Background noise, Light pulse, Screen look, Volume and pan, or a Zoom and pan. It is "
                    "written the way the Guide's editor writes effects, so the editor shows it on its Effects track with the "
                    "settings, not as loose setting cues: use this and not set/ramp for these. `reference` says how to use each.",
                    obj({"draft": DRAFT, "effect": {"type": "string", "enum": list(effects.EFFECTS)}, "t": T,
@@ -347,12 +347,12 @@ def reference(o: Options) -> str:
         "(a variable set, or a number added to it); jump {do: action} (take the action when the cue is reached); choice {options: "
         "[{when: \"condition\", do: action, set?: {name, value | add}}, ...], default: action, ask?} (an option's `set` sets a "
         "variable, as a set_var cue would, when that option is taken; the first option whose condition holds is taken, "
-        "else the default, which is required: silence must not stall it. With `ask: {window?: 8, dwell?: 2, layout?: row|stack|grid, yaw?, pitch?, size?}` the "
+        "else the default, which is required: silence must not stall it. With `ask: {window?: 8, dwell?: 2, layout?: row|stack|grid, yaw?, pitch?, size?, question?}` the "
         "choice is put to the viewer instead: every option whose condition holds is shown (give each a `label` up to 32 letters "
         "and/or an `icon` from " + ", ".join(storymod.STORY_ICONS) + "; at most 4 options; `yaw`/`pitch` degrees move one) and the "
         "layout is side by side, one above another or a two-across grid; `yaw`/`pitch` (degrees, up to 90/45, negative is left/down) move the "
         "whole group and `size` (0.5 to 1.5) scales it, e.g. a grid with pitch -30 sits below a character in front of the viewer; the "
-        "viewer picks by looking at it for `dwell` seconds; if nothing is picked in `window` seconds, or the scene ends, the default "
+        "viewer picks by looking at it for `dwell` seconds (`question`, up to 200 letters, is shown above the options and stays with them; {{variables}} are filled in as in words: leave it out when a character in the picture asks); if nothing is picked in `window` seconds, or the scene ends, the default "
         "is taken. The scene plays on meanwhile; with no head sensor the default is taken at once). "
         "Cues that only run the story (set_var, jump, choice) never run again when a jump brings a scene's earlier state up.",
         "- Conditions: `toy_count >= 2 and battery > 20`, `visits.intro == 0`, `not charging`, `name contains \"a\"`; and, or, not "
@@ -383,7 +383,8 @@ def reference(o: Options) -> str:
         "over fade_in, then stays black until it ends). Start a fade-in recording with fx.fade 0 (set_start) or the first frame "
         "shows. A new effect's own settings can be left out; give only what you change. Binaural beats are `add_effect beats` (length, fade_in, "
         "fade_out; params beats.beat_hz, beats.carrier_hz, mix.beats_vol), not beats.* in set_start: set that way the editor can't show "
-        "them or fade them. a `dim` fades the sound too (it also sets mix.master, as `Sound left`); give params mix.master 1 for the picture alone.",
+        "them or fade them. Engine hum or other noise without beats is `add_effect noise` (mix.noise_vol, beats.bg_color, "
+        "beats.bg_tone). a `dim` fades the sound too (it also sets mix.master, as `Sound left`); give params mix.master 1 for the picture alone.",
         "",
         "## Settings (set, ramp, set_start)",
     ]

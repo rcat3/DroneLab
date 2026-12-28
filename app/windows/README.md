@@ -9,7 +9,7 @@ faster screens and transfers than 4.0). The Visual C++ runtime is in the folder.
 The `ffmpeg` folder beside it holds ffmpeg and ffprobe (a GPL build, with its license and
 where to get its source), which HiveSight uses to look at, cut and play videos. Keep it too.
 
-It talks to real units over Bluetooth. There's no virtual unit on Windows yet.
+It talks to real units over Bluetooth, and to a virtual one on the same computer (tap the status strip, *Find*, then *Start a virtual unit*). A build of your own has the virtual unit only if it's been [built first](../../platforms/host/README.md#building-for-windows).
 
 To pair a unit, open Settings, Paired Phones, Pair a phone on it, then choose
 it in the app. Windows shows an "Add a device" notification: click it and type

@@ -1,6 +1,5 @@
-# Build the app for Windows (x64), as a zip to unpack and run. There's no
-# virtual unit in it yet: platforms/host is Linux only, so the app talks to
-# real units over Bluetooth.
+# Build the app for Windows (x64), as a zip to unpack and run, with the
+# virtual unit (platforms/host) in it, cross-compiled with MinGW on Linux.
 #
 # For each release, firmware.yml calls it with the release's tag: the app
 # carries the release's firmware (bundled by firmware.yml), and the zip is
@@ -32,7 +31,8 @@ on:
     paths:
       - 'app/**'
       - 'third_party/**'
-      - 'core/audio/**'
+      - 'core/**'
+      - 'platforms/host/**'
       - '.github/workflows/windows.yml'
 
 permissions:
@@ -43,7 +43,30 @@ env:
   FLUTTER_VERSION: 3.47.9
 
 jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Submodules
+        run: |
+          git submodule update --init --depth 1 third_party/miniaudio third_party/lvgl \
+              third_party/dr_libs third_party/mbedtls third_party/opus
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake python3-pil gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
+      - name: The virtual unit
+        run: |
+          cmake -S platforms/host -B build-host-win -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_TOOLCHAIN_FILE="$PWD/platforms/host/toolchain-mingw.cmake"
+          cmake --build build-host-win -j
+      - uses: actions/upload-artifact@v7
+        with:
+          name: virtual-unit-windows
+          path: build-host-win/dronelab-unit.exe
+
   build:
+    needs: unit
     runs-on: windows-2022
     defaults:
       run:
@@ -52,6 +75,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Submodules
         run: git submodule update --init --depth 1 third_party/miniaudio
+      - uses: actions/download-artifact@v8
+        with:
+          name: virtual-unit-windows
+          path: build-host-win
       - name: The firmware the app carries
         if: inputs.release && !inputs.firmware_run
         uses: actions/download-artifact@v8
@@ -77,6 +104,7 @@ jobs:
           flutter build windows --release
           rel=build/windows/x64/runner/Release
           test -f $rel/dronelab.exe
+          test -f $rel/dronelab-unit.exe
           test -f $rel/dronelab_audio.dll
           test -f $rel/dronelab_fx.dll
           test -f $rel/ffmpeg/ffmpeg.exe

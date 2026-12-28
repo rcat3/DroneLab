@@ -29,6 +29,7 @@ import '../../comm/hivesight_timeline.dart';
 import '../../comm/hivesight_toy_cue.dart';
 import '../../comm/hivesight_trim.dart';
 import '../../comm/hivesight_vars.dart' show storyWordsVariables;
+import '../../comm/recorder.dart' as voice;
 import '../pick_big_files.dart';
 import '../theme.dart';
 import 'drag_divider.dart';
@@ -270,6 +271,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _synthReady = <String>{};
   final _synthFailed = <String>{};
   bool _synthBusy = false;
+  Timer? _synthAhead;
 
   /// Changes when the inspector has to make its fields again (after an undo, say).
   int _version = 0;
@@ -342,6 +344,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _src.dispose();
     if (widget.probe == null) _probe.dispose();
     _timer?.cancel();
+    _synthAhead?.cancel();
     _scroll.dispose();
     _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
     _server.close();
@@ -916,6 +919,13 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       ),
       ListTile(
         dense: true,
+        leading: const Icon(Icons.mic_none),
+        title: const Text('Add a voice recording…'),
+        subtitle: const Text('Made with Record'),
+        onTap: _addRecorded,
+      ),
+      ListTile(
+        dense: true,
         leading: const Icon(Icons.folder_open_outlined),
         title: const Text('Manage the files…'),
         onTap: _manageMedia,
@@ -1044,6 +1054,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   static const _effectIcons = <String, IconData>{
     'spiral': Icons.cyclone,
     'beats': Icons.graphic_eq,
+    'noise': Icons.waves,
     'photic': Icons.flash_on,
     'screen': Icons.brightness_6,
     'dim': Icons.brightness_low,
@@ -1348,6 +1359,65 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     }, 10);
   }
 
+  /// A name inside the recording for a file called [file], not one another file has.
+  String _freeName(String file) {
+    final base = file.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    var name = 'media/$base', n = 2;
+    while (_files.containsKey(name)) {
+      name = 'media/$n-$base';
+      n++;
+    }
+    return name;
+  }
+
+  /// Picks one of this computer's Record files and puts it on the voice track at the playhead.
+  Future<void> _addRecorded() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final all = await voice.listRecordings();
+    if (!mounted) return;
+    if (all.isEmpty) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('No recordings on this computer yet. Make one with Record (Remote → Sound). '
+              'For one made on a phone, share it to this computer and use Add files….')));
+      return;
+    }
+    final pick = await showDialog<voice.Recording>(
+      context: context,
+      builder: (d) => SimpleDialog(
+        title: const Text('Add a voice recording'),
+        children: [
+          for (final r in all)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(d, r),
+              child: Row(
+                children: [
+                  Expanded(child: Text(r.name, overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 12),
+                  Text(clock(r.length.inMilliseconds / 1000), style: const TextStyle(color: Kc.muted)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (pick == null || !mounted) return;
+    // already in this recording's files: used again, not added twice
+    var name = _files.values.where((m) => m.path == pick.file.path).firstOrNull?.name;
+    if (name == null) {
+      name = _freeName('${pick.name}.wav');
+      setState(() => _saving = true);
+      try {
+        _files[name] = await EditedMedia.fromFile(name, pick.file.path);
+      } on FileSystemException catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text("Couldn't read it: ${e.osError?.message ?? e.message}")));
+        return;
+      } finally {
+        if (mounted) setState(() => _saving = false);
+      }
+    }
+    if (mounted) await _addMedia(name, 'voice');
+  }
+
   /// Asks for files and adds them to the recording. Returns their names inside it.
   Future<List<String>> _addFiles({String? only}) async {
     final kinds = {'image': 'Pictures', 'video': 'Videos', 'sound': 'Sound'};
@@ -1423,16 +1493,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     }
     try {
       for (final f in picked) {
-        final base = f.name.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
-        if (mediaKindOf(base) == null) {
+        if (mediaKindOf(f.name) == null) {
           messenger.showSnackBar(SnackBar(content: Text("${f.name} isn't a picture, video or sound the phone plays")));
           continue;
         }
-        var name = 'media/$base', n = 2;
-        while (_files.containsKey(name)) {
-          name = 'media/$n-$base';
-          n++;
-        }
+        final name = _freeName(f.name);
         status.value = (f.name, 0);
         var last = 0.0;
         _files[name] = await EditedMedia.fromFile(name, f.path, onProgress: (d) {
@@ -1846,28 +1911,36 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             {'start': doc.start},
           ])
         : null;
-    final typing = [
-      for (final e in doc.events)
-        if (e['type'] == 'words' && e['typing'] == true && '${e['type_sound'] ?? 'off'}' != 'off') e,
-    ];
-    _typingKey = typing.isEmpty
+    // every words cue counts: a line typed on, other words or a clear change what is heard
+    _typingKey = typeBursts(doc).isEmpty
         ? null
         : key([
-            ...typing,
             for (final e in doc.events)
-              if (setting(e) && '${e['path']}'.startsWith('mix.')) e,
+              if ('${e['type']}'.startsWith('words') || (setting(e) && '${e['path']}'.startsWith('mix.'))) e,
           ]);
+    // made once the editing pauses, so that they are there when Play is pressed (a long recording takes seconds)
+    _synthAhead?.cancel();
+    if (_beatsKey != null || _typingKey != null) _synthAhead = Timer(const Duration(seconds: 1), _makeAllSynth);
   }
 
-  /// The made-up sounds to play with the timeline at the playhead (once they are ready; they start being made when
-  /// the timeline plays).
+  List<(String, String)> get _synthNames => [
+    for (final (kind, key) in [('beats', _beatsKey), ('typing', _typingKey)])
+      if (key != null) (kind, 'synth:$kind:$key'),
+  ];
+
+  Future<void> _makeAllSynth() async {
+    for (final (kind, name) in _synthNames) {
+      if (!mounted) return;
+      if (!_synthReady.contains(name)) await _makeSynth(kind, name);
+    }
+  }
+
+  /// The made-up sounds to play with the timeline at the playhead (once they are ready).
   List<PreviewSound> _synthSounds() {
-    if (!_playing) return const [];
     _readSynth();
+    if (!_playing) return const [];
     final out = <PreviewSound>[];
-    for (final (kind, key) in [('beats', _beatsKey), ('typing', _typingKey)]) {
-      if (key == null) continue;
-      final name = 'synth:$kind:$key';
+    for (final (kind, name) in _synthNames) {
       if (!_synthReady.contains(name)) {
         _makeSynth(kind, name);
         continue;
@@ -1890,6 +1963,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       final file = File('${dir.path}${Platform.pathSeparator}${name.replaceAll(':', '-')}.wav');
       await file.writeAsBytes(bytes);
       _videos[name] = Future.value(file.path);
+      // the one it takes the place of is no more use (and they are big)
+      for (final old in _synthReady.where((n) => n.startsWith('synth:$kind:')).toList()) {
+        _synthReady.remove(old);
+        _videos.remove(old)?.then((path) => File(path).delete()).ignore();
+      }
       if (mounted) setState(() => _synthReady.add(name));
     } catch (_) {
       // no sound from it, and no more tries for this one
@@ -2132,11 +2210,17 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   /// A clip dropped on top of another on its track goes to a track of its kind with room, or to a new one. A picture
   /// may overlap its neighbours there (one before it and one after it) as a transition.
   void _settle(Clip c) {
+    // a voice has no end of its own in the recording: here it takes as long as what is left of its file
+    double endOf(Clip x) {
+      final plays = x.kind == ClipKind.voice ? _remaining(x) : null;
+      return x.end ?? (plays == null ? double.infinity : x.start + plays);
+    }
+
     bool clash(int track) {
       var before = 0, after = 0;
       for (final o in clips.clips) {
         if (identical(o, c) || o.track != track) continue;
-        final ae = o.end ?? double.infinity, be = c.end ?? double.infinity;
+        final ae = endOf(o), be = endOf(c);
         final overlap =
             o.start < c.start + math.max(be - c.start, 0.01) - 1e-3 &&
             c.start < o.start + math.max(ae - o.start, 0.01) - 1e-3;
@@ -3228,7 +3312,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             ..clear()
             ..addEntries([for (final m in r.mediaFiles) MapEntry(m.name, m)]);
           _images.clear();
-          _videos.clear();
+          // the made-up sounds are not from the file: they stay (forgotten here, they would be silent from then on)
+          _videos.removeWhere((name, _) => !name.startsWith('synth:'));
         });
       }
     } on FileSystemException catch (e) {

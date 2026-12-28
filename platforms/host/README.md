@@ -1,7 +1,7 @@
 # Virtual unit
 
-The unit's firmware, `core/`, built to run on a Linux computer instead of a
-board: the 1.75" board's round screen in a window, the computer's microphone
+The unit's firmware, `core/`, built to run on a Linux or Windows computer
+instead of a board: the 1.75" board's round screen in a window, the computer's microphone
 and speakers for its own, and, in place of Bluetooth, a local socket the
 DroneLab app on the same computer connects to. It's for using DroneLab from
 a computer without any hardware, for trying it before building one, and for
@@ -23,6 +23,24 @@ LVGL, Mbed TLS, Opus, miniaudio and dr_libs come from the submodules
 
 `-DRCAT_SERIAL_CONSOLE=ON` builds in the development console
 (`core/app/console.h`), read from the terminal it's started in.
+
+## Building for Windows
+
+It's cross-compiled on Linux with MinGW-w64, into one `.exe` that needs
+nothing but Windows' own libraries:
+
+    sudo apt install cmake python3-pil gcc-mingw-w64-x86-64-posix g++-mingw-w64-x86-64-posix
+    cmake -S platforms/host -B build-host-win \
+        -DCMAKE_TOOLCHAIN_FILE="$PWD/platforms/host/toolchain-mingw.cmake"
+    cmake --build build-host-win -j
+
+The first build downloads libjpeg-turbo and builds it. `flutter build windows`
+puts `build-host-win/dronelab-unit.exe` beside the app if it's there, and
+`tools/dl build win` builds it first.
+
+On Windows its endpoint files are in `%LOCALAPPDATA%\DroneLab\units`, and its
+settings and SD card folder in `%LOCALAPPDATA%\DroneLab\unit`. Windows may
+ask about its firewall when direct comms are first switched on.
 
 ## Running
 

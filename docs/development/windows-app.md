@@ -5,7 +5,7 @@ What's been learned building the app for Windows (the `windows-app` branch), and
 ## What works
 
 - It builds on a GitHub runner (Visual Studio 2022) and in a Windows 10 guest.  A guest needs the *Desktop development with C++* workload **and the ATL component** (the secure storage and notifications plugins include `atlstr.h`), Developer Mode (symbolic links for the plugins), Git and Flutter.
-- Virtual units use loopback TCP, with the port and a token in `unit-N.ep` in `%LOCALAPPDATA%\DroneLab\units` (or `$XDG_RUNTIME_DIR/dronelab-units`).  There's no Windows build of the virtual unit yet.
+- Virtual units use loopback TCP, with the port and a token in `unit-N.ep` in `%LOCALAPPDATA%\DroneLab\units` (or `$XDG_RUNTIME_DIR/dronelab-units`).  The virtual unit is cross-compiled for Windows with MinGW ([how](../../platforms/host/README.md#building-for-windows)).
 - Pairing: Windows doesn't pair when the app first reads something encrypted, as Android does.  The unit asks for security the moment a phone connects, and Windows answers with its own pairing: a notification ("Add a device") to tap, then the code to type.  `windows_pairing.dart` only waits for that to finish (`isPaired`).  `UniversalBle.pair` was tried first and fails on Windows 10: it starts a second pairing that collides with the system's, which fails (status 19, "Failed") before the plugin's PIN window is ever asked for, and the link drops after about 2 s, over and over.  The unit has to be allowing it (Settings, Paired Phones, Pair a phone).  Windows 11 does the same: `UniversalBle.pair` returns "Failed" there too, while the system's own notification pairs it.
 - Direct comms, voice and the Remote tab work over Bluetooth, slowly (below).
 
@@ -97,7 +97,7 @@ On Linux, set `DL_WIN_HOST=user@address` and `DL_WIN_KEY=~/.ssh/key`; `DL_WIN_DI
 
 Status 2026-12-21: the Guide side is complete on Windows except export, which stays Linux-only; recording and the Guide API are tested on the laptop.  Open: a stereo 360/180 video shows one eye, 360 camera clips for recordings, the Guide's voice heard on a Vessel's phone, a sender in its own isolate (only if the main thread is again the limit).
 
-The virtual unit for Windows (X11 to SDL, Winsock, no `eventfd`), pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`.  The zip carries the Visual C++ runtime DLLs (the CI step found them and passed), and `firmware.yml` builds the Windows app for each release (untested until the next release).
+Pairing without a typed code, Wi-Fi join (`nmcli`), `--profile`.  The zip carries the Visual C++ runtime DLLs (the CI step found them and passed), and `firmware.yml` builds the Windows app for each release (untested until the next release).
 
 - **Offer a 360° session for a 2:1 still.** A picture on layout Auto that is 2:1 (1.95 to 2.05) in an ordinary session sends `offer_360` once per file, as an Equirectangular layout or a video does; square pictures are not offered, since most are plain photos.
 - **ffmpeg children on Linux.** `NativeFrames.adoptChild` (all spawn sites) is the job object on Windows; on Linux it starts a detached `sh` that polls the app and the child once a second and kills the child when either is gone, so a killed app no longer leaves ffmpegs running.
