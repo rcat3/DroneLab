@@ -1,0 +1,4 @@
+// The manifest: file names and the like are UTF-8, as core/ has them, so a
+// user's name with an accent in it works
+#include <winuser.h>
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "unit.manifest"

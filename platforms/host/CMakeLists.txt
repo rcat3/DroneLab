@@ -1,6 +1,7 @@
 # The virtual unit: the firmware's core/, built to run on a computer, with its
 # screen in a window, its sound through the computer's, and its Bluetooth
-# link to the app over a local socket. Linux only, so far.
+# link to the app over a local socket. For Linux, and for Windows with MinGW
+# (toolchain-mingw.cmake).
 #
 #   cmake -S platforms/host -B build-host && cmake --build build-host -j
 #   build-host/dronelab-unit
@@ -38,15 +39,40 @@ set(CONFIG_LV_USE_THORVG OFF CACHE BOOL "" FORCE)
 set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
 set(LV_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
 add_subdirectory(${THIRD_PARTY}/lvgl lvgl EXCLUDE_FROM_ALL)
-# LV_USE_LIBJPEG_TURBO. Linked in where it can be, as distributions differ in
-# which one they have (libjpeg.so.8 on Ubuntu, .so.62 on Debian and Raspberry
-# Pi OS), so the app's tarball carries a unit that runs on either.
-find_library(RCAT_JPEG_STATIC libjpeg.a)
-if(RCAT_JPEG_STATIC)
-    set(JPEG_LIBRARY_RELEASE ${RCAT_JPEG_STATIC} CACHE FILEPATH "" FORCE)
+# LV_USE_LIBJPEG_TURBO
+if(WIN32)
+    # There's no libjpeg to find for MinGW: build a pinned one
+    include(ExternalProject)
+    set(JPEG_PREFIX ${CMAKE_BINARY_DIR}/libjpeg-turbo)
+    set(JPEG_STATIC ${JPEG_PREFIX}/lib/libjpeg.a)
+    set(JPEG_ARGS -DCMAKE_INSTALL_PREFIX=${JPEG_PREFIX} -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release
+        -DENABLE_SHARED=OFF -DWITH_TURBOJPEG=OFF -DWITH_SIMD=OFF)
+    if(CMAKE_TOOLCHAIN_FILE)
+        get_filename_component(toolchain ${CMAKE_TOOLCHAIN_FILE} ABSOLUTE BASE_DIR ${CMAKE_BINARY_DIR})
+        list(APPEND JPEG_ARGS -DCMAKE_TOOLCHAIN_FILE=${toolchain})
+    else()
+        list(APPEND JPEG_ARGS -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER})
+    endif()
+    ExternalProject_Add(libjpeg_turbo
+        URL https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.0/libjpeg-turbo-3.1.0.tar.gz
+        URL_HASH SHA256=9564c72b1dfd1d6fe6274c5f95a8d989b59854575d4bbee44ade7bc17aa9bc93
+        CMAKE_ARGS ${JPEG_ARGS}
+        BUILD_BYPRODUCTS ${JPEG_STATIC})
+    file(MAKE_DIRECTORY ${JPEG_PREFIX}/include)
+    add_dependencies(lvgl libjpeg_turbo)
+    target_include_directories(lvgl PUBLIC ${JPEG_PREFIX}/include)
+    target_link_libraries(lvgl PUBLIC ${JPEG_STATIC})
+else()
+    # Linked in where it can be, as distributions differ in which one they have
+    # (libjpeg.so.8 on Ubuntu, .so.62 on Debian and Raspberry Pi OS), so the
+    # app's tarball carries a unit that runs on either.
+    find_library(RCAT_JPEG_STATIC libjpeg.a)
+    if(RCAT_JPEG_STATIC)
+        set(JPEG_LIBRARY_RELEASE ${RCAT_JPEG_STATIC} CACHE FILEPATH "" FORCE)
+    endif()
+    find_package(JPEG REQUIRED)
+    target_link_libraries(lvgl PUBLIC JPEG::JPEG m)
 endif()
-find_package(JPEG REQUIRED)
-target_link_libraries(lvgl PUBLIC JPEG::JPEG m)
 
 # Mbed TLS, as ESP-IDF has it, for direct comms' encryption: its crypto
 # library, built here, as its own CMake wants its test framework too
@@ -85,7 +111,19 @@ if(NOT RCAT_GIT_VERSION)
     set(RCAT_GIT_VERSION unknown)
 endif()
 
-find_package(X11 REQUIRED)
+if(WIN32)
+    enable_language(RC)
+    set(HOST_WINDOW window_win.c os_win.c win32/unit.rc)
+    set(HOST_COMPAT ${CMAKE_CURRENT_LIST_DIR}/win32/compat)
+    target_include_directories(rcat_core PRIVATE ${HOST_COMPAT})
+    target_compile_options(rcat_core PRIVATE -include ${CMAKE_CURRENT_LIST_DIR}/win32/compat.h)
+    # Everything linked in: one .exe to put beside the app's
+    set(HOST_LIBS -static ws2_32 iphlpapi bcrypt gdi32 user32 winmm)
+else()
+    set(HOST_WINDOW window_x11.c)
+    find_package(X11 REQUIRED)
+    set(HOST_LIBS X11::X11)
+endif()
 find_package(Threads REQUIRED)
 
 add_executable(dronelab-unit
@@ -97,7 +135,8 @@ add_executable(dronelab-unit
     hal_peer.c
     hal_storage.c
     hal_system.c
-    toys_panel.c)
+    toys_panel.c
+    ${HOST_WINDOW})
 target_include_directories(dronelab-unit PRIVATE ${THIRD_PARTY}/miniaudio)
 target_compile_definitions(dronelab-unit PRIVATE RCAT_GIT_VERSION="${RCAT_GIT_VERSION}")
 target_compile_options(dronelab-unit PRIVATE -Wall)
@@ -105,4 +144,8 @@ target_compile_options(dronelab-unit PRIVATE -Wall)
 # as a group with it
 target_link_libraries(dronelab-unit PRIVATE
     -Wl,--start-group rcat_core lvgl -Wl,--end-group
-    X11::X11 Threads::Threads ${CMAKE_DL_LIBS} m)
+    ${HOST_LIBS} Threads::Threads ${CMAKE_DL_LIBS} m)
+if(WIN32)
+    target_include_directories(dronelab-unit PRIVATE ${HOST_COMPAT})
+    target_link_options(dronelab-unit PRIVATE -s)      # 20 MB with its symbols
+endif()

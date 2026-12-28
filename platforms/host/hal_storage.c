@@ -8,14 +8,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#include "os_win.h"
+#else
 #include <sys/statvfs.h>
 #include <unistd.h>
+#endif
 
 #include "hal.h"
 #include "host.h"
 
 #define SETTINGS_FILE   "settings.bin"
 #define LOG_FILE        "battery-log.bin"
+
+static int make_dir(const char *path)
+{
+#ifdef _WIN32
+    return _mkdir(path);
+#else
+    return mkdir(path, 0700);
+#endif
+}
 
 /* Make dir and the folders it's in, as mkdir -p does */
 static bool make_dirs(const char *dir)
@@ -27,14 +41,15 @@ static bool make_dirs(const char *dir)
         if (*p == '/')
         {
             *p = '\0';
-            if (mkdir(path, 0700) != 0 && errno != EEXIST)
+            // A drive on its own (C:) is there already, and won't be made
+            if (make_dir(path) != 0 && errno != EEXIST && p[-1] != ':')
             {
                 return false;
             }
             *p = '/';
         }
     }
-    return mkdir(path, 0700) == 0 || errno == EEXIST;
+    return make_dir(path) == 0 || errno == EEXIST;
 }
 
 const char *host_data_dir(void)
@@ -42,9 +57,21 @@ const char *host_data_dir(void)
     static char dir[400];
     if (dir[0] == '\0')
     {
+        char base[300];
+#ifdef _WIN32
+        const char *local = getenv("LOCALAPPDATA");
+        snprintf(base, sizeof(base), "%s", local != NULL ? local : ".");
+        for (char *p = base; *p != '\0'; p++)
+        {
+            if (*p == '\\')
+            {
+                *p = '/';
+            }
+        }
+#define APP_DIR "DroneLab"
+#else
         const char *data = getenv("XDG_DATA_HOME");
         const char *home = getenv("HOME");
-        char base[300];
         if (data != NULL && data[0] == '/')
         {
             snprintf(base, sizeof(base), "%s", data);
@@ -53,13 +80,15 @@ const char *host_data_dir(void)
         {
             snprintf(base, sizeof(base), "%s/.local/share", home != NULL ? home : "/tmp");
         }
+#define APP_DIR "io.github.rcat3.dronelab"
+#endif
         if (host_options.unit == 1)
         {
-            snprintf(dir, sizeof(dir), "%s/io.github.rcat3.dronelab/unit", base);
+            snprintf(dir, sizeof(dir), "%s/" APP_DIR "/unit", base);
         }
         else
         {
-            snprintf(dir, sizeof(dir), "%s/io.github.rcat3.dronelab/unit-%d", base, host_options.unit);
+            snprintf(dir, sizeof(dir), "%s/" APP_DIR "/unit-%d", base, host_options.unit);
         }
         if (!make_dirs(dir))
         {
@@ -102,9 +131,17 @@ static bool write_file(const char *name, const void *data, size_t len)
     }
     bool ok = fwrite(data, 1, len, f) == len;
     ok = fflush(f) == 0 && ok;
+#ifdef _WIN32
+    ok = _commit(fileno(f)) == 0 && ok;
+#else
     ok = fsync(fileno(f)) == 0 && ok;
+#endif
     ok = fclose(f) == 0 && ok;
+#ifdef _WIN32
+    return ok && host_replace(tmp, path);
+#else
     return ok && rename(tmp, path) == 0;
+#endif
 }
 
 bool rcat_hal_settings_read(void *data, size_t len)
@@ -260,6 +297,9 @@ bool rcat_hal_storage_space(uint64_t *total, uint64_t *free_bytes)
         host_data_path(own, sizeof(own), "sdcard");
         dir = own;
     }
+#ifdef _WIN32
+    return host_disk_space(dir, total, free_bytes);
+#else
     struct statvfs fs;
     if (statvfs(dir, &fs) != 0)
     {
@@ -268,4 +308,5 @@ bool rcat_hal_storage_space(uint64_t *total, uint64_t *free_bytes)
     *total = (uint64_t)fs.f_blocks * fs.f_frsize;
     *free_bytes = (uint64_t)fs.f_bavail * fs.f_frsize;
     return true;
+#endif
 }

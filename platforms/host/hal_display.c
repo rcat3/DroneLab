@@ -1,8 +1,8 @@
 /*
- * The virtual unit's screen: a window on the X11 desktop (XWayland will do),
- * showing the 1.75" board's round 466x466 screen, with the mouse for touch
- * and a couple of keys for the board's buttons, and beside it, while T's
- * pressed or --toy says, the virtual Lovense toys' panel (toys_panel.c)
+ * The virtual unit's screen: a window (window.h) showing the 1.75" board's
+ * round 466x466 screen, with the mouse for touch and a couple of keys for the
+ * board's buttons, and beside it, while T's pressed or --toy says, the virtual
+ * Lovense toys' panel (toys_panel.c)
  */
 
 #include <math.h>
@@ -10,26 +10,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <X11/Xlib.h>
-#include <X11/Xutil.h>
-#include <X11/keysym.h>
-
 #include "hal.h"
 #include "host.h"
 #include "lvgl.h"
 #include "toys_panel.h"
+#include "window.h"
 
 #define LCD_RES         466
 #define BEZEL           0x161616    // outside the round screen
 #define POLL_MS         5
 
-static Display *x;
-static Window window;
-static GC gc;
-static XImage *image;
 static uint32_t *frame;             // what's in the window, scale times the size each way
 static int scale = 1;
-static Atom wm_delete;
 
 static lv_display_t *display;
 static uint8_t *draw_buf1, *draw_buf2, *rotate_buf;
@@ -64,42 +56,10 @@ static void make_round(void)
     }
 }
 
-static int window_width(void)
-{
-    return LCD_RES * scale + (panel_shown ? TOYS_PANEL_WIDTH : 0);
-}
-
-/* The window's one size: the screen, and the panel if it's shown */
-static void fix_size(void)
-{
-    XSizeHints *hints = XAllocSizeHints();
-    hints->flags = PMinSize | PMaxSize;
-    hints->min_width = hints->max_width = window_width();
-    hints->min_height = hints->max_height = LCD_RES * scale;
-    XSetWMNormalHints(x, window, hints);
-    XFree(hints);
-}
-
 int rcat_hal_init(void)
 {
-    x = XOpenDisplay(NULL);
-    if (x == NULL)
-    {
-        fprintf(stderr, "Can't open the display: the virtual unit needs a desktop (X11 or XWayland)\n");
-        return -1;
-    }
     scale = host_options.scale;
     int size = LCD_RES * scale;
-    int screen = DefaultScreen(x);
-    Visual *visual = DefaultVisual(x, screen);
-    int depth = DefaultDepth(x, screen);
-    if (depth < 24)
-    {
-        fprintf(stderr, "The display needs to be in 24-bit colour\n");
-        return -1;
-    }
-
-    window = XCreateSimpleWindow(x, RootWindow(x, screen), 0, 0, size, size, 0, 0, BEZEL);
     char title[64];
     if (host_options.unit == 1)
     {
@@ -109,19 +69,9 @@ int rcat_hal_init(void)
     {
         snprintf(title, sizeof(title), "DroneLab: Virtual Display Unit %d", host_options.unit);
     }
-    XStoreName(x, window, title);
-    XClassHint class_hint = { .res_name = "dronelab-unit", .res_class = "DroneLab" };
-    XSetClassHint(x, window, &class_hint);
     panel_shown = host_options.show_toys;
-    fix_size();
-    wm_delete = XInternAtom(x, "WM_DELETE_WINDOW", False);
-    XSetWMProtocols(x, window, &wm_delete, 1);
-    XSelectInput(x, window, ExposureMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | KeyPressMask);
-    gc = XCreateGC(x, window, 0, NULL);
-
-    frame = calloc((size_t)size * size, sizeof(uint32_t));
-    image = XCreateImage(x, visual, depth, ZPixmap, 0, (char *)frame, size, size, 32, 0);
-    if (frame == NULL || image == NULL)
+    frame = window_open(title, size, panel_shown);
+    if (frame == NULL)
     {
         return -1;
     }
@@ -131,21 +81,14 @@ int rcat_hal_init(void)
     }
     make_palette();
     make_round();
-    toys_panel_init(x, window, size, size);
-    if (panel_shown)
-    {
-        XResizeWindow(x, window, (unsigned)window_width(), (unsigned)size);
-    }
-    XMapWindow(x, window);
-    XFlush(x);
+    toys_panel_init(size);
     return 0;
 }
 
 /* Show part of the frame */
 static void show(int x1, int y1, int w, int h)
 {
-    XPutImage(x, window, gc, image, x1 * scale, y1 * scale, x1 * scale, y1 * scale, w * scale, h * scale);
-    XFlush(x);
+    window_show(x1 * scale, y1 * scale, w * scale, h * scale);
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
@@ -192,79 +135,66 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     lv_display_flush_ready(disp);
 }
 
-static void poll_events(void)
+static void point_at(int x, int y)
 {
-    while (XPending(x) > 0)
+    pointer.x = LV_CLAMP(0, x / scale, LCD_RES - 1);
+    pointer.y = LV_CLAMP(0, y / scale, LCD_RES - 1);
+}
+
+void display_press(int x, int y)
+{
+    if (x >= LCD_RES * scale)
     {
-        XEvent e;
-        XNextEvent(x, &e);
-        switch (e.type)
+        if (panel_shown)
         {
-            case Expose:
-                if (e.xexpose.count == 0)
-                {
-                    show(0, 0, LCD_RES, LCD_RES);
-                    if (panel_shown)
-                    {
-                        toys_panel_redraw();
-                    }
-                }
-                break;
-            case ButtonPress:
-            case ButtonRelease:
-                if (e.xbutton.button != Button1)
-                {
-                    break;
-                }
-                if (e.type == ButtonPress && e.xbutton.x >= LCD_RES * scale)
-                {
-                    if (panel_shown)
-                    {
-                        toys_panel_click(e.xbutton.x - LCD_RES * scale, e.xbutton.y);
-                    }
-                    break;
-                }
-                pressed = e.type == ButtonPress;
-                pointer.x = LV_CLAMP(0, e.xbutton.x / scale, LCD_RES - 1);
-                pointer.y = LV_CLAMP(0, e.xbutton.y / scale, LCD_RES - 1);
-                break;
-            case MotionNotify:
-                pointer.x = LV_CLAMP(0, e.xmotion.x / scale, LCD_RES - 1);
-                pointer.y = LV_CLAMP(0, e.xmotion.y / scale, LCD_RES - 1);
-                break;
-            case KeyPress:
-            {
-                KeySym key = XLookupKeysym(&e.xkey, 0);
-                if (key == XK_b)
-                {
-                    host_button_press();
-                }
-                else if (key == XK_F12)
-                {
-                    host_screenshot_press();
-                }
-                else if (key == XK_t)
-                {
-                    panel_shown = !panel_shown;
-                    fix_size();
-                    XResizeWindow(x, window, (unsigned)window_width(), (unsigned)(LCD_RES * scale));
-                }
-                break;
-            }
-            case ClientMessage:
-                if ((Atom)e.xclient.data.l[0] == wm_delete)
-                {
-                    host_peer_close();
-                    exit(0);
-                }
-                break;
+            toys_panel_click(x - LCD_RES * scale, y);
         }
+        return;
+    }
+    pressed = true;
+    point_at(x, y);
+}
+
+void display_release(int x, int y)
+{
+    pressed = false;
+    point_at(x, y);
+}
+
+void display_motion(int x, int y)
+{
+    point_at(x, y);
+}
+
+void display_key(int key)
+{
+    if (key == 'b')
+    {
+        host_button_press();
+    }
+    else if (key == KEY_SCREENSHOT)
+    {
+        host_screenshot_press();
+    }
+    else if (key == 't')
+    {
+        panel_shown = !panel_shown;
+        window_set_panel(panel_shown);
+    }
+}
+
+void display_exposed(void)
+{
+    show(0, 0, LCD_RES, LCD_RES);
+    if (panel_shown)
+    {
+        toys_panel_redraw();
     }
 }
 
 static void poll_timer_cb(lv_timer_t *timer)
 {
-    poll_events();
+    window_poll();
     if (panel_shown)
     {
         toys_panel_tick();
@@ -273,7 +203,7 @@ static void poll_timer_cb(lv_timer_t *timer)
 
 static void pointer_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
-    poll_events();
+    window_poll();
     data->point = pointer;
     data->state = pressed ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
 }
@@ -320,7 +250,7 @@ void rcat_hal_display_set_rotation(uint8_t quarter_turns)
 void rcat_hal_backlight_set(uint8_t percent)
 {
     brightness = percent > 100 ? 100 : percent;
-    if (x == NULL)
+    if (frame == NULL)
     {
         return;
     }

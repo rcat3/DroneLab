@@ -55,7 +55,7 @@ To update, unpack the new release over the old folder: the settings and identity
 
 ## On a Windows computer
 
-The same app on a 64-bit Windows 10 or 11 computer with Bluetooth LE.  It works with a real unit over the computer's Bluetooth, and it's where you can run the [HiveSight Guide](../hivesight/guiding.md).  There's no virtual unit on Windows yet.
+The same app on a 64-bit Windows 10 or 11 computer with Bluetooth LE.  It works with a real unit over the computer's Bluetooth, and it's where you can run the [HiveSight Guide](../hivesight/guiding.md).  It comes with the virtual unit too.
 
 1. From the [latest release](https://github.com/rcat3/DroneLab/releases/latest), download `DroneLab-windows-x64.zip`.
 2. Unpack it anywhere (right-click, *Extract All*) and run `dronelab.exe` in the `DroneLab` folder.  Keep the folder together: the `.dll` files and the folders beside the exe are part of the app.  Windows may say it protected your PC because the app isn't signed: choose *More info*, then *Run anyway*.

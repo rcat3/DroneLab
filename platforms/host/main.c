@@ -105,7 +105,9 @@ int main(int argc, char **argv)
     }
 
     // A write to the app after it's gone fails, rather than stopping us
+#ifdef SIGPIPE
     signal(SIGPIPE, SIG_IGN);
+#endif
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
     setvbuf(stdout, NULL, _IOLBF, 0);
