@@ -95,7 +95,7 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
   final noise = _NoiseBed(rate);
   // the wandering pairs: a wide one and a narrow one (pink noise has more of its sound in its low part)
   final wide = _Wander(), narrow = _Wander();
-  var gain = 1.0;
+  var power = 0.0; // of the noise beats before their level is set
   var noiseRun = 0;
   const tau = 2 * math.pi;
   double gauss() => (rand.nextDouble() + rand.nextDouble() + rand.nextDouble() + rand.nextDouble() - 2) * 1.732;
@@ -114,8 +114,8 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
     double l = 0, r = 0;
     if (level > 0.0005) {
       if (a.source == 'tone') {
-        l = math.sin(pl);
-        r = math.sin(pr);
+        l = 0.5 * math.sin(pl);
+        r = 0.5 * math.sin(pr);
       } else {
         if (i % 32 == 0) {
           final cutoff = math.max(25.0, lerp(a.bandwidth, b.bandwidth) / 2);
@@ -132,11 +132,10 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
         final cl = math.cos(pl), sl = math.sin(pl), cr = math.cos(pr), sr = math.sin(pr);
         l = zi * cl - zq * sl;
         r = zi * cr - zq * sr;
-        // a steady loudness, however wide the band: the level is divided by how loud the noise is just now
-        final power = (l * l + r * r) / 2;
-        // (quick to find the level at first, so the noise doesn't swell in)
-        gain += (1 / math.sqrt(math.max(power, 1e-6)) - gain) * (noiseRun++ < 1500 ? 0.01 : 0.0005);
-        final g = math.min(gain, 40.0) * 0.5;
+        // a steady loudness, however wide the band: the level is divided by how loud the noise has been, as the
+        // Vessel does it (the plain average at first, so the noise doesn't swell in; then over about a second)
+        power += ((l * l + r * r) / 2 - power) / math.min(++noiseRun, rate);
+        final g = math.min(0.354 / math.sqrt(power + 1e-9), 100.0);
         l *= g;
         r *= g;
       }
@@ -152,8 +151,8 @@ Uint8List renderBeats(List<BeatPoint> points, double seconds, {int rate = synthR
       nl = noise.left * bed;
       nr = noise.right * bed;
     }
-    out[i * 2] = _s16((l * level * 0.8 + nl) * 32767);
-    out[i * 2 + 1] = _s16((r * level * 0.8 + nr) * 32767);
+    out[i * 2] = _s16((l * level + nl) * 32767);
+    out[i * 2 + 1] = _s16((r * level + nr) * 32767);
   }
   return wavOf(out, rate);
 }
@@ -276,24 +275,72 @@ class _Wander {
 class TypeBurst {
   final double t, speed, level;
   final String text, sound;
-  const TypeBurst(this.t, this.text, this.speed, this.sound, this.level);
+
+  /// When they are taken away (by other words or a clear), so that typing stops there.
+  double until;
+  TypeBurst(this.t, this.text, this.speed, this.sound, this.level, [this.until = double.infinity]);
 }
 
 const typeSounds = ['tick', 'scan', 'pulse', 'fm', 'blip', 'click'];
 
-/// The typing in [doc]: each `words` cue that types itself out with a sound.
+/// What a layer of words is doing, for the lines typed on to it.
+class _Typing {
+  final double speed;
+  final String sound;
+  final bool typing;
+
+  /// When everything on it so far is out, which a further line waits for.
+  double ready;
+  final bursts = <TypeBurst>[];
+  _Typing(this.speed, this.sound, this.typing, this.ready);
+}
+
+/// The typing in [doc]: each `words` cue that types itself out with a sound, and the lines typed on to it later
+/// (`words_append`), which the Vessel starts their `pause` after the ones before are out.
 List<TypeBurst> typeBursts(TimelineDoc doc) {
   final out = <TypeBurst>[];
-  for (final e in doc.events) {
-    if (e['type'] != 'words' || e['typing'] != true) continue;
-    final sound = '${e['type_sound'] ?? 'off'}';
-    if (!typeSounds.contains(sound)) continue;
+  final layers = <int, _Typing>{};
+  int layerOf(Map<String, dynamic> e) => (e['layer'] as num?)?.toInt() ?? -1;
+  void add(_Typing w, double at, String text) {
+    final end = at + text.length / w.speed;
+    w.ready = math.max(w.ready, end);
+    if (!typeSounds.contains(w.sound)) return;
+    final s = previewAt(doc, at);
+    final b = TypeBurst(at, text, w.speed, w.sound, s.number('mix.type_vol', 0.5) * s.number('mix.master', 1));
+    w.bursts.add(b);
+    out.add(b);
+  }
+
+  void cut(int layer, double at) {
+    for (final b in layers.remove(layer)?.bursts ?? const <TypeBurst>[]) {
+      b.until = math.min(b.until, at);
+    }
+  }
+
+  final events = [...doc.events]..sort((a, b) => TimelineDoc.timeOf(a).compareTo(TimelineDoc.timeOf(b)));
+  for (final e in events) {
     final t = TimelineDoc.timeOf(e);
-    final s = previewAt(doc, t);
-    final speed = (((e['type_speed'] as num?) ?? 25).toDouble()).clamp(2.0, 120.0);
-    out.add(
-      TypeBurst(t, '${e['text'] ?? ''}', speed, sound, s.number('mix.type_vol', 0.5) * s.number('mix.master', 1)),
-    );
+    switch (e['type']) {
+      case 'words':
+        cut(layerOf(e), t);
+        final w = layers[layerOf(e)] = _Typing(
+          (((e['type_speed'] as num?) ?? 25).toDouble()).clamp(2.0, 120.0),
+          '${e['type_sound'] ?? 'off'}',
+          e['typing'] == true,
+          t + ((e['fade'] as num?) ?? 1).toDouble(),
+        );
+        if (w.typing) add(w, t, '${e['text'] ?? ''}');
+      case 'words_append':
+        final w = layers[layerOf(e)];
+        if (w == null || !w.typing) continue;
+        add(w, math.max(t, w.ready) + ((e['pause'] as num?) ?? 2).toDouble(), '${e['text'] ?? ''}');
+      case 'words_clear':
+        final which = e['layers'];
+        final gone = t + ((e['fade'] as num?) ?? 0).toDouble();
+        for (final layer in layers.keys.toList()) {
+          if (which is! List || which.contains(layer)) cut(layer, gone);
+        }
+    }
   }
   return out;
 }
@@ -312,7 +359,7 @@ Uint8List renderTyping(List<TypeBurst> bursts, double seconds, {int rate = synth
       if (c <= 32) continue;
       if (typed++ % every != 0) continue;
       final at = ((b.t + i / b.speed) * rate).round();
-      if (at >= n) break;
+      if (at >= n || b.t + i / b.speed >= b.until) break;
       _stamp(mono, at, b.sound, c, b.level * 0.5, rate, rand);
     }
   }

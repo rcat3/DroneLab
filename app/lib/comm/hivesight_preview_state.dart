@@ -4,6 +4,8 @@
 /// a picture change fades out through black and in again.
 library;
 
+import 'dart:math' as math;
+
 import 'hivesight_timeline.dart';
 import 'hivesight_toy_cue.dart';
 import 'hivesight_vars.dart';
@@ -64,7 +66,17 @@ class PreviewSound {
   final double at;
   final double volume;
   final bool held;
-  const PreviewSound(this.track, this.file, this.id, this.at, this.volume, this.held);
+
+  /// Where it is heard, -1 (left ear) to 1 (right ear). Only the voice is moved.
+  final double pan;
+  const PreviewSound(this.track, this.file, this.id, this.at, this.volume, this.held, {this.pan = 0});
+
+  /// How loud each ear gets it (1 is as the file has it), worked out as the Vessel does.
+  (double, double) get ears {
+    if (pan == 0) return (volume, volume);
+    final a = (pan.clamp(-1.0, 1.0) + 1) * math.pi / 4;
+    return (volume * math.cos(a) * math.sqrt2, volume * math.sin(a) * math.sqrt2);
+  }
 }
 
 class _Snd {
@@ -237,7 +249,8 @@ PreviewState previewAt(TimelineDoc doc, double t) {
         final voiceTrack = e['track'] == 'voice';
         final old = voiceTrack ? voice : music;
         final fade = ((e['fade_s'] as num?) ?? 0).toDouble();
-        if (old != null && !voiceTrack) {
+        // one of each at a time: the one before goes as the new one comes (a cut if that has no fade in)
+        if (old != null) {
           old.outAt = et;
           old.outFade = fade;
         }
@@ -364,8 +377,21 @@ PreviewState previewAt(TimelineDoc doc, double t) {
     final mix = x.track == 'voice' ? values['mix.voice_vol'] : values['mix.media_vol'];
     final master = (values['mix.master'] as num?)?.toDouble() ?? 1.0;
     final level = ((mix as num?)?.toDouble() ?? (x.track == 'voice' ? 0.9 : 1.0)) * master;
+    var pan = 0.0;
+    if (x.track == 'voice') {
+      final sweep = (values['mix.autopan_hz'] as num?)?.toDouble() ?? 0;
+      pan = sweep > 0 ? math.sin(2 * math.pi * sweep * t) : (values['mix.voice_pan'] as num?)?.toDouble() ?? 0;
+    }
     sounds.add(
-      PreviewSound(x.track, x.file, x.id, x.position(t).clamp(0.0, 1e9), x.gain * env * level, x.heldAt != null),
+      PreviewSound(
+        x.track,
+        x.file,
+        x.id,
+        x.position(t).clamp(0.0, 1e9),
+        x.gain * env * level,
+        x.heldAt != null,
+        pan: pan,
+      ),
     );
   }
   return PreviewState(t, values, shown, shownPicture, sounds, toys, toyLevels, toyPattern, ended, underPicture);

@@ -54,7 +54,7 @@ void main() {
 
       expect(peak(0, 1.5, 0), 0);
       expect(peak(6.5, 8, 1), 0);
-      expect(peak(3, 5, 0), closeTo(0.4, 0.03)); // half of full, at the 0.8 the synth keeps
+      expect(peak(3, 5, 0), closeTo(0.25, 0.03)); // half of full, at the half the synth keeps
       // one second in the middle: 200 Hz in the left ear, 210 in the right
       expect(_crossings(s, 0, 3, 4), closeTo(200, 3));
       expect(_crossings(s, 1, 3, 4), closeTo(210, 3));
@@ -77,7 +77,7 @@ void main() {
 
       expect(peak(0.0, 0.3), lessThan(0.1));
       expect(peak(2.0, 2.3), greaterThan(0.15));
-      expect(peak(5, 5.3), closeTo(0.48, 0.03)); // the ramp done: 0.6 of full, at 0.8
+      expect(peak(5, 5.3), closeTo(0.3, 0.03)); // the ramp done: 0.6 of full, at half
       // the right ear is further from the left as the beat widens
       expect(
         _crossings(s, 1, 6, 7) - _crossings(s, 0, 6, 7),
@@ -278,5 +278,48 @@ void main() {
     expect(level(0.25), lessThan(0.05)); // starts silent, like the picture starts black
     expect(level(2), closeTo(0.15, 0.03)); // half way
     expect(level(5), closeTo(0.3, 0.001)); // full once it is over
+  });
+
+  test('noise beats follow their volume, as loud as the Vessel has them, and do not clip', () {
+    for (final source in ['pink', 'white']) {
+      double rmsAt(double volume) {
+        final doc = TimelineDoc.parse('{"events":[{"t":0,"type":"set","path":"beats.on","value":true},'
+            '{"t":0,"type":"set","path":"beats.source","value":"$source"},'
+            '{"t":0,"type":"set","path":"mix.beats_vol","value":$volume},{"t":6,"type":"end"}]}');
+        final wav = renderBeats(beatPoints(doc, 6), 6);
+        final samples = Int16List.sublistView(wav, 44);
+        var sum = 0.0;
+        // past the first few seconds, where the level is found
+        for (var i = samples.length ~/ 2; i < samples.length; i++) {
+          sum += math.pow(samples[i] / 32767, 2);
+        }
+        return math.sqrt(sum / (samples.length / 2));
+      }
+
+      for (final v in [0.1, 0.5, 1.0]) {
+        expect(rmsAt(v), closeTo(0.354 * v, 0.07 * v), reason: '$source at $v');
+      }
+    }
+  });
+
+  test('lines typed on to words are heard after their pause, and typing stops when the words are taken away', () {
+    final doc = TimelineDoc.parse('{"events":['
+        '{"t":0,"type":"words","layer":0,"text":"ab","typing":true,"type_sound":"click","type_speed":10,"fade":1},'
+        '{"t":0.5,"type":"words_append","layer":0,"text":"cdefghij","pause":2},'
+        '{"t":3.5,"type":"words_clear","fade":0},{"t":8,"type":"end"}]}');
+    final bursts = typeBursts(doc);
+    expect(bursts.map((b) => b.t), [0, 3]); // the fade in done at 1 s, then the pause
+    final samples = Int16List.sublistView(renderTyping(bursts, 8), 44);
+    int peak(double a, double b) {
+      var p = 0;
+      for (var i = (a * synthRate).round() * 2; i < (b * synthRate).round() * 2; i++) {
+        p = math.max(p, samples[i].abs());
+      }
+      return p;
+    }
+
+    expect(peak(3, 3.45), greaterThan(1000));
+    expect(peak(1, 2.9), 0);
+    expect(peak(3.6, 8), 0); // cleared part way through the line
   });
 }

@@ -463,7 +463,7 @@ class _VideoPaneState extends State<VideoPane> {
     final p = _p;
     if (p == null) return;
     final c = p.c;
-    p.volume(widget.volume.clamp(0.0, 1.0));
+    p.ears((widget.volume, widget.volume));
     var at = widget.at;
     final len = c.value.duration.inMilliseconds / 1000;
     if (widget.loop && len > 0) at = at % len;
@@ -532,6 +532,10 @@ class _SoundBankState extends State<SoundBank> {
   final _running = <String>{};
   final _broken = <String>{};
 
+  /// What each player was opened with: the made-up sounds keep their name in the list when they are made again (a
+  /// setting changed while playing), and need a new player then.
+  final _opened = <String, String>{};
+
   /// Where each sound was last put and when (by our own clock): how far it should have got is worked out from that,
   /// because the player only says where it is a couple of times a second and a seek into a steady tone is heard.
   final _anchor = <String, (double, Stopwatch)>{};
@@ -554,6 +558,7 @@ class _SoundBankState extends State<SoundBank> {
       return;
     }
     _players[s.id] = null;
+    _opened[s.id] = s.file;
     try {
       if (!_fvpReady && (Platform.isLinux || Platform.isWindows || Platform.isMacOS)) {
         fvp.registerWith(
@@ -569,7 +574,7 @@ class _SoundBankState extends State<SoundBank> {
       final c = _controllerFor(await widget.file(s.file));
       await c.initialize();
       final p = _SafePlayer(c);
-      if (!mounted || !_players.containsKey(s.id)) {
+      if (!mounted || !_players.containsKey(s.id) || _opened[s.id] != s.file) {
         p.dispose();
         return;
       }
@@ -592,6 +597,12 @@ class _SoundBankState extends State<SoundBank> {
       _anchor.remove(id);
     }
     for (final s in widget.sounds) {
+      if (_opened[s.id] != null && _opened[s.id] != s.file) {
+        _players.remove(s.id)?.dispose();
+        _running.remove(s.id);
+        _anchor.remove(s.id);
+        _broken.remove(s.id);
+      }
       if (_broken.contains(s.id)) continue;
       if (!_players.containsKey(s.id)) {
         _open(s);
@@ -599,7 +610,12 @@ class _SoundBankState extends State<SoundBank> {
       }
       final p = _players[s.id];
       if (p == null) continue;
-      p.volume(s.volume.clamp(0.0, 1.0));
+      // the made-up sounds have their levels in them; a file's are set on the way to each ear
+      if (s.track == 'synth') {
+        p.volume(s.volume.clamp(0.0, 1.0));
+      } else {
+        p.ears(s.ears);
+      }
       final go = widget.playing && !s.held;
       if (go) {
         final anchor = _anchor[s.id];
@@ -659,7 +675,18 @@ class _SafePlayer {
   Duration? _last;
   double _level = -1;
   double _want = 1;
+  String _ears = '';
   _SafePlayer(this.c);
+
+  /// Sets how loud each ear gets it, with the player's audio filter: the player has no balance, and its own volume
+  /// is not in proportion to the number given (on Linux a quarter is heard as a sixty-fourth).
+  void ears((double, double) v) {
+    final filter =
+        'aformat=channel_layouts=stereo,pan=stereo|c0=${v.$1.toStringAsFixed(2)}*c0|c1=${v.$2.toStringAsFixed(2)}*c1';
+    if (_gone || filter == _ears) return;
+    _ears = filter;
+    fvp.FVPControllerExtensions(c).setProperty('audio.avfilter', filter);
+  }
 
   void volume(double v) {
     _want = v;

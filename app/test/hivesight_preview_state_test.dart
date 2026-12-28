@@ -153,4 +153,19 @@ void main() {
     );
     expect(previewAt(f, 4.4).picture!.look!['zoom'], 1.5);
   });
+
+  test('the voice is heard where it is panned to, and only one plays at a time', () {
+    final d = _d(
+      '{"t":0,"type":"set","path":"mix.voice_pan","value":1},'
+      '{"t":0,"type":"audio","track":"voice","file":"media/a.wav","gain":0.5},'
+      '{"t":0,"type":"audio","track":"music","file":"media/m.wav","gain":0.5},'
+      '{"t":5,"type":"audio","track":"voice","file":"media/b.wav","gain":0.5}',
+    );
+    final voice = previewAt(d, 1).sounds.firstWhere((s) => s.track == 'voice');
+    expect(voice.ears.$1, closeTo(0, 1e-9));
+    expect(voice.ears.$2, closeTo(0.5 * 0.9 * 1.41421356, 1e-6));
+    final music = previewAt(d, 1).sounds.firstWhere((s) => s.track == 'music');
+    expect(music.ears, (music.volume, music.volume));
+    expect(previewAt(d, 6).sounds.where((s) => s.track == 'voice').map((s) => s.file), ['media/b.wav']);
+  });
 }

@@ -270,6 +270,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
   final _synthReady = <String>{};
   final _synthFailed = <String>{};
   bool _synthBusy = false;
+  Timer? _synthAhead;
 
   /// Changes when the inspector has to make its fields again (after an undo, say).
   int _version = 0;
@@ -342,6 +343,7 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
     _src.dispose();
     if (widget.probe == null) _probe.dispose();
     _timer?.cancel();
+    _synthAhead?.cancel();
     _scroll.dispose();
     _videoDir?.delete(recursive: true).catchError((_) => _videoDir!);
     _server.close();
@@ -1847,28 +1849,36 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             {'start': doc.start},
           ])
         : null;
-    final typing = [
-      for (final e in doc.events)
-        if (e['type'] == 'words' && e['typing'] == true && '${e['type_sound'] ?? 'off'}' != 'off') e,
-    ];
-    _typingKey = typing.isEmpty
+    // every words cue counts: a line typed on, other words or a clear change what is heard
+    _typingKey = typeBursts(doc).isEmpty
         ? null
         : key([
-            ...typing,
             for (final e in doc.events)
-              if (setting(e) && '${e['path']}'.startsWith('mix.')) e,
+              if ('${e['type']}'.startsWith('words') || (setting(e) && '${e['path']}'.startsWith('mix.'))) e,
           ]);
+    // made once the editing pauses, so that they are there when Play is pressed (a long recording takes seconds)
+    _synthAhead?.cancel();
+    if (_beatsKey != null || _typingKey != null) _synthAhead = Timer(const Duration(seconds: 1), _makeAllSynth);
   }
 
-  /// The made-up sounds to play with the timeline at the playhead (once they are ready; they start being made when
-  /// the timeline plays).
+  List<(String, String)> get _synthNames => [
+    for (final (kind, key) in [('beats', _beatsKey), ('typing', _typingKey)])
+      if (key != null) (kind, 'synth:$kind:$key'),
+  ];
+
+  Future<void> _makeAllSynth() async {
+    for (final (kind, name) in _synthNames) {
+      if (!mounted) return;
+      if (!_synthReady.contains(name)) await _makeSynth(kind, name);
+    }
+  }
+
+  /// The made-up sounds to play with the timeline at the playhead (once they are ready).
   List<PreviewSound> _synthSounds() {
-    if (!_playing) return const [];
     _readSynth();
+    if (!_playing) return const [];
     final out = <PreviewSound>[];
-    for (final (kind, key) in [('beats', _beatsKey), ('typing', _typingKey)]) {
-      if (key == null) continue;
-      final name = 'synth:$kind:$key';
+    for (final (kind, name) in _synthNames) {
       if (!_synthReady.contains(name)) {
         _makeSynth(kind, name);
         continue;
@@ -1891,6 +1901,11 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
       final file = File('${dir.path}${Platform.pathSeparator}${name.replaceAll(':', '-')}.wav');
       await file.writeAsBytes(bytes);
       _videos[name] = Future.value(file.path);
+      // the one it takes the place of is no more use (and they are big)
+      for (final old in _synthReady.where((n) => n.startsWith('synth:$kind:')).toList()) {
+        _synthReady.remove(old);
+        _videos.remove(old)?.then((path) => File(path).delete()).ignore();
+      }
       if (mounted) setState(() => _synthReady.add(name));
     } catch (_) {
       // no sound from it, and no more tries for this one
@@ -3229,7 +3244,8 @@ class _TimelineEditorPageState extends State<TimelineEditorPage> {
             ..clear()
             ..addEntries([for (final m in r.mediaFiles) MapEntry(m.name, m)]);
           _images.clear();
-          _videos.clear();
+          // the made-up sounds are not from the file: they stay (forgotten here, they would be silent from then on)
+          _videos.removeWhere((name, _) => !name.startsWith('synth:'));
         });
       }
     } on FileSystemException catch (e) {
