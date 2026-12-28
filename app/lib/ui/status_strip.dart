@@ -246,6 +246,8 @@ Future<void> showTopSheet(BuildContext context, WidgetBuilder builder) => showGe
 /// strip.
 Future<void> showLinks(BuildContext context, CommController comm) => showTopSheet(
       context,
+      // Everything in the sheet goes by the sheet's own context: what opened it
+      // can be gone by then (HiveMind's offline card goes as the server connects)
       (sheet) => ListenableBuilder(
         listenable: Listenable.merge([comm, comm.board.signal]),
         builder: (sheet, _) {
@@ -295,12 +297,12 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                           IconButton(
                             tooltip: 'Edit server',
                             icon: const Icon(Icons.edit_outlined),
-                            onPressed: () => Navigator.of(context)
+                            onPressed: () => Navigator.of(sheet)
                                 .push(MaterialPageRoute(builder: (_) => ServerPage(comm: comm))),
                           ),
                         !s.complete
                             ? FilledButton(
-                                onPressed: () => Navigator.of(context)
+                                onPressed: () => Navigator.of(sheet)
                                     .push(MaterialPageRoute(builder: (_) => ServerPage(comm: comm))),
                                 child: const Text('Set up'))
                             : comm.serverWanted
@@ -314,7 +316,7 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: TextButton(
-                            onPressed: () => trustNewCertificate(context, comm),
+                            onPressed: () => trustNewCertificate(sheet, comm),
                             child: const Text('Trust the new certificate'),
                           ),
                         ),
@@ -325,7 +327,7 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(comm.refusedNameHelp, style: const TextStyle(color: Kc.muted, fontSize: 13)),
                           TextButton(
-                            onPressed: () => Navigator.of(context)
+                            onPressed: () => Navigator.of(sheet)
                                 .push(MaterialPageRoute(builder: (_) => IdentityPage(comm: comm))),
                             child: const Text('Change your name'),
                           ),
@@ -360,8 +362,9 @@ Future<void> showLinks(BuildContext context, CommController comm) => showTopShee
                   const SizedBox(height: 12),
                   OutlinedButton(
                     onPressed: () {
-                      Navigator.pop(sheet);
-                      Navigator.of(context).push(MaterialPageRoute(builder: (_) => SetupPage(comm: comm)));
+                      final nav = Navigator.of(sheet);
+                      nav.pop();
+                      nav.push(MaterialPageRoute(builder: (_) => SetupPage(comm: comm)));
                     },
                     child: const Text('Open Setup'),
                   ),
