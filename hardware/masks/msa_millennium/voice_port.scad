@@ -13,7 +13,7 @@
 use <vendor/vpu_thread_mesh.scad>
 
 thread_model = "drawn";     // "drawn": vpu_thread_solid(), from the settings below; "mesh": vendor/vpu_thread.stl
-thread_scale = 0.997;       // scales the thread's diameter. From the test rings: 99.7% fits best
+thread_scale = 0.994;       // scales the thread's diameter. From the test rings: 99.4% suits two masks
                             // (98% is too loose, 102% doesn't fit)
 thread_lead_in = [1.5, 1.2];  // bevel on the start of the thread (length, depth) to help it catch
 thread_length = 8;          // how far the thread reaches into the port

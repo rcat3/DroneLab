@@ -53,7 +53,7 @@ You don't need to print these to build a housing: the design's already been chec
 
 - **`fit_test`** - The housing without the thread, to check the openings and buttons with the board fitted.
 - **`lens_fit`** - The front 3 mm of the housing's cup.  The board's glass should drop in with a little play, but not rattle.  If it doesn't, adjust `clearance`.
-- **`thread_test`** - Three thin thread rings at 99.4%, 99.7% and 100% of the original thread's diameter, numbered 1 to 3 by notches on the rim.  99.7% fit best, which is what `thread_scale` is set to (98% was too loose and 102% too tight).  `thread_scale` and the thread's beveled start, `thread_lead_in`, are in `../../masks/msa_millennium/voice_port.scad`, so they change the thread for every board's housing.
+- **`thread_test`** - Three thin thread rings at 99.4%, 99.7% and 100% of the original thread's diameter, numbered 1 to 3 by notches on the rim.  99.7% fit best in the mask they were tried in (98% was too loose and 102% too tight).  `thread_scale` has since been lowered to 99.4%, to suit a second, tighter mask.  `thread_scale` and the thread's beveled start, `thread_lead_in`, are in `../../masks/msa_millennium/voice_port.scad`, so they change the thread for every board's housing.
 
 ## Files
 
