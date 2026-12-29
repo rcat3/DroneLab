@@ -488,13 +488,15 @@ def _file_in_folder(o: Options, name: Any) -> Path:
 
 def _split(tl: dict) -> tuple[dict, list[dict], list[dict]]:
     """A saved timeline as a draft holds it: the effects' and picture moves' cues folded back into effect clips and
-    `motion` (what the editor does when it reads a file), so editing doesn't write them twice."""
+    `motion` (what the editor does when it reads a file), so editing doesn't write them twice. A toys clip with a fade is
+    carried the same way but isn't an effect: its cues stay as they are, tags and all, for the editor to read back."""
     events, clips = [], {}
+    other = {e["fxg"] for e in tl.get("events", []) if "fxg" in e and e.get("fxclip", {}).get("kind", "effect") != "effect"}
     for e in tl.get("events", []):
         if e.get("mg"):
             continue                                    # a picture's move: made again from its `motion`
         g = e.get("fxg")
-        if g is not None:
+        if g is not None and g not in other:
             if "fxclip" in e:
                 clips[g] = e["fxclip"]
             continue

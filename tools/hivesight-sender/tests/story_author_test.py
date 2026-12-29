@@ -11,6 +11,7 @@ from pathlib import Path
 
 import hivesight_author_mcp as srv
 import recording
+import authoring
 from authoring import Options
 from recording import RecordingError
 
@@ -283,6 +284,28 @@ def run(check):
           "media/still.png" in names2 and count(tl2, "fxclip") == 1 and count(tl2, "fxclip") == count(tl1, "fxclip")
           and count(tl2, "mg") == count(tl1, "mg") > 0 and count(tl2, "fxg") == count(tl1, "fxg") > 0,
           f"{count(tl1, 'fxg')} {count(tl2, 'fxg')} {count(tl1, 'mg')} {count(tl2, 'mg')}")
+    # a toys clip with a fade is carried like an effect (`fxg`, `fxclip`) but has no effect or settings
+    clip = {"kind": "toys", "start": 1, "length": 4, "cue": {"type": "toys", "v": "QQEUZAAAAA=="}, "fadeOut": 1}
+    faded = [{"t": 1, "type": "toys", "v": "QQEUZAAAAA==", "fxg": 1, "fxclip": clip},
+             {"t": 4.5, "type": "toys", "v": "QQEUMgAAAA==", "fxg": 1},
+             {"t": 5, "type": "toys", "v": "QQEUAAAAAA==", "fxg": 1}]
+    p3.call("new_draft", {"name": "toyfade", "title": "Toy fade"})
+    p3.call("add_events", {"events": [{"t": 0, "type": "words", "layer": 0, "text": "hi"}]})
+    with zipfile.ZipFile(p3.call("save", {})["path"]) as z:
+        tl0 = json.loads(z.read("timeline.json"))
+    tl0["events"][1:1] = faded
+    tl0["events"][-1]["t"] = 8
+    o = p3.o
+    recording.build(o.out_dir / "Faded.hivesight", title="Faded", author=authoring.load_key(o.identity), author_name="G",
+                    timeline=tl0)
+    opened = p3.call("open_recording", {"file": "Faded.hivesight", "name": "faded"})
+    p3.call("add_effect", {"effect": "spiral", "t": 2, "length": 3})
+    with zipfile.ZipFile(p3.call("save", {"filename": "Faded two"})["path"]) as z:
+        tl3 = json.loads(z.read("timeline.json"))
+    kept = [e for e in tl3["events"] if e["type"] == "toys"]
+    groups = {e["fxg"] for e in tl3["events"] if e["type"] != "toys" and "fxg" in e}
+    check("story author: a faded toys clip opens and saves unchanged, and a new effect takes another group",
+          not opened["errors"] and kept == faded and groups and 1 not in groups, f"{opened.get('errors')} {kept} {groups}")
     check("story author: each opener refuses the other kind, pointing to the right one",
           "open_recording" in (refused(p3.call, "open_story", {"file": Path(saved["path"]).name, "name": "z1"}) or "")
           and "open_story" in (refused(p3.call, "open_recording", {"file": "Tour layout.hivesight", "name": "z2"}) or ""), "")

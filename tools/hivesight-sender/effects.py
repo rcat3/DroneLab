@@ -116,7 +116,7 @@ def effect_cues(clips: list[dict], first_group: int = 1) -> list[dict]:
     for t, rank, _, i in ops:
         c = clips[i]
         fi, fo = live[i]
-        given = c["cue"]["params"]
+        given = c["cue"].get("params") or {}           # as the editor: a setting left out starts as usual
         for key, kind, default, start, fades, _hidden in EFFECTS[c["cue"]["effect"]]["params"]:
             value = given.get(key, start)
             if rank == 0:
