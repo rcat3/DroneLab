@@ -1262,8 +1262,11 @@ class CommController extends ChangeNotifier {
       if (!_pairsWanted.contains(id)) _pairsWanted.add(id);
       if (!_pairKeys.containsKey(id) && _pairsMaking.add(id)) {
         me.pairKey(key).then((k) {
+          // None for this key (our own, on another unit, or not a key): it stays marked as tried, or
+          // _updateBoardScreen would ask again straight away, and again, without end.
+          if (k == null) return;
           _pairsMaking.remove(id);
-          if (k != null) _pairKeys[id] = (key, k);
+          _pairKeys[id] = (key, k);
           _updateBoardScreen();
         });
       }
@@ -1282,6 +1285,10 @@ class CommController extends ChangeNotifier {
   }
 
   static const _pairsMax = 12;    // DIRECT_PAIRS_MAX
+
+  /// Lets a test make the pairs' keys without a unit's screen to update.
+  @visibleForTesting
+  void sendPairs() => _sendPairs();
 
   // ----- Developer options (hidden till the app's version is tapped) -----
 
