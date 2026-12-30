@@ -2426,6 +2426,13 @@ class CommController extends ChangeNotifier {
     } on FormatException catch (e) {
       return e.message;
     }
+    // The pairs' keys, and those there were none for, were as who we were
+    _pairKeys.clear();
+    _pairsMaking.clear();
+    // And the unit's told who we are now, not only when it next connects
+    _sentIdentity = false;
+    _sentPairs = null;
+    _updateBoardScreen();
     if (_serverWanted) await _connectServer();
     notifyListeners();
     return null;
