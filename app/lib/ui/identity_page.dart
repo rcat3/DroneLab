@@ -221,6 +221,11 @@ class _KeyPanel extends StatelessWidget {
           subtitle: 'Become the identity in a backed-up code',
           trailing: [OutlinedButton(onPressed: () => _restore(context), child: const Text('Restore'))],
         ),
+        PanelRow(
+          title: 'New identity',
+          subtitle: 'Start again with a new key',
+          trailing: [OutlinedButton(onPressed: () => _create(context), child: const Text('Create'))],
+        ),
       ],
     );
   }
@@ -253,6 +258,34 @@ class _KeyPanel extends StatelessWidget {
       ],
     ),
   );
+
+  Future<void> _create(BuildContext context) async {
+    final me = comm.identity;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Create a new identity?'),
+        content: const Text(
+          'To everyone else you become a new person: what they allowed or muted for you stays with the old '
+          'identity, and a server that has your name registered to it may turn you away.\n\n'
+          "This phone's identity is gone for good unless it's backed up.",
+          style: TextStyle(color: Kc.muted, fontSize: 13),
+        ),
+        actions: [
+          // Over this dialog, which is still there afterwards
+          if (me != null)
+            TextButton(onPressed: () => _showCode(context, me.exportCode), child: const Text('Back up first')),
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Create')),
+        ],
+      ),
+    );
+    if (yes != true) return;
+    final error = await comm.newIdentity();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error ?? 'New identity created')));
+    }
+  }
 
   Future<void> _restore(BuildContext context) async {
     final field = TextEditingController();

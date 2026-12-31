@@ -58,8 +58,13 @@ class Identity {
         // not one of ours: a new one
       }
     }
+    return create(store);
+  }
+
+  /// A new identity, in place of the one in [store] if there is one.
+  static Future<Identity> create([SeedStore? store]) async {
     final seed = Uint8List.fromList(List.generate(seedLength, (_) => Random.secure().nextInt(256)));
-    await store.write(base64.encode(seed));
+    await (store ?? SeedStore.standard()).write(base64.encode(seed));
     return fromSeed(seed);
   }
 

@@ -59,7 +59,7 @@ Who you are to the hive.  Setup shows your avatar, name and identity; tap it to 
 
 - **Your name**: the name or designation the others know you by, on the server, their app and their display, and over direct mode.  It's taken as you leave the page, and the app joins the server again under it.  It can be up to 15 bytes, counted under the field as you type: a unit sends no more than that over direct mode.
 - **Your avatar**: your picture, shown to the hive on their app and their display while you talk.  *Choose* or *Change* picks a photo, cut square from the middle.  It's your [Mumble](https://www.mumble.info) avatar too, so the Mumble apps show it, and it goes to units nearby over direct mode.  Anyone without one shows as a head in a visor.
-- **Your identity key**: the cryptographic key that establishes your identity, and what others really know you by.  **Back up** and **Restore** keep it, as in [Setup: your identity](voice.md#setup-your-identity).
+- **Your identity key**: the cryptographic key that establishes your identity, and what others really know you by.  **Back up** and **Restore** keep it, and **New identity** replaces it, as in [Setup: your identity](voice.md#setup-your-identity).
 
 > **Note:** the ⬡ button at the end of the name field adds a hexagon, for HexDrones; it takes 3 of the 15 bytes.  Units show it from this release on.  Some servers only take plain letters, digits and punctuation in a name: if yours turns the name away, the app says so and doesn't keep trying, so you can change it.
 

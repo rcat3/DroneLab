@@ -2426,6 +2426,23 @@ class CommController extends ChangeNotifier {
     } on FormatException catch (e) {
       return e.message;
     }
+    await _identityChanged();
+    return null;
+  }
+
+  /// A new identity in place of ours, to everyone a new person. Returns
+  /// what's wrong, or null.
+  Future<String?> newIdentity() async {
+    try {
+      identity = await Identity.create();
+    } catch (e) {
+      return "Couldn't keep a new identity: $e";
+    }
+    await _identityChanged();
+    return null;
+  }
+
+  Future<void> _identityChanged() async {
     // The pairs' keys, and those there were none for, were as who we were
     _pairKeys.clear();
     _pairsMaking.clear();
@@ -2435,7 +2452,6 @@ class CommController extends ChangeNotifier {
     _updateBoardScreen();
     if (_serverWanted) await _connectServer();
     notifyListeners();
-    return null;
   }
 
   // ----- Who people are -----
