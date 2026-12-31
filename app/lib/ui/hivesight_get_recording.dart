@@ -20,7 +20,8 @@ Future<bool> scanForRecording(BuildContext context, CommController comm) async {
 
 /// Gets the recording a code points at: looks at it first (who made it, how long, what it uses and
 /// how big it is) and downloads it only when the person says to. It's checked in full as it's kept,
-/// like any import. Returns what to tell the person, or null if they backed out.
+/// like any import. A failure is shown here, to stay until it's read. Returns what to tell the person,
+/// or null if there's nothing more to say.
 Future<String?> getRecordingFromLink(BuildContext context, CommController comm, RecordingLink link) async {
   final nav = Navigator.of(context, rootNavigator: true);
   // Looking at it
@@ -38,17 +39,23 @@ Future<String?> getRecordingFromLink(BuildContext context, CommController comm, 
     ),
   );
   Recording? looked;
-  String? why;
+  RecordingException? why;
   try {
     looked = await previewRecording(link);
   } on RecordingException catch (e) {
-    why = e.message;
+    why = e;
+  } catch (_) {
+    // the connection can drop part way through a piece: the dialog must still end
+    why = const RecordingException("That link can't be read", unreachable: true);
   }
   if (!context.mounted) return null;
   nav.pop(); // the looking dialog
   // A server that can't be looked at can still be downloaded from, if the person says so
-  final blind = why != null && why.contains('part of a file');
-  if (why != null && !blind) return why;
+  final blind = why != null && why.message.contains('part of a file');
+  if (why != null && !blind) {
+    await _failed(context, link, why);
+    return null;
+  }
   final have = looked != null && (await Recording.imported()).any((r) => r.id == looked!.id);
   if (!context.mounted) return null;
   final go = await showDialog<bool>(
@@ -92,19 +99,46 @@ Future<String?> getRecordingFromLink(BuildContext context, CommController comm, 
     ),
   );
   Recording? got;
-  String? failed;
+  RecordingException? failed;
   try {
     got = await dl.run(() => progress.value++);
   } on RecordingException catch (e) {
-    failed = e.message;
+    failed = e;
   } catch (_) {
-    failed = "The download couldn't be finished";
+    failed = const RecordingException("The download couldn't be finished");
   }
   progress.dispose();
   if (context.mounted) nav.pop(); // the downloading dialog
-  if (failed != null) return failed == 'Cancelled' ? null : "Couldn't get it: $failed";
+  if (failed != null) {
+    if (failed.message != 'Cancelled' && context.mounted) await _failed(context, link, failed);
+    return null;
+  }
   return 'Added "${got!.title}". Play it from HiveSight → Recordings.';
 }
+
+Future<void> _failed(BuildContext context, RecordingLink link, RecordingException why) => showDialog<void>(
+  context: context,
+  builder: (d) => AlertDialog(
+    title: const Text("Couldn't get the recording"),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('${why.message} (${link.url.host}).'),
+        if (why.unreachable) ...[
+          const SizedBox(height: 8),
+          Text(
+            isLocalAddress(link.url.host)
+                ? 'This code only works on the same network. Check that both devices are on the same Wi-Fi '
+                      'and that the code is still showing on the other one, then scan it again.'
+                : 'Check your internet connection, then scan the code again.',
+          ),
+        ],
+      ],
+    ),
+    actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+  ),
+);
 
 Widget _blind(RecordingLink link) => Column(
   mainAxisSize: MainAxisSize.min,

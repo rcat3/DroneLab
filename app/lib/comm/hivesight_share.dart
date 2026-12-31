@@ -62,11 +62,11 @@ class HttpBytes implements ByteSource {
       req.headers.set(HttpHeaders.rangeHeader, range);
       return await req.close().timeout(const Duration(seconds: 30));
     } on SocketException {
-      throw const RecordingException("Can't reach that link");
+      throw const RecordingException("Can't reach that link", unreachable: true);
     } on HandshakeException {
       throw const RecordingException("That link's security certificate isn't good");
     } on TimeoutException {
-      throw const RecordingException("That link didn't answer");
+      throw const RecordingException("That link didn't answer", unreachable: true);
     } on HttpException {
       throw const RecordingException("That link can't be read");
     }
@@ -215,13 +215,13 @@ class Download {
         },
       );
     } on SocketException {
-      throw RecordingException(_cancelled ? 'Cancelled' : "The download couldn't be finished");
+      throw RecordingException(_cancelled ? 'Cancelled' : "The download couldn't be finished", unreachable: true);
     } on HttpException {
       throw RecordingException(_cancelled ? 'Cancelled' : "The download couldn't be finished");
     } on HandshakeException {
       throw const RecordingException("That link's security certificate isn't good");
     } on TimeoutException {
-      throw const RecordingException("That link didn't answer");
+      throw const RecordingException("That link didn't answer", unreachable: true);
     } on RecordingException {
       rethrow;
     } catch (e) {

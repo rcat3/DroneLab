@@ -143,13 +143,13 @@ class ControlClient(
                 end("The session has ended"); return
             }
             if (now - lost >= GIVE_UP_MS) {
-                end("Can't reach ${session.guide}: the session has probably ended"); return
+                end("Can't reach ${session.guide}.\nCheck you're on the same Wi-Fi, or their session has ended"); return
             }
             val host = session.hosts[next % session.hosts.size]
             next++
             onStatus(
                 if (now - lost >= SAY_LOST_MS)
-                    "Can't reach ${session.guide}: their session may have ended. Still trying…"
+                    "Can't reach ${session.guide}. Still trying…\nCheck you're on the same Wi-Fi.\nTheir session may also have ended."
                 else "Connecting to ${session.guide}…"
             )
             val closed = Object()
