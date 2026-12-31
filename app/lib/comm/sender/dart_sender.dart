@@ -249,15 +249,11 @@ class DartSender {
         } else if (data is List<int> && c.role == 'guide' && data.isNotEmpty && data[0] == 0x01) {
           _unit?.add(Uint8List.fromList(data.sublist(1)));
         } else if (data is List<int> && c.role == 'vessel' && data.isNotEmpty && data[0] == 0x02) {
-          // Its sound goes on as 0x03 (0x02 to a Guide is the cued picture), from one Vessel at a time
-          final now = DateTime.now();
-          if ((state['preview'] as Map<String, dynamic>)['audio'] == true &&
-              (_heard == c || now.difference(_heardAt) > const Duration(seconds: 1))) {
-            _heard = c;
-            _heardAt = now;
+          // Its sound goes on as 0x03 (0x02 to a Guide is the cued picture), from the watched Vessel only
+          if ((state['preview'] as Map<String, dynamic>)['audio'] == true && identical(c, _watched)) {
             _relayPreview([0x03, ...data.skip(1)]);
           }
-        } else if (data is List<int> && c.role == 'vessel') {
+        } else if (data is List<int> && c.role == 'vessel' && identical(c, _watched)) {
           _relayPreview(data);
         }
       },
@@ -270,8 +266,13 @@ class DartSender {
     );
   }
 
-  Object? _heard;
-  DateTime _heardAt = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _watching;
+
+  /// The Vessel whose preview goes to the Guide: the chosen one while it's here, else the first to have come.
+  _Client? get _watched {
+    final vessels = _clients.values.where((c) => c.role == 'vessel');
+    return vessels.where((c) => c.id == _watching).firstOrNull ?? vessels.firstOrNull;
+  }
 
   void _relayPreview(List<int> data) {
     for (final g in _clients.values) {
@@ -463,6 +464,7 @@ class DartSender {
     'words_append': (m) => _cmdWordsAppend(m),
     'words_clear': (m) => _cmdWordsClear(m),
     'toys': (m) => _cmdToys(m),
+    'watch': (m) => _cmdWatch(m),
     'session': (m) => _cmdSession(m),
     'session_end': (m) => unawaited(endSession()),
     'cue': (m) => _cmdCue(m),
@@ -765,6 +767,12 @@ class DartSender {
     for (final c in _clients.values) {
       if (c.role == 'vessel' && c.id == m['to']) _send(c, {'type': 'toys', 'v': v});
     }
+  }
+
+  void _cmdWatch(Map<String, dynamic> m) {
+    if (m['id'] is! String) return;
+    _watching = m['id'] as String;
+    _broadcast(_summary(), roles: {'guide'});
   }
 
   void _cmdSession(Map<String, dynamic> m) {
@@ -1605,6 +1613,7 @@ class DartSender {
           },
     ],
     'session': {'on': _sessionToken != null, 'expires': _sessionExpires},
+    'watching': _watched?.id,
     'recording': _recording.recorder.status(),
     'api': api.summary(),
     'scenes': _scenes.keys.toList()..sort(),

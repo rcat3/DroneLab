@@ -924,8 +924,11 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   Map<String, dynamic>? musicNow;
   double musicLevelDb = -100;
 
-  /// The latest preview frame from a Vessel (both eyes, flat), JPEG.
+  /// The latest preview frame from the watched Vessel (both eyes, flat), JPEG.
   Uint8List? preview;
+
+  /// The Vessel whose picture and sound the preview has ([watch] picks another).
+  String? watching;
 
   /// What's cued to go on next, as the sender sees it (both eyes, small), JPEG.
   Uint8List? nextPreview;
@@ -1079,6 +1082,10 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   void _onClients(Map<String, dynamic> m) {
     final s = _session;
     final before = vessels;
+    if (m['watching'] != watching) {
+      watching = m['watching'] as String?;
+      preview = null; // the last one's picture isn't this one's
+    }
     vessels = [
       for (final c in m['clients'] as List<dynamic>)
         if ((c as Map<String, dynamic>)['role'] == 'vessel') _vessel(c, s),
@@ -1356,6 +1363,8 @@ class HiveSightGuide extends ChangeNotifier implements GuideSettings {
   void saveScene(String name) => command('scene_save', {'name': name});
   void loadScene(String name) => command('scene_load', {'name': name});
   void deleteScene(String name) => command('scene_delete', {'name': name});
+  void watch(GuideVessel v) => command('watch', {'id': v.id});
+
   void remove(GuideVessel v) {
     if (toys.target == v.id) toys.stop();
     command('kick', {'id': v.id});

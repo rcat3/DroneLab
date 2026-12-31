@@ -33,7 +33,7 @@ The window is built to stay open for a whole session, and everything important i
 **Always on screen**
 
 - **The top bar**: the session's status, **BLACKOUT** (takes everything off the Vessel's view at once), the **microphone** (mute, a level meter and push-to-talk), **STOP TOYS** for every Vessel, **RECORD**, the **recordings** menu (the pencil), **SCRIPTS** (see [AI guides](ai-guides.md)), and the **Layout** menu.
-- **The preview**: what the Vessel sees, as it's sent.
+- **The preview**: what the Vessel sees, as it's sent.  With more than one Vessel it follows one of them, the first to join until you pick another with the eye beside their name; *Listen* follows the same one.
 - **Quick controls** under it: *Fade*, *Master* volume, your scenes, and the words' *Previous*, *Next* and *Clear*, with the phrase on screen.
 
 <img src="../images/hivesight/guide_run.png" alt="The Run layout: the preview on the left, with the Sound, Visuals and Toys panels">
