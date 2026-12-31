@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../comm/board_link.dart';
 import '../comm/board_protocol.dart';
 import '../comm/comm_controller.dart';
 import '../comm/conversations.dart';
 import '../comm/hivesight_invite.dart';
+import '../comm/mumble_client.dart';
 import '../comm/patterns.dart';
 import '../comm/server_invites.dart';
 import 'capabilities_ui.dart';
@@ -15,6 +17,7 @@ import 'permissions_page.dart';
 import 'message_details.dart';
 import 'channel_details.dart';
 import 'channel_lists.dart';
+import 'hivemind_page.dart' show HiveOffline;
 import 'hivesight_button.dart';
 import 'pattern_sparkline.dart';
 import 'patterns_page.dart';
@@ -39,6 +42,10 @@ class TextPage extends StatelessWidget {
       listenable: Listenable.merge([comm, comm.conversations, collapsedChannels]),
       builder: (context, _) {
         final convs = comm.conversations;
+        // Linked as on the Voice tab: to the server, or direct through a unit
+        final boardUp = comm.board.state == BoardState.connected && comm.board.status != null;
+        final linked = comm.mumble?.state == MumbleState.connected ||
+            (boardUp && (comm.boardSettings?.direct?.on ?? false));
         // The channels we're on, as conversations (made as they're needed)
         final channels = <Conversation>[
           if (comm.isOnline(comm.everyoneConversation)) comm.everyoneConversation,
@@ -59,7 +66,7 @@ class TextPage extends StatelessWidget {
         final online = {for (final c in channels) c.key, for (final id in people.keys) Conversation.personKey(id)};
         final offline = [
           for (final c in convs.all.values)
-            if (!online.contains(c.key) && c.entries.isNotEmpty) c
+            if ((!linked || !online.contains(c.key)) && c.entries.isNotEmpty) c
         ]..sort((a, b) => (b.last ?? DateTime(0)).compareTo(a.last ?? DateTime(0)));
         String nameOf(String id) => (people[id]?.name ?? comm.people[id]?.name ?? '').toLowerCase();
         final ids = people.keys.toList()..sort((a, b) => nameOf(a).compareTo(nameOf(b)));
@@ -82,45 +89,48 @@ class TextPage extends StatelessWidget {
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             children: [
-              const FoldingHeader('Channels', 'section:channels'),
-              if (isFolded('section:channels'))
-                const SizedBox.shrink()
-              else if (channels.isEmpty)
-                const Panel(children: [
-                  PanelRow(title: 'Not linked to the hive', subtitle: 'Connect to the server, or switch on Direct'),
-                ])
-              else ...[
-                // Everyone who can hear us, by any means
-                if (comm.isOnline(comm.everyoneConversation))
-                  Panel(children: [_Row(comm: comm, c: comm.everyoneConversation)]),
-                ChannelLists(
-                  comm: comm,
-                  // Picked from a list: its conversation, once it's moved there
-                  onPicked: (kind, id) => _openWhenThere(context, comm, kind, id),
-                  serverCurrent: comm.serverConversation == null ? null : _Row(comm: comm, c: comm.serverConversation!),
-                  directCurrent: comm.directConversation == null ? null : _Row(comm: comm, c: comm.directConversation!),
-                ),
+              if (!linked) ...[
+                const SizedBox(height: 4),
+                HiveOffline(comm: comm, boardUp: boardUp, voice: false),
+                const SizedBox(height: 4),
+              ] else ...[
+                const FoldingHeader('Channels', 'section:channels'),
+                if (isFolded('section:channels'))
+                  const SizedBox.shrink()
+                else ...[
+                  // Everyone who can hear us, by any means
+                  if (comm.isOnline(comm.everyoneConversation))
+                    Panel(children: [_Row(comm: comm, c: comm.everyoneConversation)]),
+                  ChannelLists(
+                    comm: comm,
+                    // Picked from a list: its conversation, once it's moved there
+                    onPicked: (kind, id) => _openWhenThere(context, comm, kind, id),
+                    serverCurrent: comm.serverConversation == null ? null : _Row(comm: comm, c: comm.serverConversation!),
+                    directCurrent: comm.directConversation == null ? null : _Row(comm: comm, c: comm.directConversation!),
+                  ),
+                ],
+                const FoldingHeader('People', 'section:people'),
+                if (isFolded('section:people'))
+                  const SizedBox.shrink()
+                else if (ids.isEmpty)
+                  const Panel(children: [PanelRow(title: 'Nobody about')])
+                else
+                  Panel(children: [
+                    for (final id in ids)
+                      _Row(comm: comm, c: comm.personConversation(id), picture: people[id]?.picture, person: true),
+                  ]),
               ],
-              const FoldingHeader('People', 'section:people'),
-              if (isFolded('section:people'))
-                const SizedBox.shrink()
-              else if (ids.isEmpty)
-                const Panel(children: [PanelRow(title: 'Nobody about')])
-              else
-                Panel(children: [
-                  for (final id in ids)
-                    _Row(comm: comm, c: comm.personConversation(id), picture: people[id]?.picture, person: true),
-                ]),
               if (offline.isNotEmpty) ...[
                 const SectionHeader('Offline'),
                 Panel(children: [
                   for (final c in offline) _Row(comm: comm, c: c, person: c.kind == ConversationKind.person),
                 ]),
               ],
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('Hold a conversation to delete it', style: TextStyle(color: Kc.muted, fontSize: 13)),
-              ),
+              if (linked || offline.isNotEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text('Hold a conversation to delete it', style: TextStyle(color: Kc.muted, fontSize: 13)),
+                ),
             ],
           ),
         );

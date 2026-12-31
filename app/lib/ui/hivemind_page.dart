@@ -70,7 +70,7 @@ class HiveMindPage extends StatelessWidget {
                     // Without a unit, the server's enough: the phone's mic talks
                     if (!serverUp && !directOn) ...[
                       const SizedBox(height: 4),
-                      _Offline(comm: comm, boardUp: boardUp),
+                      HiveOffline(comm: comm, boardUp: boardUp),
                       const SizedBox(height: 4),
                     ],
                     if (serverUp || directOn) ...[
@@ -122,11 +122,12 @@ class HiveMindPage extends StatelessWidget {
   }
 }
 
-/// Why there's nobody to talk to, and what to do about it.
-class _Offline extends StatelessWidget {
+/// Why there's nobody to talk to, and what to do about it: on the Text tab too.
+class HiveOffline extends StatelessWidget {
   final CommController comm;
   final bool boardUp;
-  const _Offline({required this.comm, required this.boardUp});
+  final bool voice;     // on the Voice tab: says where talking comes from without a unit
+  const HiveOffline({super.key, required this.comm, required this.boardUp, this.voice = true});
 
   @override
   Widget build(BuildContext context) {
@@ -138,8 +139,8 @@ class _Offline extends StatelessWidget {
             'Not linked yet',
             unit
                 ? 'Add the server to join the hive.'
-                : "Add the server to join the hive, and pair your display unit if you have one. "
-                    "Without one, you talk from the $thisDevice's microphone.",
+                : "Add the server to join the hive, and pair your display unit if you have one."
+                    "${voice ? " Without one, you talk from the $thisDevice's microphone." : ''}",
             'Set up'
           )
         : boardUp
