@@ -39,6 +39,11 @@ headphones, or a voice effect played out loud feeds back. It's
 how). Virtual units reach each other over the local network, not real units
 over the radio: for that, use a real unit.
 
+There's a virtual e-stim box too, to try E-stim without a Coyote: Setup →
+E-stim, agree to the safety notes, then *Use it* beside *Virtual Coyote*. Set
+limits as for a real one. A small window shows each channel's strength,
+pulses and the last five seconds; closing it drops the link.
+
 ## Pairing with your unit
 
 On the unit, open Settings, Paired Phones, and tap *Pair a phone*. In the

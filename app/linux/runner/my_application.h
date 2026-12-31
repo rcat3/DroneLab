@@ -17,6 +17,6 @@ G_DECLARE_FINAL_TYPE(MyApplication,
  *
  * Returns: a new #MyApplication.
  */
-MyApplication* my_application_new(const char* profile);
+MyApplication* my_application_new(const char* profile, gboolean coyote);
 
 #endif  // FLUTTER_MY_APPLICATION_H_

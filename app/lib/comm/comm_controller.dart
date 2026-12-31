@@ -24,6 +24,7 @@ import 'password_plan.dart';
 import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
+import '../toys/virtual_coyote_window.dart';
 import '../toys/share_host.dart';
 import '../toys/share_messages.dart';
 import '../toys/share_view.dart';
@@ -3589,6 +3590,7 @@ class CommController extends ChangeNotifier {
         traceBusy = true;
         board.sendFast(unitEstimTraceMessage(traceSeq++, la, pa, lb, pb), tries: 1).whenComplete(() => traceBusy = false);
       };
+      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) VirtualCoyoteWindow(e.virtual);
       phoneEstim = e;
     } catch (err) {
       debugPrint('estim: no presets: $err');

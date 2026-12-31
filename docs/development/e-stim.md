@@ -25,6 +25,9 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   connects, arms it, runs the engine every 25 ms and plays commands.  Nothing plays until the wearer has
   calibrated in this session (`calibrate`); `disable` forgets it.
 - `estim_command.dart`: parses the set command.
+- `virtual_coyote.dart`: a pretend Coyote for desktop.  Its window is the app run a second time
+  (`--virtual-coyote PORT`, `ui/virtual_estim_window.dart`), fed over loopback by `virtual_coyote_window.dart`.  It takes the same bytes as the real one (`CoyoteLink`), so only the Bluetooth transport is left out.  It
+  is never remembered as the wearer's box, and limits are forgotten when changing between it and a real one.
 
 ## How commands reach it
 

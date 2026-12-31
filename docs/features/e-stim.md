@@ -26,6 +26,8 @@ E-stim sends small electrical pulses through pads on your skin.  With DroneLab, 
 
 A Coyote 3 only shows itself to a phone it hasn't met while it is in **pairing mode**.  Turn it on, close the DG-LAB app, and pull down (don't press) the wheels on both sides at once until the lights on its shoulders flash yellow and blue.  Then tap **Look for it** in Setup → E-stim.  Once your phone has used it, it remembers the box and finds it again without pairing mode.  If it says it couldn't find the box, check it's in pairing mode and that nothing else, such as the DG-LAB app, is connected to it.
 
+**No box?** The app on a computer has a virtual one: **Use it**, beside *Virtual Coyote* in Setup → E-stim.  It takes limits and commands as a real box does, and a window of its own shows what it would be putting out.
+
 ## Your limits come first
 
 Nobody can play your box until you've connected it and set your own limits, each time you turn E-stim on.  For each channel you find where you first feel it, then the most you would want.  Everything anyone sends is a **share of that range**, and 100 % is the limit you chose, which nothing can go past.  Nobody sends a strength, so nobody can send more than you allow.  Strength only climbs at the rate you set, never in a jump, and falls at once.

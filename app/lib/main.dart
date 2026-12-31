@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'comm/app_profile.dart';
@@ -11,6 +12,8 @@ import 'comm/linux_pairing.dart';
 import 'comm/notifier.dart';
 import 'comm/release_check.dart';
 import 'ui/estim_stop_overlay.dart';
+import 'toys/virtual_coyote_window.dart' show virtualCoyoteArg;
+import 'ui/virtual_estim_window.dart';
 import 'ui/focus_outline.dart';
 import 'comm/windows_pairing.dart';
 import 'ui/firmware_ui.dart';
@@ -38,6 +41,11 @@ final navigatorKey = GlobalKey<NavigatorState>();
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 void main(List<String> args) {
+  // Run a second time, as the virtual e-stim box's window
+  if (args.length == 2 && args.first == virtualCoyoteArg) {
+    unawaited(runVirtualCoyoteWindow(int.tryParse(args[1]) ?? 0));
+    return;
+  }
   AppProfile.init(args);
   WidgetsFlutterBinding.ensureInitialized();
   if (defaultTargetPlatform == TargetPlatform.android) FlutterForegroundTask.initCommunicationPort();

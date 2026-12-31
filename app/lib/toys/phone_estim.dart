@@ -19,6 +19,7 @@ import 'estim_calibration.dart';
 import 'estim_command.dart';
 import 'estim_engine.dart';
 import 'estim_generator.dart';
+import 'virtual_coyote.dart';
 
 /// How a connection to the box is made, for tests to stand in for Bluetooth.
 abstract class EstimRadio {
@@ -162,6 +163,13 @@ class PhoneEstim extends ChangeNotifier {
   int feelFreq = coyoteFreqBalance, feelWidth = coyoteWidthBalance;
   void Function(int freq, int width)? onFeelChanged;
   CoyoteBox? _coyote;
+
+  /// The box for trying E-stim without one (desktop: Setup → E-stim), connected with [virtualCoyoteId].
+  late final VirtualCoyote virtual = VirtualCoyote(clock: _clock);
+
+  /// What the link is to, or was last.
+  String? _id;
+  bool get isVirtual => _id == virtualCoyoteId;
 
   /// Change how the pulses feel; goes to the box at once while it's connected.
   void setFeel(int freq, int width) {
@@ -344,6 +352,12 @@ class PhoneEstim extends ChangeNotifier {
     link = EstimLink.connecting;
     error = null;
     seen.clear();
+    // Limits found on the virtual box mean nothing on a real one, nor the other way round
+    if (_id != null && isVirtual != (id == virtualCoyoteId)) {
+      _calibrated = false;
+      calA = calB = const EstimCalibration();
+    }
+    _id = id;
     notifyListeners();
     try {
       final pending = _PendingLink();
@@ -356,10 +370,13 @@ class PhoneEstim extends ChangeNotifier {
         ..calibrationB = calB;
       engine.onTrace = onTrace;
       _engine = engine;
-      final l = await _radio.connect(id, (d) => engine.onData(d, _clock()), () => _dropped(id));
+      void onData(Uint8List d) => engine.onData(d, _clock());
+      final l = isVirtual
+          ? virtual.connect(onData, () => _dropped(id))
+          : await _radio.connect(id, onData, () => _dropped(id));
       pending.target = l;
       link = EstimLink.connected;
-      if (remembered != id) {
+      if (!isVirtual && remembered != id) {
         remembered = id;
         onRememberedChanged?.call(id);
       }
@@ -370,11 +387,13 @@ class PhoneEstim extends ChangeNotifier {
       error = '$e'.replaceFirst('Bad state: ', '');
       _engine = null;
       try {
-        await _radio.disconnect(id);
+        await _letGo(id);
       } catch (_) {}
     }
     if (!_disposed) notifyListeners();
   }
+
+  Future<void> _letGo(String id) async => id == virtualCoyoteId ? virtual.disconnect() : await _radio.disconnect(id);
 
   void _dropped(String id) {
     if (link == EstimLink.off) return;
@@ -387,7 +406,7 @@ class PhoneEstim extends ChangeNotifier {
   }
 
   Future<void> disconnect() async {
-    final id = remembered;
+    final id = _id;
     final had = link != EstimLink.off;
     _engine?.disconnected();
     _timer?.cancel();
@@ -395,7 +414,7 @@ class PhoneEstim extends ChangeNotifier {
     link = EstimLink.off;
     if (had && id != null) {
       try {
-        await _radio.disconnect(id);
+        await _letGo(id);
       } catch (_) {}
     }
     if (!_disposed) notifyListeners();
@@ -490,8 +509,8 @@ class PhoneEstim extends ChangeNotifier {
     _disposed = true;
     stopAll();
     _timer?.cancel();
-    final id = remembered;
-    if (id != null && link != EstimLink.off) _radio.disconnect(id);
+    final id = _id;
+    if (id != null && link != EstimLink.off) _letGo(id);
     super.dispose();
   }
 }
