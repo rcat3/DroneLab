@@ -4,6 +4,8 @@
 /// anything about the radio, or about how a pattern feels.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 
 import 'coyote_driver.dart';
@@ -38,6 +40,13 @@ class VirtualCoyote extends ChangeNotifier implements CoyoteLink {
   void Function()? _dropped;
   int _lastStream = 0;
 
+  /// A pretend battery, which runs down a percent a minute while it's connected.
+  static const drainMs = 60000;
+  late final int _charge = 70 + math.Random().nextInt(30);
+  int _used = 0, _connectedAt = 0;
+  int get battery =>
+      math.max(1, _charge - (_used + (connected ? _clock() - _connectedAt : 0)) ~/ drainMs);
+
   /// The time the traces reach.
   int _traceAt = 0;
 
@@ -50,13 +59,14 @@ class VirtualCoyote extends ChangeNotifier implements CoyoteLink {
     _forget();
     _notify = onData;
     _dropped = onDropped;
-    _traceAt = _clock();
+    _traceAt = _connectedAt = _clock();
     notifyListeners();
     return this;
   }
 
   /// The app lets go of it: as the real box, it forgets its strengths.
   void disconnect() {
+    if (connected) _used += _clock() - _connectedAt;
     _notify = null;
     _dropped = null;
     _forget();

@@ -31,6 +31,10 @@ class FakeRadio implements EstimRadio {
   void Function(String)? found;
   void Function()? dropped;
   bool failConnect = false;
+  int? level = 80;
+
+  @override
+  Future<int?> battery(String id) async => level;
 
   /// Boxes in range (the first is the usual one).
   List<String> inRange = ['C2:00:00:00:00:01'];

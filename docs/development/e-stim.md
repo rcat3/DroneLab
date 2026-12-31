@@ -126,7 +126,8 @@ Checked against DG-LAB's open protocol notes and against a box on the bench with
   matched.  In pairing mode (both wheels pulled down until the shoulder lights flash yellow and blue; firmware 10 and
   later bond) it advertises the name `47L121000`, which is how a phone that has never used it finds it (tried on a
   tablet).  A remembered address finds it without pairing mode.  It does not advertise while a phone app is connected.
-- Service 0x180C: write 0x150A, notify 0x150B; battery 0x180A / 0x1500.
+- Service 0x180C: write 0x150A, notify 0x150B; battery 0x180A / 0x1500, one byte,
+  percent (the app reads it on connecting and every 30 s).
 - **B0**, 20 bytes, every 100 ms: `0xB0`, `seq<<4 | modeA<<2 | modeB` (0 none, 1 up, 2 down, 3 set), strength A
   and B (0 to 200), four wire frequencies and four intensities for A, the same for B.  An invalid value in a
   channel's four (an intensity over 100) discards that channel's pulses: that is how pulses are dropped.

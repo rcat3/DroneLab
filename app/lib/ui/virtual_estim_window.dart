@@ -62,7 +62,10 @@ class VirtualCoyoteView extends StatelessWidget {
           child: ValueListenableBuilder(
             valueListenable: state,
             builder: (context, s, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('VIRTUAL COYOTE', style: Kc.term(16, color: Kc.green)),
+              Row(children: [
+                Expanded(child: Text('VIRTUAL COYOTE', style: Kc.term(16, color: Kc.green))),
+                if (s != null) Text('Battery ${s.battery}%', style: const TextStyle(color: Kc.muted, fontSize: 13)),
+              ]),
               const SizedBox(height: 8),
               if (s != null) ...[_channel('A', s.a, s.streaming), _channel('B', s.b, s.streaming)] else const Spacer(),
               Align(

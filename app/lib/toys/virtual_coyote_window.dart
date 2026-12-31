@@ -17,7 +17,8 @@ const virtualCoyoteArg = '--virtual-coyote';
 class VirtualCoyoteSnapshot {
   final VirtualCoyoteChannel a, b;
   final bool streaming;
-  const VirtualCoyoteSnapshot(this.a, this.b, this.streaming);
+  final int battery;
+  const VirtualCoyoteSnapshot(this.a, this.b, this.streaming, this.battery);
 
   static String encode(VirtualCoyote box) {
     Map<String, Object> of(VirtualCoyoteChannel c) => {
@@ -25,7 +26,7 @@ class VirtualCoyoteSnapshot {
           'strength': c.strength,
           'trace': [for (final p in c.trace) [p.strength, p.wire, p.width]],
         };
-    return jsonEncode({'a': of(box.a), 'b': of(box.b), 'streaming': box.streaming});
+    return jsonEncode({'a': of(box.a), 'b': of(box.b), 'streaming': box.streaming, 'battery': box.battery});
   }
 
   static VirtualCoyoteSnapshot decode(String line) {
@@ -37,8 +38,8 @@ class VirtualCoyoteSnapshot {
         for (final p in (c['trace'] as List).cast<List<dynamic>>())
           (strength: p[0] as int, wire: p[1] as int, width: p[2] as int)
       ]);
-    return VirtualCoyoteSnapshot(
-        of(m['a'] as Map<String, dynamic>), of(m['b'] as Map<String, dynamic>), m['streaming'] as bool);
+    return VirtualCoyoteSnapshot(of(m['a'] as Map<String, dynamic>), of(m['b'] as Map<String, dynamic>),
+        m['streaming'] as bool, m['battery'] as int);
   }
 }
 

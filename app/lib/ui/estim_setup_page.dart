@@ -221,7 +221,7 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                       leading: Icon(Icons.bolt, color: up ? Kc.pink : Kc.muted),
                       title: up && e.isVirtual ? 'Virtual Coyote' : 'Coyote 3',
                       subtitle: switch (e.link) {
-                        EstimLink.connected => 'Connected',
+                        EstimLink.connected => e.battery < 0 ? 'Connected' : 'Connected · battery ${e.battery}%',
                         EstimLink.connecting => 'Connecting…',
                         EstimLink.looking => e.remembered == null ? 'Looking for it… it must be in pairing mode to be seen' : 'Looking for it…',
                         EstimLink.off => e.error ??

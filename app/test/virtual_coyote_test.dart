@@ -93,6 +93,28 @@ void main() {
     expect(box.a.trace.every((p) => p.width == 0), true);
   });
 
+  test('the battery is read on connecting and again in a while', () async {
+    await estim.connect(radio.inRange.first);
+    await Future<void>.delayed(Duration.zero);
+    expect(estim.battery, 80);
+    radio.level = 79;
+    // Polled by the box's own timer, on its clock
+    now += PhoneEstim.batteryEveryMs;
+    await Future<void>.delayed(PhoneEstim.tickEvery * 3);
+    expect(estim.battery, 79);
+    await estim.disconnect();
+    expect(estim.battery, -1);
+
+    await estim.connect(virtualCoyoteId);
+    await Future<void>.delayed(Duration.zero);
+    final full = estim.virtual.battery;
+    expect(estim.battery, full);
+    now += 5 * VirtualCoyote.drainMs;
+    expect(estim.virtual.battery, full - 5);
+    await Future<void>.delayed(PhoneEstim.tickEvery * 3);
+    expect(estim.battery, full - 5);
+  });
+
   test('wire values back to rates', () {
     for (final hz in [100, 50, 10, 5, 2]) {
       expect(virtualCoyoteHz(estimFreqToWire(hz)), closeTo(hz, hz * 0.03));

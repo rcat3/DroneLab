@@ -32,6 +32,9 @@ abstract class EstimRadio {
   /// Connect, and take its notifications to [onData]; [onDropped] says the link's gone. Throws if it can't.
   Future<CoyoteLink> connect(String id, void Function(Uint8List) onData, void Function() onDropped);
   Future<void> disconnect(String id);
+
+  /// The box's battery, percent; null if it won't say.
+  Future<int?> battery(String id);
 }
 
 class BleEstimRadio implements EstimRadio {
@@ -99,6 +102,17 @@ class BleEstimRadio implements EstimRadio {
     subs.add(UniversalBle.characteristicValueStream(id, coyoteNotify).listen(onData));
     await UniversalBle.subscribeNotifications(id, coyoteService, coyoteNotify).timeout(const Duration(seconds: 10));
     return _CoyoteBleLink(id);
+  }
+
+  @override
+  Future<int?> battery(String id) async {
+    try {
+      final d = await UniversalBle.read(id, coyoteBatteryService, coyoteBattery).timeout(const Duration(seconds: 5));
+      return d.isNotEmpty && d.first <= 100 ? d.first : null;
+    } catch (e) {
+      debugPrint('estim: battery not read: $e');
+      return null;
+    }
   }
 
   @override
@@ -182,6 +196,22 @@ class PhoneEstim extends ChangeNotifier {
 
   EstimLink link = EstimLink.off;
   String? error;
+
+  /// The box's battery, percent, while connected; -1 if not known.
+  int battery = -1;
+  static const batteryEveryMs = 30000;
+  int _batteryAt = 0;
+
+  Future<void> _readBattery() async {
+    final id = _id;
+    if (id == null) return;
+    _batteryAt = _clock();
+    final level = isVirtual ? virtual.battery : await _radio.battery(id);
+    // Gone, or another box, while it was being read
+    if (_disposed || level == null || link != EstimLink.connected || _id != id || level == battery) return;
+    battery = level;
+    notifyListeners();
+  }
   bool _calibrated = false;
   EstimCalibration calA = const EstimCalibration(), calB = const EstimCalibration();
   int rampUpPerSec = 20;
@@ -358,6 +388,7 @@ class PhoneEstim extends ChangeNotifier {
       calA = calB = const EstimCalibration();
     }
     _id = id;
+    battery = -1;
     notifyListeners();
     try {
       final pending = _PendingLink();
@@ -382,6 +413,7 @@ class PhoneEstim extends ChangeNotifier {
       }
       engine.connected(_clock());
       _timer ??= Timer.periodic(tickEvery, (_) => _tick());
+      unawaited(_readBattery());
     } catch (e) {
       link = EstimLink.off;
       error = '$e'.replaceFirst('Bad state: ', '');
@@ -399,6 +431,7 @@ class PhoneEstim extends ChangeNotifier {
     if (link == EstimLink.off) return;
     _engine?.disconnected();
     link = EstimLink.off;
+    battery = -1;
     error = 'The box disconnected';
     _timer?.cancel();
     _timer = null;
@@ -412,6 +445,7 @@ class PhoneEstim extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     link = EstimLink.off;
+    battery = -1;
     if (had && id != null) {
       try {
         await _letGo(id);
@@ -427,6 +461,7 @@ class PhoneEstim extends ChangeNotifier {
     final e = _engine;
     if (e == null || _disposed) return;
     e.tick(_clock());
+    if (link == EstimLink.connected && _clock() - _batteryAt >= batteryEveryMs) unawaited(_readBattery());
     final now = e.active;
     if (now != _wasActive) {
       _wasActive = now;
