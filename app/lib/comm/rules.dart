@@ -13,7 +13,7 @@ import 'sharing_rules.dart';
 /// Every class (a kind of toy, or a function of the Display unit) has a
 /// policy: Off, Ask (only those allowed; anyone else's commands become
 /// requests, which count as consent as the person answers each), or Anyone.
-/// New ones start on Ask, E-stim on Off, and nothing ever starts on Anyone.
+/// New ones start on Ask, and nothing ever starts on Anyone.
 /// E-stim never goes to Anyone at all: a rule that says so is taken as Ask.
 
 /// The classes, by the capabilities' ids (RULES_CLASS_*).
@@ -31,7 +31,7 @@ class RuleClass {
   static const shown = [...all, hiveSight];
 
   /// Where a class starts, before it's been set.
-  static Policy defaultPolicy(int cls) => cls == estim ? Policy.off : Policy.ask;
+  static Policy defaultPolicy(int cls) => Policy.ask;
 
   /// What a class ignores before it's been set: E-stim takes nothing sent to a whole channel or to everyone (opt in),
   /// and HiveSight shows no light pulse.

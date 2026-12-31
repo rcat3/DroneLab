@@ -49,10 +49,10 @@ void main() {
     expect(isEstimCommand(Uint8List.fromList([0x41, 0])), false);
   });
 
-  test('E-stim starts Off and never goes to Anyone', () {
+  test('E-stim starts on Ask and never goes to Anyone', () {
     final r = HiveRules();
-    expect(r.policy(RuleClass.estim), Policy.off);
-    expect(r.decide(RuleClass.estim, 'aa', muted: false, channel: false), Decision.off);
+    expect(r.policy(RuleClass.estim), Policy.ask);
+    expect(r.decide(RuleClass.estim, 'aa', muted: false, channel: false), Decision.notAllowed);
     r.rule(RuleClass.estim).policy = Policy.anyone;
     expect(r.decide(RuleClass.estim, 'aa', muted: false, channel: false), Decision.notAllowed);
     expect(r.allows('aa', RuleClass.estim), false);

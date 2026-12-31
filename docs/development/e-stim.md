@@ -35,7 +35,7 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   (`CommController._estimCommand`, beside `_phoneCommand`): they are checked against the rules, played on the
   box, and said in the conversation like any other command (`Heard.estim`).  Over direct comms the unit hears
   them and ignores them: e-stim is by server only for now.
-- **Rules**: the E-stim class (`RuleClass.estim`) starts Off and **never goes to Anyone**: `HiveRules` takes
+- **Rules**: the E-stim class (`RuleClass.estim`) starts on Ask, like the others, and **never goes to Anyone**: `HiveRules` takes
   Anyone as Ask for it, so only people the wearer has allowed can play it.  Turning it Off stops the box and forgets
   the calibration.
 - **Capabilities**: the phone offers E-stim (by asking only) while the box is connected, calibrated and the class

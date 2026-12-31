@@ -80,6 +80,7 @@ void main() {
 
   test('what the phone tells the Guide: E-stim, and why not, one reason at a time', () async {
     toys = make();
+    comm.permissions.rules.rule(RuleClass.estim).policy = Policy.off;
     expect(toys.estimPermission, (false, 'off'));
     comm.permissions.rules.rule(RuleClass.estim).policy = Policy.ask;
     expect(toys.estimPermission, (false, 'not allowed'));
@@ -329,13 +330,14 @@ void main() {
 
   group('the join dialog', () {
     test('nothing is said when there is nothing to use', () {
-      expect(JoinToys.of(comm, guide).any, false, reason: 'E-stim is off and no toys are connected');
+      expect(JoinToys.of(comm, guide).any, false, reason: 'no box used, nobody allowed on one, and no toys connected');
     });
 
-    test('E-stim is listed once it is on or the box is there, with the reason it cannot be used', () async {
+    test('E-stim is listed once it is used or the box is there, with the reason it cannot be used', () async {
       final r = comm.permissions.rules;
-      r.rule(RuleClass.estim).policy = Policy.ask;
+      estim.remembered = 'AA:BB:CC:DD:EE:FF';
       expect(JoinToys.of(comm, guide).estim, 'not allowed');
+      estim.remembered = null;
       r.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
       expect(JoinToys.of(comm, guide).estim, 'no box');
       estim.calibrate(const EstimCalibration(min: 10, max: 60), const EstimCalibration(min: 10, max: 40));

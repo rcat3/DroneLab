@@ -36,7 +36,7 @@ The steps, with the buttons, are in [Setup: E-stim](../app/control.md#setup-e-st
 
 E-stim is the strictest kind of control:
 
-- It starts at **Nobody**, and it has **no Anyone**.  Only the people you've switched on in [Permissions](../app/permissions.md) can play it, and someone who isn't allowed has to ask you first.
+- It has **no Anyone**.  Only the people you've switched on in [Permissions](../app/permissions.md) can play it, and someone who isn't allowed has to ask you first.
 - Turning it to *Nobody* stops the box at once and forgets your limits.
 - Others only see E-stim among what you let them control while your box is connected and your limits are set.
 - Every command, and who sent it, is in Permissions' log.

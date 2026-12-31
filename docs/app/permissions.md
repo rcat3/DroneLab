@@ -24,7 +24,7 @@ One more switch ignores some commands whoever they're from, allowed or not:
 
 With it on, only commands sent to you alone get through.  Commands are never carried out when they're sent to *everyone* (a broadcast): a broadcast carries texts and their reactions only, so one person can't set off everyone's toys at once.  Who may command a *channel* is for the channel to say: see [Commands to a channel](control.md#commands-to-a-channel).
 
-**E-stim is different**: it starts at *NOBODY*, there is no *ANYONE* for it, and only the people you've switched on can play it.  It also starts with *Ignore channel commands* on, so a command sent to a whole channel never plays your box until you switch that off.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.  Read the [E-stim safety notes](e-stim-safety.md) before you allow anyone: they cover what it means to let others play your box.
+**E-stim is different**: there is no *ANYONE* for it, and only the people you've switched on can play it.  It also starts with *Ignore channel commands* on, so a command sent to a whole channel never plays your box until you switch that off.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.  Read the [E-stim safety notes](e-stim-safety.md) before you allow anyone: they cover what it means to let others play your box.
 
 **People** is everyone on your list: anyone who's sent you a command, or been allowed something.  Switch someone on to let them control the feature.
 

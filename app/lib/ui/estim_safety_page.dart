@@ -104,7 +104,7 @@ const estimSafetyNotes = [
     'When others can play your box',
     lead: 'In DroneLab, other people can send your box levels, only if you allow them.',
     [
-      'E-stim is off until you turn it on in Permissions, and it is never open to everyone. Allow only people you trust with your body.',
+      'Nobody can play your box until you set your limits and allow them in Permissions, and it is never open to everyone. Allow only people you trust with your body.',
       'What they send is a share of your own limits. It never goes above what you set here, and it climbs only as fast as your rise setting lets it.',
       'Keep a way to stop that you can reach and use, whatever else is going on: STOP in the app, turning E-stim off in Setup, switching the box off, or taking the leads out. If you are tied, gagged or otherwise unable to reach one, someone you trust must be there and able to.',
       'If the box and phone lose touch, the box drops to 0 and starts again from 0 when it is back, with your limits kept. Do not rely on that to protect you: stay within reach.',

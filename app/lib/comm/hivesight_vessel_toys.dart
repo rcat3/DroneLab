@@ -262,7 +262,7 @@ class VesselToys {
 }
 
 /// What a Guide could do with the wearer's toys, for the dialog before joining a session: each kind that's
-/// there to use (toys connected, the box connected or E-stim switched on), and why not if it can't be used.
+/// there to use (toys connected, the box connected, or one they use and haven't set to Nobody), and why not if it can't be used.
 class JoinToys {
   /// Null: nothing of that kind to speak of. Otherwise its reason ('' if the Guide could use it).
   final String? vibe, estim;
@@ -273,7 +273,9 @@ class JoinToys {
     final hasVibe = (comm.board.state == BoardState.connected && comm.myVibeChannels != 0) ||
         comm.phoneToys.connected.isNotEmpty;
     final box = comm.phoneEstim;
-    final hasEstim = r.policy(RuleClass.estim) != Policy.off || box?.link == EstimLink.connected;
+    // Permissions start on Allowed, so a box once found, or someone allowed on it, is what says they use E-stim
+    final usesEstim = box?.remembered != null || r.people.values.any((p) => p.allowed.contains(RuleClass.estim));
+    final hasEstim = box?.link == EstimLink.connected || (r.policy(RuleClass.estim) != Policy.off && usesEstim);
     return JoinToys(
       hasVibe ? VesselToys.vibeWhy(r, guideKey).$2 : null,
       hasEstim ? VesselToys.estimWhy(r, guideKey, box).$2 : null,

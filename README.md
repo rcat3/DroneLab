@@ -108,7 +108,7 @@ The display unit attaches to compatible MSA Millenium gas masks.¹  It screws in
 <td width="190" align="center"><a href="docs/features/e-stim.md"><img src="docs/images/app/estim_find_limits.png" width="170" alt="Finding your limits: a step button, I FEEL IT and THIS IS MY LIMIT for each channel"></a></td>
 <td>
 <h3>HiveMind Control for E-stim</h3>
-<p>Surrender the controls of your compatible E-stim box to the hive (if you like).  Set your limits with an easy calibration procedure.  You pick your minimum and maximum intensity.  All commands are then scaled to your calibrated range, so nothing exceeds your limits.  You choose who has this control, with the capability turned off by default.  Multiple options (including physical buttons) for "emergency stop".  Currently supports the DG-LAB Coyote 3, with plans to support the MK-312BT in the future.</p>
+<p>Surrender the controls of your compatible E-stim box to the hive (if you like).  Set your limits with an easy calibration procedure.  You pick your minimum and maximum intensity.  All commands are then scaled to your calibrated range, so nothing exceeds your limits.  You choose who has this control: nobody can play your box until you allow them.  Multiple options (including physical buttons) for "emergency stop".  Currently supports the DG-LAB Coyote 3, with plans to support the MK-312BT in the future.</p>
 <p>E-stim can hurt you if it's used carelessly, and some people must not use it at all.  Read all <a href="docs/app/e-stim-safety.md">safety notes</a> and understand the risks before using this feature.</p>
 <p><a href="docs/features/e-stim.md">HiveMind Control for E-stim →</a></p>
 </td>

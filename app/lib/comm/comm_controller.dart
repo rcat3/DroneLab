@@ -3574,7 +3574,7 @@ class CommController extends ChangeNotifier {
   }
 
   /// An e-stim command, taken whether or not a unit is connected (it's ours alone): decided by the rules
-  /// (E-stim starts Off, and never goes to Anyone), played on the box, and said like any other heard.
+  /// (E-stim never goes to Anyone), played on the box, and said like any other heard.
   void _estimCommand(String from, ReadCommand cmd) {
     const at = OthersCommand.headerLength;
     if (cmd.body.length <= at) return;
