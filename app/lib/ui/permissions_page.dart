@@ -34,6 +34,65 @@ class RequestsBadge extends StatelessWidget {
   }
 }
 
+/// Accept a request: what to allow them, picked.
+Future<void> acceptRequest(BuildContext context, CommController comm, PermissionRequest r) async {
+  final caps = await showGrantSheet(context, comm, title: 'Allow ${r.name} to control', id: r.id, initial: r.caps);
+  if (caps == null) return;
+  final failed = await comm.permissions.accept(r, caps);
+  if (context.mounted) _reportFailed(context, r.name, failed);
+}
+
+/// The requests that came by one conversation, to answer there. Ours alone:
+/// nothing's sent. Nothing for none.
+class RequestCards extends StatelessWidget {
+  final CommController comm;
+  final String conversationKey;
+  const RequestCards({super.key, required this.comm, required this.conversationKey});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: comm.permissions,
+        builder: (context, _) {
+          final waiting = comm.permissions.requestsIn(conversationKey);
+          if (waiting.isEmpty) return const SizedBox.shrink();
+          return ConstrainedBox(
+            // Several in a channel scroll, rather than crowd out the texts
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.35),
+            child: SingleChildScrollView(
+              child: Column(children: [for (final r in waiting) _card(context, r)]),
+            ),
+          );
+        },
+      );
+
+  Widget _card(BuildContext context, PermissionRequest r) => Container(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 4),
+        decoration: BoxDecoration(
+            color: Kc.raised,
+            border: Border.all(color: Kc.warn),
+            borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(requestIcon, size: 18, color: Kc.warn, semanticLabel: 'Permission request'),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('${r.name} asks to control: ${_names(r.caps)}',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ]),
+          if (comm.permissions.clashOf(r.key))
+            const Text('Someone else had this name first', style: TextStyle(color: Kc.softRed, fontSize: 13)),
+          if (r.what.isNotEmpty) Text('Last tried: ${r.what}', style: _small),
+          OverflowBar(alignment: MainAxisAlignment.end, spacing: 8, children: [
+            TextButton(onPressed: () => openPermissions(context, comm), child: const Text('Details')),
+            TextButton(onPressed: () => comm.permissions.decline(r), child: const Text('Decline')),
+            FilledButton(onPressed: () => acceptRequest(context, comm, r), child: const Text('Accept')),
+          ]),
+        ]),
+      );
+}
+
 /// A row that opens the Permissions screen, with its requests' badge: for
 /// Setup and the links' sheet.
 class PermissionsRow extends StatelessWidget {
@@ -254,13 +313,6 @@ class _RequestsTab extends StatelessWidget {
   final PolicyView policy;
   const _RequestsTab({required this.comm, required this.policy});
 
-  Future<void> _accept(BuildContext context, PermissionRequest r) async {
-    final caps = await showGrantSheet(context, comm, title: 'Allow ${r.name} to control', id: r.id, initial: r.caps);
-    if (caps == null) return;
-    final failed = await comm.permissions.accept(r, caps);
-    if (context.mounted) _reportFailed(context, r.name, failed);
-  }
-
   @override
   Widget build(BuildContext context) {
     final perms = comm.permissions;
@@ -285,7 +337,7 @@ class _RequestsTab extends StatelessWidget {
                   TextButton(onPressed: () => perms.decline(r), child: const Text('Decline')),
                   const SizedBox(width: 8),
                   FilledButton(
-                      onPressed: () => _accept(context, r), child: const Text('Accept')),
+                      onPressed: () => acceptRequest(context, comm, r), child: const Text('Accept')),
                 ]),
               ]),
             ),

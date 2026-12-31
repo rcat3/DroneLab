@@ -78,10 +78,12 @@ A request appears when someone who isn't allowed sends you a command for a featu
 
 A request is only made while the app's linked to your unit: with your phone away, commands from people you haven't allowed simply aren't carried out.
 
+The request also shows in the [text conversation](text.md) the command came by (the channel's, or that person's), as a card above the text box with **Accept**, **Decline** and **Details**.  Only you see it.  A raised hand marks the conversation and the **Text** tab until you answer.
+
 When one comes in:
 
 - **Attention tone**: four short notes in your headphones, unlike the text tone or the ring.  In *Setup*, under *Headphones*, with a play button to hear it.  It's on to start with.
-- **Permission requests** notification: in *Setup*, under *Notifications*.  Tap it to open Permissions.  It's off to start with.
+- **Permission requests** notification: in *Setup*, under *Notifications*.  Tap it to open Permissions.  It's on to start with.  A lock screen set to hide sensitive content doesn't show who's asking.
 
 Your unit plays no sound for requests.
 

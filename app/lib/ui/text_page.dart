@@ -39,7 +39,7 @@ class TextPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([comm, comm.conversations, collapsedChannels]),
+      listenable: Listenable.merge([comm, comm.conversations, comm.permissions, collapsedChannels]),
       builder: (context, _) {
         final convs = comm.conversations;
         // Linked as on the Voice tab: to the server, or direct through a unit
@@ -66,7 +66,9 @@ class TextPage extends StatelessWidget {
         final online = {for (final c in channels) c.key, for (final id in people.keys) Conversation.personKey(id)};
         final offline = [
           for (final c in convs.all.values)
-            if ((!linked || !online.contains(c.key)) && c.entries.isNotEmpty) c
+            if ((!linked || !online.contains(c.key)) &&
+                (c.entries.isNotEmpty || comm.permissions.requestsIn(c.key).isNotEmpty))
+              c
         ]..sort((a, b) => (b.last ?? DateTime(0)).compareTo(a.last ?? DateTime(0)));
         String nameOf(String id) => (people[id]?.name ?? comm.people[id]?.name ?? '').toLowerCase();
         final ids = people.keys.toList()..sort((a, b) => nameOf(a).compareTo(nameOf(b)));
@@ -188,6 +190,11 @@ class _Row extends StatelessWidget {
         title: c.title,
         subtitle: preview,
         trailing: [
+          // Waiting until it's answered, read or not
+          if (comm.permissions.requestsIn(c.key) case final waiting when waiting.isNotEmpty) ...[
+            RequestsBadge(waiting.length, size: 15),
+            const SizedBox(width: 6),
+          ],
           if (c.unread > 0)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -567,6 +574,7 @@ class _ConversationPageState extends State<ConversationPage> {
                       ),
                     ),
             ),
+            RequestCards(comm: comm, conversationKey: c.key),
             Container(
               decoration: const BoxDecoration(color: Kc.dock, border: Border(top: BorderSide(color: Kc.line))),
               padding: EdgeInsets.fromLTRB(12, 8, 8, 8 + MediaQuery.paddingOf(context).bottom),

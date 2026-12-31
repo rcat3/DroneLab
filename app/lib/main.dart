@@ -155,9 +155,11 @@ class HomePage extends StatelessWidget {
     return FirmwarePrompt(
       comm: comm,
       child: ListenableBuilder(
-        listenable: Listenable.merge([appTab, comm, comm.conversations]),
+        listenable: Listenable.merge([appTab, comm, comm.conversations, comm.permissions]),
         builder: (context, _) {
           final unread = comm.conversations.unread;
+          // A request waiting in one of the conversations
+          final asked = comm.permissions.requests.any((r) => comm.conversations.all.containsKey(r.shownIn));
           return Scaffold(
             body: Column(
               children: [
@@ -187,9 +189,13 @@ class HomePage extends StatelessWidget {
                 const NavigationDestination(icon: Icon(Icons.mic_none), label: 'VOICE'),
                 NavigationDestination(
                   icon: Badge(
-                    isLabelVisible: unread > 0,
-                    label: Text('$unread'),
-                    backgroundColor: Theme.of(context).colorScheme.primary,
+                    isLabelVisible: unread > 0 || asked,
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (asked) const Icon(requestIcon, size: 11, color: Kc.bg, semanticLabel: 'Permission request'),
+                      if (asked && unread > 0) const SizedBox(width: 2),
+                      if (unread > 0) Text('$unread'),
+                    ]),
+                    backgroundColor: asked ? Kc.warn : Theme.of(context).colorScheme.primary,
                     textColor: Theme.of(context).colorScheme.onPrimary,
                     child: const Icon(Icons.chat_bubble_outline),
                   ),

@@ -75,4 +75,17 @@ void main() {
     p.decline(p.requests.first);
     expect(p.commandLog.first.outcome, "You declined Ann's request for Display");
   });
+
+  test('a request is in the conversation its latest command came by, and follows a new id', () {
+    final p = make();
+    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', channel: false, what: '', conversation: 'server:Lab');
+    expect(p.requestsIn('server:Lab').length, 1);
+    p.refused(Capabilities.vibe, key, 'Ann', 'k:1', channel: false, what: '', conversation: 'person:k:1');
+    expect(p.requestsIn('server:Lab'), isEmpty);
+    p.renameWho('k:1', 'k:2');
+    expect(p.requestsIn('person:k:2').length, 1);
+    expect(PermissionRequest.fromJson(p.requests.first.toJson()).shownIn, 'person:k:2');
+    p.decline(p.requests.first);
+    expect(p.requestsIn('person:k:2'), isEmpty);
+  });
 }

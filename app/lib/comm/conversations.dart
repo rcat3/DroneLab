@@ -190,6 +190,13 @@ class Conversations extends ChangeNotifier {
     return c;
   }
 
+  /// A conversation with nothing said in it yet, kept all the same: for a
+  /// permission request to be shown in.
+  void keep(Conversation c) {
+    notifyListeners();
+    _saveSoon();
+  }
+
   void add(Conversation c, ConversationEntry e) {
     final prev = c.entries.isEmpty ? null : c.entries.last;
     // A run of Vibe levels from one person, as a slider's dragged, as one

@@ -236,6 +236,7 @@ class CommController extends ChangeNotifier {
     ..onRenamed = (oldId, newId) {
       conversations.rekey(Conversation.personKey(oldId), Conversation.personKey(newId));
       conversations.renameWho(oldId, newId);
+      permissions.renameWho(oldId, newId);
     };
   Timer? _reconnect;
   String? serverError;
@@ -392,6 +393,11 @@ class CommController extends ChangeNotifier {
       notifier.showPermissionRequest(r.name, r.what);
     };
     permissions.onNone = notifier.clearPermissionRequests;
+    permissions.onPlaced = (r) {
+      final c = conversations.all[r.shownIn] ?? personConversation(r.who);
+      if (c.title.isEmpty) c.title = r.name;
+      conversations.keep(c);
+    };
     // The rules: who's muted is ours too, and a name clash is a warning
     permissions.mutedKeys = () => {
           for (final p in muted)
@@ -3967,7 +3973,9 @@ class CommController extends ChangeNotifier {
           return;
         }
         permissions.refused(r.cls, key, name, who.id,
-            channel: false, what: 'Asked for permission to control your toys');
+            channel: false,
+            what: 'Asked for permission to control your toys',
+            conversation: personConversation(who.id).key);
       case OthersCommand.shareState:
         final s = ShareState.parse(what);
         if (s != null) _shareViews[hex]?.view.onState(s);
@@ -5066,6 +5074,13 @@ class CommController extends ChangeNotifier {
     _onHeard(got.text());
   }
 
+  /// The conversation something heard belongs in.
+  Conversation _conversationOf(Heard h, String personId) => switch (h.scope) {
+        OthersCommand.scopeOne => personConversation(personId),
+        OthersCommand.scopeChannel => (h.direct ? directConversation : serverConversation) ?? everyoneConversation,
+        _ => everyoneConversation,
+      };
+
   void _onHeard(Heard h) {
     // A Vibe STOP the unit did, from someone allowed: the box stops too
     if (h.what == Heard.vibe && h.done && h.data.isNotEmpty && h.data[0] == OthersCommand.vibeStop) _stopEstim();
@@ -5117,14 +5132,11 @@ class CommController extends ChangeNotifier {
           direct: h.direct,
           scope: h.scope,
           session: _refusedInSession(h),
-          what: describeCommand(h.data, mine: false));
+          what: describeCommand(h.data, mine: false),
+          conversation: _conversationOf(h, who.id).key);
       if (_refusedInSession(h)) return;     // in the command log only: nothing breaks into a session
     }
-    final c = switch (h.scope) {
-      OthersCommand.scopeOne => personConversation(who.id),
-      OthersCommand.scopeChannel => (h.direct ? directConversation : serverConversation) ?? everyoneConversation,
-      _ => everyoneConversation,
-    };
+    final c = _conversationOf(h, who.id);
     final ref = h.counter == null ? '' : messageRef(Identity.idOf(h.key), '${h.counter}');
     final route = h.what != Heard.text
         ? null
