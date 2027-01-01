@@ -28,7 +28,7 @@ Your Guide asks you in one of three ways:
 
 The first time a Guide invites you, the app asks whether to **let them guide you**, and tells you what it means.  After that, joining asks only whether to open the view, and, if your toys could be used, what your Guide could do with them:
 
-- **Vibe toys**: whether they can run them, or why not (*Ignore toys* is on, Vibe is set to Nobody, or they aren't on your list).
+- **Vibe toys**: whether they can run them, or why not (*Ignore toys* is on, Vibe is set to Nobody, or they aren't on your list).  For a Guide who isn't on a list, **Allow** adds them from here, as on Permissions; they stay there until you take them off.
 - **E-stim**: whether they can run your box.  It's never silently on: if it is, the box says the Guide is on your E-stim list, that your own maximum and ramp limit still apply, and that STOP stops it.  If your box isn't connected or set up, it says so, with **Set up E-stim**, which takes you to Setup and back to joining.
 
 **Join with toys** goes in as set; **Join without toys** goes in with none, for that session only (nothing is saved).  A session with nothing to say about toys doesn't ask.

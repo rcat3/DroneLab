@@ -12,11 +12,12 @@ import 'package:dronelab/comm/hivesight_toys.dart';
 import 'package:dronelab/comm/hivesight_vars.dart';
 import 'package:dronelab/comm/hivesight_vessel_facts.dart';
 import 'package:dronelab/comm/hivesight_vessel_toys.dart';
-import 'package:dronelab/ui/hivesight_button.dart' show joinEstimLine, joinVibeLine;
+import 'package:dronelab/ui/hivesight_button.dart' show JoinToysDialog, joinEstimLine, joinVibeLine;
 import 'package:dronelab/comm/rules.dart';
 import 'package:dronelab/toys/estim_calibration.dart';
 import 'package:dronelab/toys/estim_generator.dart';
 import 'package:dronelab/toys/phone_estim.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -361,6 +362,23 @@ void main() {
       r.rule(RuleClass.hiveSight).ignore |= ignoreToys;
       expect(JoinToys.of(comm, guide).estim, 'ignored');
       expect(JoinToys.of(comm, guide).usable, false);
+    });
+
+    testWidgets('a Guide not on the list can be allowed from it', (tester) async {
+      estim.remembered = 'AA:BB:CC:DD:EE:FF';
+      final r = comm.permissions.rules;
+      expect(r.allows(guide, RuleClass.estim), false);
+      await tester.pumpWidget(
+          MaterialApp(home: JoinToysDialog(comm: comm, keyHex: guide, from: 'Sam', savedName: 'Sam')));
+      await tester.tap(find.byKey(const ValueKey('join-allow-${RuleClass.estim}')));
+      await tester.pumpAndSettle();
+      expect(r.allows(guide, RuleClass.estim), true);
+      expect(r.allows(guide, RuleClass.vibe), false, reason: 'only the kind that was pressed');
+      expect(find.textContaining('Sam stays allowed'), findsOneWidget);
+      expect(find.text("Off: your E-stim box isn't connected."), findsOneWidget);
+      expect(find.text('Set up E-stim'), findsOneWidget);
+      expect(find.byKey(const ValueKey('join-allow-${RuleClass.estim}')), findsNothing);
+      await tester.pump(const Duration(minutes: 1)); // the save's timers
     });
 
     test('every reason has words that say what to change', () {

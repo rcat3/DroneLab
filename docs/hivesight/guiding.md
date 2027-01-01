@@ -18,7 +18,7 @@ In the **Session** panel, *Start a session*.  Then:
 
 A session stays open for 12 hours, shown beside it ("Open until...").  The *Vessels* tab lists who's joined, with how their connection is doing (frames a second, bit rate, lost packets and delay), their battery, and whether they allow the light pulse, and removes anyone.  **End** closes the session for everyone.  The Vessel has the last word: they can always leave, whatever you do.
 
-Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.  Before the view opens a Vessel is also told what you could do with their toys, and can join without them, so a Vessel's toys can be unavailable for one session only.
+Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.  Before the view opens a Vessel is also told what you could do with their toys, can allow you a kind you're not on the list for, and can join without them, so a Vessel's toys can be unavailable for one session only.
 
 ## Playing 360° pictures and videos live
 
