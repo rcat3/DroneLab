@@ -22,6 +22,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();
 
+  // The app run again as the virtual e-stim box's window (lib/ui/virtual_estim_window.dart)
+  const bool coyote = !command_line_arguments.empty() && command_line_arguments[0] == "--virtual-coyote";
+
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
@@ -41,8 +44,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       if (room_w > 20 && room_w - 20 < width) width = room_w - 20;
     }
   }
+  if (coyote) {
+    width = 360;
+    height = 400;
+  }
   Win32Window::Size size(width, height);
-  if (!window.Create(L"DroneLab", origin, size)) {
+  if (!window.Create(coyote ? L"DroneLab: Virtual Coyote" : L"DroneLab", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

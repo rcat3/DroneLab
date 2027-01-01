@@ -249,7 +249,7 @@ static void defaults(void)
     memset(ignoring, 0, sizeof(ignoring));
     for (int c = RULES_CLASS_DISPLAY; c <= RULES_CLASS_SOUNDS; c++)
     {
-        policy[c] = c == RULES_CLASS_ESTIM ? RULES_OFF : RULES_ASK;
+        policy[c] = RULES_ASK;
     }
     people_count = 0;
     turns_rules_defaults(&sharing);

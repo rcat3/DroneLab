@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'comm/app_profile.dart';
@@ -11,6 +12,8 @@ import 'comm/linux_pairing.dart';
 import 'comm/notifier.dart';
 import 'comm/release_check.dart';
 import 'ui/estim_stop_overlay.dart';
+import 'toys/virtual_coyote_window.dart' show virtualCoyoteArg;
+import 'ui/virtual_estim_window.dart';
 import 'ui/focus_outline.dart';
 import 'comm/windows_pairing.dart';
 import 'ui/firmware_ui.dart';
@@ -38,6 +41,11 @@ final navigatorKey = GlobalKey<NavigatorState>();
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
 void main(List<String> args) {
+  // Run a second time, as the virtual e-stim box's window
+  if (args.length == 2 && args.first == virtualCoyoteArg) {
+    unawaited(runVirtualCoyoteWindow(int.tryParse(args[1]) ?? 0));
+    return;
+  }
   AppProfile.init(args);
   WidgetsFlutterBinding.ensureInitialized();
   if (defaultTargetPlatform == TargetPlatform.android) FlutterForegroundTask.initCommunicationPort();
@@ -155,9 +163,11 @@ class HomePage extends StatelessWidget {
     return FirmwarePrompt(
       comm: comm,
       child: ListenableBuilder(
-        listenable: Listenable.merge([appTab, comm, comm.conversations]),
+        listenable: Listenable.merge([appTab, comm, comm.conversations, comm.permissions]),
         builder: (context, _) {
           final unread = comm.conversations.unread;
+          // A request waiting in one of the conversations
+          final asked = comm.permissions.requests.any((r) => comm.conversations.all.containsKey(r.shownIn));
           return Scaffold(
             body: Column(
               children: [
@@ -187,9 +197,13 @@ class HomePage extends StatelessWidget {
                 const NavigationDestination(icon: Icon(Icons.mic_none), label: 'VOICE'),
                 NavigationDestination(
                   icon: Badge(
-                    isLabelVisible: unread > 0,
-                    label: Text('$unread'),
-                    backgroundColor: Theme.of(context).colorScheme.primary,
+                    isLabelVisible: unread > 0 || asked,
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (asked) const Icon(requestIcon, size: 11, color: Kc.bg, semanticLabel: 'Permission request'),
+                      if (asked && unread > 0) const SizedBox(width: 2),
+                      if (unread > 0) Text('$unread'),
+                    ]),
+                    backgroundColor: asked ? Kc.warn : Theme.of(context).colorScheme.primary,
                     textColor: Theme.of(context).colorScheme.onPrimary,
                     child: const Icon(Icons.chat_bubble_outline),
                   ),

@@ -26,12 +26,14 @@ final fxPath = Platform.environment['DL_FX_LIB'] ?? '../tools/hivesight-sender/b
 class _Client {
   final WebSocket ws;
   final List<Map<String, dynamic>> got = [];
+  final List<List<int>> bytes = [];
   final _more = StreamController<void>.broadcast();
   int? closeCode;
   _Client(this.ws) {
     ws.listen(
       (d) {
         if (d is String) got.add(jsonDecode(d) as Map<String, dynamic>);
+        if (d is List<int>) bytes.add(d);
         _more.add(null);
       },
       onDone: () {
@@ -118,6 +120,39 @@ void main() {
     return c;
   }
 
+  test("the preview is one Vessel's at a time: the first, or the one the Guide picks", () async {
+    final s = await startSender(audio: false);
+    addTearDown(s.stop);
+    final g = await guide(s);
+    await g.next('clients');
+    final a = await vessel(s, name: 'A');
+    await a.next('state');
+    final b = await vessel(s, name: 'B', audioPort: 5016, videoPort: 5014);
+    await b.next('state');
+
+    Future<List<int>> pictures() async {
+      g.bytes.clear();
+      a.ws.add([0x01, 1]);
+      if (b.ws.readyState == WebSocket.open) b.ws.add([0x01, 2]);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      return [for (final d in g.bytes) if (d.first == 0x01) d[1]];
+    }
+
+    expect(await pictures(), [1]);
+    final list = g.got.lastWhere((m) => m['type'] == 'clients');
+    String id(String name) => (list['clients'] as List).firstWhere((c) => (c as Map)['name'] == name)['id'] as String;
+    expect(list['watching'], id('A'));
+
+    g.say({'type': 'watch', 'id': id('B')});
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(await pictures(), [2]);
+
+    // gone: back to the one still here
+    await b.ws.close();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(await pictures(), [1]);
+  });
+
   test('settings: set coerces to the type that is there, and a bad path is skipped', () {
     final t = defaults.freshTree();
     expect(setPath(t, 'voice.gain_db', '6'), 6.0);
@@ -199,9 +234,26 @@ void main() {
     g.say({'type': 'toys', 'to': 'nobody', 'v': 'AAAA'});
     g.say({'type': 'toys', 'to': seen['id'], 'v': 'AQID'});
     expect((await v.next('toys', from: b2))['v'], 'AQID');
-    v.say({'type': 'toys_state', 'host': 'unit', 'mapped': 3, 'allowed': true, 'why': ''});
+    v.say({
+      'type': 'toys_state',
+      'host': 'unit',
+      'mapped': 3,
+      'allowed': true,
+      'why': '',
+      'batteries': [
+        {'name': 'Lush', 'channels': 1, 'battery': 55},
+        {'name': 'bad', 'battery': 500},
+      ],
+      'estim': {'ready': true, 'allowed': true, 'why': '', 'battery': 64},
+    });
     v.say({'type': 'ping', 't': 7});
     expect((await v.next('pong'))['t'], 7);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final told = (g.got.lastWhere((m) => m['type'] == 'clients')['clients'] as List).cast<Map>().firstWhere((c) => c['id'] == seen['id'])['toys'] as Map;
+    expect(told['batteries'], [
+      {'name': 'Lush', 'channels': 1, 'battery': 55}
+    ]);
+    expect(told['estim']['battery'], 64);
 
     // a ramp walks a setting to its end
     g.say({'type': 'ramp', 'path': 'mix.master', 'to': 0.2, 's': 0.2});

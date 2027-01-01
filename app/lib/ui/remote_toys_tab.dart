@@ -145,7 +145,8 @@ class _RemoteToysTabState extends State<RemoteToysTab> {
                     PanelRow(
                       leading: Icon(Icons.bolt, color: e.ready ? Kc.pink : Kc.muted),
                       title: 'Coyote 3, run by this phone',
-                      subtitle: e.ready ? 'Ready' : 'Connect the box and set your limits in Setup → E-stim',
+                      subtitle: (e.ready ? 'Ready' : 'Connect the box and set your limits in Setup → E-stim') +
+                          (e.battery < 0 ? '' : ' · battery ${e.battery}%'),
                       trailing: [
                         TextButton(
                           onPressed: () => Navigator.of(context).push(MaterialPageRoute(

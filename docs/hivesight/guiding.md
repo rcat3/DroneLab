@@ -18,7 +18,7 @@ In the **Session** panel, *Start a session*.  Then:
 
 A session stays open for 12 hours, shown beside it ("Open until...").  The *Vessels* tab lists who's joined, with how their connection is doing (frames a second, bit rate, lost packets and delay), their battery, and whether they allow the light pulse, and removes anyone.  **End** closes the session for everyone.  The Vessel has the last word: they can always leave, whatever you do.
 
-Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.  Before the view opens a Vessel is also told what you could do with their toys, and can join without them, so a Vessel's toys can be unavailable for one session only.
+Only Vessels who've allowed you can join, and each says yes to you the first time.  What you can't do is anything they've turned off: the light pulse if they ignore it, and toys if they ignore those.  Before the view opens a Vessel is also told what you could do with their toys, can allow you a kind you're not on the list for, and can join without them, so a Vessel's toys can be unavailable for one session only.
 
 ## Playing 360° pictures and videos live
 
@@ -33,7 +33,7 @@ The window is built to stay open for a whole session, and everything important i
 **Always on screen**
 
 - **The top bar**: the session's status, **BLACKOUT** (takes everything off the Vessel's view at once), the **microphone** (mute, a level meter and push-to-talk), **STOP TOYS** for every Vessel, **RECORD**, the **recordings** menu (the pencil), **SCRIPTS** (see [AI guides](ai-guides.md)), and the **Layout** menu.
-- **The preview**: what the Vessel sees, as it's sent.
+- **The preview**: what the Vessel sees, as it's sent.  With more than one Vessel it follows one of them, the first to join until you pick another with the eye beside their name; *Listen* follows the same one.
 - **Quick controls** under it: *Fade*, *Master* volume, your scenes, and the words' *Previous*, *Next* and *Clear*, with the phrase on screen.
 
 <img src="../images/hivesight/guide_run.png" alt="The Run layout: the preview on the left, with the Sound, Visuals and Toys panels">
@@ -82,6 +82,8 @@ The Vessel's toys run through their display unit, nearby and on, or, with no uni
 
 **STOP.**  *STOP* in a Vessel's Toys section stops one kind of toy: Vibe's stops the vibrating toys, E-stim's stops the box.  **STOP TOYS** stops both, for every Vessel.  When the *Vessel* presses their own STOP, everything stops, a recording they're playing pauses, and you can't start anything again until they allow commands.
 
+**Batteries.**  If the Vessel allows you their toys, the Toys panel lists each one with its channels and battery, and the E-stim section shows the box's.  A toy that doesn't report a battery isn't listed (of those the phone runs itself, only Lovense ones do).  Without permission you're told nothing.
+
 **Only you.**  While a HiveSight view is open, nobody else's HiveMind commands play on that Vessel's toys, and HiveMind Control is paused until the view closes.
 
 ## Recording what you do
@@ -90,7 +92,7 @@ The Vessel's toys run through their display unit, nearby and on, or, with no uni
 
 ## Variables in your words
 
-A phrase can carry the Vessel's own details: *Hello {{name}}* shows the name they gave their identity.  The Vessel's phone fills the variables in, so the Guide never sees their toys or battery, and a recording reads a little differently to whoever plays it.  They keep up while the phrase is on screen (a clock ticks, a toy that connects appears).  *Variables* under the phrase box lists them and puts one at the cursor; your own preview shows made-up values.
+A phrase can carry the Vessel's own details: *Hello {{name}}* shows the name they gave their identity.  The Vessel's phone fills the variables in, so the words never tell the Guide what they filled in, and a recording reads a little differently to whoever plays it.  They keep up while the phrase is on screen (a clock ticks, a toy that connects appears).  *Variables* under the phrase box lists them and puts one at the cursor; your own preview shows made-up values.
 
 | Write | Shows |
 |---|---|

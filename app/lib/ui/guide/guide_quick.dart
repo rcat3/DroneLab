@@ -11,7 +11,7 @@ import '../theme.dart';
 import 'guide_widgets.dart';
 import 'panels_session.dart';
 
-/// What the first Vessel sees (without the lens correction), kept in view:
+/// What the watched Vessel sees (without the lens correction), kept in view:
 /// [maxHeight] at most, with its switch and frame rate on one line.
 class GuidePreview extends StatelessWidget {
   final HiveSightGuide g;
@@ -155,6 +155,18 @@ class GuideQuick extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Row(
                   children: [
+                    // With more than one, which of them the preview shows and plays
+                    if (g.vessels.length > 1)
+                      IconButton(
+                        tooltip: g.watching == v.id ? 'In the preview' : 'Preview this Vessel',
+                        isSelected: g.watching == v.id,
+                        visualDensity: VisualDensity.compact,
+                        iconSize: 18,
+                        color: Kc.muted,
+                        icon: const Icon(Icons.visibility_off_outlined),
+                        selectedIcon: const Icon(Icons.visibility, color: Kc.green),
+                        onPressed: () => g.watch(v),
+                      ),
                     Icon(
                       v.verified ? Icons.verified_user_outlined : Icons.help_outline,
                       color: v.verified ? Kc.green : Kc.warn,

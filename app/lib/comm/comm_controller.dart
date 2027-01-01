@@ -24,6 +24,8 @@ import 'password_plan.dart';
 import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
+import '../toys/virtual_coyote_window.dart';
+import '../toys/share_battery.dart';
 import '../toys/share_host.dart';
 import '../toys/share_messages.dart';
 import '../toys/share_view.dart';
@@ -236,6 +238,7 @@ class CommController extends ChangeNotifier {
     ..onRenamed = (oldId, newId) {
       conversations.rekey(Conversation.personKey(oldId), Conversation.personKey(newId));
       conversations.renameWho(oldId, newId);
+      permissions.renameWho(oldId, newId);
     };
   Timer? _reconnect;
   String? serverError;
@@ -392,6 +395,11 @@ class CommController extends ChangeNotifier {
       notifier.showPermissionRequest(r.name, r.what);
     };
     permissions.onNone = notifier.clearPermissionRequests;
+    permissions.onPlaced = (r) {
+      final c = conversations.all[r.shownIn] ?? personConversation(r.who);
+      if (c.title.isEmpty) c.title = r.name;
+      conversations.keep(c);
+    };
     // The rules: who's muted is ours too, and a name clash is a warning
     permissions.mutedKeys = () => {
           for (final p in muted)
@@ -423,6 +431,7 @@ class CommController extends ChangeNotifier {
     };
     _turnsJson = jsonEncode(permissions.rules.sharing.toJson());
     _shareTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _batteryHost.tick();
       _tellUnitTurns();
       _tellUnitEstim();
     });
@@ -667,6 +676,7 @@ class CommController extends ChangeNotifier {
       _setMyCaps(board.state == BoardState.connected ? null : _phoneCaps());
       myVibeChannels = 0;
       myToys = const [];
+      myToyBatteries = const [];
       _autoToysSent = null;
       permissions.boardGone();
       _unitFavourites = null;
@@ -1262,8 +1272,11 @@ class CommController extends ChangeNotifier {
       if (!_pairsWanted.contains(id)) _pairsWanted.add(id);
       if (!_pairKeys.containsKey(id) && _pairsMaking.add(id)) {
         me.pairKey(key).then((k) {
+          // None for this key (our own, on another unit, or not a key): it stays marked as tried, or
+          // _updateBoardScreen would ask again straight away, and again, without end.
+          if (k == null) return;
           _pairsMaking.remove(id);
-          if (k != null) _pairKeys[id] = (key, k);
+          _pairKeys[id] = (key, k);
           _updateBoardScreen();
         });
       }
@@ -1282,6 +1295,10 @@ class CommController extends ChangeNotifier {
   }
 
   static const _pairsMax = 12;    // DIRECT_PAIRS_MAX
+
+  /// Lets a test make the pairs' keys without a unit's screen to update.
+  @visibleForTesting
+  void sendPairs() => _sendPairs();
 
   // ----- Developer options (hidden till the app's version is tapped) -----
 
@@ -2419,9 +2436,32 @@ class CommController extends ChangeNotifier {
     } on FormatException catch (e) {
       return e.message;
     }
+    await _identityChanged();
+    return null;
+  }
+
+  /// A new identity in place of ours, to everyone a new person. Returns
+  /// what's wrong, or null.
+  Future<String?> newIdentity() async {
+    try {
+      identity = await Identity.create();
+    } catch (e) {
+      return "Couldn't keep a new identity: $e";
+    }
+    await _identityChanged();
+    return null;
+  }
+
+  Future<void> _identityChanged() async {
+    // The pairs' keys, and those there were none for, were as who we were
+    _pairKeys.clear();
+    _pairsMaking.clear();
+    // And the unit's told who we are now, not only when it next connects
+    _sentIdentity = false;
+    _sentPairs = null;
+    _updateBoardScreen();
     if (_serverWanted) await _connectServer();
     notifyListeners();
-    return null;
   }
 
   // ----- Who people are -----
@@ -3509,7 +3549,7 @@ class CommController extends ChangeNotifier {
         _estimCommand(u.name, cmd);
         return;
       }
-      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareRequest) {
+      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareBattery) {
         if (cmd.scope == OthersCommand.scopeOne) {
           _onShare(who, u.name, cmd.key, cmd.counter, Uint8List.sublistView(cmd.body, OthersCommand.headerLength),
               server: cmd);
@@ -3553,6 +3593,7 @@ class CommController extends ChangeNotifier {
         traceBusy = true;
         board.sendFast(unitEstimTraceMessage(traceSeq++, la, pa, lb, pb), tries: 1).whenComplete(() => traceBusy = false);
       };
+      if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) VirtualCoyoteWindow(e.virtual);
       phoneEstim = e;
     } catch (err) {
       debugPrint('estim: no presets: $err');
@@ -3560,7 +3601,7 @@ class CommController extends ChangeNotifier {
   }
 
   /// An e-stim command, taken whether or not a unit is connected (it's ours alone): decided by the rules
-  /// (E-stim starts Off, and never goes to Anyone), played on the box, and said like any other heard.
+  /// (E-stim never goes to Anyone), played on the box, and said like any other heard.
   void _estimCommand(String from, ReadCommand cmd) {
     const at = OthersCommand.headerLength;
     if (cmd.body.length <= at) return;
@@ -3684,6 +3725,11 @@ class CommController extends ChangeNotifier {
       send: _shareToPerson, clock: _nowMs, pushGap: (h) => serverUser(h) != null ? ShareHost.pushEvery : directPushEvery,
       log: debugPrint);
   Timer? _shareTimer, _pushTimer;
+  late final BatteryHost _batteryHost = BatteryHost(
+      send: _shareToPerson,
+      clock: _nowMs,
+      devices: deviceBatteries,
+      allowed: (hex, cls) => permissions.rules.decide(cls, hex, muted: false, channel: false) == Decision.taken);
   String _turnsJson = '';
 
   /// A sharing message to someone: over the server if they're on it, and otherwise over direct comms, to their board
@@ -3727,7 +3773,7 @@ class CommController extends ChangeNotifier {
     int kind(Uint8List w) => w[0] == OthersCommand.shareAccess || w[0] == OthersCommand.shareBoth ? OthersCommand.shareState : w[0];
     final fitKind = kind(fit);
     bool same(String person, Uint8List w) =>
-        person == personId && kind(w) == fitKind && (fitKind == OthersCommand.shareWatch || w[1] == fit![1]);
+        person == personId && kind(w) == fitKind && (fitKind == OthersCommand.shareWatch || fitKind == OthersCommand.shareBattery || w[1] == fit![1]);
     _directShares.removeWhere((q) => same(q.person, q.what));
     _directShares.add((person: personId, what: fit));
     _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
@@ -3922,6 +3968,7 @@ class CommController extends ChangeNotifier {
         // What the unit answers for (Vibe, once there's one) isn't said here, nor is it for a class they may have
         final mine = {Capabilities.estim, if (!unitArbitrates) Capabilities.vibe};
         shareHost.onWatch(hex, who.id, name, w, allowed, mine: mine);
+        _batteryHost.onWatch(hex, who.id, w);
         // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's); one that
         // told us of the watch has it already, and is to reach them through us
         if (w.have.isEmpty || w.have.keys.any((c) => c != Capabilities.estim)) {
@@ -3937,13 +3984,18 @@ class CommController extends ChangeNotifier {
           return;
         }
         permissions.refused(r.cls, key, name, who.id,
-            channel: false, what: 'Asked for permission to control your toys');
+            channel: false,
+            what: 'Asked for permission to control your toys',
+            conversation: personConversation(who.id).key);
       case OthersCommand.shareState:
         final s = ShareState.parse(what);
         if (s != null) _shareViews[hex]?.view.onState(s);
       case OthersCommand.shareAccess:
         final a = ShareAccess.parse(what);
         if (a != null) _shareViews[hex]?.view.onAccess(a);
+      case OthersCommand.shareBattery:
+        final b = ShareBattery.parse(what);
+        if (b != null) _shareViews[hex]?.view.onBattery(b);
       case OthersCommand.shareBoth:
         final both = ShareBoth.split(what);
         if (both != null) {
@@ -4578,6 +4630,33 @@ class CommController extends ChangeNotifier {
   /// hard they're running, 0 to 100. For the {{toys}} variables in a HiveSight session's words.
   List<(String, int)> myToys = const [];
 
+  /// The same toys' batteries: name, the channels it follows (a bit each) and percent (-1 not known). For a
+  /// HiveSight Guide who may use them.
+  List<(String, int, int)> myToyBatteries = const [];
+
+  /// The Vibe toys a sender's commands would run (the unit's, or with no unit the phone's own) that say their
+  /// battery: name, channels (a bit each), percent.
+  List<(String, int, int)> get vibeBatteries => [
+        for (final (name, channels, battery) in board.state == BoardState.connected
+            ? myToyBatteries
+            : [
+                for (final t in phoneToys.connected)
+                  (
+                    t.model,
+                    t.outputs.fold<int>(
+                        0, (m, o) => o.channel >= 0 && o.channel < OthersCommand.vibeChannels ? m | (1 << o.channel) : m),
+                    t.battery
+                  ),
+              ])
+          if (battery >= 0 && battery <= 100) (name, channels, battery),
+      ];
+
+  /// Those and the E-stim box, as senders watching are told of them.
+  List<DeviceBattery> deviceBatteries() => [
+        for (final (name, channels, battery) in vibeBatteries) DeviceBattery(Capabilities.vibe, name, battery, channels),
+        if ((phoneEstim?.battery ?? -1) >= 0) DeviceBattery(Capabilities.estim, 'E-stim box', phoneEstim!.battery),
+      ];
+
   void _myVibeState(String json) {
     try {
       final j = jsonDecode(json);
@@ -4589,26 +4668,31 @@ class CommController extends ChangeNotifier {
         _syncAutoToys();
       }
       final toys = <(String, int)>[];
+      final batteries = <(String, int, int)>[];
       for (final d in (j['devices'] as List? ?? const [])) {
         if (d is! Map || d['state'] != 'connected') continue;
         final name = '${d['model'] ?? d['name'] ?? ''}'.trim();
         if (name.isEmpty) continue;
         // The phone can take it over when the unit's gone
         if (d['addr'] case final String addr when addr.length == 12) phoneToys.rememberFromUnit(addr.toLowerCase());
-        var level = 0;
+        var level = 0, channels = 0;
         for (final o in (d['outputs'] as List? ?? const [])) {
           if (o is! Map) continue;
+          final c = (o['channel'] as num?)?.toInt() ?? -1;
+          if (c >= 0 && c < OthersCommand.vibeChannels) channels |= 1 << c;
           final max = (o['max'] as num?)?.toInt() ?? 0;
           final l = (o['level'] as num?)?.toInt() ?? 0;
           if (max > 0) level = level > l * 100 ~/ max ? level : l * 100 ~/ max;
         }
         toys.add((name, level.clamp(0, 100)));
+        batteries.add((name, channels, (d['battery'] as num?)?.toInt() ?? -1));
       }
       var same = mapped == myVibeChannels && toys.length == myToys.length;
       for (var i = 0; same && i < toys.length; i++) {
         same = toys[i] == myToys[i];
       }
-      if (same) return;
+      if (same && listEquals(batteries, myToyBatteries)) return;
+      myToyBatteries = batteries;
       myVibeChannels = mapped;
       myToys = toys;
       notifyListeners();
@@ -5036,6 +5120,13 @@ class CommController extends ChangeNotifier {
     _onHeard(got.text());
   }
 
+  /// The conversation something heard belongs in.
+  Conversation _conversationOf(Heard h, String personId) => switch (h.scope) {
+        OthersCommand.scopeOne => personConversation(personId),
+        OthersCommand.scopeChannel => (h.direct ? directConversation : serverConversation) ?? everyoneConversation,
+        _ => everyoneConversation,
+      };
+
   void _onHeard(Heard h) {
     // A Vibe STOP the unit did, from someone allowed: the box stops too
     if (h.what == Heard.vibe && h.done && h.data.isNotEmpty && h.data[0] == OthersCommand.vibeStop) _stopEstim();
@@ -5087,14 +5178,11 @@ class CommController extends ChangeNotifier {
           direct: h.direct,
           scope: h.scope,
           session: _refusedInSession(h),
-          what: describeCommand(h.data, mine: false));
+          what: describeCommand(h.data, mine: false),
+          conversation: _conversationOf(h, who.id).key);
       if (_refusedInSession(h)) return;     // in the command log only: nothing breaks into a session
     }
-    final c = switch (h.scope) {
-      OthersCommand.scopeOne => personConversation(who.id),
-      OthersCommand.scopeChannel => (h.direct ? directConversation : serverConversation) ?? everyoneConversation,
-      _ => everyoneConversation,
-    };
+    final c = _conversationOf(h, who.id);
     final ref = h.counter == null ? '' : messageRef(Identity.idOf(h.key), '${h.counter}');
     final route = h.what != Heard.text
         ? null

@@ -24,7 +24,10 @@ final _domain = Uint8List.fromList([...utf8.encode('dronelab-hivesight-recording
 /// A recording that can't be used, in words for the person.
 class RecordingException implements Exception {
   final String message;
-  const RecordingException(this.message);
+
+  /// Whether it was getting to a link that failed, not what was found there.
+  final bool unreachable;
+  const RecordingException(this.message, {this.unreachable = false});
   @override
   String toString() => message;
 }

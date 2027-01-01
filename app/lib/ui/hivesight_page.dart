@@ -16,6 +16,13 @@ import 'hivesight_scan_page.dart';
 import 'hivesight_settings_page.dart';
 import 'theme.dart';
 
+/// The tab's own icon before its name, as on the other tabs
+const _title = Row(children: [
+  Icon(Icons.visibility_outlined, color: Kc.green, size: 22),
+  SizedBox(width: 10),
+  Text('HiveSight'),
+]);
+
 /// HiveSight on a Vessel's phone: the way into everything it does. Each
 /// function is a [_Entry] in a section; add one to the lists in [build].
 class HiveSightPage extends StatefulWidget {
@@ -73,7 +80,7 @@ class _HiveSightPageState extends State<HiveSightPage> {
   Widget build(BuildContext context) {
     final last = _last;
     return Scaffold(
-      appBar: AppBar(title: const Text('HiveSight')),
+      appBar: AppBar(title: _title),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
@@ -84,7 +91,7 @@ class _HiveSightPageState extends State<HiveSightPage> {
               style: TextStyle(color: Kc.muted),
             ),
           ),
-          const _Heading('Be guided'),
+          const _Heading('Be Guided (Live Sessions)'),
           _Entry(
             icon: Icons.login,
             title: last == null ? 'Join a session' : 'Join the last session again',
@@ -146,7 +153,7 @@ class HiveSightDesktopPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('HiveSight')),
+    appBar: AppBar(title: _title),
     body: ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [

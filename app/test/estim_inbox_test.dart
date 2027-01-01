@@ -45,7 +45,8 @@ void main() {
 
   void allow(String key) => rules.note(key, 'A').allowed.add(RuleClass.estim);
 
-  test('E-stim is Off to start with: nothing from anyone plays', () {
+  test('Off: nothing from anyone plays', () {
+    rules.rule(RuleClass.estim).policy = Policy.off;
     allow('aa');
     expect(inbox.take('aa', 1, OthersCommand.scopeOne, set(100, 100)), false);
     run(20000);

@@ -111,6 +111,19 @@ class _ToysTabState extends State<ToysTab> {
             padding: const EdgeInsets.only(top: 8),
             child: Text("${g.nameOf(v)}'s toys aren't set up on any channel.", style: gSmall),
           ),
+        if (info != null && info.batteries.isNotEmpty) ...[
+          gGroup('Toy batteries'),
+          for (final b in info.batteries)
+            Text(
+              [
+                b.name,
+                for (var c = 0; c < OthersCommand.vibeChannels; c++)
+                  if (b.channels & (1 << c) != 0) 'V${c + 1}',
+                '${b.battery}%',
+              ].join(' · '),
+              style: gSmall,
+            ),
+        ],
         if (playable) ...[
           gGroup('Levels'),
           for (var c = 0; c < OthersCommand.vibeChannels; c++)
@@ -232,6 +245,7 @@ class _ToysTabState extends State<ToysTab> {
         );
     return [
       gGroup('E-stim'),
+      if (e.battery >= 0) Text('Box battery ${e.battery}%', style: gSmall),
       Text(
         e.allowed
             ? "A share of what $name accepts, never a strength: 100 % is the most they set for themselves, and it "

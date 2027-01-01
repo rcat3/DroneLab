@@ -12,11 +12,12 @@ import 'package:dronelab/comm/hivesight_toys.dart';
 import 'package:dronelab/comm/hivesight_vars.dart';
 import 'package:dronelab/comm/hivesight_vessel_facts.dart';
 import 'package:dronelab/comm/hivesight_vessel_toys.dart';
-import 'package:dronelab/ui/hivesight_button.dart' show joinEstimLine, joinVibeLine;
+import 'package:dronelab/ui/hivesight_button.dart' show JoinToysDialog, joinEstimLine, joinVibeLine;
 import 'package:dronelab/comm/rules.dart';
 import 'package:dronelab/toys/estim_calibration.dart';
 import 'package:dronelab/toys/estim_generator.dart';
 import 'package:dronelab/toys/phone_estim.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -80,6 +81,7 @@ void main() {
 
   test('what the phone tells the Guide: E-stim, and why not, one reason at a time', () async {
     toys = make();
+    comm.permissions.rules.rule(RuleClass.estim).policy = Policy.off;
     expect(toys.estimPermission, (false, 'off'));
     comm.permissions.rules.rule(RuleClass.estim).policy = Policy.ask;
     expect(toys.estimPermission, (false, 'not allowed'));
@@ -153,6 +155,19 @@ void main() {
     states.clear();
     make(live: false);
     expect(states.last.containsKey('estim'), false);
+  });
+
+  test('the Guide is told batteries only with permission', () async {
+    await ready();
+    // The fake radio's battery
+    await Future<void>.delayed(Duration.zero);
+    comm.myToyBatteries = const [('Lush', 1, 55), ('Mystery', 2, -1)];
+    toys = make();
+    expect(VesselToysInfo.of(states.last)!.estim!.battery, 80);
+    comm.permissions.rules.people.remove(guide);
+    comm.notifyListeners();
+    expect(states.last.containsKey('batteries'), false);
+    expect(VesselToysInfo.of(states.last)!.estim!.battery, -1);
   });
 
   test('a set plays through the box, as a share of what the wearer accepts', () async {
@@ -329,13 +344,14 @@ void main() {
 
   group('the join dialog', () {
     test('nothing is said when there is nothing to use', () {
-      expect(JoinToys.of(comm, guide).any, false, reason: 'E-stim is off and no toys are connected');
+      expect(JoinToys.of(comm, guide).any, false, reason: 'no box used, nobody allowed on one, and no toys connected');
     });
 
-    test('E-stim is listed once it is on or the box is there, with the reason it cannot be used', () async {
+    test('E-stim is listed once it is used or the box is there, with the reason it cannot be used', () async {
       final r = comm.permissions.rules;
-      r.rule(RuleClass.estim).policy = Policy.ask;
+      estim.remembered = 'AA:BB:CC:DD:EE:FF';
       expect(JoinToys.of(comm, guide).estim, 'not allowed');
+      estim.remembered = null;
       r.people[guide] = RulePerson(guide, 'Guide', {RuleClass.estim});
       expect(JoinToys.of(comm, guide).estim, 'no box');
       estim.calibrate(const EstimCalibration(min: 10, max: 60), const EstimCalibration(min: 10, max: 40));
@@ -346,6 +362,23 @@ void main() {
       r.rule(RuleClass.hiveSight).ignore |= ignoreToys;
       expect(JoinToys.of(comm, guide).estim, 'ignored');
       expect(JoinToys.of(comm, guide).usable, false);
+    });
+
+    testWidgets('a Guide not on the list can be allowed from it', (tester) async {
+      estim.remembered = 'AA:BB:CC:DD:EE:FF';
+      final r = comm.permissions.rules;
+      expect(r.allows(guide, RuleClass.estim), false);
+      await tester.pumpWidget(
+          MaterialApp(home: JoinToysDialog(comm: comm, keyHex: guide, from: 'Sam', savedName: 'Sam')));
+      await tester.tap(find.byKey(const ValueKey('join-allow-${RuleClass.estim}')));
+      await tester.pumpAndSettle();
+      expect(r.allows(guide, RuleClass.estim), true);
+      expect(r.allows(guide, RuleClass.vibe), false, reason: 'only the kind that was pressed');
+      expect(find.textContaining('Sam stays allowed'), findsOneWidget);
+      expect(find.text("Off: your E-stim box isn't connected."), findsOneWidget);
+      expect(find.text('Set up E-stim'), findsOneWidget);
+      expect(find.byKey(const ValueKey('join-allow-${RuleClass.estim}')), findsNothing);
+      await tester.pump(const Duration(minutes: 1)); // the save's timers
     });
 
     test('every reason has words that say what to change', () {

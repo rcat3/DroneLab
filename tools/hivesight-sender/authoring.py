@@ -911,7 +911,7 @@ class Draft:
 
     def list_effects(self) -> list[dict]:
         return [{"index": i, "effect": c["cue"]["effect"], "t": c["start"], "length": c["length"],
-                 "fade_in": c.get("inFade", 0.0), "fade_out": c.get("fadeOut", 0.0), "params": c["cue"]["params"]}
+                 "fade_in": c.get("inFade", 0.0), "fade_out": c.get("fadeOut", 0.0), "params": c["cue"].get("params", {})}
                 for i, c in enumerate(self.effects)]
 
     def all_events(self) -> list[dict]:
@@ -924,7 +924,8 @@ class Draft:
                       [c["start"] + c["length"] for c in self.effects] + [0.0])
         pics = [e for e in self.events if e["type"] == "picture"]
         spans = [(e["t"], pics[i + 1]["t"] if i + 1 < len(pics) else horizon, e) for i, e in enumerate(pics)]
-        extra = effects.effect_cues(self.effects) + effects.motion_cues(spans)
+        taken = max((e.get("fxg", 0) for e in self.events), default=0)     # groups the toys clips' cues already use
+        extra = effects.effect_cues(self.effects, taken + 1) + effects.motion_cues(spans)
         return sorted(self.events + extra, key=lambda e: e["t"])
 
     # ---- checking the whole

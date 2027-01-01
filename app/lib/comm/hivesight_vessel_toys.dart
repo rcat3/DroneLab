@@ -140,6 +140,18 @@ class VesselToys {
   /// 1 when this Guide could drive the E-stim box now (a live session, same reasons as [estimPermission]), else 0.
   int get estimCount => estim && estimPermission.$1 ? 1 : 0;
 
+  /// Our toys' batteries, for a Guide who may use them: none otherwise, so someone without permission learns
+  /// nothing about what's there.
+  List<Map<String, Object>> _batteries(ToyHost host, String why) {
+    if (_noAccess(why)) return const [];
+    if (host == ToyHost.none) return const [];
+    return [
+      for (final (name, channels, battery) in comm.vibeBatteries) {'name': name, 'channels': channels, 'battery': battery},
+    ];
+  }
+
+  static bool _noAccess(String why) => const {'ignored', 'off', 'not allowed'}.contains(why);
+
   /// What the Guide sees: our unit's channels, and whether it may use them.
   void _report() {
     if (_disposed) return;
@@ -157,7 +169,14 @@ class VesselToys {
       },
       'allowed': ok,
       'why': why,
-      if (estim) 'estim': {'ready': comm.phoneEstim?.ready ?? false, 'allowed': eok, 'why': ewhy},
+      if (_batteries(host, why) case final b when b.isNotEmpty) 'batteries': b,
+      if (estim)
+        'estim': {
+          'ready': comm.phoneEstim?.ready ?? false,
+          'allowed': eok,
+          'why': ewhy,
+          if (!_noAccess(ewhy) && (comm.phoneEstim?.battery ?? -1) >= 0) 'battery': comm.phoneEstim!.battery,
+        },
     });
     if (json == _lastReport) return;
     _lastReport = json;
@@ -262,7 +281,7 @@ class VesselToys {
 }
 
 /// What a Guide could do with the wearer's toys, for the dialog before joining a session: each kind that's
-/// there to use (toys connected, the box connected or E-stim switched on), and why not if it can't be used.
+/// there to use (toys connected, the box connected, or one they use and haven't set to Nobody), and why not if it can't be used.
 class JoinToys {
   /// Null: nothing of that kind to speak of. Otherwise its reason ('' if the Guide could use it).
   final String? vibe, estim;
@@ -273,7 +292,9 @@ class JoinToys {
     final hasVibe = (comm.board.state == BoardState.connected && comm.myVibeChannels != 0) ||
         comm.phoneToys.connected.isNotEmpty;
     final box = comm.phoneEstim;
-    final hasEstim = r.policy(RuleClass.estim) != Policy.off || box?.link == EstimLink.connected;
+    // Permissions start on Allowed, so a box once found, or someone allowed on it, is what says they use E-stim
+    final usesEstim = box?.remembered != null || r.people.values.any((p) => p.allowed.contains(RuleClass.estim));
+    final hasEstim = box?.link == EstimLink.connected || (r.policy(RuleClass.estim) != Policy.off && usesEstim);
     return JoinToys(
       hasVibe ? VesselToys.vibeWhy(r, guideKey).$2 : null,
       hasEstim ? VesselToys.estimWhy(r, guideKey, box).$2 : null,

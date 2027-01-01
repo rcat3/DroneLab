@@ -18,6 +18,8 @@ static bool profile_ok(const char* name) {
 
 int main(int argc, char** argv) {
   const char* profile = nullptr;
+  // The app run again as the virtual e-stim box's window (lib/ui/virtual_estim_window.dart)
+  bool coyote = argc > 1 && strcmp(argv[1], "--virtual-coyote") == 0;
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
       profile = argv[i + 1];
@@ -32,6 +34,6 @@ int main(int argc, char** argv) {
     return 2;
   }
   if (profile != nullptr && strcmp(profile, "default") == 0) profile = nullptr;
-  g_autoptr(MyApplication) app = my_application_new(profile);
+  g_autoptr(MyApplication) app = my_application_new(profile, coyote);
   return g_application_run(G_APPLICATION(app), argc, argv);
 }

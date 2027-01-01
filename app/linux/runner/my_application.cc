@@ -11,6 +11,7 @@ struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   char* title;   // "DroneLab", or "DroneLab (NAME)" for the profile NAME
+  gboolean coyote;   // the virtual e-stim box's small window
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -111,6 +112,10 @@ static void my_application_activate(GApplication* application) {
       gtk_window_maximize(window);
     }
   }
+  if (self->coyote) {
+    width = 360;
+    height = 400;
+  }
   gtk_window_set_default_size(window, width, height);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
@@ -200,7 +205,7 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {}
 
-MyApplication* my_application_new(const char* profile) {
+MyApplication* my_application_new(const char* profile, gboolean coyote) {
   // Set the program name to the application ID, which helps various systems
   // like GTK and desktop environments map this running application to its
   // corresponding .desktop file. This ensures better integration by allowing
@@ -214,7 +219,9 @@ MyApplication* my_application_new(const char* profile) {
   MyApplication* app = MY_APPLICATION(g_object_new(my_application_get_type(),
                                      "application-id", id, "flags",
                                      G_APPLICATION_NON_UNIQUE, nullptr));
-  app->title = profile == nullptr ? g_strdup("DroneLab")
-                                  : g_strdup_printf("DroneLab (%s)", profile);
+  app->coyote = coyote;
+  app->title = coyote               ? g_strdup("DroneLab: Virtual Coyote")
+               : profile == nullptr ? g_strdup("DroneLab")
+                                    : g_strdup_printf("DroneLab (%s)", profile);
   return app;
 }

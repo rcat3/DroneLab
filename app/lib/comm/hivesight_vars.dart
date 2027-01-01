@@ -1,7 +1,7 @@
 /// Variables in the Guide's words: `Hello {{name}}` shows the Vessel's own name.
 ///
-/// The Vessel's phone fills them in (hivesight/Vars.kt), from what it knows, so nothing about the
-/// Vessel's toys or battery goes to the Guide, and a recording reads a little differently to each
+/// The Vessel's phone fills them in (hivesight/Vars.kt), from what it knows, so the words never tell
+/// the Guide what went into them, and a recording reads a little differently to each
 /// person who plays it. This is the same grammar for the Guide's own preview, with sample values, and
 /// for checking a phrase as it's typed.
 ///

@@ -25,6 +25,9 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   connects, arms it, runs the engine every 25 ms and plays commands.  Nothing plays until the wearer has
   calibrated in this session (`calibrate`); `disable` forgets it.
 - `estim_command.dart`: parses the set command.
+- `virtual_coyote.dart`: a pretend Coyote for desktop.  Its window is the app run a second time
+  (`--virtual-coyote PORT`, `ui/virtual_estim_window.dart`), fed over loopback by `virtual_coyote_window.dart`.  It takes the same bytes as the real one (`CoyoteLink`), so only the Bluetooth transport is left out.  It
+  is never remembered as the wearer's box, and limits are forgotten when changing between it and a real one.
 
 ## How commands reach it
 
@@ -35,7 +38,7 @@ E-STIM tab, and E-stim in Permissions.  This page is for changing the code that 
   (`CommController._estimCommand`, beside `_phoneCommand`): they are checked against the rules, played on the
   box, and said in the conversation like any other command (`Heard.estim`).  Over direct comms the unit hears
   them and ignores them: e-stim is by server only for now.
-- **Rules**: the E-stim class (`RuleClass.estim`) starts Off and **never goes to Anyone**: `HiveRules` takes
+- **Rules**: the E-stim class (`RuleClass.estim`) starts on Ask, like the others, and **never goes to Anyone**: `HiveRules` takes
   Anyone as Ask for it, so only people the wearer has allowed can play it.  Turning it Off stops the box and forgets
   the calibration.
 - **Capabilities**: the phone offers E-stim (by asking only) while the box is connected, calibrated and the class
@@ -123,7 +126,8 @@ Checked against DG-LAB's open protocol notes and against a box on the bench with
   matched.  In pairing mode (both wheels pulled down until the shoulder lights flash yellow and blue; firmware 10 and
   later bond) it advertises the name `47L121000`, which is how a phone that has never used it finds it (tried on a
   tablet).  A remembered address finds it without pairing mode.  It does not advertise while a phone app is connected.
-- Service 0x180C: write 0x150A, notify 0x150B; battery 0x180A / 0x1500.
+- Service 0x180C: write 0x150A, notify 0x150B; battery 0x180A / 0x1500, one byte,
+  percent (the app reads it on connecting and every 30 s).
 - **B0**, 20 bytes, every 100 ms: `0xB0`, `seq<<4 | modeA<<2 | modeB` (0 none, 1 up, 2 down, 3 set), strength A
   and B (0 to 200), four wire frequencies and four intensities for A, the same for B.  An invalid value in a
   channel's four (an intensity over 100) discards that channel's pulses: that is how pulses are dropped.

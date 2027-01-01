@@ -1167,6 +1167,20 @@
    ]
   },
   {
+   "name": "watch",
+   "doc": "Choose the Vessel whose preview the Guide gets.",
+   "cue": false,
+   "params": {
+    "id": {
+     "type": "string",
+     "required": true,
+     "doc": "the Vessel's id"
+    }
+   },
+   "extra": false,
+   "scopes": []
+  },
+  {
    "name": "words",
    "doc": "Show words in the Vessels' view. More fields (font, size, color, mode, fade...) are passed on.",
    "cue": true,

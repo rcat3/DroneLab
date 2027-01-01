@@ -24,7 +24,7 @@ One more switch ignores some commands whoever they're from, allowed or not:
 
 With it on, only commands sent to you alone get through.  Commands are never carried out when they're sent to *everyone* (a broadcast): a broadcast carries texts and their reactions only, so one person can't set off everyone's toys at once.  Who may command a *channel* is for the channel to say: see [Commands to a channel](control.md#commands-to-a-channel).
 
-**E-stim is different**: it starts at *NOBODY*, there is no *ANYONE* for it, and only the people you've switched on can play it.  It also starts with *Ignore channel commands* on, so a command sent to a whole channel never plays your box until you switch that off.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.  Read the [E-stim safety notes](e-stim-safety.md) before you allow anyone: they cover what it means to let others play your box.
+**E-stim is different**: there is no *ANYONE* for it, and only the people you've switched on can play it.  It also starts with *Ignore channel commands* on, so a command sent to a whole channel never plays your box until you switch that off.  Turning it to *NOBODY* stops the box at once and forgets your limits, so setting them again is part of turning it back on.  Someone who isn't allowed asks first, as for the others.  Read the [E-stim safety notes](e-stim-safety.md) before you allow anyone: they cover what it means to let others play your box.
 
 **People** is everyone on your list: anyone who's sent you a command, or been allowed something.  Switch someone on to let them control the feature.
 
@@ -78,10 +78,12 @@ A request appears when someone who isn't allowed sends you a command for a featu
 
 A request is only made while the app's linked to your unit: with your phone away, commands from people you haven't allowed simply aren't carried out.
 
+The request also shows in the [text conversation](text.md) the command came by (the channel's, or that person's), as a card above the text box with **Accept**, **Decline** and **Details**.  Only you see it.  A raised hand marks the conversation and the **Text** tab until you answer.
+
 When one comes in:
 
 - **Attention tone**: four short notes in your headphones, unlike the text tone or the ring.  In *Setup*, under *Headphones*, with a play button to hear it.  It's on to start with.
-- **Permission requests** notification: in *Setup*, under *Notifications*.  Tap it to open Permissions.  It's off to start with.
+- **Permission requests** notification: in *Setup*, under *Notifications*.  Tap it to open Permissions.  It's on to start with.  A lock screen set to hide sensitive content doesn't show who's asking.
 
 Your unit plays no sound for requests.
 

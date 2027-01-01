@@ -25,6 +25,7 @@ const coyoteCompanyId = 14663;
 const coyoteService = '0000180c-0000-1000-8000-00805f9b34fb';
 const coyoteWrite = '0000150a-0000-1000-8000-00805f9b34fb';
 const coyoteNotify = '0000150b-0000-1000-8000-00805f9b34fb';
+const coyoteBatteryService = '0000180a-0000-1000-8000-00805f9b34fb';
 const coyoteBattery = '00001500-0000-1000-8000-00805f9b34fb';
 const coyoteName = '47L121000';
 

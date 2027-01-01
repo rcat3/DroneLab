@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../comm/capabilities.dart';
 import 'arbiter.dart';
+import 'share_battery.dart';
 import 'share_messages.dart';
 
 class ShareClassView {
@@ -127,6 +128,15 @@ class ShareView extends ChangeNotifier {
       v.body = s.body;
       onBody?.call(s.cls, s.body);
     }
+    notifyListeners();
+  }
+
+  /// Their devices' batteries, as they last said.
+  List<DeviceBattery> batteries = const [];
+
+  void onBattery(ShareBattery b) {
+    if (_disposed || listEquals(b.devices, batteries)) return;
+    batteries = b.devices;
     notifyListeners();
   }
 

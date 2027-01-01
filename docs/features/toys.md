@@ -71,7 +71,7 @@ Whose commands are done is up to you, in the app's [Permissions](../app/permissi
 
 Your board keeps up to 32 people from your app: those allowed something, and those you've muted.
 
-Each kind of thing others can control has its own permission and check marks: Vibe toys, and the [Terminal](terminal.md#messages-from-others) on your display, so someone can be allowed words on your display without being allowed near your toys.  [E-stim](e-stim.md) has its own permission too, and is stricter: it starts at *Nobody*.  More kinds are planned (machines).  None of them is ever open to everyone to start with.
+Each kind of thing others can control has its own permission and check marks: Vibe toys, and the [Terminal](terminal.md#messages-from-others) on your display, so someone can be allowed words on your display without being allowed near your toys.  [E-stim](e-stim.md) has its own permission too, and is stricter: it has no *Anyone*, and ignores commands sent to a whole channel to start with.  More kinds are planned (machines).  None of them is ever open to everyone to start with.
 
 One more setting in Permissions ignores some commands whoever they're from: those sent **To a whole channel** (the open direct channel, which anyone nearby can hear, counts as one).  With it on, only commands sent to you alone get through.  Commands sent to everyone, a broadcast, are never done: they carry texts only.  When several people send to you, you choose how they [take turns](../app/permissions.md#taking-turns).  And anyone you've muted in the app is ignored, whatever's set here.
 

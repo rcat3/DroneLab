@@ -4,7 +4,23 @@ import 'dart:typed_data';
 import 'package:dronelab/comm/identity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _Store implements SeedStore {
+  String? value;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String v) async => value = v;
+}
+
 void main() {
+  test('a new identity takes the place of the one kept', () async {
+    final store = _Store();
+    final first = await Identity.load(store);
+    final second = await Identity.create(store);
+    expect(second.id, isNot(first.id));
+    expect((await Identity.load(store)).id, second.id);
+  });
+
   final seed = Uint8List.fromList(List.generate(32, (i) => i * 7 + 1));
 
   test('the same seed makes the same identity and certificate', () async {

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'board_link.dart';
 import 'board_protocol.dart';
 import 'capabilities.dart';
+import 'conversations.dart';
 import 'rules.dart';
 
 export 'rules.dart' show Policy, ignoreChannel, ignoreLightPulse, ignoreToys;
@@ -61,19 +62,32 @@ class PermissionRequest {
   final Set<int> caps;
   DateTime time;
   String what;
-  PermissionRequest(this.key, this.name, this.who, this.caps, this.time, this.what);
+  /// The conversation the latest command came by (Conversation.key), where
+  /// the request's shown; '' for theirs.
+  String conversation;
+  PermissionRequest(this.key, this.name, this.who, this.caps, this.time, this.what, [this.conversation = '']);
 
   String get id => key.substring(0, 16);
 
-  Map<String, Object> toJson() =>
-      {'key': key, 'name': name, 'who': who, 'caps': caps.toList(), 'time': time.millisecondsSinceEpoch, 'what': what};
+  String get shownIn => conversation.isEmpty ? Conversation.personKey(who) : conversation;
+
+  Map<String, Object> toJson() => {
+        'key': key,
+        'name': name,
+        'who': who,
+        'caps': caps.toList(),
+        'time': time.millisecondsSinceEpoch,
+        'what': what,
+        if (conversation.isNotEmpty) 'conversation': conversation,
+      };
   static PermissionRequest fromJson(Map<String, dynamic> j) => PermissionRequest(
       j['key'] as String,
       j['name'] as String,
       j['who'] as String,
       {for (final c in j['caps'] as List<dynamic>) c as int},
       DateTime.fromMillisecondsSinceEpoch(j['time'] as int),
-      j['what'] as String? ?? '');
+      j['what'] as String? ?? '',
+      j['conversation'] as String? ?? '');
 }
 
 /// Whether the unit has the rules as they are here.
@@ -103,6 +117,25 @@ class Permissions extends ChangeNotifier {
   /// A request that's new, or asks for more: for the attention tone and
   /// the notification.
   void Function(PermissionRequest r)? onNew;
+
+  /// A request's to be shown in this conversation, for it to be kept.
+  void Function(PermissionRequest r)? onPlaced;
+
+  List<PermissionRequest> requestsIn(String conversation) =>
+      [for (final r in requests) if (r.shownIn == conversation) r];
+
+  /// Someone's to be known by another id now: their requests follow.
+  void renameWho(String oldId, String newId) {
+    var any = false;
+    for (var i = 0; i < requests.length; i++) {
+      final r = requests[i];
+      if (r.who != oldId) continue;
+      final moved = r.conversation == Conversation.personKey(oldId) ? Conversation.personKey(newId) : r.conversation;
+      requests[i] = PermissionRequest(r.key, r.name, newId, r.caps, r.time, r.what, moved);
+      any = true;
+    }
+    if (any) _save();
+  }
 
   /// The requests are all seen to, for the notification to go.
   VoidCallback? onNone;
@@ -263,7 +296,8 @@ class Permissions extends ChangeNotifier {
       required bool direct,
       required int scope,
       bool session = false,
-      required String what}) {
+      required String what,
+      String conversation = ''}) {
     final String outcome;
     if (muted) {
       outcome = 'Ignored: you muted them';
@@ -274,7 +308,7 @@ class Permissions extends ChangeNotifier {
       outcome = 'Done';
     } else {
       outcome = refused(cap, key, name, who,
-          channel: scope == _scopeChannel, what: what);
+          channel: scope == _scopeChannel, what: what, conversation: conversation);
     }
     log(LogEntry(DateTime.now(), name, what,
         key: _hex(key),
@@ -289,7 +323,7 @@ class Permissions extends ChangeNotifier {
   /// want of being allowed and they haven't been declined it. Returns why
   /// it wasn't taken, for the log.
   String refused(int cap, List<int> key, String name, String who,
-      {required bool channel, required String what}) {
+      {required bool channel, required String what, String conversation = ''}) {
     final feature = capName(cap);
     final hex = _hex(key);
     final listed = rules.people.containsKey(hex);
@@ -314,16 +348,19 @@ class Permissions extends ChangeNotifier {
       r
         ..name = name
         ..time = now
-        ..what = what;
+        ..what = what
+        ..conversation = conversation;
       requests
         ..remove(r)
         ..insert(0, r);
+      onPlaced?.call(r);
       _save();
       if (more) onNew?.call(r);
       return more ? 'Not done: they asked for permission' : 'Not done: their request is waiting';
     }
-    final r = PermissionRequest(hex, name, who, {cap}, now, what);
+    final r = PermissionRequest(hex, name, who, {cap}, now, what, conversation);
     requests.insert(0, r);
+    onPlaced?.call(r);
     _save();
     onNew?.call(r);
     return 'Not done: they asked for permission';

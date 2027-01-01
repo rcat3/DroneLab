@@ -476,13 +476,22 @@ int _firstPieceMs = -1;   // for saying what came of a slow request
         final a = await _send(method, target, body, timeout);
         // Commands answer with the state too
         if (a.status == 200 && target.startsWith('/api/') && a.body.contains('"others":')) _states.add(a.body);
+        // A change that didn't take; one that got no answer is said by _send
+        if (method == 'POST' && a.status != 200) {
+          debugPrint('board: $method ${_forLog(target)} failed with ${a.status}');
+        }
         result.complete(a);
       } catch (e) {
+        if (method == 'POST' && e is! TimeoutException) debugPrint('board: $method ${_forLog(target)} failed: $e');
         result.completeError(e);
       }
     });
     return result.future;
   }
+
+  /// [target] without the secrets some carry, for the log.
+  static String _forLog(String target) =>
+      target.replaceAllMapped(RegExp(r'([?&](?:key|pass|password)=)[^&]*'), (m) => '${m[1]}...');
 
   Future<RemoteAnswer> _send(String method, String target, String body, Duration timeout) async {
     if (deviceId == null || state != BoardState.connected) {
@@ -505,12 +514,12 @@ int _firstPieceMs = -1;   // for saying what came of a slow request
     try {
       final a = await answer.future.timeout(timeout);
       if (clock.elapsedMilliseconds > 1000) {
-        debugPrint('board: $method $target answered in ${clock.elapsedMilliseconds} ms '
+        debugPrint('board: $method ${_forLog(target)} answered in ${clock.elapsedMilliseconds} ms '
             '(sent in $sent, first piece at $_firstPieceMs, $_answerPieces pieces, $_answerSize bytes, mtu $mtu)');
       }
       return a;
     } on TimeoutException {
-      debugPrint('board: $method $target got no answer in ${timeout.inSeconds} s '
+      debugPrint('board: $method ${_forLog(target)} got no answer in ${timeout.inSeconds} s '
           '(sent in $sent ms, $_answerPieces pieces and $_answerSize bytes came, mtu $mtu)');
       rethrow;
     } finally {

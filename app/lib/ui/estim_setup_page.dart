@@ -8,6 +8,7 @@ import '../comm/comm_controller.dart';
 import '../toys/coyote_driver.dart' show coyoteFreqBalance, coyoteWidthBalance;
 import '../toys/estim_calibration.dart';
 import '../toys/phone_estim.dart';
+import '../toys/virtual_coyote.dart';
 import 'estim_control.dart' show StepButtons;
 import 'estim_safety_page.dart';
 import 'estim_stop_overlay.dart';
@@ -42,6 +43,10 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
   bool _looking = false;
 
   int get _ceiling => _higher ? _most : _usual;
+
+  /// The virtual box is for trying things on a computer.
+  bool get _desktop => const {TargetPlatform.linux, TargetPlatform.windows, TargetPlatform.macOS}
+      .contains(defaultTargetPlatform);
 
   @override
   void dispose() {
@@ -214,9 +219,9 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                   Panel(children: [
                     PanelRow(
                       leading: Icon(Icons.bolt, color: up ? Kc.pink : Kc.muted),
-                      title: 'Coyote 3',
+                      title: up && e.isVirtual ? 'Virtual Coyote' : 'Coyote 3',
                       subtitle: switch (e.link) {
-                        EstimLink.connected => 'Connected',
+                        EstimLink.connected => e.battery < 0 ? 'Connected' : 'Connected · battery ${e.battery}%',
                         EstimLink.connecting => 'Connecting…',
                         EstimLink.looking => e.remembered == null ? 'Looking for it… it must be in pairing mode to be seen' : 'Looking for it…',
                         EstimLink.off => e.error ??
@@ -238,6 +243,21 @@ class _EstimSetupPageState extends State<EstimSetupPage> {
                       ],
                     ),
                   ]),
+                  if (_desktop && e.link == EstimLink.off)
+                    Panel(children: [
+                      PanelRow(
+                        leading: const Icon(Icons.computer, color: Kc.muted),
+                        title: 'Virtual Coyote',
+                        subtitle: 'A pretend Coyote, for trying E-stim without one. It shows what it would put out',
+                        trailing: [
+                          TextButton(
+                            key: const ValueKey('estim-virtual'),
+                            onPressed: _looking ? null : () => e.connect(virtualCoyoteId),
+                            child: const Text('Use it'),
+                          ),
+                        ],
+                      ),
+                    ]),
                   Panel(children: [
                     PanelRow(
                       leading: const Icon(Icons.health_and_safety_outlined, color: Kc.muted),

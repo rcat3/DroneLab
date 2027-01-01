@@ -30,7 +30,7 @@ Conversations are kept on the phone, the last 300 messages of each, so they're s
 
 ## Notifications
 
-A text that comes in while you're not looking at its conversation shows as a notification, with the conversation's latest texts and the sender's avatar.  Tap it to open the conversation.  Reading the conversation clears it.  Commands for your display or toys don't notify you: they're only noted in the conversation.  A [permission request](permissions.md#requests) can, with its own notification.
+A text that comes in while you're not looking at its conversation shows as a notification, with the conversation's latest texts and the sender's avatar.  Tap it to open the conversation.  Reading the conversation clears it.  Commands for your display or toys don't notify you: they're only noted in the conversation.  A [permission request](permissions.md#requests) does, with its own notification, and shows as a card in the conversation it came by.
 
 In *Setup*, under *Notifications*:
 

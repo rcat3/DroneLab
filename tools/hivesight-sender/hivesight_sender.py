@@ -764,6 +764,8 @@ class Sender:
             "token": P("string", required=True), "expires": P("number", required=True)}, "Open a session.")
         d("session_end", self._cmd_session_end, doc="End the session.")
         d("kick", self._cmd_kick, {"id": P("string", "the Vessel's id", required=True)}, "Remove a Vessel.")
+        d("watch", self._cmd_watch, {"id": P("string", "the Vessel's id", required=True)},
+          "Choose the Vessel whose preview the Guide gets.")
         d("media_play", self._cmd_media_play, {"file": P("string", required=True)}, "Play a video.", scope="picture")
         d("media_camera", self._cmd_media_camera, doc="Put the camera on air.", scope="camera")
         d("capture", self._cmd_capture, extra=True, doc="Choose the camera or capture device.")
@@ -1351,6 +1353,7 @@ class Sender:
                 for i in self.clients.values() if i.get("role")
             ],
             "session": {"on": self.session_token is not None, "expires": self.session_expires},
+            "watching": (self._watched() or {}).get("id"),
             "recording": self.recorder.status(),
             "api": self.api.summary(),
             "scenes": sorted(self.scenes),
@@ -1492,10 +1495,22 @@ class Sender:
                 "allowed": bool(msg.get("allowed")),
                 "why": str(msg.get("why", ""))[:40],
             }
+            def percent(v):
+                return isinstance(v, (int, float)) and 0 <= v <= 100
+
+            batteries = msg.get("batteries")    # their toys', if they let the Guide use them
+            if isinstance(batteries, list):
+                info["toys"]["batteries"] = [
+                    {"name": str(b.get("name", ""))[:40],
+                     "channels": (int(b["channels"]) if percent(b.get("channels")) else 0) & 0x3F,
+                     "battery": int(b["battery"])}
+                    for b in batteries[:8] if isinstance(b, dict) and percent(b.get("battery"))]
             est = msg.get("estim")      # their E-stim box, if their app says (not a recording's player)
             if isinstance(est, dict):
                 info["toys"]["estim"] = {"ready": bool(est.get("ready")), "allowed": bool(est.get("allowed")),
                                          "why": str(est.get("why", ""))[:40]}
+                if percent(est.get("battery")):
+                    info["toys"]["estim"]["battery"] = int(est["battery"])
             await self.broadcast(self.summary(), roles={"guide"})
 
     # ------------------------------------------------------------ commands
@@ -1597,6 +1612,16 @@ class Sender:
             for w, i in list(self.clients.items()):
                 if i.get("role") == "vessel" and i["id"] == msg.get("to"):
                     await w.send_str(json.dumps({"type": "toys", "v": data}))
+
+    async def _cmd_watch(self, msg):
+        self.watching = msg.get("id")
+        await self.broadcast(self.summary(), roles={"guide"})
+
+    def _watched(self):
+        """The Vessel whose preview goes to the Guide: the chosen one while it's here, else the first to have come."""
+        vessels = [i for i in self.clients.values() if i.get("role") == "vessel"]
+        chosen = getattr(self, "watching", None)
+        return next((i for i in vessels if i["id"] == chosen), vessels[0] if vessels else None)
 
     async def _cmd_session(self, msg):
         token, expires = msg.get("token"), float(msg.get("expires", 0))
@@ -1747,14 +1772,13 @@ class Sender:
         return ws
 
     def _relay_from_vessel(self, ws, data: bytes):
-        """A Vessel's preview. Its pictures go on as they are; its sound (0x02) goes on as 0x03, because 0x02 to a
-        Guide is the cued picture, and from one Vessel at a time, so that two aren't played over each other."""
+        """A Vessel's preview, from the watched one only, so that two don't take turns. Its pictures go on as they
+        are; its sound (0x02) goes on as 0x03, because 0x02 to a Guide is the cued picture."""
+        if self.clients.get(ws) is not self._watched():
+            return
         if data[:1] == b"\x02":
-            now = time.monotonic()
-            heard, at = getattr(self, "_heard", (None, 0.0))
-            if not self.state["preview"]["audio"] or (heard is not ws and now - at < 1.0):
+            if not self.state["preview"]["audio"]:
                 return
-            self._heard = (ws, now)
             data = b"\x03" + data[1:]
         self._relay_preview(data)
 

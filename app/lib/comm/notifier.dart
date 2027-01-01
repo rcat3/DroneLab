@@ -33,7 +33,7 @@ class Notifier {
   bool battery = true;
   bool calls = false;     // off at first: calls ring in the headphones, worn nearly all the time
   bool missed = true;
-  bool permissionRequests = false;    // off at first: the attention tone's in the headphones
+  bool permissionRequests = true;     // on: the tone alone is easily missed
 
   /// A call's notification, tapped or answered from it: what (null for the
   /// notification itself, 'answer' or 'decline') and who's calling.
@@ -53,7 +53,7 @@ class Notifier {
     battery = _prefs!.getBool('notifyBattery') ?? true;
     calls = _prefs!.getBool('notifyCalls') ?? false;
     missed = _prefs!.getBool('notifyMissed') ?? true;
-    permissionRequests = _prefs!.getBool('notifyPermissions') ?? false;
+    permissionRequests = _prefs!.getBool('notifyPermissions') ?? true;
     try {
       await _plugin.initialize(
         settings: const InitializationSettings(
@@ -217,7 +217,9 @@ class Notifier {
               channelDescription: 'Someone asking to control something of yours',
               importance: Importance.high,
               priority: Priority.high,
-              category: AndroidNotificationCategory.social),
+              category: AndroidNotificationCategory.social,
+              // Who and what, kept off a lock screen that hides such things
+              visibility: NotificationVisibility.private),
         ),
       );
     } catch (_) {}
