@@ -87,7 +87,7 @@ What a condition can look at:
 
 The toy counts mean *could be used now*: connected, switched on in Permissions, allowed for this Guide or author, not ignored (*Ignore toys*, *Join without toys*) and not stopped by the wearer's STOP.  A recording played without *Use my toys* sees 0.  `toy_count` still counts every connected toy.  `{{vibe_count}}` and `{{estim_count}}` work in words too.
 
-The phone's facts are read when the cue is reached, and the Guide never sees them: they stay on the Vessel's phone.
+The phone's facts are read when the cue is reached, on the Vessel's phone, and the story doesn't send them to the Guide.
 
 ## Asking the viewer
 

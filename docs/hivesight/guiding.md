@@ -82,6 +82,8 @@ The Vessel's toys run through their display unit, nearby and on, or, with no uni
 
 **STOP.**  *STOP* in a Vessel's Toys section stops one kind of toy: Vibe's stops the vibrating toys, E-stim's stops the box.  **STOP TOYS** stops both, for every Vessel.  When the *Vessel* presses their own STOP, everything stops, a recording they're playing pauses, and you can't start anything again until they allow commands.
 
+**Batteries.**  If the Vessel allows you their toys, the Toys panel lists each one with its channels and battery, and the E-stim section shows the box's.  A toy that doesn't report a battery isn't listed (of those the phone runs itself, only Lovense ones do).  Without permission you're told nothing.
+
 **Only you.**  While a HiveSight view is open, nobody else's HiveMind commands play on that Vessel's toys, and HiveMind Control is paused until the view closes.
 
 ## Recording what you do
@@ -90,7 +92,7 @@ The Vessel's toys run through their display unit, nearby and on, or, with no uni
 
 ## Variables in your words
 
-A phrase can carry the Vessel's own details: *Hello {{name}}* shows the name they gave their identity.  The Vessel's phone fills the variables in, so the Guide never sees their toys or battery, and a recording reads a little differently to whoever plays it.  They keep up while the phrase is on screen (a clock ticks, a toy that connects appears).  *Variables* under the phrase box lists them and puts one at the cursor; your own preview shows made-up values.
+A phrase can carry the Vessel's own details: *Hello {{name}}* shows the name they gave their identity.  The Vessel's phone fills the variables in, so the words never tell the Guide what they filled in, and a recording reads a little differently to whoever plays it.  They keep up while the phrase is on screen (a clock ticks, a toy that connects appears).  *Variables* under the phrase box lists them and puts one at the cursor; your own preview shows made-up values.
 
 | Write | Shows |
 |---|---|

@@ -156,6 +156,19 @@ void main() {
     expect(states.last.containsKey('estim'), false);
   });
 
+  test('the Guide is told batteries only with permission', () async {
+    await ready();
+    // The fake radio's battery
+    await Future<void>.delayed(Duration.zero);
+    comm.myToyBatteries = const [('Lush', 1, 55), ('Mystery', 2, -1)];
+    toys = make();
+    expect(VesselToysInfo.of(states.last)!.estim!.battery, 80);
+    comm.permissions.rules.people.remove(guide);
+    comm.notifyListeners();
+    expect(states.last.containsKey('batteries'), false);
+    expect(VesselToysInfo.of(states.last)!.estim!.battery, -1);
+  });
+
   test('a set plays through the box, as a share of what the wearer accepts', () async {
     await ready();
     toys = make();

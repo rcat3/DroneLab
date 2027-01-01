@@ -674,6 +674,7 @@ class CommController extends ChangeNotifier {
       _setMyCaps(board.state == BoardState.connected ? null : _phoneCaps());
       myVibeChannels = 0;
       myToys = const [];
+      myToyBatteries = const [];
       _autoToysSent = null;
       permissions.boardGone();
       _unitFavourites = null;
@@ -4618,6 +4619,10 @@ class CommController extends ChangeNotifier {
   /// hard they're running, 0 to 100. For the {{toys}} variables in a HiveSight session's words.
   List<(String, int)> myToys = const [];
 
+  /// The same toys' batteries: name, the channels it follows (a bit each) and percent (-1 not known). For a
+  /// HiveSight Guide who may use them.
+  List<(String, int, int)> myToyBatteries = const [];
+
   void _myVibeState(String json) {
     try {
       final j = jsonDecode(json);
@@ -4629,26 +4634,31 @@ class CommController extends ChangeNotifier {
         _syncAutoToys();
       }
       final toys = <(String, int)>[];
+      final batteries = <(String, int, int)>[];
       for (final d in (j['devices'] as List? ?? const [])) {
         if (d is! Map || d['state'] != 'connected') continue;
         final name = '${d['model'] ?? d['name'] ?? ''}'.trim();
         if (name.isEmpty) continue;
         // The phone can take it over when the unit's gone
         if (d['addr'] case final String addr when addr.length == 12) phoneToys.rememberFromUnit(addr.toLowerCase());
-        var level = 0;
+        var level = 0, channels = 0;
         for (final o in (d['outputs'] as List? ?? const [])) {
           if (o is! Map) continue;
+          final c = (o['channel'] as num?)?.toInt() ?? -1;
+          if (c >= 0 && c < OthersCommand.vibeChannels) channels |= 1 << c;
           final max = (o['max'] as num?)?.toInt() ?? 0;
           final l = (o['level'] as num?)?.toInt() ?? 0;
           if (max > 0) level = level > l * 100 ~/ max ? level : l * 100 ~/ max;
         }
         toys.add((name, level.clamp(0, 100)));
+        batteries.add((name, channels, (d['battery'] as num?)?.toInt() ?? -1));
       }
       var same = mapped == myVibeChannels && toys.length == myToys.length;
       for (var i = 0; same && i < toys.length; i++) {
         same = toys[i] == myToys[i];
       }
-      if (same) return;
+      if (same && listEquals(batteries, myToyBatteries)) return;
+      myToyBatteries = batteries;
       myVibeChannels = mapped;
       myToys = toys;
       notifyListeners();

@@ -234,9 +234,26 @@ void main() {
     g.say({'type': 'toys', 'to': 'nobody', 'v': 'AAAA'});
     g.say({'type': 'toys', 'to': seen['id'], 'v': 'AQID'});
     expect((await v.next('toys', from: b2))['v'], 'AQID');
-    v.say({'type': 'toys_state', 'host': 'unit', 'mapped': 3, 'allowed': true, 'why': ''});
+    v.say({
+      'type': 'toys_state',
+      'host': 'unit',
+      'mapped': 3,
+      'allowed': true,
+      'why': '',
+      'batteries': [
+        {'name': 'Lush', 'channels': 1, 'battery': 55},
+        {'name': 'bad', 'battery': 500},
+      ],
+      'estim': {'ready': true, 'allowed': true, 'why': '', 'battery': 64},
+    });
     v.say({'type': 'ping', 't': 7});
     expect((await v.next('pong'))['t'], 7);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final told = (g.got.lastWhere((m) => m['type'] == 'clients')['clients'] as List).cast<Map>().firstWhere((c) => c['id'] == seen['id'])['toys'] as Map;
+    expect(told['batteries'], [
+      {'name': 'Lush', 'channels': 1, 'battery': 55}
+    ]);
+    expect(told['estim']['battery'], 64);
 
     // a ramp walks a setting to its end
     g.say({'type': 'ramp', 'path': 'mix.master', 'to': 0.2, 's': 0.2});

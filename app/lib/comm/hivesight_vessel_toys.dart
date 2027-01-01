@@ -38,6 +38,7 @@ import 'board_link.dart';
 import 'board_protocol.dart';
 import 'comm_controller.dart';
 import 'hivesight_toys.dart' show ToyHost;
+import '../toys/toy_engine.dart';
 import 'rules.dart';
 
 class VesselToys {
@@ -140,6 +141,26 @@ class VesselToys {
   /// 1 when this Guide could drive the E-stim box now (a live session, same reasons as [estimPermission]), else 0.
   int get estimCount => estim && estimPermission.$1 ? 1 : 0;
 
+  /// Our toys' batteries, for a Guide who may use them: none otherwise, so someone without permission learns
+  /// nothing about what's there.
+  List<Map<String, Object>> _batteries(ToyHost host, String why) {
+    if (_noAccess(why)) return const [];
+    final toys = switch (host) {
+      ToyHost.unit => comm.myToyBatteries,
+      ToyHost.phone => [
+          for (final t in comm.phoneToys.connected)
+            (t.model, t.outputs.fold<int>(0, (m, o) => o.channel >= 0 && o.channel < ToyEngine.channelCount ? m | (1 << o.channel) : m), t.battery),
+        ],
+      ToyHost.none => const <(String, int, int)>[],
+    };
+    return [
+      for (final (name, channels, battery) in toys)
+        if (battery >= 0 && battery <= 100) {'name': name, 'channels': channels, 'battery': battery},
+    ];
+  }
+
+  static bool _noAccess(String why) => const {'ignored', 'off', 'not allowed'}.contains(why);
+
   /// What the Guide sees: our unit's channels, and whether it may use them.
   void _report() {
     if (_disposed) return;
@@ -157,7 +178,14 @@ class VesselToys {
       },
       'allowed': ok,
       'why': why,
-      if (estim) 'estim': {'ready': comm.phoneEstim?.ready ?? false, 'allowed': eok, 'why': ewhy},
+      if (_batteries(host, why) case final b when b.isNotEmpty) 'batteries': b,
+      if (estim)
+        'estim': {
+          'ready': comm.phoneEstim?.ready ?? false,
+          'allowed': eok,
+          'why': ewhy,
+          if (!_noAccess(ewhy) && (comm.phoneEstim?.battery ?? -1) >= 0) 'battery': comm.phoneEstim!.battery,
+        },
     });
     if (json == _lastReport) return;
     _lastReport = json;

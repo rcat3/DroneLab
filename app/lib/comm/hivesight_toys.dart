@@ -22,10 +22,27 @@ class VesselEstimInfo {
   final bool ready; // the box is connected and calibrated
   final bool allowed; // and we may drive it now
   final String why; // if not: ignored, off, not allowed, no box, calibrating, not calibrated, stopped
-  const VesselEstimInfo(this.ready, this.allowed, this.why);
+  final int battery; // the box's, percent; -1 not known
+  const VesselEstimInfo(this.ready, this.allowed, this.why, [this.battery = -1]);
 
   static VesselEstimInfo? of(Object? j) =>
-      j is Map<String, dynamic> ? VesselEstimInfo(j['ready'] == true, j['allowed'] == true, j['why'] as String? ?? '') : null;
+      j is Map<String, dynamic>
+          ? VesselEstimInfo(j['ready'] == true, j['allowed'] == true, j['why'] as String? ?? '',
+              (j['battery'] as num?)?.toInt() ?? -1)
+          : null;
+}
+
+/// One of a Vessel's toys and its battery.
+class VesselToyBattery {
+  final String name;
+  final int channels; // the ones it follows, a bit each
+  final int battery; // percent
+  const VesselToyBattery(this.name, this.channels, this.battery);
+
+  static VesselToyBattery? of(Object? j) => j is Map<String, dynamic> && j['battery'] is num
+      ? VesselToyBattery(j['name'] as String? ?? 'Toy', ((j['channels'] as num?)?.toInt() ?? 0) & OthersCommand.allChannels,
+          (j['battery'] as num).toInt())
+      : null;
 }
 
 /// What a Vessel's phone says about their toys.
@@ -35,7 +52,8 @@ class VesselToysInfo {
   final bool allowed; // they let us
   final String why; // if not: off, not allowed, ignored
   final VesselEstimInfo? estim; // their E-stim box, if their app says (a recording's player doesn't)
-  const VesselToysInfo(this.host, this.mapped, this.allowed, this.why, [this.estim]);
+  final List<VesselToyBattery> batteries; // of the toys that say
+  const VesselToysInfo(this.host, this.mapped, this.allowed, this.why, [this.estim, this.batteries = const []]);
 
   static VesselToysInfo? of(Object? j) => j is Map<String, dynamic>
       ? VesselToysInfo(
@@ -44,6 +62,7 @@ class VesselToysInfo {
           j['allowed'] == true,
           j['why'] as String? ?? '',
           VesselEstimInfo.of(j['estim']),
+          [for (final b in j['batteries'] as List? ?? const []) ?VesselToyBattery.of(b)],
         )
       : null;
 

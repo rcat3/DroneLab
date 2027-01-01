@@ -1495,10 +1495,22 @@ class Sender:
                 "allowed": bool(msg.get("allowed")),
                 "why": str(msg.get("why", ""))[:40],
             }
+            def percent(v):
+                return isinstance(v, (int, float)) and 0 <= v <= 100
+
+            batteries = msg.get("batteries")    # their toys', if they let the Guide use them
+            if isinstance(batteries, list):
+                info["toys"]["batteries"] = [
+                    {"name": str(b.get("name", ""))[:40],
+                     "channels": (int(b["channels"]) if percent(b.get("channels")) else 0) & 0x3F,
+                     "battery": int(b["battery"])}
+                    for b in batteries[:8] if isinstance(b, dict) and percent(b.get("battery"))]
             est = msg.get("estim")      # their E-stim box, if their app says (not a recording's player)
             if isinstance(est, dict):
                 info["toys"]["estim"] = {"ready": bool(est.get("ready")), "allowed": bool(est.get("allowed")),
                                          "why": str(est.get("why", ""))[:40]}
+                if percent(est.get("battery")):
+                    info["toys"]["estim"]["battery"] = int(est["battery"])
             await self.broadcast(self.summary(), roles={"guide"})
 
     # ------------------------------------------------------------ commands

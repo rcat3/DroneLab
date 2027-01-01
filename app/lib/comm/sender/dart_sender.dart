@@ -422,6 +422,8 @@ class DartSender {
     _broadcast(_summary(), roles: {'guide'});
   }
 
+  static bool _percent(Object? v) => v is num && v >= 0 && v <= 100;
+
   void _toysState(_Client c, Map<String, dynamic> msg) {
     final host = '${msg['host'] ?? 'none'}';
     final toys = <String, dynamic>{
@@ -430,9 +432,26 @@ class DartSender {
       'allowed': msg['allowed'] == true,
       'why': _clip(msg['why'], 40),
     };
+    final batteries = msg['batteries'];
+    if (batteries is List) {
+      toys['batteries'] = [
+        for (final b in batteries.take(8))
+          if (b is Map && _percent(b['battery']))
+            {
+              'name': _clip(b['name'], 40),
+              'channels': (b['channels'] is num ? (b['channels'] as num).toInt() : 0) & 0x3F,
+              'battery': (b['battery'] as num).toInt(),
+            },
+      ];
+    }
     final est = msg['estim'];
     if (est is Map) {
-      toys['estim'] = {'ready': est['ready'] == true, 'allowed': est['allowed'] == true, 'why': _clip(est['why'], 40)};
+      toys['estim'] = {
+        'ready': est['ready'] == true,
+        'allowed': est['allowed'] == true,
+        'why': _clip(est['why'], 40),
+        if (_percent(est['battery'])) 'battery': (est['battery'] as num).toInt(),
+      };
     }
     c.toys = toys;
     _broadcast(_summary(), roles: {'guide'});
