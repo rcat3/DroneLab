@@ -913,6 +913,9 @@ class OthersCommand {
   /// unit's radio 300 ms (made and taken apart by the apps; a unit only passes it up).
   static const shareBoth = 0x5C;
 
+  /// The wearer's devices' batteries, to a watcher (toys/share_battery.dart).
+  static const shareBattery = 0x5D;
+
   /// A sender asking the wearer to allow them a class of toys (the class id follows): the wearer's app lists it as a
   /// permission request.
   static const shareRequest = 0x5B;

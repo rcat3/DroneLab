@@ -83,6 +83,7 @@ Phases 1 and 2 are the bulk of the work; 3 and 4 can wait for real use.
 ## Phase 1 as built (the phone as arbiter)
 
 - **Rules**: a rule per class, or **one rule for everything** (a switch, not a pick-and-mix of links: that replaced the link sets above), kept in `HiveRules.sharing` (`comm/sharing_rules.dart`); not yet given to the unit.
+- **Batteries** (0x5D, added later): the wearer's phone tells each watcher the battery of the devices in the classes they may control (`toys/share_battery.dart`), whoever arbitrates.  Sent when the page opens, on a change, and every minute in case it was lost.  A unit only passes it up, over direct comms, so that needs firmware that knows the op.
 - **Arbiter**: `toys/arbiter.dart`, pure, clock passed in; shared cases in `test/share_cases.json`, run by `share_cases_test.dart`, for the unit's C port to run in phase 2.
 - **Messages** (new ops 0x58 to 0x5A, signed to one person, `OthersCommand.version` unchanged): `toys/share_messages.dart`.  WATCH is the subscribe, the keepalive (every 30 s) and the leave; it carries the revision the sender has, and a different one gets a snapshot.  STATE and ACCESS go out together per class, at most about one a second per watcher with a trailing send; the sender of a change gets only an echo that advances its revision.
 - **Receiver**: `toys/share_host.dart`, run from `CommController` for E-stim and for Vibe while no unit is connected.  Every applied command, the wearer's own included, updates the state.  The wearer's STOP ends every turn.

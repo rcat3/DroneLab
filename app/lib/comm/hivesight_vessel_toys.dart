@@ -38,7 +38,6 @@ import 'board_link.dart';
 import 'board_protocol.dart';
 import 'comm_controller.dart';
 import 'hivesight_toys.dart' show ToyHost;
-import '../toys/toy_engine.dart';
 import 'rules.dart';
 
 class VesselToys {
@@ -145,17 +144,9 @@ class VesselToys {
   /// nothing about what's there.
   List<Map<String, Object>> _batteries(ToyHost host, String why) {
     if (_noAccess(why)) return const [];
-    final toys = switch (host) {
-      ToyHost.unit => comm.myToyBatteries,
-      ToyHost.phone => [
-          for (final t in comm.phoneToys.connected)
-            (t.model, t.outputs.fold<int>(0, (m, o) => o.channel >= 0 && o.channel < ToyEngine.channelCount ? m | (1 << o.channel) : m), t.battery),
-        ],
-      ToyHost.none => const <(String, int, int)>[],
-    };
+    if (host == ToyHost.none) return const [];
     return [
-      for (final (name, channels, battery) in toys)
-        if (battery >= 0 && battery <= 100) {'name': name, 'channels': channels, 'battery': battery},
+      for (final (name, channels, battery) in comm.vibeBatteries) {'name': name, 'channels': channels, 'battery': battery},
     ];
   }
 

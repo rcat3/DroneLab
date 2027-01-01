@@ -25,6 +25,7 @@ import '../toys/estim_generator.dart';
 import '../toys/estim_inbox.dart';
 import '../toys/phone_estim.dart';
 import '../toys/virtual_coyote_window.dart';
+import '../toys/share_battery.dart';
 import '../toys/share_host.dart';
 import '../toys/share_messages.dart';
 import '../toys/share_view.dart';
@@ -430,6 +431,7 @@ class CommController extends ChangeNotifier {
     };
     _turnsJson = jsonEncode(permissions.rules.sharing.toJson());
     _shareTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      _batteryHost.tick();
       _tellUnitTurns();
       _tellUnitEstim();
     });
@@ -3547,7 +3549,7 @@ class CommController extends ChangeNotifier {
         _estimCommand(u.name, cmd);
         return;
       }
-      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareRequest) {
+      if (cmd.body.length > at && cmd.body[at] >= OthersCommand.shareWatch && cmd.body[at] <= OthersCommand.shareBattery) {
         if (cmd.scope == OthersCommand.scopeOne) {
           _onShare(who, u.name, cmd.key, cmd.counter, Uint8List.sublistView(cmd.body, OthersCommand.headerLength),
               server: cmd);
@@ -3723,6 +3725,11 @@ class CommController extends ChangeNotifier {
       send: _shareToPerson, clock: _nowMs, pushGap: (h) => serverUser(h) != null ? ShareHost.pushEvery : directPushEvery,
       log: debugPrint);
   Timer? _shareTimer, _pushTimer;
+  late final BatteryHost _batteryHost = BatteryHost(
+      send: _shareToPerson,
+      clock: _nowMs,
+      devices: deviceBatteries,
+      allowed: (hex, cls) => permissions.rules.decide(cls, hex, muted: false, channel: false) == Decision.taken);
   String _turnsJson = '';
 
   /// A sharing message to someone: over the server if they're on it, and otherwise over direct comms, to their board
@@ -3766,7 +3773,7 @@ class CommController extends ChangeNotifier {
     int kind(Uint8List w) => w[0] == OthersCommand.shareAccess || w[0] == OthersCommand.shareBoth ? OthersCommand.shareState : w[0];
     final fitKind = kind(fit);
     bool same(String person, Uint8List w) =>
-        person == personId && kind(w) == fitKind && (fitKind == OthersCommand.shareWatch || w[1] == fit![1]);
+        person == personId && kind(w) == fitKind && (fitKind == OthersCommand.shareWatch || fitKind == OthersCommand.shareBattery || w[1] == fit![1]);
     _directShares.removeWhere((q) => same(q.person, q.what));
     _directShares.add((person: personId, what: fit));
     _directShareTimer ??= Timer.periodic(directShareEvery, (_) => _sendDirectShare());
@@ -3961,6 +3968,7 @@ class CommController extends ChangeNotifier {
         // What the unit answers for (Vibe, once there's one) isn't said here, nor is it for a class they may have
         final mine = {Capabilities.estim, if (!unitArbitrates) Capabilities.vibe};
         shareHost.onWatch(hex, who.id, name, w, allowed, mine: mine);
+        _batteryHost.onWatch(hex, who.id, w);
         // A unit that decides for Vibe, Display and Sounds is told too (with a leave, and what's not E-stim's); one that
         // told us of the watch has it already, and is to reach them through us
         if (w.have.isEmpty || w.have.keys.any((c) => c != Capabilities.estim)) {
@@ -3985,6 +3993,9 @@ class CommController extends ChangeNotifier {
       case OthersCommand.shareAccess:
         final a = ShareAccess.parse(what);
         if (a != null) _shareViews[hex]?.view.onAccess(a);
+      case OthersCommand.shareBattery:
+        final b = ShareBattery.parse(what);
+        if (b != null) _shareViews[hex]?.view.onBattery(b);
       case OthersCommand.shareBoth:
         final both = ShareBoth.split(what);
         if (both != null) {
@@ -4622,6 +4633,29 @@ class CommController extends ChangeNotifier {
   /// The same toys' batteries: name, the channels it follows (a bit each) and percent (-1 not known). For a
   /// HiveSight Guide who may use them.
   List<(String, int, int)> myToyBatteries = const [];
+
+  /// The Vibe toys a sender's commands would run (the unit's, or with no unit the phone's own) that say their
+  /// battery: name, channels (a bit each), percent.
+  List<(String, int, int)> get vibeBatteries => [
+        for (final (name, channels, battery) in board.state == BoardState.connected
+            ? myToyBatteries
+            : [
+                for (final t in phoneToys.connected)
+                  (
+                    t.model,
+                    t.outputs.fold<int>(
+                        0, (m, o) => o.channel >= 0 && o.channel < OthersCommand.vibeChannels ? m | (1 << o.channel) : m),
+                    t.battery
+                  ),
+              ])
+          if (battery >= 0 && battery <= 100) (name, channels, battery),
+      ];
+
+  /// Those and the E-stim box, as senders watching are told of them.
+  List<DeviceBattery> deviceBatteries() => [
+        for (final (name, channels, battery) in vibeBatteries) DeviceBattery(Capabilities.vibe, name, battery, channels),
+        if ((phoneEstim?.battery ?? -1) >= 0) DeviceBattery(Capabilities.estim, 'E-stim box', phoneEstim!.battery),
+      ];
 
   void _myVibeState(String json) {
     try {

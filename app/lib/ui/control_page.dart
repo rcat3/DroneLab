@@ -13,6 +13,7 @@ import '../comm/hivesight_toy_cue.dart';
 import '../comm/patterns.dart';
 import '../toys/channel_state.dart';
 import '../toys/share_host.dart';
+import '../toys/share_battery.dart';
 import '../toys/share_view.dart';
 import '../toys/estim_generator.dart';
 import 'capabilities_ui.dart';
@@ -408,6 +409,26 @@ class _ToysPageState extends State<ToysPage> {
           view: _share,
           cls: _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe,
           audience: widget.target?.audience ?? '');
+
+  /// Their batteries, for the class on show: only what they've told us, so only what we may control.
+  Widget _batteries() {
+    final cls = _class == _ToyClass.estim ? Capabilities.estim : Capabilities.vibe;
+    final lines = [
+      for (final d in _share?.batteries ?? const <DeviceBattery>[])
+        if (d.cls == cls)
+          [
+            d.name,
+            for (var c = 0; c < OthersCommand.vibeChannels; c++)
+              if (d.channels & (1 << c) != 0) 'V${c + 1}',
+            'battery ${d.battery}%',
+          ].join(' · '),
+    ];
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(lines.join('\n'), style: const TextStyle(color: Kc.muted, fontSize: 13)),
+    );
+  }
 
   /// Whether the wearer's app says we can't send in [cls] just now.
   bool _lockedOut(int cls) => _inSession || (_share?.locked(cls) ?? false);
@@ -913,6 +934,7 @@ class _ToysPageState extends State<ToysPage> {
                       onSelectionChanged: (sel) => setState(() => _class = sel.first),
                     ),
                     _turnNote(),
+                    _batteries(),
                     if (_class == _ToyClass.vibe && !_own && comm.canFollowAlong) _followRow(),
                   ],
                 ),

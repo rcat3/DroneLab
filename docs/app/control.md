@@ -75,6 +75,8 @@ The same rules work over [direct mode](../features/comms.md#direct-mode) and the
 
 A page for one person doesn't only show what *you* sent.  While it's open, it follows what's set on their toys, whoever set it: the levels, the patterns, each group's speed and reaction, E-stim's A and B, preset and effect.  When someone else changes something, your sliders and buttons move to match, and nothing is sent when they do.  It leaves alone what you're holding, and for half a second after you've sent something, so your own change doesn't jump.  Closing the page stops it.  Each person's phone or unit only tells those with a page open, and only the names of those in control.
 
+**Batteries.**  On a page for one person, you also see the battery of the devices they let you control: each toy with its channels, or the E-stim box.  A toy that doesn't report one isn't listed (of those a phone runs itself, only Lovense ones do).  Both of you need an app that does this, and over direct comms their unit needs firmware that does too.
+
 ## Commands to a channel
 
 A page for a channel shows **what was last sent to the channel**: *Last commanded by Bob, 2 min ago*, with the levels or the preset as he set them, and your own sends as *you*.  It says *Not known yet* until something has been sent to the channel since the app started, as the app has no one to ask.  It's what was *sent*, not what each person's toys did: everyone in a channel chooses their own permissions and turns, so a command can play for some and be dropped by others, and nothing tells the sender.  A STOP sent to the channel shows both Vibe and E-stim at 0.
